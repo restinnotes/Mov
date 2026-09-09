@@ -8,6 +8,7 @@ pub mod fsutil;
 pub mod library;
 pub mod listen_together;
 pub mod logging;
+pub mod markers;
 pub mod lyrics;
 pub mod security;
 pub mod settings;

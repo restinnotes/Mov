@@ -36,6 +36,15 @@ flavor does not change ProtoBuf field numbers, GZIP/Base64 encoding, tombstones,
 tokens, three-way merge behavior, GitHub layout, or WebDAV layout. Android
 sync compatibility must be validated with a real TEST playlist before release.
 
+## Playback Marker Scope
+
+Playback marker records are currently local-only. They are stored separately in
+`playback-markers.json` using atomic writes. Its local tombstones only prevent a
+deleted marker from returning during local Bilibili chapter refreshes or comment
+imports; they are not remote-sync tombstones and do not define cross-device merge
+behavior. Remote marker synchronization remains disabled until the Android/Desktop
+marker sync specification is available.
+
 ## Build
 
 ```powershell

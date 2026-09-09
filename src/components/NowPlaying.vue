@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
 import { usePlayerStore, displayAlbum, type LyricLine, type TrackInfo } from '@/stores/player'
+import { usePlaybackMarkersStore } from '@/stores/playbackMarkers'
 import { useLikedSongsStore } from '@/stores/likedSongs'
 import { useSettingsStore } from '@/stores/settings'
 import { useToastStore } from '@/stores/toast'
@@ -33,7 +34,8 @@ import { persistTrackSyncPayload, withUpdatedCustomInfoPayload } from '@/modules
 import { useLyricOffsetStore } from '@/stores/lyricOffset'
 import CoverBlurBackground from './CoverBlurBackground.vue'
 import BilibiliCoverImage from './BilibiliCoverImage.vue'
-import WaveformSlider from './WaveformSlider.vue'
+import PlaybackProgressSlider from './PlaybackProgressSlider.vue'
+import MarkerOverlay from './MarkerOverlay.vue'
 import { ClassicalLowPower } from '@/classical'
 import QueuePanel from './QueuePanel.vue'
 import AddToPlaylistDialog from './AddToPlaylistDialog.vue'
@@ -46,6 +48,13 @@ import { playbackSessionTrackKey } from '@/modules/playback/playbackRequest'
 import { createLogger } from '@/utils/logger'
 import { getTrackCoverUrl } from '@/utils/trackCover'
 import { summarizeLogError } from '@/utils/logSanitizer'
+import {
+  bilibiliCommentMarkerId,
+  bilibiliPlaybackMarkerTrackKey,
+  canonicalBilibiliBvid,
+  formatMarkerTimestamp,
+  type PlaybackMarkerTrack,
+} from '@/modules/markers'
 
 const log = createLogger('now-playing')
 
@@ -60,6 +69,7 @@ const props = defineProps<{
   transitionState?: 'opening' | 'closing' | null
 }>()
 const player = usePlayerStore()
+const playbackMarkers = usePlaybackMarkersStore()
 const likedSongs = useLikedSongsStore()
 const settings = useSettingsStore()
 const toast = useToastStore()
@@ -68,6 +78,11 @@ const lyricOffsetStore = useLyricOffsetStore()
 const router = useRouter()
 const { t } = useI18n()
 const playViewMode = ref<'cover' | 'lyrics'>('cover')
+const showMarkersSheet = ref(false)
+const markerLabelDraft = ref('')
+const markerEditId = ref<string | null>(null)
+const markerEditPosition = ref(0)
+const commentCandidates = ref<Array<{ rpid: string; message: string; markers: Array<{ positionMs: number; label: string | null }> }>>([])
 const coverLoadError = ref(false)
 const coverUrl = ref('')
 const showVolumeSlider = ref(false)
@@ -98,6 +113,77 @@ function coverSourceLabel(rawUrl: string): string {
 
 function hideMoreSheet() {
   showMoreSheet.value = false
+}
+
+const markerTrack = computed<PlaybackMarkerTrack | null>(() => {
+  const track = player.currentTrack
+  if (!track) return null
+  const rawBvid = (typeof track.syncPayload?.bvid === 'string' ? track.syncPayload.bvid : undefined)
+    || track.album?.match(/^Bilibili\|\d+\|([^|]+)/i)?.[1]
+    || track.id.match(/^bilibili:([^:]+)/i)?.[1]
+  const bvid = rawBvid ? canonicalBilibiliBvid(rawBvid) : null
+  const cidValue = track.syncPayload?.subAudioId ?? track.syncPayload?.sub_audio_id
+    ?? track.album?.match(/^Bilibili\|(\d+)/i)?.[1]
+  const cid = Number(cidValue)
+  if (!bvid || !Number.isInteger(cid) || cid <= 0) return null
+  const trackKey = bilibiliPlaybackMarkerTrackKey(bvid, cid)
+  const avidValue = track.syncPayload?.avid ?? track.syncPayload?.aid ?? track.syncPayload?.audioId ?? track.syncPayload?.audio_id
+  const avid = Number(avidValue)
+  return { trackKey, bvid, cid, avid: Number.isInteger(avid) && avid > 0 ? avid : undefined, durationMs: player.durationMs || track.durationMs }
+})
+
+watch(() => markerTrack.value?.trackKey, () => {
+  void playbackMarkers.loadForTrack(markerTrack.value)
+}, { immediate: true })
+watch(() => player.interpolatedPositionMs, position => playbackMarkers.setPosition(position))
+watch(() => player.hasPlaybackSession, hasSession => {
+  if (!hasSession) showMarkersSheet.value = false
+})
+
+function seekMarker(positionMs: number) {
+  player.seekTo(positionMs)
+  showMarkersSheet.value = false
+}
+
+async function createMarker() {
+  const marker = await playbackMarkers.addMarker(player.interpolatedPositionMs, markerLabelDraft.value)
+  if (marker) markerLabelDraft.value = ''
+}
+
+function beginMarkerEdit(marker: typeof playbackMarkers.markers[number]) {
+  markerEditId.value = marker.id
+  markerLabelDraft.value = marker.label || ''
+  markerEditPosition.value = marker.positionMs
+}
+
+async function saveMarkerEdit(marker: typeof playbackMarkers.markers[number]) {
+  await playbackMarkers.updateMarker(marker, { label: markerLabelDraft.value, positionMs: markerEditPosition.value })
+  markerEditId.value = null
+  markerLabelDraft.value = ''
+}
+
+async function loadMarkerMetadata() {
+  await playbackMarkers.loadViewPointMarkers()
+}
+
+async function loadMarkerComments() {
+  commentCandidates.value = await playbackMarkers.getCommentCandidates()
+}
+
+async function importCommentCandidate(candidate: typeof commentCandidates.value[number]) {
+  const track = markerTrack.value
+  if (!track) return
+  const now = Date.now()
+  await playbackMarkers.importCommentMarkers(candidate.markers.map(parsed => ({
+    id: bilibiliCommentMarkerId(track.trackKey, candidate.rpid, parsed.positionMs),
+    trackKey: track.trackKey,
+    positionMs: parsed.positionMs,
+    label: parsed.label,
+    source: 'BILIBILI_COMMENT' as const,
+    sourceRef: candidate.rpid,
+    createdAt: now,
+    updatedAt: now,
+  })))
 }
 
 // 均衡器辅助
@@ -1019,6 +1105,11 @@ function handleEscapeLayered(event: KeyboardEvent) {
     } else {
       showMoreSheet.value = false
     }
+    event.preventDefault()
+    return
+  }
+  if (showMarkersSheet.value) {
+    showMarkersSheet.value = false
     event.preventDefault()
     return
   }
@@ -2056,14 +2147,21 @@ const sliderActiveColor = computed(() => {
         </div>
 
         <div class="np-slider-area">
-          <WaveformSlider
-            :progress="player.interpolatedProgress"
-            :is-playing="player.isPlaying"
-            :active-color="sliderActiveColor"
-            @seek="onSeek"
-            @preview="onSliderPreview"
-            @preview-end="onSliderPreviewEnd"
-          />
+            <div class="np-progress-stack" style="position: relative; width: 100%;">
+              <PlaybackProgressSlider
+                :progress="player.interpolatedProgress"
+                :active-color="sliderActiveColor"
+                @seek="onSeek"
+                @preview="onSliderPreview"
+                @preview-end="onSliderPreviewEnd"
+              />
+              <MarkerOverlay
+                :markers="playbackMarkers.markers"
+                :duration-ms="markerTrack?.durationMs || 0"
+                :current-position-ms="player.interpolatedPositionMs"
+                @seek="seekMarker"
+              />
+            </div>
           <div class="np-time">
             <span>{{ player.currentTimeFormatted }}</span>
             <span>{{ player.durationFormatted }}</span>
@@ -2404,9 +2502,17 @@ const sliderActiveColor = computed(() => {
           <Transition :name="moreSheetTransition" mode="out-in">
           <div :key="moreSheetView" class="np-more-sheet-content">
 
-          <!-- 主菜单（对齐 Android MoreOptionsSheet 顺序） -->
           <template v-if="moreSheetView === 'main'">
             <h4 class="np-more-title">{{ t('player.more_options') }}</h4>
+
+            <button v-if="markerTrack" class="np-more-list-item" @click="showMarkersSheet = true; showMoreSheet = false">
+              <span class="material-symbols-rounded">bookmark</span>
+              <div class="np-more-list-info">
+                <span class="np-more-list-headline">播放坐标</span>
+                <span class="np-more-list-desc">{{ playbackMarkers.markers.length }} 个坐标 · 点击进度条竖线跳转</span>
+              </div>
+              <span class="material-symbols-rounded np-more-chevron">chevron_right</span>
+            </button>
 
             <!-- 获取歌曲信息 -->
             <button class="np-more-list-item" @click="openInfoSearch">
@@ -3021,6 +3127,53 @@ const sliderActiveColor = computed(() => {
         </div>
       </div>
       </Transition>
+    </Teleport>
+
+    <Teleport to="body">
+      <div v-if="showMarkersSheet && markerTrack" class="marker-sheet-overlay" @click.self="showMarkersSheet = false">
+        <section class="marker-sheet" role="dialog" aria-modal="true" aria-label="播放坐标">
+          <header class="marker-sheet-header">
+            <div>
+              <h3>播放坐标</h3>
+              <p>{{ playbackMarkers.markers.length }} 个坐标 · {{ markerTrack.trackKey }}</p>
+            </div>
+            <button class="np-more-back" type="button" @click="showMarkersSheet = false"><span class="material-symbols-rounded">close</span></button>
+          </header>
+          <div class="marker-create-row">
+            <input v-model="markerLabelDraft" type="text" maxlength="256" placeholder="坐标名称（可选）" @keydown.enter="createMarker" />
+            <button class="np-more-form-btn primary" type="button" @click="createMarker"><span class="material-symbols-rounded">add</span>添加当前坐标</button>
+          </div>
+          <div class="marker-actions">
+            <button class="np-more-form-btn" type="button" @click="loadMarkerMetadata"><span class="material-symbols-rounded">cloud_download</span>读取 Bilibili 分段</button>
+            <button class="np-more-form-btn" type="button" :disabled="playbackMarkers.isImportingComments" @click="loadMarkerComments"><span class="material-symbols-rounded">comment</span>扫描热门评论</button>
+          </div>
+          <div v-if="commentCandidates.length" class="marker-candidates">
+            <div v-for="candidate in commentCandidates" :key="candidate.rpid" class="marker-candidate">
+              <p>{{ candidate.message }}</p>
+              <button class="np-more-form-btn" type="button" @click="importCommentCandidate(candidate)">导入 {{ candidate.markers.length }} 个坐标</button>
+            </div>
+          </div>
+          <div v-if="playbackMarkers.isLoading" class="np-more-status">正在读取坐标...</div>
+          <div v-else-if="!playbackMarkers.markers.length" class="np-more-status">还没有坐标。点击上方按钮添加。</div>
+          <div v-else class="marker-list">
+            <article v-for="marker in playbackMarkers.markers" :key="marker.id" class="marker-row">
+              <button class="marker-jump" type="button" @click="seekMarker(marker.positionMs)">
+                <strong>{{ formatMarkerTimestamp(marker.positionMs) }}</strong>
+                <span>{{ marker.label || '未命名坐标' }}</span>
+              </button>
+              <template v-if="markerEditId === marker.id">
+                <input v-model="markerLabelDraft" class="marker-inline-input" type="text" maxlength="256" />
+                <input v-model.number="markerEditPosition" class="marker-position-input" type="number" min="0" :max="Math.max(0, player.durationMs - 1)" step="1000" />
+                <button class="marker-icon-btn" type="button" title="保存" @click="saveMarkerEdit(marker)"><span class="material-symbols-rounded">check</span></button>
+              </template>
+              <template v-else>
+                <button class="marker-icon-btn" type="button" title="编辑" @click="beginMarkerEdit(marker)"><span class="material-symbols-rounded">edit</span></button>
+                <button class="marker-icon-btn danger" type="button" title="删除" @click="playbackMarkers.deleteMarker(marker)"><span class="material-symbols-rounded">delete</span></button>
+              </template>
+            </article>
+          </div>
+        </section>
+      </div>
     </Teleport>
 
     <ContextMenu
@@ -4674,6 +4827,50 @@ const sliderActiveColor = computed(() => {
 </style>
 
 <style lang="scss">
+.marker-sheet-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9200;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.52);
+}
+.marker-sheet {
+  width: min(680px, 100vw);
+  max-height: min(82vh, 760px);
+  overflow-y: auto;
+  padding: 24px;
+  border-radius: 28px 28px 0 0;
+  color: var(--md-on-surface, #fff);
+  background: var(--md-surface-container-high, #292631);
+  box-shadow: 0 -12px 36px rgba(0, 0, 0, 0.3);
+}
+.marker-sheet-header, .marker-create-row, .marker-actions, .marker-row { display: flex; align-items: center; gap: 10px; }
+.marker-sheet-header { justify-content: space-between; margin-bottom: 18px; }
+.marker-sheet-header h3 { margin: 0; font-size: 21px; }
+.marker-sheet-header p { margin: 4px 0 0; color: var(--md-on-surface-variant, rgba(255,255,255,0.62)); font-size: 12px; overflow-wrap: anywhere; }
+.marker-create-row input, .marker-inline-input, .marker-position-input { min-width: 0; border: 1px solid rgba(255,255,255,0.14); border-radius: 12px; padding: 10px 12px; color: inherit; background: rgba(255,255,255,0.07); }
+.marker-create-row input { flex: 1; }
+.marker-actions { margin: 12px 0; flex-wrap: wrap; }
+.marker-candidates { display: grid; gap: 8px; margin: 14px 0; }
+.marker-candidate { padding: 12px; border-radius: 14px; background: rgba(255,255,255,0.06); }
+.marker-candidate p { margin: 0 0 8px; font-size: 13px; white-space: pre-wrap; }
+.marker-list { display: grid; gap: 6px; }
+.marker-row { min-height: 48px; padding: 6px 8px 6px 12px; border-radius: 14px; background: rgba(255,255,255,0.045); }
+.marker-jump { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 12px; padding: 6px 0; color: inherit; text-align: left; }
+.marker-jump strong { color: #f6c453; font-variant-numeric: tabular-nums; }
+.marker-jump span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.marker-icon-btn { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; color: rgba(255,255,255,0.7); }
+.marker-icon-btn:hover { background: rgba(255,255,255,0.1); color: #fff; }
+.marker-icon-btn.danger:hover { color: #ff8a80; }
+.marker-inline-input { flex: 1; }
+.marker-position-input { width: 112px; }
+@media (max-width: 560px) {
+  .marker-sheet { padding: 20px 16px; }
+  .marker-create-row { align-items: stretch; flex-direction: column; }
+  .marker-position-input { width: 92px; }
+}
 /* 更多选项面板：Overlay + Sheet 过渡 */
 .more-sheet-enter-active {
   transition: opacity 280ms cubic-bezier(0.2, 0, 0, 1);

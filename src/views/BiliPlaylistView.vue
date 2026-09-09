@@ -24,6 +24,7 @@ import {
   writePlaylistDetailCache,
 } from '@/modules/library/playlistDetailCache'
 import { formatTrackDuration as formatDuration } from '@/utils/timeFormat'
+import { canonicalBilibiliBvid } from '@/modules/markers'
 
 const route = useRoute()
 const router = useRouter()
@@ -137,15 +138,28 @@ async function loadDetail() {
 
     tracks.value = allItems
       .filter((item: any) => item.type === 2) // 仅视频
-      .map((item: any) => ({
-        id: `bilibili:${item.bvid || item.bv_id}`,
-        title: item.title || '',
-        artist: item.upper?.name || '',
-        album: '',
-        durationMs: (item.duration || 0) * 1000,
-        coverUrl: item.cover || '',
-        audioUrl: '',
-      }))
+      .map((item: any) => {
+        const bvid = canonicalBilibiliBvid(String(item.bvid || item.bv_id || ''))
+        const cid = Number(item.cid ?? item.first_cid)
+        const hasCid = Number.isSafeInteger(cid) && cid > 0
+        return {
+          id: `bilibili:${bvid || item.bvid || item.bv_id || item.id || item.aid || ''}`,
+          title: item.title || '',
+          artist: item.upper?.name || '',
+          // Keep CID and BVID with the materialized track so marker identity is
+          // isolated per Bilibili page rather than per video only.
+          album: hasCid ? `Bilibili|${String(cid)}${bvid ? `|${bvid}` : ''}` : 'Bilibili',
+          durationMs: (item.duration || 0) * 1000,
+          coverUrl: item.cover || '',
+          audioUrl: '',
+          source: 'bilibili',
+          syncPayload: {
+            ...(bvid ? { bvid } : {}),
+            avid: item.id || item.aid || 0,
+            ...(hasCid ? { subAudioId: String(cid) } : {}),
+          },
+        }
+      })
     saveDetailCache(cacheKey)
   } catch (e: any) {
     if (!cached) {

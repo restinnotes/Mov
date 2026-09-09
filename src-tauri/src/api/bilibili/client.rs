@@ -36,11 +36,25 @@ pub struct BiliAudioStream {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BiliVideoInfo {
     pub bvid: String,
+    pub avid: u64,
     pub title: String,
     pub owner: String,
     pub cover: String,
     pub cid: u64,
     pub duration: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BiliViewPoint {
+    pub content: String,
+    pub from_sec: u64,
+    pub to_sec: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BiliComment {
+    pub rpid: String,
+    pub message: String,
 }
 
 impl BiliClient {
@@ -130,6 +144,7 @@ impl BiliClient {
 
         Ok(BiliVideoInfo {
             bvid: bvid.to_string(),
+            avid: data["aid"].as_u64().unwrap_or(0),
             title: data["title"].as_str().unwrap_or("").to_string(),
             owner: data["owner"]["name"].as_str().unwrap_or("").to_string(),
             cover: data["pic"].as_str().unwrap_or("").to_string(),
@@ -197,6 +212,46 @@ impl BiliClient {
         // 按码率降序
         streams.sort_by_key(|stream| std::cmp::Reverse(stream.bandwidth));
         Ok(streams)
+    }
+
+    pub async fn get_view_points(&self, bvid: &str, cid: u64) -> AppResult<Vec<BiliViewPoint>> {
+        let mut params: BTreeMap<String, String> = BTreeMap::new();
+        params.insert("bvid".into(), bvid.into());
+        params.insert("cid".into(), cid.to_string());
+        let resp = self.wbi_get("https://api.bilibili.com/x/player/wbi/v2", params).await?;
+        Ok(resp["data"]["view_points"]
+            .as_array()
+            .map(|items| items.iter().filter_map(|item| {
+                Some(BiliViewPoint {
+                    content: item["content"].as_str()?.trim().to_string(),
+                    from_sec: item["from"].as_u64()?,
+                    to_sec: item["to"].as_u64(),
+                })
+            }).collect())
+            .unwrap_or_default())
+    }
+
+    pub async fn get_hot_comments(&self, avid: u64) -> AppResult<Vec<BiliComment>> {
+        let mut params: BTreeMap<String, String> = BTreeMap::new();
+        params.insert("type".into(), "1".into());
+        params.insert("oid".into(), avid.to_string());
+        params.insert("sort".into(), "2".into());
+        params.insert("pn".into(), "1".into());
+        params.insert("ps".into(), "20".into());
+        let resp: Value = self.http.send(|client| {
+            client.get("https://api.bilibili.com/x/v2/reply")
+                .query(&params)
+                .header("User-Agent", USER_AGENT)
+                .header("Referer", "https://www.bilibili.com")
+        }).await.map(|response| parse_json_response::<Value>(response, "bilibili comments"))?.await?;
+        if resp["code"].as_i64() != Some(0) {
+            return Err(AppError::Api(format!("Bili API error: {}", resp["message"])));
+        }
+        Ok(resp["data"]["replies"].as_array().map(|items| items.iter().filter_map(|item| {
+            let rpid = item["rpid"].to_string().trim_matches('"').trim().to_string();
+            let message = item["content"]["message"].as_str()?.trim().to_string();
+            (!rpid.is_empty() && !message.is_empty()).then_some(BiliComment { rpid, message })
+        }).collect()).unwrap_or_default())
     }
 
     /// 搜索视频
@@ -268,6 +323,7 @@ impl BiliClient {
 
         Ok(BiliVideoInfo {
             bvid: data["bvid"].as_str().unwrap_or("").to_string(),
+            avid: data["aid"].as_u64().unwrap_or(avid),
             title: data["title"].as_str().unwrap_or("").to_string(),
             owner: data["owner"]["name"].as_str().unwrap_or("").to_string(),
             cover: data["pic"].as_str().unwrap_or("").to_string(),
