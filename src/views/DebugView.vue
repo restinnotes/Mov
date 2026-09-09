@@ -1204,6 +1204,9 @@ async function clearCrashes() {
   overflow: hidden;
 }
 
+.diagnostic-disabled { color: var(--md-primary); }
+.diagnostic-enabled { color: var(--md-on-surface-variant); }
+
 .probe-group-header {
   display: flex;
   align-items: center;

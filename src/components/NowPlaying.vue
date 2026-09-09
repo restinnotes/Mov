@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
 import { usePlayerStore, displayAlbum, type LyricLine, type TrackInfo } from '@/stores/player'
 import { useLikedSongsStore } from '@/stores/likedSongs'
 import { useSettingsStore } from '@/stores/settings'
@@ -31,11 +31,10 @@ import { offsetBucketForSource } from '@/modules/lyrics/lyricOffset'
 import { isEditableTarget } from '@/modules/shortcuts/platform'
 import { persistTrackSyncPayload, withUpdatedCustomInfoPayload } from '@/modules/lyrics/syncTrackPayload'
 import { useLyricOffsetStore } from '@/stores/lyricOffset'
-import HyperBackground from './HyperBackground.vue'
 import CoverBlurBackground from './CoverBlurBackground.vue'
 import BilibiliCoverImage from './BilibiliCoverImage.vue'
 import WaveformSlider from './WaveformSlider.vue'
-import LyricsView from './LyricsView.vue'
+import { ClassicalLowPower } from '@/classical'
 import QueuePanel from './QueuePanel.vue'
 import AddToPlaylistDialog from './AddToPlaylistDialog.vue'
 import ListenTogetherPanel from './ListenTogetherPanel.vue'
@@ -49,6 +48,11 @@ import { getTrackCoverUrl } from '@/utils/trackCover'
 import { summarizeLogError } from '@/utils/logSanitizer'
 
 const log = createLogger('now-playing')
+
+// Keep shader and AMLL modules out of the initial WebView load. Classical
+// builds never satisfy these v-if branches, so neither async component loads.
+const HyperBackground = defineAsyncComponent(() => import('./HyperBackground.vue'))
+const LyricsView = defineAsyncComponent(() => import('./LyricsView.vue'))
 
 const emit = defineEmits<{ collapse: [] }>()
 const props = defineProps<{
@@ -245,6 +249,7 @@ function openLyricsEditor() {
 }
 
 async function applyLyricsFromEditor() {
+  if (ClassicalLowPower.lyricsDisabled) return
   const text = lyricsEditorText.value.trim()
   const translationText = lyricsTranslationEditorText.value.trim()
   if (!text) {
@@ -334,6 +339,7 @@ async function parseLyricsFromSearchResult(result: any): Promise<{
 }
 
 async function doLyricFillSearch() {
+  if (ClassicalLowPower.lyricsDisabled) return
   const q = lyricFillQuery.value.trim()
   if (!q) return
   isLyricFilling.value = true
@@ -353,6 +359,7 @@ async function doLyricFillSearch() {
 }
 
 async function applyLyricFill(result: any) {
+  if (ClassicalLowPower.lyricsDisabled) return
   try {
     const source = lyricSourceForPlatform(result?.source || result?.platform || lyricFillPlatform.value)
     const direct = await parseLyricsFromSearchResult(result)
@@ -833,6 +840,11 @@ let lyricFetchRequestId = 0
 
 // 当曲目切换时自动获取歌词
 watch(nowPlayingTrackKey, async (trackKey) => {
+  if (ClassicalLowPower.lyricsDisabled) {
+    fetchedLyrics.value = []
+    isFetchingLyrics.value = false
+    return
+  }
   const requestId = ++lyricFetchRequestId
   const track = player.currentTrack
   if (trackKey === 'empty' || !track) {
@@ -1117,6 +1129,7 @@ async function saveCoverArt() {
 }
 
 const displayLyrics = computed(() => {
+  if (ClassicalLowPower.lyricsDisabled) return []
   if (player.lyrics.length) return player.lyrics
   if (fetchedLyrics.value.length) return fetchedLyrics.value
   return []
@@ -1819,7 +1832,7 @@ const accentBgStyle = computed(() => {
     background: `rgb(${Math.round(r * (1 - mix) + 18 * mix)}, ${Math.round(g * (1 - mix) + 18 * mix)}, ${Math.round(b * (1 - mix) + 18 * mix)})`,
   }
 })
-const shouldRenderDynamicBackground = computed(() => shouldShowDynamicBackground(
+const shouldRenderDynamicBackground = computed(() => !ClassicalLowPower.dynamicBackgroundDisabled && shouldShowDynamicBackground(
   player.hasPlaybackSession,
   settings.dynamicBackground,
   paletteResult.value,
@@ -1916,7 +1929,7 @@ const sliderActiveColor = computed(() => {
     <div class="np-bg-solid" :style="accentBgStyle" />
     <!-- 动态背景：封面模糊 OR WebGL 着色器，互斥 -->
     <CoverBlurBackground
-      v-if="player.hasPlaybackSession && settings.coverBlurBg"
+      v-if="!ClassicalLowPower.dynamicBackgroundDisabled && player.hasPlaybackSession && settings.coverBlurBg"
       :cover-url="coverUrl"
       :blur-amount="settings.coverBlurAmount * 30"
       :darken-alpha="Math.min(Math.max(settings.coverBlurDarken, 0), 0.8)"
@@ -1963,7 +1976,7 @@ const sliderActiveColor = computed(() => {
     </div>
 
     <!-- 双栏 -->
-    <div v-else class="np-body" :class="[{ 'np-body--no-header': props.hideHeader }, playViewMode === 'lyrics' ? 'np-body--lyrics-mode' : 'np-body--cover-mode']">
+    <div v-else class="np-body" :class="[{ 'np-body--no-header': props.hideHeader, 'np-body--classical': ClassicalLowPower.lyricsDisabled }, playViewMode === 'lyrics' ? 'np-body--lyrics-mode' : 'np-body--cover-mode']">
       <!-- 左侧：stack 固定内部高度，外层居中，切歌不上下重排 -->
       <section class="np-left">
         <div class="np-left-stack">
@@ -2351,7 +2364,7 @@ const sliderActiveColor = computed(() => {
       <!-- 右侧歌词 -->
       <section class="np-right" :class="{ 'np-right--switching': isTrackSwitchAnimating, 'np-right--beat-active': isVisualBeatActive }">
         <LyricsView
-          v-if="displayLyrics.length > 0"
+           v-if="!ClassicalLowPower.lyricsDisabled && displayLyrics.length > 0"
           :lyrics="displayLyrics"
           :current-time-ms="player.interpolatedPositionMs"
           :preview-time-ms="previewPositionMs"
@@ -2360,14 +2373,18 @@ const sliderActiveColor = computed(() => {
           :seek-seq="player.lastSeekCommand.seq"
           @seek="onLyricSeek"
         />
-        <div v-else-if="isFetchingLyrics" class="lyrics-empty">
+         <div v-else-if="!ClassicalLowPower.lyricsDisabled && isFetchingLyrics" class="lyrics-empty">
           <span class="material-symbols-rounded spinning" style="font-size: 36px">progress_activity</span>
           <p>{{ t('player.loading') }}</p>
         </div>
-        <div v-else class="lyrics-empty">
-          <span class="material-symbols-rounded" style="font-size: 36px">lyrics</span>
-          <p>{{ t('player.no_lyrics') }}</p>
-        </div>
+         <div v-else-if="!ClassicalLowPower.lyricsDisabled" class="lyrics-empty">
+           <span class="material-symbols-rounded" style="font-size: 36px">lyrics</span>
+           <p>{{ t('player.no_lyrics') }}</p>
+         </div>
+         <div v-else class="lyrics-empty lyrics-empty--classical">
+           <span class="material-symbols-rounded" style="font-size: 36px">music_note</span>
+           <p>{{ t('player.not_playing') }}</p>
+         </div>
       </section>
     </div>
 
@@ -2476,7 +2493,7 @@ const sliderActiveColor = computed(() => {
             </button>
 
             <!-- 歌词编辑器（对齐 Android LyricsEditorSheet） -->
-            <button class="np-more-list-item" @click="openLyricsEditor">
+            <button v-if="!ClassicalLowPower.lyricsDisabled" class="np-more-list-item" @click="openLyricsEditor">
               <span class="material-symbols-rounded">edit_note</span>
               <div class="np-more-list-info">
                 <span class="np-more-list-headline">{{ t('player.lyrics_editor') }}</span>
@@ -2485,7 +2502,7 @@ const sliderActiveColor = computed(() => {
             </button>
 
             <!-- 歌词填充（对齐 Android FillOptionsDialog） -->
-            <button class="np-more-list-item" @click="lyricFillQuery = player.currentTrack?.title || ''; lyricFillResults = []; lyricFillPlatform = currentSource === 'netease' ? 'netease' : (currentSource === 'qq' ? 'qq' : 'lrclib'); goToSubView('lyrics-fill')">
+            <button v-if="!ClassicalLowPower.lyricsDisabled" class="np-more-list-item" @click="lyricFillQuery = player.currentTrack?.title || ''; lyricFillResults = []; lyricFillPlatform = currentSource === 'netease' ? 'netease' : (currentSource === 'qq' ? 'qq' : 'lrclib'); goToSubView('lyrics-fill')">
               <span class="material-symbols-rounded">lyrics</span>
               <div class="np-more-list-info">
                 <span class="np-more-list-headline">{{ t('player.lyrics_fill') }}</span>

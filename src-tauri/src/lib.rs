@@ -1,6 +1,7 @@
 pub mod api;
 pub mod audio;
 pub mod auth;
+pub mod classical;
 pub mod commands;
 pub mod error;
 pub mod fsutil;

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue'
+import { ClassicalLowPower } from '@/classical'
 import { hyperBackgroundVertexShader, hyperBackgroundFragmentShader } from '@/shaders/hyperBackground'
 import { createLogger } from '@/utils/logger'
 
@@ -270,6 +271,7 @@ function handleVisibilityChange() {
 }
 
 onMounted(() => {
+  if (ClassicalLowPower.dynamicBackgroundDisabled) return
   initGL()
   document.addEventListener('visibilitychange', handleVisibilityChange)
 })

@@ -6,6 +6,9 @@ const amllCoreSrc = resolve(__dirname, 'vendor/applemusic-like-lyrics/packages/c
 
 export default defineConfig({
   plugins: [vue()],
+  define: {
+    __CLASSICAL_LOW_POWER__: JSON.stringify(true),
+  },
   resolve: {
     alias: {
       '@': resolve(__dirname, 'src'),

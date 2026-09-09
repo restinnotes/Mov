@@ -10,6 +10,7 @@ import type {
   LyricWord as PlayerLyricWord,
 } from '@/stores/player'
 import { useSettingsStore } from '@/stores/settings'
+import { ClassicalLowPower } from '@/classical'
 import { useI18n } from 'vue-i18n'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
 import ContextMenu from '@/components/ui/ContextMenu.vue'
@@ -568,6 +569,7 @@ function stopResizeObserver(): void {
 }
 
 onMounted(() => {
+  if (ClassicalLowPower.lyricsDisabled) return
   nextTick(() => {
     if (!hostRef.value || lyricPlayer) return
 

@@ -33,6 +33,7 @@ import {
 } from './protocol'
 import { trackInfoToLtTrack, ltTrackToTrackInfo, toShareableQueueSnapshot } from './mapper'
 import { createLogger } from '@/utils/logger'
+import { ClassicalLowPower } from '@/classical'
 
 const log = createLogger('listen-together')
 
@@ -149,6 +150,7 @@ export const useListenTogetherStore = defineStore('listenTogether', () => {
   // 房间操作
   /** 创建房间 */
   async function createRoom() {
+    if (ClassicalLowPower.enabled) return
     const player = usePlayerStore()
     const toast = useToastStore()
     const t = (i18n.global as any).t
@@ -225,6 +227,7 @@ export const useListenTogetherStore = defineStore('listenTogether', () => {
 
   /** 加入房间 */
   async function joinRoom(targetRoomId: string, joinSecret?: string) {
+    if (ClassicalLowPower.enabled) return
     const player = usePlayerStore()
     const toast = useToastStore()
     const t = (i18n.global as any).t

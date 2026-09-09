@@ -3,6 +3,10 @@ name = "neri-player-desktop"
 version = "1.0.0"
 edition = "2021"
 
+[features]
+default = ["classical-low-power"]
+classical-low-power = []
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

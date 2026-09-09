@@ -12,6 +12,7 @@ import {
 import { useDownloadStore } from './download'
 import { useListenTogetherStore } from './listenTogether'
 import i18n from '@/i18n'
+import { ClassicalLowPower } from '@/classical'
 import {
   canonicalizePlaybackTrack,
   getPlaybackSourceKind,
@@ -969,11 +970,12 @@ export const usePlayerStore = defineStore('player', () => {
       }
     })
 
-    // 监听音频电平
-    listen<{ level: number; beat: number }>('player:audio-level', (e) => {
-      audioLevel.value = e.payload.level
-      beatImpulse.value = e.payload.beat
-    })
+    if (!ClassicalLowPower.audioReactiveDisabled) {
+      listen<{ level: number; beat: number }>('player:audio-level', (e) => {
+        audioLevel.value = e.payload.level
+        beatImpulse.value = e.payload.beat
+      })
+    }
 
     // 监听播放完成（对齐 Android handleTrackEnded）
     listen<{ requestGeneration: number }>('player:track-ended', (e) => {
@@ -1072,19 +1074,20 @@ export const usePlayerStore = defineStore('player', () => {
     const hadPlaybackSessionBeforeRequest = hasPlaybackSession.value
     const isSwitchingTrack = !!previousTrack && previousTrack.id !== track.id
     const settings = useSettingsStore()
-    const fadeInDurationMs = Math.max(0, Math.round(settings.fadeInDuration))
+    const fadeInDurationMs = ClassicalLowPower.enabled ? 0 : Math.max(0, Math.round(settings.fadeInDuration))
     const fadeOutDurationMs = Math.max(0, Math.round(settings.fadeOutDuration))
-    const overlapFadeInDurationMs = settings.crossfadeNext
+    const overlapFadeInDurationMs = !ClassicalLowPower.enabled && settings.crossfadeNext
       ? Math.max(0, Math.round(settings.crossfadeInDuration))
       : fadeInDurationMs
-    const overlapFadeOutDurationMs = settings.crossfadeNext
+    const overlapFadeOutDurationMs = !ClassicalLowPower.enabled && settings.crossfadeNext
       ? Math.max(0, Math.round(settings.crossfadeOutDuration))
       : fadeOutDurationMs
     const useOverlapCrossfade = wasPlayingBeforeSwitch && isSwitchingTrack
+      && !ClassicalLowPower.enabled
       && (settings.crossfadeNext || settings.crossfade)
       && overlapFadeOutDurationMs > 0
       && overlapFadeInDurationMs > 0
-    const useTrackSwitchFadeIn = settings.fadeIn
+    const useTrackSwitchFadeIn = !ClassicalLowPower.enabled && settings.fadeIn
       && wasPlayingBeforeSwitch
       && isSwitchingTrack
       && !useOverlapCrossfade
@@ -1095,7 +1098,7 @@ export const usePlayerStore = defineStore('player', () => {
         ? clampPlaybackPosition(startPositionMs, track.durationMs)
         : Math.max(0, Math.round(startPositionMs))
       : 0
-    const useInitialFadeIn = settings.fadeIn
+    const useInitialFadeIn = !ClassicalLowPower.enabled && settings.fadeIn
       && !wasPlayingBeforeSwitch
       && fadeInDurationMs > 0
       && requestedStartMs === 0
@@ -2195,6 +2198,7 @@ export const usePlayerStore = defineStore('player', () => {
   )
 
   async function setLoudnessGain(mb: number) {
+    if (ClassicalLowPower.enabled) mb = 0
     loudnessGainMb.value = Math.round(Math.max(0, Math.min(1500, mb)))
     settings.loudnessGainMb = loudnessGainMb.value
     try { await invoke('set_loudness_gain', { gainMb: loudnessGainMb.value }) } catch {}
@@ -2202,10 +2206,12 @@ export const usePlayerStore = defineStore('player', () => {
 
   // 音量均衡由设置页直接改 settings，这里跟随下发到音频链
   watch(() => settings.normalizeVolume, (enabled) => {
+    if (ClassicalLowPower.enabled) enabled = false
     void invoke('set_normalize_volume', { enabled }).catch(() => {})
   })
 
   async function setEqualizer(enabled: boolean, bands: number[]) {
+    if (ClassicalLowPower.enabled) enabled = false
     equalizerEnabled.value = enabled
     equalizerBands.value = bands.map(v => Math.round(Math.max(-1500, Math.min(1500, v))))
     settings.equalizerEnabled = enabled
@@ -2252,8 +2258,8 @@ export const usePlayerStore = defineStore('player', () => {
       invoke('set_volume', { level: volume.value }),
       invoke('set_speed', { speed: effectivePlaybackSpeed() }),
       invoke('set_loudness_gain', { gainMb: loudnessGainMb.value }),
-      invoke('set_normalize_volume', { enabled: settings.normalizeVolume }),
-      invoke('set_equalizer', { enabled: equalizerEnabled.value, bandLevelsMb: equalizerBands.value }),
+      invoke('set_normalize_volume', { enabled: ClassicalLowPower.enabled ? false : settings.normalizeVolume }),
+      invoke('set_equalizer', { enabled: ClassicalLowPower.enabled ? false : equalizerEnabled.value, bandLevelsMb: equalizerBands.value }),
     ])
   }
 

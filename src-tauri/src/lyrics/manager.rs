@@ -50,6 +50,9 @@ impl LyricsManager {
         qq_song_mid: Option<&str>,
         youtube_video_id: Option<&str>,
     ) -> AppResult<Vec<LyricLine>> {
+        if crate::classical::ClassicalLowPower::is_lyrics_disabled() {
+            return Ok(Vec::new());
+        }
         log::info!(
             target: "lyrics",
             "fetch: title={}, artist={}, dur={}s, netease_id={:?}, qq_song_mid={:?}, yt={:?}",

@@ -2080,6 +2080,15 @@ fn prepare_session(
         device_lost: AtomicBool::new(false),
     });
 
+    log::info!(
+        target: "NeriPowerDesktop",
+        "PlaybackStarted: sampleRate={} channels={} speed={} startPosMs={}",
+        sample_rate,
+        channels,
+        speed,
+        start_position_ms
+    );
+
     let processed: Box<dyn PcmSource> = Box::new(LoudnessSource::new(
         EqualizerSource::new(decoder, Arc::clone(&effects_params)),
         effects_params,
@@ -2243,15 +2252,17 @@ fn spawn_decode_worker(
                 }
                 frames_pushed = frames_pushed.saturating_add(1);
 
-                analysis.push(frame[0]);
-                if analysis.len() >= ANALYSIS_FRAME_SIZE {
-                    let result = analyzer.analyze_frame(&analysis);
-                    SharedAudioLevel::try_update(
-                        &shared_level,
-                        result.level,
-                        result.beat_impulse,
-                    );
-                    analysis.clear();
+                if !crate::classical::ClassicalLowPower::is_audio_level_disabled() {
+                    analysis.push(frame[0]);
+                    if analysis.len() >= ANALYSIS_FRAME_SIZE {
+                        let result = analyzer.analyze_frame(&analysis);
+                        SharedAudioLevel::try_update(
+                            &shared_level,
+                            result.level,
+                            result.beat_impulse,
+                        );
+                        analysis.clear();
+                    }
                 }
                 shared.update_buffering_state();
             }

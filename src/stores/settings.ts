@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, watch, type Ref } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
+import { ClassicalLowPower } from '@/classical'
 
 export type ThemeMode = 'system' | 'dark' | 'light'
 export type CoverStyle = 'disc' | 'card'
@@ -306,6 +307,16 @@ function normalizeSnapshot(input: unknown): AppSettings {
   result.loudnessGainMb = clamp(Math.round(result.loudnessGainMb), 0, 1500)
   result.equalizerBands = result.equalizerBands.slice(0, 5).map(value => clamp(Math.round(value), -1500, 1500))
   while (result.equalizerBands.length < 5) result.equalizerBands.push(0)
+  if (ClassicalLowPower.enabled) {
+    result.crossfade = false
+    result.normalizeVolume = false
+    result.fadeIn = false
+    result.crossfadeNext = false
+    result.loudnessGainMb = 0
+    result.equalizerEnabled = false
+    result.equalizerPresetId = 'flat'
+    result.equalizerBands = [0, 0, 0, 0, 0]
+  }
   return result
 }
 

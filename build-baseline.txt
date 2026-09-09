@@ -1,0 +1,38 @@
+NeriPlayer-Desktop upstream baseline (unmodified)
+==================================================
+upstream repo:         https://github.com/cwuom/NeriPlayer-Desktop
+upstream commit:       ededbee3946e5ebadc7f6ada5676e69cdb35afa7 (ededbee)
+branch:                classical-low-power (created at upstream commit, no business code modified yet)
+submodules:
+  vendor/applemusic-like-lyrics: 8848fa3fae641efbd518c2abb413f5cd23db908c
+
+Toolchain:
+  Node.js:             v24.13.1
+  pnpm:                v9.15.9
+  rustc:               1.95.0 (59807616e 2026-04-14), x86_64-pc-windows-msvc (from rust-toolchain.toml)
+  cargo:               1.95.0 (2026-04-14)
+  Tauri CLI:           2.10.1 (tauri-build 2.5.6)
+  MSVC Build Tools:    Visual Studio Build Tools 2022 v14.44.35207
+  WebView2 Runtime:    152.0.4191.66
+
+Baseline verification steps:
+  1. pnpm install: SUCCESS (3.1s)
+  2. pnpm build (vue-tsc --build && vite build): SUCCESS (15.7s)
+  3. cargo check --locked: SUCCESS (4m 41s)
+  4. pnpm tauri build: SUCCESS (9m 23s / 563804 ms)
+
+Baseline release bundle artifacts:
+  MSI installer:
+    path:   D:\NeriPlayer-Classical-Desktop\src-tauri\target\release\bundle\msi\NeriPlayer_1.0.0_x64_en-US.msi
+    size:   36159488 bytes (34.48 MB)
+    SHA256: 78B5C68B0C28636367EC498964F981E42618004AA836A2B825944A2D0977ABBA
+  NSIS setup exe:
+    path:   D:\NeriPlayer-Classical-Desktop\src-tauri\target\release\bundle\nsis\NeriPlayer_1.0.0_x64-setup.exe
+    size:   33043630 bytes (31.51 MB)
+    SHA256: 5F16131F10247A599CAC09CED36E508F840F95406676DB249C3DA91A8289AC7D
+  Application executable:
+    path:   D:\NeriPlayer-Classical-Desktop\src-tauri\target\release\neri-player-desktop.exe
+
+Notes:
+  - Baseline was compiled without modifying any upstream code.
+  - Zero business code modifications before baseline verification.

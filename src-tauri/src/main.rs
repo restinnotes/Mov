@@ -3,6 +3,7 @@
 use neri_player_desktop::audio::analyzer::SharedAudioLevel;
 use neri_player_desktop::audio::media_session::{MediaAction, MediaSessionController};
 use neri_player_desktop::auth;
+use neri_player_desktop::classical::ClassicalLowPower;
 use neri_player_desktop::commands::{
     auth_cmd, download_cmd, image_cmd, library_cmd, listen_together_cmd, lyrics_cmd, player_cmd,
     recommend_cmd, search_cmd, settings_cmd, stats_cmd, storage_cmd, sync_cmd, debug_cmd,};
@@ -131,28 +132,39 @@ fn main() {
             }
 
             // 启动即主动保鲜一次 YouTube 会话, 让长期空闲的登录在首次使用前完成 cookie 轮换
-            {
-                let handle_yt = handle.clone();
-                tauri::async_runtime::spawn(async move {
-                    let state = handle_yt.state::<AppState>();
-                    auth_cmd::maybe_refresh_youtube_session(&handle_yt, state.inner(), true).await;
-                });
+            if !ClassicalLowPower::is_youtube_prewarm_disabled() {
+                {
+                    let handle_yt = handle.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let state = handle_yt.state::<AppState>();
+                        auth_cmd::maybe_refresh_youtube_session(&handle_yt, state.inner(), true).await;
+                    });
+                }
+
+                // 进程长时间保持运行时也要定期触发 SIDTS 主动轮换, 不能只依赖启动或下一次页面访问
+                {
+                    let handle_yt = handle.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let mut interval = tokio::time::interval(Duration::from_secs(300));
+                        interval.tick().await;
+                        loop {
+                            interval.tick().await;
+                            let state = handle_yt.state::<AppState>();
+                            auth_cmd::maybe_refresh_youtube_session(&handle_yt, state.inner(), false)
+                                .await;
+                        }
+                    });
+                }
             }
 
-            // 进程长时间保持运行时也要定期触发 SIDTS 主动轮换, 不能只依赖启动或下一次页面访问
-            {
-                let handle_yt = handle.clone();
-                tauri::async_runtime::spawn(async move {
-                    let mut interval = tokio::time::interval(Duration::from_secs(300));
-                    interval.tick().await;
-                    loop {
-                        interval.tick().await;
-                        let state = handle_yt.state::<AppState>();
-                        auth_cmd::maybe_refresh_youtube_session(&handle_yt, state.inner(), false)
-                            .await;
-                    }
-                });
-            }
+            log::info!(
+                target: "NeriPowerDesktop",
+                "ClassicalLowPower initialized: enabled={}, audio_level_disabled={}, lyrics_disabled={}, youtube_prewarm_disabled={}",
+                ClassicalLowPower::is_enabled(),
+                ClassicalLowPower::is_audio_level_disabled(),
+                ClassicalLowPower::is_lyrics_disabled(),
+                ClassicalLowPower::is_youtube_prewarm_disabled()
+            );
 
             // 启动时迁移同步 Token 和 WebDAV 密码到当前构建的凭据存储
             sync_cmd::initialize_secure_storage(&handle);
@@ -191,6 +203,8 @@ fn main() {
             std::thread::spawn(move || {
                 let mut last_ended = false;
                 let mut last_stalled = false;
+                let mut last_logged_playing: Option<bool> = None;
+                let mut last_position_emit = std::time::Instant::now();
                 let mut media_update_counter: u32 = 0;
                 // 缓存上次发送给 media session 的元数据 ID，避免重复设置
                 let mut last_media_track_id = String::new();
@@ -260,20 +274,47 @@ fn main() {
                     let (snap_playing, snap_pos, snap_dur, snap_generation, shared_level) =
                         snapshot;
 
-                    // 发射事件（无锁）
-                    if snap_playing || snap_pos > 0 {
-                        let _ = handle_ticker.emit(
-                            "player:position",
-                            serde_json::json!({
-                                "positionMs": snap_pos,
-                                "durationMs": snap_dur,
-                                "isPlaying": snap_playing,
-                                "requestGeneration": snap_generation,
-                            }),
+                    if last_logged_playing != Some(snap_playing) {
+                        last_logged_playing = Some(snap_playing);
+                        log::info!(
+                            target: "NeriPowerDesktop",
+                            "StateChanged: isPlaying={}, positionMs={}, durationMs={}, generation={}",
+                            snap_playing,
+                            snap_pos,
+                            snap_dur,
+                            snap_generation
                         );
                     }
 
-                    if snap_playing {
+                    // 自适应进度发射：探测窗口前后台/最小化状态，后台大幅放宽 IPC 避免高频唤醒
+                    let is_minimized_or_hidden = handle_ticker
+                        .get_webview_window("main")
+                        .map(|w| w.is_minimized().unwrap_or(false) || !w.is_visible().unwrap_or(true))
+                        .unwrap_or(false);
+
+                    let position_emit_interval = if is_minimized_or_hidden {
+                        Duration::from_millis(1000)
+                    } else {
+                        Duration::from_millis(250)
+                    };
+
+                    if last_position_emit.elapsed() >= position_emit_interval {
+                        last_position_emit = std::time::Instant::now();
+                        // 发射事件（无锁）
+                        if snap_playing || snap_pos > 0 {
+                            let _ = handle_ticker.emit(
+                                "player:position",
+                                serde_json::json!({
+                                    "positionMs": snap_pos,
+                                    "durationMs": snap_dur,
+                                    "isPlaying": snap_playing,
+                                    "requestGeneration": snap_generation,
+                                }),
+                            );
+                        }
+                    }
+
+                    if !ClassicalLowPower::is_audio_level_disabled() && snap_playing {
                         if let Some((level, beat)) = SharedAudioLevel::try_snapshot(&shared_level) {
                             let _ = handle_ticker.emit(
                                 "player:audio-level",

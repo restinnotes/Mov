@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ClassicalLowPower } from '@/classical'
 
 const props = withDefaults(defineProps<{
   progress: number
@@ -88,7 +89,22 @@ function animate(timestamp: number) {
   animFrame = requestAnimationFrame(animate)
 }
 
+function renderStatic(p: number) {
+  const px = p * 500
+  if (pathInactive) pathInactive.setAttribute('d', `M ${px} 4 L 500 4`)
+  if (pathActive) pathActive.setAttribute('d', `M 0 4 L ${px} 4`)
+  if (thumbDiv) {
+    thumbDiv.style.left = `${p * 100}%`
+    thumbDiv.style.top = '50%'
+    thumbDiv.style.width = thumbDiv.style.height = isDragging.value ? '12px' : '8px'
+  }
+}
+
 function startLoop() {
+  if (ClassicalLowPower.waveformDisabled) {
+    renderStatic(currentProgress.value)
+    return
+  }
   if (looping) return
   looping = true
   lastTime = 0
