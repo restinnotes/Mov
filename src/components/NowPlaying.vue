@@ -2102,10 +2102,10 @@ const sliderActiveColor = computed(() => {
         <span class="material-symbols-rounded">keyboard_arrow_down</span>
       </button>
       <div class="np-header-center">
-        <span v-if="settings.showNowPlayingTitle" class="np-from-label">
+        <span v-if="settings.showNowPlayingTitle && !ClassicalLowPower.lyricsDisabled" class="np-from-label">
           {{ player.hasPlaybackSession ? t('player.now_playing') : t('player.not_playing') }}
         </span>
-        <transition name="np-header-meta-swap" mode="out-in">
+        <transition v-if="!ClassicalLowPower.lyricsDisabled" name="np-header-meta-swap" mode="out-in">
           <span :key="headerAlbumKey" class="np-from-name">
             {{ player.hasPlaybackSession ? albumName : '' }}
           </span>

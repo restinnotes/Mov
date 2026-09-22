@@ -3,6 +3,7 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import type { UnlistenFn } from '@tauri-apps/api/event'
+import { ClassicalLowPower } from '@/classical'
 
 const props = defineProps<{
   forceLight?: boolean
@@ -106,9 +107,9 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- 播放器模式：居中播放信息（等品牌淡完再出现） -->
+    <!-- 播放器模式：居中播放信息（Classical 模式下无用，直接不显示） -->
     <transition name="tb-center-fade">
-      <div v-if="nowPlaying" class="tb-np-center" data-tauri-drag-region>
+      <div v-if="nowPlaying && !ClassicalLowPower.enabled" class="tb-np-center" data-tauri-drag-region>
         <span class="tb-np-label">{{ titleBarLabel }}</span>
         <transition name="tb-track-swap" mode="out-in">
           <span :key="titleBarTrackKey" class="tb-np-track">{{ titleBarTrackText }}</span>
