@@ -230,6 +230,29 @@ fn is_generation_current(generation: &AtomicU64, request_generation: u64) -> boo
     generation.load(Ordering::Acquire) == request_generation
 }
 
+fn sanitize_playback_duration(dur: u64, hint: u64) -> u64 {
+    let valid_hint = if hint > 0 && hint <= 24 * 3600 * 1000 {
+        hint
+    } else {
+        0
+    };
+    if valid_hint > 0 {
+        if dur > 0
+            && dur <= 24 * 3600 * 1000
+            && dur <= valid_hint.saturating_mul(2)
+            && dur.saturating_mul(2) >= valid_hint
+        {
+            dur
+        } else {
+            valid_hint
+        }
+    } else if dur > 0 && dur <= 24 * 3600 * 1000 {
+        dur
+    } else {
+        0
+    }
+}
+
 fn claim_playback_request(state: &State<'_, AppState>, request_generation: u64) -> AppResult<()> {
     if claim_generation(&state.playback_generation, request_generation) {
         Ok(())
@@ -765,7 +788,7 @@ pub async fn play_url_streaming(
         })
         .await;
         match result {
-            Ok(dur) => return Ok(if dur > 0 { dur } else { duration_hint_ms }),
+            Ok(dur) => return Ok(sanitize_playback_duration(dur, duration_hint_ms)),
             Err(err) => {
                 ensure_playback_request(&state, request_generation)?;
                 log::warn!(
@@ -825,7 +848,7 @@ pub async fn play_url_streaming(
             })
             .await;
             match result {
-                Ok(dur) => return Ok(if dur > 0 { dur } else { duration_hint_ms }),
+                Ok(dur) => return Ok(sanitize_playback_duration(dur, duration_hint_ms)),
                 Err(err) => {
                     ensure_playback_request(&state, request_generation)?;
                     log::warn!(
@@ -1207,9 +1230,9 @@ pub async fn crossfade_url_streaming(
             )
         })
         .await;
-        match result {
-            Ok(dur) => return Ok(if dur > 0 { dur } else { duration_hint_ms }),
-            Err(err) => {
+            match result {
+                Ok(dur) => return Ok(sanitize_playback_duration(dur, duration_hint_ms)),
+                Err(err) => {
                 ensure_playback_request(&state, request_generation)?;
                 log::warn!(
                     target: "crossfade_url_streaming",
@@ -1257,7 +1280,7 @@ pub async fn crossfade_url_streaming(
             })
             .await;
             match result {
-                Ok(dur) => return Ok(if dur > 0 { dur } else { duration_hint_ms }),
+                Ok(dur) => return Ok(sanitize_playback_duration(dur, duration_hint_ms)),
                 Err(err) => {
                     ensure_playback_request(&state, request_generation)?;
                     log::warn!(

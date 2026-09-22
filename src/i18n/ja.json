@@ -857,18 +857,44 @@
     "seek_back": "5秒戻る",
     "seek_forward_large": "30秒進む",
     "seek_back_large": "30秒戻る",
-    "volume_up": "音量を上げる",
-    "volume_down": "音量を下げる",
     "mute": "ミュート切替",
     "now_playing": "再生画面の開閉",
     "search": "検索へ移動",
     "shuffle": "シャッフル",
     "repeat": "リピート",
-    "close": "オーバーレイを閉じる"
+    "close": "オーバーレイを閉じる",
+    "expand_detail": "詳細を開く（開いているときは音量UP）",
+    "collapse_detail": "詳細を閉じる（閉じているときは音量DOWN）",
+    "toggle_queue_tab": "概要・コメント/キュー切替"
   },
   "lyrics": {
     "copy_line": "この行をコピー",
     "copy_all": "歌詞をすべてコピー",
     "seek_here": "この行へジャンプ"
+  },
+  "source": {
+    "intro": "概要",
+    "comments": "コメント",
+    "loading": "読み込み中",
+    "loadingMore": "さらに読み込み中",
+    "noMore": "これ以上ありません",
+    "loadFailed": "読み込みに失敗しました",
+    "retry": "再試行",
+    "noComments": "コメントはまだありません",
+    "notBilibili": "概要とコメントは Bilibili の曲のみ利用できます",
+    "descEmpty": "概要はありません",
+    "anonymous": "匿名ユーザー",
+    "viewReplies": "返信を見る（{count}）",
+    "hideReplies": "返信を閉じる",
+    "loadMoreReplies": "返信をさらに読み込む",
+    "showInspector": "ソース情報を表示",
+    "hideInspector": "ソース情報を非表示",
+    "statView": "再生",
+    "statLike": "いいね",
+    "statReply": "コメント",
+    "statDanmaku": "弾幕",
+    "statFavorite": "お気に入り",
+    "statCoin": "コイン",
+    "statShare": "共有"
   }
 }

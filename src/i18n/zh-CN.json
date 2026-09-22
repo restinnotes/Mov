@@ -857,18 +857,44 @@
     "seek_back": "快退 5 秒",
     "seek_forward_large": "快进 30 秒",
     "seek_back_large": "快退 30 秒",
-    "volume_up": "音量 +",
-    "volume_down": "音量 -",
     "mute": "静音 / 取消静音",
     "now_playing": "展开 / 收起播放页",
     "search": "跳转并聚焦搜索",
     "shuffle": "随机播放",
     "repeat": "循环模式",
-    "close": "关闭当前弹层"
+    "close": "关闭当前弹层",
+    "expand_detail": "展开详情页（已展开时为音量加）",
+    "collapse_detail": "收起详情页（已收起时为音量减）",
+    "toggle_queue_tab": "切换简介与评论/播放队列"
   },
   "lyrics": {
     "copy_line": "复制这一句",
     "copy_all": "复制全部歌词",
     "seek_here": "跳到这一句"
+  },
+  "source": {
+    "intro": "简介",
+    "comments": "评论",
+    "loading": "加载中",
+    "loadingMore": "正在加载更多",
+    "noMore": "没有更多了",
+    "loadFailed": "加载失败",
+    "retry": "重试",
+    "noComments": "暂无评论",
+    "notBilibili": "非 Bilibili 内容暂无简介与评论",
+    "descEmpty": "暂无简介",
+    "anonymous": "匿名用户",
+    "viewReplies": "查看回复（{count}）",
+    "hideReplies": "收起回复",
+    "loadMoreReplies": "加载更多回复",
+    "showInspector": "显示来源信息",
+    "hideInspector": "隐藏来源信息",
+    "statView": "播放",
+    "statLike": "点赞",
+    "statReply": "评论",
+    "statDanmaku": "弹幕",
+    "statFavorite": "收藏",
+    "statCoin": "投币",
+    "statShare": "分享"
   }
 }

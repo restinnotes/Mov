@@ -45,6 +45,23 @@ imports; they are not remote-sync tombstones and do not define cross-device merg
 behavior. Remote marker synchronization remains disabled until the Android/Desktop
 marker sync specification is available.
 
+## Source Inspector Scope (desktop-clean)
+
+The Now Playing right column (`np-right`, empty in this flavor since lyrics are
+disabled) hosts the Source Inspector with exactly two tabs: Intro and Comments.
+
+- Intro: original title, owner, publish date, description, source link, platform
+  stats. Read-only; NO part manager (parts live in queue/playlists).
+- Comments: first page preloaded in the background once BVID/AID is known;
+  infinite scroll for later pages; explicit pagination state machine
+  (INITIAL_LOADING / READY / LOADING_MORE / END / ERROR); page failures keep
+  existing items with a retry row; windowed virtual list keyed by `rpid`;
+  track switches cancel stale jobs by generation; per-root reply threads load
+  on demand with independent generations; timestamps (`12:34`, `1:02:11`)
+  seek via the player; LRU cache bounded to 5 BVID (source info + first page).
+- No Timeline page/database/filters are rebuilt. Comments/descriptions are
+  cache-only and never enter GitHub/WebDAV sync.
+
 ## Build
 
 ```powershell

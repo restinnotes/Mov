@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import type { TrackInfo } from './player'
+import { trackPlaybackIdentityKey } from '@/modules/playback/biliParts'
 
 export interface PlayedEntry {
   track: TrackInfo
@@ -166,23 +167,25 @@ export const useHistoryStore = defineStore('history', () => {
   }
 
   function record(track: TrackInfo) {
-    const idx = entries.value.findIndex(entry => entry.track.id === track.id)
+    const key = trackPlaybackIdentityKey(track)
+    const idx = entries.value.findIndex(entry => trackPlaybackIdentityKey(entry.track) === key)
     if (idx >= 0) entries.value.splice(idx, 1)
-    deletions.value = deletions.value.filter(deletion => deletion.track.id !== track.id)
+    deletions.value = deletions.value.filter(deletion => trackPlaybackIdentityKey(deletion.track) !== key)
     entries.value.unshift({ track, playedAt: Date.now() })
     if (entries.value.length > MAX_ENTRIES) entries.value = entries.value.slice(0, MAX_ENTRIES)
     save()
     emitHistoryChanged('record')
   }
 
-  function remove(trackId: string) {
-    const removed = entries.value.find(entry => entry.track.id === trackId)?.track
+  function remove(trackId: string, trackKey?: string) {
+    const targetKey = trackKey || trackId
+    const removed = entries.value.find(entry => trackPlaybackIdentityKey(entry.track) === targetKey || entry.track.id === trackId)?.track
     const before = entries.value.length
-    entries.value = entries.value.filter(entry => entry.track.id !== trackId)
+    entries.value = entries.value.filter(entry => trackPlaybackIdentityKey(entry.track) !== targetKey && entry.track.id !== trackId)
     if (removed) {
       deletions.value = [
         { track: removed, deletedAt: Date.now() },
-        ...deletions.value.filter(deletion => deletion.track.id !== trackId),
+        ...deletions.value.filter(deletion => trackPlaybackIdentityKey(deletion.track) !== targetKey && deletion.track.id !== trackId),
       ].slice(0, MAX_DELETIONS)
     }
     save()

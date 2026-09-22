@@ -11,7 +11,16 @@ import { useRecommendStore, type PlaylistInfo } from '@/stores/recommend'
 import { useSettingsStore } from '@/stores/settings'
 import { invoke } from '@tauri-apps/api/core'
 import BilibiliCoverImage from '@/components/BilibiliCoverImage.vue'
+import AddToPlaylistDialog from '@/components/AddToPlaylistDialog.vue'
+import BiliPartsDialog from '@/components/BiliPartsDialog.vue'
+import {
+  fetchBiliVideoPages,
+  buildBiliPartTracks,
+  type BiliVideoPageItem,
+} from '@/modules/playback/biliParts'
+import type { TrackInfo } from '@/stores/player'
 import { formatTrackDuration as formatDuration } from '@/utils/timeFormat'
+import { ClassicalLowPower } from '@/classical'
 
 const router = useRouter()
 const route = useRoute()
@@ -22,6 +31,127 @@ const auth = useAuthStore()
 const recommend = useRecommendStore()
 const settings = useSettingsStore()
 
+const showBiliPartsDialog = ref(false)
+const dialogVideo = ref<any | null>(null)
+const dialogSelectAll = ref(false)
+const showAddToPlaylistDialog = ref(false)
+const tracksForPlaylist = ref<TrackInfo[]>([])
+
+function formatCount(value?: number | null): string {
+  if (value === undefined || value === null || !Number.isFinite(value) || value < 0) return ''
+  if (value >= 100_000_000) return `${(value / 100_000_000).toFixed(1)}亿`
+  if (value >= 10_000) return `${(value / 10_000).toFixed(1)}万`
+  return String(value)
+}
+
+function searchResultToTrack(r: any): TrackInfo {
+  return {
+    id: r.id,
+    title: r.title,
+    artist: r.artist,
+    album: r.album || '',
+    durationMs: r.duration_ms,
+    coverUrl: r.cover_url || '',
+    audioUrl: '',
+    source: r.source,
+  }
+}
+
+async function onResultClick(r: any) {
+  if (r.source === 'bilibili' || r.id.startsWith('bilibili:')) {
+    const bvid = r.id.replace(/^bilibili:/, '')
+    const pages = await fetchBiliVideoPages(bvid)
+    if (pages.length > 1) {
+      dialogVideo.value = r
+      dialogSelectAll.value = false
+      showBiliPartsDialog.value = true
+      return
+    }
+  }
+  playResult(r)
+}
+
+async function onAddToPlaylistClick(r: any) {
+  if (r.source === 'bilibili' || r.id.startsWith('bilibili:')) {
+    const bvid = r.id.replace(/^bilibili:/, '')
+    const pages = await fetchBiliVideoPages(bvid)
+    if (pages.length > 1) {
+      dialogVideo.value = r
+      dialogSelectAll.value = true
+      showBiliPartsDialog.value = true
+      return
+    }
+  }
+  tracksForPlaylist.value = [searchResultToTrack(r)]
+  showAddToPlaylistDialog.value = true
+}
+
+function handleDialogPlayPart(page: BiliVideoPageItem, allPages: BiliVideoPageItem[]) {
+  if (!dialogVideo.value) return
+  const r = dialogVideo.value
+  const bvid = r.id.replace(/^bilibili:/, '')
+  const track: TrackInfo = {
+    id: `bilibili:${bvid}`,
+    title: page.part.trim() || r.title,
+    artist: r.artist,
+    album: `Bilibili|${page.cid}|${bvid}|${r.title}`,
+    durationMs: (page.duration || 0) * 1000,
+    coverUrl: r.cover_url || '',
+    audioUrl: '',
+    source: 'bilibili',
+    syncPayload: {
+      bvid,
+      subAudioId: String(page.cid),
+    },
+  }
+  player.play(track)
+}
+
+function handleDialogPlayAll(allPages: BiliVideoPageItem[]) {
+  if (!dialogVideo.value) return
+  const r = dialogVideo.value
+  const bvid = r.id.replace(/^bilibili:/, '')
+  const baseTrack: TrackInfo = {
+    id: `bilibili:${bvid}`,
+    title: r.title,
+    artist: r.artist,
+    album: `Bilibili|0|${bvid}|${r.title}`,
+    durationMs: r.duration_ms,
+    coverUrl: r.cover_url || '',
+    audioUrl: '',
+    source: 'bilibili',
+    syncPayload: { bvid },
+  }
+  const parts = buildBiliPartTracks(bvid, baseTrack, allPages)
+  if (parts.length > 0) {
+    player.playAll(parts, parts[0].id, undefined, allPages[0]?.cid ?? null)
+  } else {
+    playResult(r)
+  }
+}
+
+function handleDialogAddToPlaylist(chosenPages: BiliVideoPageItem[]) {
+  if (!dialogVideo.value) return
+  const r = dialogVideo.value
+  const bvid = r.id.replace(/^bilibili:/, '')
+  const baseTrack: TrackInfo = {
+    id: `bilibili:${bvid}`,
+    title: r.title,
+    artist: r.artist,
+    album: `Bilibili|0|${bvid}|${r.title}`,
+    durationMs: r.duration_ms,
+    coverUrl: r.cover_url || '',
+    audioUrl: '',
+    source: 'bilibili',
+    syncPayload: { bvid },
+  }
+  const parts = buildBiliPartTracks(bvid, baseTrack, chosenPages)
+  if (parts.length > 0) {
+    tracksForPlaylist.value = parts
+    showAddToPlaylistDialog.value = true
+  }
+}
+
 // 搜索
 const searchQuery = ref('')
 const isFocused = ref(false)
@@ -30,14 +160,21 @@ const isFocused = ref(false)
 // 探索页不含 QQ 音乐（QQ 的搜索/播放/账号能力仍保留在其它模块）
 type PlatformTab = 'netease' | 'bilibili' | 'youtube'
 const PLATFORM_KEYS: PlatformTab[] = ['netease', 'bilibili', 'youtube']
-// 国际化开启时 YouTube Music 为高优先级来源: tab 提前且作为默认平台
+// 国际化开启时 YouTube Music 为高优先级来源: tab 提前且作为默认平台; Classical 模式默认 Bilibili
 const ytmFirst = settings.internationalizationEnabled
 const initialPlatform = PLATFORM_KEYS.includes(String(route.query.platform) as PlatformTab)
   ? String(route.query.platform) as PlatformTab
-  : (ytmFirst ? 'youtube' : 'netease')
+  : (ClassicalLowPower.enabled ? 'bilibili' : (ytmFirst ? 'youtube' : 'netease'))
 const activeTab = ref<PlatformTab>(initialPlatform)
 
 const platformTabs = computed(() => {
+  if (ClassicalLowPower.enabled) {
+    return [
+      { key: 'bilibili' as PlatformTab, label: t('settings.bilibili_account'), icon: '/icons/ic_bilibili.svg' },
+      { key: 'youtube' as PlatformTab, label: t('settings.youtube_account'), icon: '/icons/ic_youtube.svg' },
+      { key: 'netease' as PlatformTab, label: t('settings.netease_account'), icon: '/icons/ic_netease.svg' },
+    ]
+  }
   const tabs = [
     { key: 'netease' as PlatformTab, label: t('settings.netease_account'), icon: '/icons/ic_netease.svg' },
     { key: 'bilibili' as PlatformTab, label: t('settings.bilibili_account'), icon: '/icons/ic_bilibili.svg' },
@@ -189,24 +326,18 @@ watch(activeTab, (tab) => {
     searchStore.search(searchQuery.value, tab)
     return
   }
-  if (tab === 'bilibili') void loadDiscoveryShelves('bilibili')
-  if (tab === 'youtube') {
-    void loadDiscoveryShelves('youtube')
-    void loadYoutubeHomeFeedIfAvailable()
+  if (!ClassicalLowPower.enabled) {
+    if (tab === 'bilibili') void loadDiscoveryShelves('bilibili')
+    if (tab === 'youtube') {
+      void loadDiscoveryShelves('youtube')
+      void loadYoutubeHomeFeedIfAvailable()
+    }
   }
 })
 
 // 工具函数
 function playResult(r: any) {
-  player.play({
-    id: r.id,
-    title: r.title,
-    artist: r.artist,
-    album: r.album || '',
-    durationMs: r.duration_ms,
-    coverUrl: r.cover_url || '',
-    audioUrl: '',
-  })
+  player.play(searchResultToTrack(r))
 }
 
 function goToPlaylist(pl: PlaylistInfo) {
@@ -248,6 +379,7 @@ function goToYoutubeShelfItem(item: any) {
 
 // 初始化
 onMounted(() => {
+  if (ClassicalLowPower.enabled) return
   // 首次加载网易云精品歌单
   if (qualityPlaylists.value.length === 0) {
     loadQualityByTag('tag_all')
@@ -302,13 +434,13 @@ onMounted(() => {
       <span class="material-symbols-rounded spinning">progress_activity</span>
     </div>
 
-    <!-- 搜索结果 -->
+    <!-- 搜索结果 (全屏列表，每首歌右侧带加入歌单按钮) -->
     <div v-else-if="isSearching && searchStore.results.length > 0" class="search-results">
       <div
         v-for="r in searchStore.results"
         :key="r.id"
         class="result-item"
-        @click="playResult(r)"
+        @click="onResultClick(r)"
       >
         <div class="result-cover">
           <BilibiliCoverImage v-if="r.cover_url" :src="r.cover_url" loading="lazy">
@@ -318,10 +450,24 @@ onMounted(() => {
         </div>
         <div class="result-info">
           <div class="result-title">{{ r.title }}</div>
-          <div class="result-meta">{{ r.artist }}<span v-if="r.album"> · {{ r.album }}</span></div>
+          <div class="result-meta">
+            <span class="result-artist">{{ r.artist }}</span>
+            <span v-if="r.album"> · {{ r.album }}</span>
+            <span v-if="r.play_count !== undefined && r.play_count !== null" class="result-play-chip">
+              <span class="material-symbols-rounded">play_circle</span>
+              {{ formatCount(r.play_count) }} 播放
+            </span>
+          </div>
         </div>
         <div class="result-source">{{ platformLabel(r.source) }}</div>
         <div class="result-duration">{{ formatDuration(r.duration_ms) }}</div>
+        <button
+          class="result-action-btn"
+          title="添加到歌单"
+          @click.stop="onAddToPlaylistClick(r)"
+        >
+          <span class="material-symbols-rounded">playlist_add</span>
+        </button>
       </div>
     </div>
 
@@ -336,39 +482,48 @@ onMounted(() => {
 
       <!-- 网易云 Tab：Tag 选择 + 精品歌单 -->
       <template v-if="activeTab === 'netease'">
-        <div class="tag-section">
-          <div class="tag-flow">
-            <button
-              v-for="tagKey in visibleTags"
-              :key="tagKey"
-              class="tag-chip"
-              :class="{ active: selectedTag === tagKey }"
-              @click="loadQualityByTag(tagKey)"
-            >
-              {{ t(`explore.${tagKey}`) }}
-            </button>
+        <div v-if="ClassicalLowPower.enabled" class="platform-hero">
+          <span class="tab-icon large" :style="{ maskImage: 'url(/icons/ic_netease.svg)' }"></span>
+          <div>
+            <h2>{{ t('settings.netease_account') }}</h2>
+            <p>输入搜索词探索曲库音频</p>
           </div>
         </div>
-
-        <!-- 精品歌单网格 -->
-        <div v-if="isLoadingPlaylists" class="loading-state">
-          <span class="material-symbols-rounded spinning">progress_activity</span>
-        </div>
-        <div v-else-if="qualityPlaylists.length > 0" class="playlist-grid">
-          <div
-            v-for="pl in qualityPlaylists"
-            :key="pl.id"
-            class="playlist-card"
-            @click="goToPlaylist(pl)"
-          >
-            <div class="playlist-cover">
-              <BilibiliCoverImage v-if="pl.coverUrl" :src="pl.coverUrl" loading="lazy" />
-              <span v-else class="material-symbols-rounded filled">queue_music</span>
+        <template v-else>
+          <div class="tag-section">
+            <div class="tag-flow">
+              <button
+                v-for="tagKey in visibleTags"
+                :key="tagKey"
+                class="tag-chip"
+                :class="{ active: selectedTag === tagKey }"
+                @click="loadQualityByTag(tagKey)"
+              >
+                {{ t(`explore.${tagKey}`) }}
+              </button>
             </div>
-            <div class="playlist-name">{{ pl.name }}</div>
-            <div v-if="pl.trackCount" class="playlist-count">{{ t('library.track_count', { count: pl.trackCount }) }}</div>
           </div>
-        </div>
+
+          <!-- 精品歌单网格 -->
+          <div v-if="isLoadingPlaylists" class="loading-state">
+            <span class="material-symbols-rounded spinning">progress_activity</span>
+          </div>
+          <div v-else-if="qualityPlaylists.length > 0" class="playlist-grid">
+            <div
+              v-for="pl in qualityPlaylists"
+              :key="pl.id"
+              class="playlist-card"
+              @click="goToPlaylist(pl)"
+            >
+              <div class="playlist-cover">
+                <BilibiliCoverImage v-if="pl.coverUrl" :src="pl.coverUrl" loading="lazy" />
+                <span v-else class="material-symbols-rounded filled">queue_music</span>
+              </div>
+              <div class="playlist-name">{{ pl.name }}</div>
+              <div v-if="pl.trackCount" class="playlist-count">{{ t('library.track_count', { count: pl.trackCount }) }}</div>
+            </div>
+          </div>
+        </template>
       </template>
 
       <!-- B站 Tab：默认发现内容 -->
@@ -377,34 +532,37 @@ onMounted(() => {
           <span class="tab-icon large" :style="{ maskImage: 'url(/icons/ic_bilibili.svg)' }"></span>
           <div>
             <h2>{{ t('settings.bilibili_account') }}</h2>
-            <p>{{ t('explore.bili_hint') }} · 为你预置音乐现场、翻唱和 ACG 音乐入口</p>
+            <p v-if="ClassicalLowPower.enabled">输入曲目名称、作品号、演奏家或指挥乐团探索音频资源</p>
+            <p v-else>{{ t('explore.bili_hint') }} · 为你预置音乐现场、翻唱和 ACG 音乐入口</p>
           </div>
         </div>
-        <div v-if="isLoadingBiliDiscovery" class="loading-state">
-          <span class="material-symbols-rounded spinning">progress_activity</span>
-        </div>
-        <div v-else-if="biliDiscoveryShelves.length > 0" class="discovery-stack">
-          <section v-for="shelf in biliDiscoveryShelves" :key="shelf.key" class="discovery-shelf">
-            <div class="discovery-header">
-              <div>
-                <h2 class="section-title">{{ shelf.title }}</h2>
-                <p>{{ shelf.subtitle }}</p>
-              </div>
-            </div>
-            <div class="discovery-row">
-              <div v-for="item in shelf.items" :key="item.id" class="discovery-card video" @click="playDiscoveryItem(item)">
-                <div class="discovery-cover wide">
-                  <BilibiliCoverImage v-if="item.cover_url" :src="item.cover_url" loading="lazy">
-                    <span class="material-symbols-rounded filled">movie</span>
-                  </BilibiliCoverImage>
-                  <span v-else class="material-symbols-rounded filled">movie</span>
+        <template v-if="!ClassicalLowPower.enabled">
+          <div v-if="isLoadingBiliDiscovery" class="loading-state">
+            <span class="material-symbols-rounded spinning">progress_activity</span>
+          </div>
+          <div v-else-if="biliDiscoveryShelves.length > 0" class="discovery-stack">
+            <section v-for="shelf in biliDiscoveryShelves" :key="shelf.key" class="discovery-shelf">
+              <div class="discovery-header">
+                <div>
+                  <h2 class="section-title">{{ shelf.title }}</h2>
+                  <p>{{ shelf.subtitle }}</p>
                 </div>
-                <div class="discovery-title">{{ item.title }}</div>
-                <div class="discovery-meta">{{ item.artist }}</div>
               </div>
-            </div>
-          </section>
-        </div>
+              <div class="discovery-row">
+                <div v-for="item in shelf.items" :key="item.id" class="discovery-card video" @click="playDiscoveryItem(item)">
+                  <div class="discovery-cover wide">
+                    <BilibiliCoverImage v-if="item.cover_url" :src="item.cover_url" loading="lazy">
+                      <span class="material-symbols-rounded filled">movie</span>
+                    </BilibiliCoverImage>
+                    <span v-else class="material-symbols-rounded filled">movie</span>
+                  </div>
+                  <div class="discovery-title">{{ item.title }}</div>
+                  <div class="discovery-meta">{{ item.artist }}</div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </template>
       </template>
 
       <!-- YouTube Tab：默认发现内容 -->
@@ -460,6 +618,19 @@ onMounted(() => {
         </div>
       </template>
     </template>
+
+    <BiliPartsDialog
+      v-model:open="showBiliPartsDialog"
+      :video="dialogVideo"
+      :initial-select-all="dialogSelectAll"
+      @play-part="handleDialogPlayPart"
+      @play-all="handleDialogPlayAll"
+      @add-to-playlist="handleDialogAddToPlaylist"
+    />
+    <AddToPlaylistDialog
+      v-model:open="showAddToPlaylistDialog"
+      :tracks="tracksForPlaylist"
+    />
   </div>
 </template>
 
@@ -922,5 +1093,29 @@ onMounted(() => {
   color: var(--md-on-surface-variant);
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
+}
+
+/* 左右分栏与分P面板 */
+.result-action-btn {
+  border: none;
+  background: transparent;
+  color: var(--md-on-surface-variant);
+  cursor: pointer;
+  padding: 6px;
+  border-radius: var(--radius-full);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background var(--duration-short), color var(--duration-short);
+
+  &:hover {
+    background: var(--md-surface-container-highest);
+    color: var(--md-primary);
+  }
+
+  .material-symbols-rounded {
+    font-size: 20px;
+  }
 }
 </style>

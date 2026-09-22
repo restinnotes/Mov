@@ -13,6 +13,7 @@ export interface SearchResult {
   duration_ms: number
   source: string
   cover_url: string | null
+  play_count?: number | null
   synced_lyrics?: string | null
   plain_lyrics?: string | null
   translated_lyrics?: string | null

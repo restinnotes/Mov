@@ -640,6 +640,9 @@ function resolveBilibili(
     bandwidth: number
     codecs: string
     candidates?: BiliAudioCandidate[]
+    durationMs?: number
+    partTitle?: string
+    cid?: number
   }>('get_bili_audio_url', {
     bvid: isAvid ? '' : biliId,
     avid: isAvid ? Number.parseInt(biliId, 10) : null,
@@ -648,6 +651,16 @@ function resolveBilibili(
     requestGeneration: options.requestGeneration,
   }).then(result => {
     if (!result.url) return null
+    if (result.durationMs && result.durationMs > 0) {
+      track.durationMs = result.durationMs
+    }
+    if (result.partTitle && result.partTitle.trim()) {
+      track.title = result.partTitle.trim()
+    }
+    if (result.cid && result.cid > 0) {
+      if (!track.syncPayload) track.syncPayload = {}
+      track.syncPayload.subAudioId = String(result.cid)
+    }
     const candidates = (result.candidates ?? [])
       .filter(candidate => isDirectStreamUrl(candidate.url))
       .map(candidate => candidate.url)

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { usePlayerStore } from '@/stores/player'
 import { useI18n } from 'vue-i18n'
 import BilibiliCoverImage from './BilibiliCoverImage.vue'
@@ -12,20 +12,65 @@ import {
   type ContextMenuPosition,
 } from '@/utils/contextMenu'
 import { formatTrackDuration as formatDuration } from '@/utils/timeFormat'
+import { groupConsecutiveBiliRuns, type BiliQueueRow } from '@/modules/playback/biliParts'
+
+const props = defineProps<{
+  /** 嵌入右栏 Tab 时为 true：去掉抽屉定位/遮罩/关闭按钮，完全撑开透明嵌入 */
+  embedded?: boolean
+}>()
 
 const emit = defineEmits<{ close: [] }>()
 const player = usePlayerStore()
 const { t } = useI18n()
 
-// ESC 只关本面板并消费事件, 阻止全局快捷键继续关闭下层 (对齐 Android 返回语义)
-// 组件仅在面板打开时挂载, 不需要 open 状态判断
+const queueListRef = ref<HTMLElement | null>(null)
+
+function scrollToCurrent(behavior: ScrollBehavior = 'auto') {
+  const el = queueListRef.value?.querySelector('.qi-item.active, .queue-item.active')
+  if (el) el.scrollIntoView({ block: 'nearest', behavior })
+}
+
+onMounted(() => {
+  if (!props.embedded) {
+    document.addEventListener('keydown', handleEscKeydown)
+  }
+  // 打开即定位到当前播放项，不再固定在列表顶部
+  void nextTick(() => scrollToCurrent())
+})
+
+onUnmounted(() => {
+  if (!props.embedded) {
+    document.removeEventListener('keydown', handleEscKeydown)
+  }
+})
+
+watch(
+  () => player.queueIndex,
+  () => {
+    void nextTick(() => scrollToCurrent('smooth'))
+  },
+)
+
+const collapsedGroups = ref<Set<string>>(new Set())
+function toggleGroup(groupKey: string) {
+  const next = new Set(collapsedGroups.value)
+  if (next.has(groupKey)) {
+    next.delete(groupKey)
+  } else {
+    next.add(groupKey)
+  }
+  collapsedGroups.value = next
+}
+
+const queueRows = computed(() => groupConsecutiveBiliRuns(player.queue))
+
+// ESC 只在浮层模式消费事件
 function handleEscKeydown(event: KeyboardEvent) {
   if (event.key !== 'Escape' || event.defaultPrevented) return
   event.preventDefault()
   emit('close')
 }
-onMounted(() => document.addEventListener('keydown', handleEscKeydown))
-onUnmounted(() => document.removeEventListener('keydown', handleEscKeydown))
+
 const queueContextMenuOpen = ref(false)
 const queueContextMenuPosition = ref<ContextMenuPosition>({ x: 0, y: 0 })
 const queueContextMenuIndex = ref(-1)
@@ -108,7 +153,88 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
 </script>
 
 <template>
-  <div class="queue-overlay" @click.self="emit('close')">
+  <!-- 1. 嵌入右栏 Tab 模式：100% 撑开，透明背景，与 SourceInspector / 播放页完全融为一体 -->
+  <div v-if="props.embedded" class="qi-embedded-wrap">
+    <div class="qi-embedded-toolbar">
+      <span class="qi-embedded-count">共 {{ player.queue.length }} 首曲目</span>
+      <div style="flex: 1" />
+      <button v-if="player.queue.length > 0" class="qi-clear-btn" @click="clearQueue">
+        <span class="material-symbols-rounded">delete_sweep</span>
+        <span>{{ t('player.clear_queue') }}</span>
+      </button>
+    </div>
+
+    <div v-if="player.queue.length === 0" class="qi-empty">
+      <span class="material-symbols-rounded">queue_music</span>
+      <p>{{ t('player.no_queue') }}</p>
+    </div>
+
+    <div v-else ref="queueListRef" class="qi-list">
+      <template v-for="row in queueRows" :key="row.type === 'group' ? row.groupKey : row.track.id + row.queueIndex">
+        <!-- 分 P 合集大标题 -->
+        <div
+          v-if="row.type === 'group'"
+          class="qi-group-header"
+          @click="toggleGroup(row.groupKey)"
+        >
+          <span class="material-symbols-rounded qi-group-arrow">
+            {{ collapsedGroups.has(row.groupKey) ? 'chevron_right' : 'expand_more' }}
+          </span>
+          <span class="material-symbols-rounded qi-group-icon">video_library</span>
+          <span class="qi-group-title">{{ row.title }}</span>
+          <span class="qi-group-count">{{ row.count }} P</span>
+        </div>
+
+        <!-- 歌曲行 -->
+        <div
+          v-else-if="!row.groupKey || !collapsedGroups.has(row.groupKey)"
+          class="qi-item"
+          :class="{
+            active: row.queueIndex === player.queueIndex,
+            'qi-item--grouped': Boolean(row.groupKey),
+          }"
+          @click="playFromQueue(row.queueIndex)"
+          @contextmenu.prevent.stop="openQueueContextMenu($event, row.queueIndex)"
+        >
+          <div class="qi-index">
+            <div v-if="row.queueIndex === player.queueIndex && player.isPlaying" class="equalizer-bars">
+              <span class="bar" /><span class="bar" /><span class="bar" />
+            </div>
+            <span v-else class="qi-num">{{ row.queueIndex + 1 }}</span>
+          </div>
+          <div class="qi-cover">
+            <BilibiliCoverImage v-if="row.track.coverUrl" :src="row.track.coverUrl" loading="lazy">
+              <span class="material-symbols-rounded filled">music_note</span>
+            </BilibiliCoverImage>
+            <span v-else class="material-symbols-rounded filled">music_note</span>
+          </div>
+          <div class="qi-info">
+            <div class="qi-title">{{ row.track.title }}</div>
+            <div class="qi-meta">{{ row.track.artist }}</div>
+          </div>
+          <div class="qi-duration">{{ formatDuration(row.track.durationMs) }}</div>
+          <button class="qi-more" :title="t('player.more_options')" @click.stop="openQueueContextMenu($event, row.queueIndex)">
+            <span class="material-symbols-rounded">more_vert</span>
+          </button>
+          <button class="qi-remove" @click.stop="removeFromQueue(row.queueIndex)">
+            <span class="material-symbols-rounded">close</span>
+          </button>
+        </div>
+      </template>
+    </div>
+
+    <ContextMenu
+      v-model:open="queueContextMenuOpen"
+      :x="queueContextMenuPosition.x"
+      :y="queueContextMenuPosition.y"
+      :items="queueContextMenuItems"
+      @click="handleQueueContextMenuClick"
+      @close="closeQueueContextMenu"
+    />
+  </div>
+
+  <!-- 2. 普通浮层抽屉模式 (非嵌入时作为独立弹窗使用) -->
+  <div v-else class="queue-overlay" @click.self="emit('close')">
     <div class="queue-panel">
       <header class="queue-header">
         <h3>{{ t('player.queue') }}</h3>
@@ -127,37 +253,54 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
         <p>{{ t('player.no_queue') }}</p>
       </div>
 
-      <div v-else class="queue-list">
-        <div
-          v-for="(track, index) in player.queue"
-          :key="track.id + index"
-          class="queue-item"
-          :class="{ active: index === player.queueIndex }"
-          @click="playFromQueue(index)"
-          @contextmenu.prevent.stop="openQueueContextMenu($event, index)"
-        >
-          <div class="qi-index">
-            <div v-if="index === player.queueIndex && player.isPlaying" class="equalizer-bars"><span class="bar"/><span class="bar"/><span class="bar"/></div>
-            <span v-else class="qi-num">{{ index + 1 }}</span>
+      <div v-else ref="queueListRef" class="queue-list">
+        <template v-for="row in queueRows" :key="row.type === 'group' ? row.groupKey : row.track.id + row.queueIndex">
+          <div
+            v-if="row.type === 'group'"
+            class="qi-group-header"
+            @click="toggleGroup(row.groupKey)"
+          >
+            <span class="material-symbols-rounded qi-group-arrow">
+              {{ collapsedGroups.has(row.groupKey) ? 'chevron_right' : 'expand_more' }}
+            </span>
+            <span class="material-symbols-rounded qi-group-icon">video_library</span>
+            <span class="qi-group-title">{{ row.title }}</span>
+            <span class="qi-group-count">{{ row.count }} P</span>
           </div>
-          <div class="qi-cover">
-            <BilibiliCoverImage v-if="track.coverUrl" :src="track.coverUrl" loading="lazy">
-              <span class="material-symbols-rounded filled">music_note</span>
-            </BilibiliCoverImage>
-            <span v-else class="material-symbols-rounded filled">music_note</span>
+
+          <div
+            v-else-if="!row.groupKey || !collapsedGroups.has(row.groupKey)"
+            class="queue-item"
+            :class="{
+              active: row.queueIndex === player.queueIndex,
+              'queue-item--grouped': Boolean(row.groupKey),
+            }"
+            @click="playFromQueue(row.queueIndex)"
+            @contextmenu.prevent.stop="openQueueContextMenu($event, row.queueIndex)"
+          >
+            <div class="qi-index">
+              <div v-if="row.queueIndex === player.queueIndex && player.isPlaying" class="equalizer-bars"><span class="bar"/><span class="bar"/><span class="bar"/></div>
+              <span v-else class="qi-num">{{ row.queueIndex + 1 }}</span>
+            </div>
+            <div class="qi-cover">
+              <BilibiliCoverImage v-if="row.track.coverUrl" :src="row.track.coverUrl" loading="lazy">
+                <span class="material-symbols-rounded filled">music_note</span>
+              </BilibiliCoverImage>
+              <span v-else class="material-symbols-rounded filled">music_note</span>
+            </div>
+            <div class="qi-info">
+              <div class="qi-title">{{ row.track.title }}</div>
+              <div class="qi-meta">{{ row.track.artist }}</div>
+            </div>
+            <div class="qi-duration">{{ formatDuration(row.track.durationMs) }}</div>
+            <button class="qi-more" :title="t('player.more_options')" @click.stop="openQueueContextMenu($event, row.queueIndex)">
+              <span class="material-symbols-rounded">more_vert</span>
+            </button>
+            <button class="qi-remove" @click.stop="removeFromQueue(row.queueIndex)">
+              <span class="material-symbols-rounded">close</span>
+            </button>
           </div>
-          <div class="qi-info">
-            <div class="qi-title">{{ track.title }}</div>
-            <div class="qi-meta">{{ track.artist }}</div>
-          </div>
-          <div class="qi-duration">{{ formatDuration(track.durationMs) }}</div>
-          <button class="qi-more" :title="t('player.more_options')" @click.stop="openQueueContextMenu($event, index)">
-            <span class="material-symbols-rounded">more_vert</span>
-          </button>
-          <button class="qi-remove" @click.stop="removeFromQueue(index)">
-            <span class="material-symbols-rounded">close</span>
-          </button>
-        </div>
+        </template>
       </div>
     </div>
 
@@ -173,6 +316,253 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
 </template>
 
 <style scoped lang="scss">
+/* 1. 嵌入右栏模式 (100% 宽度，透明背景，样式完全对齐 SourceInspector) */
+.qi-embedded-wrap {
+  width: 100%;
+  height: 100%;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: transparent;
+  padding-right: 8px;
+  box-sizing: border-box;
+}
+
+.qi-embedded-toolbar {
+  display: flex;
+  align-items: center;
+  padding: 4px 4px 10px;
+  flex-shrink: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  margin-bottom: 6px;
+}
+
+.qi-embedded-count {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.qi-clear-btn {
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 12px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  transition: background 150ms, color 150ms;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: #ffb4ab;
+  }
+
+  .material-symbols-rounded {
+    font-size: 16px;
+  }
+}
+
+.qi-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  gap: 10px;
+  color: rgba(255, 255, 255, 0.4);
+  font-size: 13px;
+  padding: 40px 0;
+
+  .material-symbols-rounded {
+    font-size: 32px;
+  }
+}
+
+.qi-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0 24px 0;
+  width: 100%;
+}
+
+.qi-group-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  margin: 8px 0 4px;
+  cursor: pointer;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  user-select: none;
+  width: 100%;
+  box-sizing: border-box;
+  transition: background 150ms;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.08);
+  }
+
+  .qi-group-arrow {
+    font-size: 18px;
+    color: rgba(255, 255, 255, 0.5);
+    flex-shrink: 0;
+  }
+
+  .qi-group-icon {
+    font-size: 18px;
+    color: var(--md-primary, #9d8df0);
+    flex-shrink: 0;
+  }
+
+  .qi-group-title {
+    flex: 1;
+    font-size: 13px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.95);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .qi-group-count {
+    font-size: 11px;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.6);
+    background: rgba(255, 255, 255, 0.1);
+    padding: 1px 8px;
+    border-radius: 999px;
+    flex-shrink: 0;
+  }
+}
+
+.qi-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 150ms;
+  width: 100%;
+  box-sizing: border-box;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.06);
+  }
+
+  &.active {
+    background: rgba(255, 255, 255, 0.12);
+    .qi-title {
+      color: var(--md-primary, #9d8df0);
+      font-weight: 600;
+    }
+  }
+
+  &.qi-item--grouped {
+    margin-left: 14px;
+    padding-left: 10px;
+    border-left: 2px solid rgba(255, 255, 255, 0.12);
+    border-radius: 0 8px 8px 0;
+    width: calc(100% - 14px);
+  }
+}
+
+.qi-index {
+  width: 24px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.qi-num {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.4);
+  font-weight: 500;
+}
+
+.qi-cover {
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  overflow: hidden;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.08);
+
+  .material-symbols-rounded {
+    font-size: 18px;
+    color: rgba(255, 255, 255, 0.3);
+  }
+}
+
+.qi-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.qi-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.9);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qi-meta {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.5);
+  margin-top: 1px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qi-duration {
+  font-size: 12px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.5);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.qi-more,
+.qi-remove {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-full);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.4);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 150ms, color 150ms;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.1);
+    color: #fff;
+  }
+
+  .material-symbols-rounded {
+    font-size: 18px;
+  }
+}
+
+/* 2. 独立浮层抽屉模式 (备用) */
 .queue-overlay {
   position: fixed;
   inset: 0;
@@ -276,109 +666,39 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
   &:hover { background: var(--md-surface-container-high); }
   &.active { background: color-mix(in srgb, var(--md-primary) 10%, transparent); }
   &.active .qi-title { color: var(--md-primary); }
+
+  &.queue-item--grouped {
+    margin-left: 14px;
+    padding-left: 8px;
+    border-left: 2px solid var(--md-outline-variant, rgba(255, 255, 255, 0.12));
+    border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  }
 }
 
-.qi-index {
-  width: 24px;
-  text-align: center;
-  flex-shrink: 0;
-}
-
-.qi-num {
-  font-size: 12px;
-  color: var(--md-on-surface-variant);
-  font-weight: 500;
-}
-
-.qi-playing {
-  font-size: 18px;
-  color: var(--md-primary);
-}
-
+/* 动效与等律条 */
 .equalizer-bars {
   display: flex;
   align-items: flex-end;
   justify-content: center;
   gap: 2px;
-  width: 16px;
-  height: 16px;
+  height: 14px;
+  width: 14px;
+  margin: 0 auto;
+}
 
-  .bar {
-    width: 3px;
-    border-radius: 1.5px;
-    background: var(--md-primary);
-    animation: eq-bounce 0.8s ease-in-out infinite alternate;
+.equalizer-bars .bar {
+  width: 2.5px;
+  background: var(--md-primary, #9d8df0);
+  border-radius: 1px;
+  animation: eq-bounce 1s ease-in-out infinite alternate;
 
-    &:nth-child(1) { height: 30%; animation-delay: 0s; }
-    &:nth-child(2) { height: 60%; animation-delay: 0.2s; }
-    &:nth-child(3) { height: 45%; animation-delay: 0.4s; }
-  }
+  &:nth-child(1) { height: 60%; animation-delay: 0.1s; }
+  &:nth-child(2) { height: 100%; animation-delay: 0.3s; }
+  &:nth-child(3) { height: 40%; animation-delay: 0.2s; }
 }
 
 @keyframes eq-bounce {
-  0%   { height: 20%; }
-  50%  { height: 90%; }
-  100% { height: 30%; }
-}
-
-.qi-cover {
-  width: 38px;
-  height: 38px;
-  border-radius: var(--radius-sm);
-  background: var(--md-surface-variant);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  overflow: hidden;
-
-  img { width: 100%; height: 100%; object-fit: cover; }
-  .material-symbols-rounded { font-size: 20px; opacity: 0.5; }
-}
-
-.qi-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.qi-title {
-  font-size: 13px;
-  font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  transition: color var(--duration-short);
-}
-
-.qi-meta {
-  font-size: 11px;
-  color: var(--md-on-surface-variant);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.qi-duration {
-  font-size: 11px;
-  color: var(--md-on-surface-variant);
-  font-variant-numeric: tabular-nums;
-  flex-shrink: 0;
-}
-
-.qi-more,
-.qi-remove {
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-full);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--md-on-surface-variant);
-  opacity: 0;
-  transition: opacity var(--duration-short), background var(--duration-short);
-
-  .queue-item:hover & { opacity: 0.6; }
-  &:hover { opacity: 1 !important; background: var(--md-surface-container-highest); }
-  .material-symbols-rounded { font-size: 16px; }
+  0% { transform: scaleY(0.3); }
+  100% { transform: scaleY(1); }
 }
 </style>

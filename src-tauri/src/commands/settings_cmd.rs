@@ -139,6 +139,12 @@ pub struct BiliAudioResult {
     pub bandwidth: u64,
     pub codecs: String,
     pub candidates: Vec<BiliAudioCandidate>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub part_title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cid: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -185,11 +191,27 @@ pub async fn get_bili_audio_url(
     let candidates = build_bili_audio_candidates(&streams);
     let best = select_bili_audio_stream(streams, quality.as_deref())
         .ok_or_else(|| AppError::Api("No audio stream found".into()))?;
+
+    // 提取对应分P真实时长与分P标题，彻底修正汇总数千小时伪时长
+    let (part_title, duration_ms) = match client.get_parsed_video_pages(&real_bvid).await {
+        Ok(pages) => {
+            let matched = pages.iter().find(|p| p.cid == real_cid).or_else(|| pages.first());
+            (
+                matched.and_then(|p| (!p.part.is_empty()).then_some(p.part.clone())),
+                matched.and_then(|p| (p.duration > 0).then_some(p.duration.saturating_mul(1000))),
+            )
+        }
+        Err(_) => (None, None),
+    };
+
     Ok(BiliAudioResult {
         url: best.url,
         bandwidth: best.bandwidth,
         codecs: best.codecs,
         candidates,
+        duration_ms,
+        part_title,
+        cid: Some(real_cid),
     })
 }
 

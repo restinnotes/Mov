@@ -51,6 +51,13 @@ import {
   buildPersistedPlaybackQueue,
   restorePersistedPlaybackQueue,
 } from '@/modules/playback/playerState'
+import {
+  extractTrackBvid,
+  extractTrackCid,
+  extractVideoTitle,
+  fetchBiliVideoPages,
+  buildBiliPartTracks,
+} from '@/modules/playback/biliParts'
 import { summarizeLogError } from '@/utils/logSanitizer'
 
 const log = createLogger('player')
@@ -1026,6 +1033,56 @@ export const usePlayerStore = defineStore('player', () => {
     })
   }
 
+  async function autoExpandBiliParts(track: TrackInfo, token: number) {
+    const bvid = extractTrackBvid(track)
+    if (!bvid) return
+    const pages = await fetchBiliVideoPages(bvid)
+    if (token !== playbackRequestToken) return
+    if (pages.length <= 1) return
+
+    const curIdx = queue.value.findIndex(t =>
+      t.id === track.id || (extractTrackBvid(t) === bvid && extractTrackCid(t) === extractTrackCid(track))
+    )
+    if (curIdx === -1) return
+
+    const parts = buildBiliPartTracks(bvid, track, pages)
+    const existingCids = new Set(
+      queue.value
+        .filter(t => extractTrackBvid(t) === bvid)
+        .map(t => extractTrackCid(t))
+        .filter((cid): cid is number => cid !== null),
+    )
+
+    const missing = parts.filter(p => {
+      const cid = extractTrackCid(p)
+      return cid !== null && !existingCids.has(cid)
+    })
+
+    if (missing.length === 0) return
+    if (token !== playbackRequestToken) return
+
+    queue.value.splice(curIdx + 1, 0, ...missing)
+    const currentPart = parts.find(p => extractTrackCid(p) === extractTrackCid(track)) || parts[0]
+    if (currentPart) {
+      if (currentPart.title && (track.title === extractVideoTitle(track) || !track.title)) {
+        track.title = currentPart.title
+        if (currentTrack.value?.id === track.id) {
+          currentTrack.value.title = currentPart.title
+        }
+      }
+      // 纠正多 P 视频第一 P 的时长（从全视频汇总的数千小时纠正为该 P 的真实独立时长）
+      if (currentPart.durationMs > 0 && (track.durationMs > currentPart.durationMs * 2 || track.durationMs > 3600 * 1000)) {
+        track.durationMs = currentPart.durationMs
+        queue.value[curIdx].durationMs = currentPart.durationMs
+        if (currentTrack.value?.id === track.id) {
+          currentTrack.value.durationMs = currentPart.durationMs
+          durationMs.value = currentPart.durationMs
+        }
+      }
+    }
+    savePlayerState()
+  }
+
   async function play(
     track: TrackInfo,
     commandSource: PlaybackCommandSource = 'local',
@@ -1148,6 +1205,7 @@ export const usePlayerStore = defineStore('player', () => {
         queue.value,
         track.id,
         track.playlistKey,
+        extractTrackCid(track),
       )
       // 推送元数据到后端镜像, 供系统媒体会话(SMTC/MPRIS)展示标题/歌手/封面/时长（PB-01）
       void invoke('update_media_metadata', {
@@ -1171,6 +1229,7 @@ export const usePlayerStore = defineStore('player', () => {
     hasPlaybackSession.value = true
     // 网络和解码尚未完成时也保存用户的最新播放意图
     savePlayerState()
+    void autoExpandBiliParts(track, token)
     // overlap-crossfade 切歌时旧会话仍在出声直到新会话淡入, 立即置 false 会让播放按钮
     // 闪示暂停态（PB-10）。此场景保持播放态, 仅非交叉淡入切歌才落 false
     if (!(useOverlapCrossfade && wasPlayingBeforeSwitch)) {
@@ -2268,11 +2327,13 @@ export const usePlayerStore = defineStore('player', () => {
     tracks: TrackInfo[],
     requestedTrackId?: string,
     requestedPlaylistKey?: string,
+    requestedBiliCid?: number | null,
   ) {
     const startIndex = resolvePlaybackQueueStartIndex(
       tracks,
       requestedTrackId,
       requestedPlaylistKey,
+      requestedBiliCid,
     )
     if (startIndex < 0) {
       tracePlaybackUi(

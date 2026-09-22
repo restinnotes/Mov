@@ -13,6 +13,8 @@ pub struct SearchResult {
     pub source: String,
     pub cover_url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub play_count: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub synced_lyrics: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plain_lyrics: Option<String>,
@@ -66,6 +68,7 @@ async fn search_netease(query: &str, state: &State<'_, AppState>) -> AppResult<V
             duration_ms: r.duration_ms,
             source: "netease".into(),
             cover_url: r.cover_url,
+            play_count: None,
             synced_lyrics: None,
             plain_lyrics: None,
             translated_lyrics: None,
@@ -122,6 +125,7 @@ async fn search_qq(
             duration_ms: song.duration_ms,
             source: "qq".into(),
             cover_url,
+            play_count: None,
             synced_lyrics,
             plain_lyrics: None,
             translated_lyrics,
@@ -149,15 +153,22 @@ async fn search_bilibili(query: &str, state: &State<'_, AppState>) -> AppResult<
                 .replace("</em>", "");
             let author = item["author"].as_str().unwrap_or("").to_string();
             let duration: u64 = {
-                // B站返回 "mm:ss" 格式
-                let d = item["duration"].as_str().unwrap_or("0:00");
+                // B站搜索结果返回 "mm:ss" 或 "hh:mm:ss" 或纯秒数字符串
+                let d = item["duration"].as_str().unwrap_or("").trim();
                 let parts: Vec<&str> = d.split(':').collect();
                 if parts.len() == 2 {
                     let m: u64 = parts[0].parse().unwrap_or(0);
                     let s: u64 = parts[1].parse().unwrap_or(0);
                     (m * 60 + s) * 1000
+                } else if parts.len() == 3 {
+                    let h: u64 = parts[0].parse().unwrap_or(0);
+                    let m: u64 = parts[1].parse().unwrap_or(0);
+                    let s: u64 = parts[2].parse().unwrap_or(0);
+                    (h * 3600 + m * 60 + s) * 1000
+                } else if let Ok(sec) = d.parse::<u64>() {
+                    sec * 1000
                 } else {
-                    0
+                    item["duration"].as_u64().unwrap_or(0) * 1000
                 }
             };
             let cover = item["pic"].as_str().map(|s| {
@@ -166,6 +177,9 @@ async fn search_bilibili(query: &str, state: &State<'_, AppState>) -> AppResult<
                 } else {
                     s.to_string()
                 }
+            });
+            let play_count = item["play"].as_u64().or_else(|| {
+                item["play"].as_str().and_then(|s| s.parse::<u64>().ok())
             });
 
             Some(SearchResult {
@@ -176,6 +190,7 @@ async fn search_bilibili(query: &str, state: &State<'_, AppState>) -> AppResult<
                 duration_ms: duration,
                 source: "bilibili".into(),
                 cover_url: cover,
+                play_count,
                 synced_lyrics: None,
                 plain_lyrics: None,
                 translated_lyrics: None,
@@ -255,6 +270,7 @@ async fn search_youtube(_query: &str, state: &State<'_, AppState>) -> AppResult<
                             duration_ms,
                             source: "youtube".into(),
                             cover_url: thumbnail,
+                            play_count: None,
                             synced_lyrics: None,
                             plain_lyrics: None,
                             translated_lyrics: None,
@@ -282,6 +298,7 @@ async fn search_lrclib(query: &str, state: &State<'_, AppState>) -> AppResult<Ve
             duration_ms: (r.duration * 1000.0) as u64,
             source: "lrclib".into(),
             cover_url: None,
+            play_count: None,
             synced_lyrics: r.synced_lyrics,
             plain_lyrics: r.plain_lyrics,
             translated_lyrics: None,

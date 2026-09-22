@@ -20,6 +20,8 @@
     "test:listen-together-mapper": "node scripts/test-listen-together-mapper.mjs",
     "test:youtube-playlist-parse": "node scripts/test-youtube-playlist-parse.mjs",
     "test:playback-markers": "node --experimental-strip-types scripts/test-playback-markers.mjs",
+    "test:source-inspector": "node --experimental-strip-types scripts/test-source-inspector.mjs",
+    "test:bili-parts": "node --experimental-strip-types scripts/test-bili-parts.mjs",
     "tauri": "node scripts/run-tauri.mjs"
   },
   "dependencies": {

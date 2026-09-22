@@ -1,0 +1,726 @@
+<script setup lang="ts">
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { openUrl } from '@tauri-apps/plugin-opener'
+import { usePlayerStore } from '@/stores/player'
+import { useSourceInspectorStore } from '@/stores/sourceInspector'
+import { splitTimestampSegments } from '@/modules/markers'
+import QueuePanel from './QueuePanel.vue'
+import type { BiliCommentItem } from '@/modules/sourceInspector/types'
+
+const { t } = useI18n()
+const player = usePlayerStore()
+const inspector = useSourceInspectorStore()
+
+const EST_ROW_HEIGHT = 148
+const OVERSCAN_ROWS = 6
+const BOTTOM_PRELOAD_PX = 640
+
+const scrollEl = ref<HTMLElement | null>(null)
+const scrollTop = ref(0)
+const rowHeights = ref<number[]>([])
+let scrollRaf = 0
+
+const items = computed(() => inspector.commentList.items)
+const durationMs = computed(() => player.currentTrack?.durationMs ?? 0)
+
+const offsets = computed(() => {
+  const list = items.value
+  const heights = rowHeights.value
+  const result = new Array<number>(list.length + 1)
+  result[0] = 0
+  for (let i = 0; i < list.length; i += 1) {
+    result[i + 1] = result[i] + (heights[i] || EST_ROW_HEIGHT)
+  }
+  return result
+})
+
+const totalHeight = computed(() => offsets.value[offsets.value.length - 1] ?? 0)
+
+function findStartIndex(offset: number): number {
+  const table = offsets.value
+  let low = 0
+  let high = table.length - 1
+  while (low < high) {
+    const mid = (low + high + 1) >> 1
+    if (table[mid] <= offset) low = mid
+    else high = mid - 1
+  }
+  return Math.min(low, Math.max(0, items.value.length - 1))
+}
+
+const visibleRange = computed(() => {
+  const el = scrollEl.value
+  const viewHeight = el?.clientHeight ?? 800
+  const top = Math.max(0, scrollTop.value - OVERSCAN_ROWS * EST_ROW_HEIGHT)
+  const bottom = scrollTop.value + viewHeight + OVERSCAN_ROWS * EST_ROW_HEIGHT
+  const start = Math.max(0, findStartIndex(top) - 0)
+  let end = start
+  const table = offsets.value
+  while (end < items.value.length && table[end] < bottom) end += 1
+  return { start, end: Math.min(items.value.length, end + 1) }
+})
+
+const visibleRows = computed(() =>
+  items.value.slice(visibleRange.value.start, visibleRange.value.end).map((item, offset) => ({
+    item,
+    index: visibleRange.value.start + offset,
+    top: offsets.value[visibleRange.value.start + offset] ?? 0,
+  })),
+)
+
+function onScroll() {
+  if (scrollRaf) return
+  scrollRaf = requestAnimationFrame(() => {
+    scrollRaf = 0
+    const el = scrollEl.value
+    if (!el) return
+    scrollTop.value = el.scrollTop
+    // 接近底部自动加载下一页
+    if (el.scrollTop + el.clientHeight > el.scrollHeight - BOTTOM_PRELOAD_PX) {
+      inspector.loadMore()
+    }
+  })
+}
+
+// 行高测量：仅当变化 >1px 才更新
+const rowObserver = new ResizeObserver(entries => {
+  let changed = false
+  for (const entry of entries) {
+    const index = Number((entry.target as HTMLElement).dataset.rowIndex || -1)
+    if (index < 0) continue
+    const height = Math.max(48, Math.round(entry.contentRect.height))
+    if (Math.abs((rowHeights.value[index] || EST_ROW_HEIGHT) - height) > 1) {
+      rowHeights.value[index] = height
+      changed = true
+    }
+  }
+  if (changed) rowHeights.value = [...rowHeights.value]
+})
+
+function observeRow(el: Element | null, index: number) {
+  if (!(el instanceof HTMLElement)) return
+  el.dataset.rowIndex = String(index)
+  rowObserver.observe(el)
+}
+
+function unobserveAll() {
+  rowObserver.disconnect()
+}
+
+// 切歌：释放旧测量与滚动位置
+watch(
+  () => inspector.identityKey,
+  () => {
+    unobserveAll()
+    rowHeights.value = []
+    scrollTop.value = 0
+    if (scrollEl.value) scrollEl.value.scrollTop = 0
+    void nextTick(() => {
+      scrollTop.value = scrollEl.value?.scrollTop ?? 0
+    })
+  },
+)
+
+watch(
+  () => items.value.length,
+  () => {
+    const el = scrollEl.value
+    if (el && el.scrollTop + el.clientHeight > el.scrollHeight - BOTTOM_PRELOAD_PX) {
+      inspector.loadMore()
+    }
+  },
+)
+
+onMounted(() => {
+  scrollTop.value = scrollEl.value?.scrollTop ?? 0
+})
+
+onUnmounted(() => {
+  if (scrollRaf) cancelAnimationFrame(scrollRaf)
+  unobserveAll()
+})
+
+function seekTo(positionMs: number) {
+  if (!Number.isFinite(positionMs) || positionMs < 0) return
+  void player.seekTo(Math.round(positionMs))
+}
+
+function commentSegments(message: string) {
+  return splitTimestampSegments(message, durationMs.value || null)
+}
+
+function descSegments(desc: string) {
+  return splitTimestampSegments(desc, durationMs.value || null)
+}
+
+function formatCount(value?: number | null): string {
+  if (value === undefined || value === null || !Number.isFinite(value) || value < 0) return '–'
+  if (value >= 100_000_000) return `${(value / 100_000_000).toFixed(1)}亿`
+  if (value >= 10_000) return `${(value / 10_000).toFixed(1)}万`
+  return String(value)
+}
+
+function formatDate(pubdate: number): string {
+  if (!pubdate || pubdate <= 0) return '–'
+  try {
+    return new Date(pubdate * 1000).toLocaleDateString()
+  } catch {
+    return '–'
+  }
+}
+
+function formatTime(timestamp: number): string {
+  if (!timestamp || timestamp <= 0) return ''
+  try {
+    return new Date(timestamp * 1000).toLocaleString()
+  } catch {
+    return ''
+  }
+}
+
+async function openSource() {
+  const bvid = inspector.info?.bvid
+  if (!bvid) return
+  try {
+    await openUrl(`https://www.bilibili.com/video/${bvid}`)
+  } catch {
+    // 外链打开失败不影响播放器
+  }
+}
+
+const commentTotal = computed(() => inspector.commentList.total)
+const replyOf = (rpid: string) => inspector.replyThreads[rpid]
+</script>
+
+<template>
+  <section class="si" aria-label="Source Inspector">
+    <!-- 顶部 Tab：简介与评论 | 播放队列（替代抽屉） -->
+    <div class="si-header">
+      <div class="si-header-left">
+        <button
+          class="si-tab"
+          :class="{ 'si-tab--active': inspector.panelTab === 'source' }"
+          @click="inspector.setPanelTab('source')"
+        >
+          <span class="material-symbols-rounded si-tab-icon">info</span>
+          <span>简介与评论</span>
+          <span v-if="commentTotal > 0" class="si-badge">{{ formatCount(commentTotal) }}</span>
+        </button>
+        <button
+          class="si-tab"
+          :class="{ 'si-tab--active': inspector.panelTab === 'queue' }"
+          @click="inspector.setPanelTab('queue')"
+        >
+          <span class="material-symbols-rounded si-tab-icon">queue_music</span>
+          <span>播放队列</span>
+          <span v-if="player.queue.length > 0" class="si-badge">{{ player.queue.length }}</span>
+        </button>
+      </div>
+      <button
+        class="si-icon-btn"
+        :title="inspector.collapsed ? t('source.showInspector') : t('source.hideInspector')"
+        @click="inspector.setCollapsed(!inspector.collapsed)"
+      >
+        <span class="material-symbols-rounded">{{ inspector.collapsed ? 'dock_to_right' : 'right_panel_close' }}</span>
+      </button>
+    </div>
+
+    <div v-if="inspector.panelTab === 'queue'" class="si-queue">
+      <QueuePanel embedded />
+    </div>
+
+    <template v-else>
+
+    <!-- 未加载/非 B 站状态 -->
+    <div v-if="!inspector.isBilibili" class="si-empty">
+      <span class="material-symbols-rounded">info</span>
+      <p>{{ t('source.notBilibili') }}</p>
+    </div>
+
+    <div v-else ref="scrollEl" class="si-list" @scroll="onScroll">
+      <!-- 1. 简介固定位于滚动区最上方（对齐 Android，无需点击切换 Tab） -->
+      <div v-if="inspector.info" class="si-intro-card">
+        <h3 class="si-title">{{ inspector.info.title }}</h3>
+        <div class="si-meta">
+          <span class="si-owner">{{ inspector.info.owner }}</span>
+          <span class="si-dot">·</span>
+          <span class="si-play-chip">
+            <span class="material-symbols-rounded">play_circle</span>
+            {{ formatCount(inspector.info.statView) }} 播放
+          </span>
+          <span class="si-dot">·</span>
+          <span>{{ formatDate(inspector.info.pubdate) }}</span>
+        </div>
+        <p v-if="inspector.info.desc" class="si-desc">
+          <template v-for="(seg, i) in descSegments(inspector.info.desc)" :key="i">
+            <button
+              v-if="seg.positionMs !== null"
+              class="si-timestamp"
+              @click="seekTo(seg.positionMs)"
+            >{{ seg.text }}</button>
+            <template v-else>{{ seg.text }}</template>
+          </template>
+        </p>
+        <button class="si-source-btn" @click="openSource()">
+          <span class="material-symbols-rounded">open_in_new</span>
+          <span>{{ inspector.info.bvid }}</span>
+        </button>
+      </div>
+
+      <!-- 简介与评论区分隔 -->
+      <div class="si-divider">
+        <span class="material-symbols-rounded">forum</span>
+        <span>评论区 ({{ formatCount(commentTotal) }})</span>
+      </div>
+
+      <!-- 2. 评论区 -->
+      <div v-if="inspector.commentsStatus === 'INITIAL_LOADING'" class="si-empty">
+        <span class="material-symbols-rounded spinning">progress_activity</span>
+        <p>{{ t('source.loading') }}</p>
+      </div>
+
+      <div v-else-if="inspector.commentsStatus === 'ERROR' && items.length === 0" class="si-empty">
+        <span class="material-symbols-rounded">error</span>
+        <p>{{ t('source.loadFailed') }}</p>
+        <button class="si-retry-btn" @click="inspector.retry()">{{ t('source.retry') }}</button>
+      </div>
+
+      <div v-else-if="items.length === 0" class="si-empty">
+        <span class="material-symbols-rounded">forum</span>
+        <p>{{ t('source.noComments') }}</p>
+      </div>
+
+      <div v-else class="si-viewport" :style="{ height: `${totalHeight}px` }">
+        <article
+          v-for="row in visibleRows"
+          :key="row.item.rpid"
+          :ref="(el) => observeRow(el as Element | null, row.index)"
+          class="si-comment"
+          :style="{ transform: `translateY(${row.top}px)` }"
+        >
+          <img
+            v-if="row.item.avatar"
+            class="si-avatar"
+            :src="row.item.avatar"
+            referrerpolicy="no-referrer"
+            alt=""
+            loading="lazy"
+          />
+          <span v-else class="si-avatar si-avatar--fallback material-symbols-rounded">person</span>
+          <div class="si-comment-body">
+            <div class="si-comment-head">
+              <span class="si-uname">{{ row.item.uname || t('source.anonymous') }}</span>
+              <span class="si-ctime">{{ formatTime(row.item.ctime) }}</span>
+            </div>
+            <p class="si-message">
+              <template v-for="(seg, i) in commentSegments(row.item.message)" :key="i">
+                <button
+                  v-if="seg.positionMs !== null"
+                  class="si-timestamp"
+                  @click="seekTo(seg.positionMs)"
+                >{{ seg.text }}</button>
+                <template v-else>{{ seg.text }}</template>
+              </template>
+            </p>
+            <div class="si-comment-foot">
+              <span class="si-like">
+                <span class="material-symbols-rounded">thumb_up</span>
+                {{ formatCount(row.item.like) }}
+              </span>
+              <button
+                v-if="row.item.rcount > 0"
+                class="si-reply-toggle"
+                @click="inspector.toggleReplies(row.item)"
+              >
+                {{
+                  replyOf(row.item.rpid) && replyOf(row.item.rpid)!.status !== 'collapsed'
+                    ? t('source.hideReplies')
+                    : t('source.viewReplies', { count: row.item.rcount })
+                }}
+              </button>
+            </div>
+
+            <!-- 回复区（默认自动拉取并展开） -->
+            <div
+              v-if="replyOf(row.item.rpid) && replyOf(row.item.rpid)!.status !== 'collapsed'"
+              class="si-replies"
+            >
+              <div
+                v-if="replyOf(row.item.rpid)!.status === 'loading'"
+                class="si-reply-state"
+              >
+                <span class="material-symbols-rounded spinning">progress_activity</span>
+                <span>加载回复中...</span>
+              </div>
+              <div
+                v-else-if="replyOf(row.item.rpid)!.status === 'error' && replyOf(row.item.rpid)!.items.length === 0"
+                class="si-reply-state"
+              >
+                <span>{{ t('source.loadFailed') }}</span>
+                <button class="si-retry-btn si-retry-btn--small" @click="inspector.toggleReplies(row.item); inspector.toggleReplies(row.item)">
+                  {{ t('source.retry') }}
+                </button>
+              </div>
+              <template v-else>
+                <div
+                  v-for="reply in replyOf(row.item.rpid)!.items"
+                  :key="reply.rpid"
+                  class="si-reply"
+                >
+                  <span class="si-uname">{{ reply.uname || t('source.anonymous') }}</span>
+                  <p class="si-message">
+                    <template v-for="(seg, i) in commentSegments(reply.message)" :key="i">
+                      <button
+                        v-if="seg.positionMs !== null"
+                        class="si-timestamp"
+                        @click="seekTo(seg.positionMs)"
+                      >{{ seg.text }}</button>
+                      <template v-else>{{ seg.text }}</template>
+                    </template>
+                  </p>
+                </div>
+                <button
+                  v-if="replyOf(row.item.rpid)!.hasMore && (replyOf(row.item.rpid)!.status === 'ready' || replyOf(row.item.rpid)!.status === 'error')"
+                  class="si-reply-more"
+                  @click="inspector.loadMoreReplies(row.item.rpid)"
+                >
+                  {{ t('source.loadMoreReplies') }}
+                </button>
+                <div v-if="replyOf(row.item.rpid)!.status === 'loading_more'" class="si-reply-state">
+                  <span class="material-symbols-rounded spinning">progress_activity</span>
+                </div>
+              </template>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <div class="si-list-footer">
+        <div v-if="inspector.commentsStatus === 'LOADING_MORE'" class="si-footer-state">
+          <span class="material-symbols-rounded spinning">progress_activity</span>
+          <span>{{ t('source.loadingMore') }}</span>
+        </div>
+        <div v-else-if="inspector.commentsStatus === 'END' && items.length > 0" class="si-footer-state si-footer-state--end">
+          <span>{{ t('source.noMore') }}</span>
+        </div>
+        <div v-else-if="inspector.commentsStatus === 'ERROR' && items.length > 0" class="si-footer-state">
+          <span>{{ t('source.loadFailed') }}</span>
+          <button class="si-retry-btn si-retry-btn--small" @click="inspector.loadMore()">{{ t('source.retry') }}</button>
+        </div>
+      </div>
+    </div>
+    </template>
+  </section>
+</template>
+
+<style scoped>
+.si {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  padding-left: 16px;
+}
+
+.si-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 0;
+  flex-shrink: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  margin-bottom: 8px;
+}
+
+.si-header-left {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.si-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 6px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.si-tab:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+.si-tab--active { background: rgba(255, 255, 255, 0.12); color: #fff; }
+.si-tab-icon { font-size: 17px; }
+
+.si-queue {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-right: 8px;
+}
+
+.si-header-icon {
+  font-size: 18px;
+  color: var(--md-primary, #9d8df0);
+}
+
+.si-header-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.si-badge {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.si-icon-btn {
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.6);
+  border-radius: 8px;
+  padding: 6px;
+  cursor: pointer;
+  display: flex;
+}
+.si-icon-btn:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+.si-icon-btn .material-symbols-rounded { font-size: 20px; }
+
+.si-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 8px;
+}
+
+.si-intro-card {
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.si-title {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.45;
+  margin: 0 0 6px;
+  color: #fff;
+}
+
+.si-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.65);
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.si-owner {
+  color: rgba(255, 255, 255, 0.9);
+  font-weight: 500;
+}
+
+.si-dot { opacity: 0.4; }
+
+.si-play-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--md-primary, #9d8df0);
+
+  .material-symbols-rounded {
+    font-size: 14px;
+  }
+}
+
+.si-desc {
+  font-size: 12.5px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: rgba(255, 255, 255, 0.8);
+  margin: 0 0 10px;
+}
+
+.si-source-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: transparent;
+  color: rgba(255, 255, 255, 0.85);
+  border-radius: 6px;
+  padding: 4px 10px;
+  cursor: pointer;
+  font-size: 11.5px;
+}
+.si-source-btn:hover { background: rgba(255, 255, 255, 0.08); }
+.si-source-btn .material-symbols-rounded { font-size: 14px; }
+
+.si-divider {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.7);
+  padding: 6px 0 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  margin-bottom: 8px;
+
+  .material-symbols-rounded {
+    font-size: 16px;
+    color: var(--md-primary, #9d8df0);
+  }
+}
+
+.si-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 40px 16px;
+  color: rgba(255, 255, 255, 0.5);
+  text-align: center;
+}
+.si-empty .material-symbols-rounded { font-size: 32px; }
+
+.si-retry-btn {
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  border-radius: 8px;
+  padding: 6px 16px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.si-retry-btn:hover { background: rgba(255, 255, 255, 0.14); }
+.si-retry-btn--small { padding: 2px 10px; font-size: 11px; }
+
+.si-viewport { position: relative; }
+
+.si-comment {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  gap: 10px;
+  padding: 10px 4px 10px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 148px;
+}
+
+.si-avatar { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
+.si-avatar--fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 22px;
+}
+
+.si-comment-body { flex: 1; min-width: 0; }
+.si-comment-head { display: flex; align-items: baseline; gap: 8px; }
+.si-uname { font-size: 13px; font-weight: 500; color: rgba(255, 255, 255, 0.9); }
+.si-ctime { font-size: 11px; color: rgba(255, 255, 255, 0.4); }
+
+.si-message {
+  font-size: 13px;
+  line-height: 1.65;
+  color: rgba(255, 255, 255, 0.85);
+  margin: 4px 0;
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+
+.si-timestamp {
+  border: none;
+  background: rgba(103, 80, 164, 0.35);
+  color: #d6c8ff;
+  border-radius: 4px;
+  padding: 0 4px;
+  margin: 0 1px;
+  cursor: pointer;
+  font-size: inherit;
+  line-height: inherit;
+}
+.si-timestamp:hover { background: rgba(103, 80, 164, 0.6); color: #fff; }
+
+.si-comment-foot { display: flex; align-items: center; gap: 12px; }
+.si-like { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: rgba(255,255,255,0.55); }
+.si-like .material-symbols-rounded { font-size: 14px; }
+
+.si-reply-toggle {
+  border: none;
+  background: transparent;
+  color: #9d8df0;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 0;
+}
+.si-reply-toggle:hover { text-decoration: underline; }
+
+.si-replies {
+  margin-top: 8px;
+  padding-left: 10px;
+  border-left: 2px solid rgba(255, 255, 255, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.si-reply .si-message { margin: 2px 0 0; font-size: 12px; }
+.si-reply-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.si-reply-more {
+  align-self: flex-start;
+  border: none;
+  background: transparent;
+  color: #9d8df0;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 0;
+}
+.si-reply-more:hover { text-decoration: underline; }
+
+.si-list-footer { padding: 12px 0 24px; }
+.si-footer-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.5);
+}
+.si-footer-state--end { opacity: 0.7; }
+.spinning { animation: si-spin 1s linear infinite; }
+@keyframes si-spin { to { transform: rotate(360deg); } }
+</style>

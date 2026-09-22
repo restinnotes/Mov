@@ -127,8 +127,76 @@ export function parseTimestampMarkers(text: string, durationMs?: number | null):
   return [...byPosition.values()].sort((a, b) => a.positionMs - b.positionMs)
 }
 
-export function formatMarkerTimestamp(positionMs: number): string {
-  const totalSeconds = Math.max(0, Math.floor(positionMs / 1000))
+export interface TimestampTextSegment {
+  text: string
+  /** 可点击 seek 的时间点（毫秒）；null 表示普通文本 */
+  positionMs: number | null
+}
+
+/**
+ * 把含时间戳的文本切分为可渲染片段（评论/简介正文点击 seek 用）。
+ * 匹配规则与 parseTimestampMarkers 完全一致（含字母跟随、时长越界等守卫），
+ * 只是额外保留原文区间；同一 position 去重逻辑在此不适用（保留每次出现）。
+ */
+export function splitTimestampSegments(
+  text: string,
+  durationMs?: number | null,
+): TimestampTextSegment[] {
+  if (!text) return []
+  const hits: Array<{ start: number; end: number; positionMs: number }> = []
+  // 按行处理以保持行内偏移计算简单
+  const lines = text.split('\n')
+  let base = 0
+  for (const line of lines) {
+    QUERY_TIMESTAMP_RE.lastIndex = 0
+    let queryMatch: RegExpExecArray | null
+    while ((queryMatch = QUERY_TIMESTAMP_RE.exec(line))) {
+      const positionMs = parseQueryTimestamp(queryMatch)
+      if (positionMs !== null && validPosition(positionMs, durationMs)) {
+        hits.push({
+          start: base + queryMatch.index,
+          end: base + queryMatch.index + queryMatch[0].length,
+          positionMs,
+        })
+      }
+    }
+
+    CLOCK_TIMESTAMP_RE.lastIndex = 0
+    let clockMatch: RegExpExecArray | null
+    while ((clockMatch = CLOCK_TIMESTAMP_RE.exec(line))) {
+      if (/[A-Za-z]/.test(line[clockMatch.index + clockMatch[0].length] || '')) continue
+      const positionMs = parseClockTimestamp(clockMatch[0])
+      if (positionMs !== null && validPosition(positionMs, durationMs)) {
+        hits.push({
+          start: base + clockMatch.index,
+          end: base + clockMatch.index + clockMatch[0].length,
+          positionMs,
+        })
+      }
+    }
+    base += line.length + 1 // +1 for '\n'
+  }
+  hits.sort((a, b) => a.start - b.start || a.end - b.end)
+  // 去掉重叠命中（query 与 clock 在同一区间时保留先开始者）
+  const merged: typeof hits = []
+  for (const hit of hits) {
+    const last = merged[merged.length - 1]
+    if (last && hit.start < last.end) continue
+    merged.push(hit)
+  }
+  const segments: TimestampTextSegment[] = []
+  let cursor = 0
+  for (const hit of merged) {
+    if (hit.start > cursor) segments.push({ text: text.slice(cursor, hit.start), positionMs: null })
+    segments.push({ text: text.slice(hit.start, hit.end), positionMs: hit.positionMs })
+    cursor = hit.end
+  }
+  if (cursor < text.length) segments.push({ text: text.slice(cursor), positionMs: null })
+  if (segments.length === 0) segments.push({ text, positionMs: null })
+  return segments
+}
+
+export function formatMarkerTimestamp(positionMs: number): string {  const totalSeconds = Math.max(0, Math.floor(positionMs / 1000))
   const hours = Math.floor(totalSeconds / 3600)
   const minutes = Math.floor((totalSeconds % 3600) / 60)
   const seconds = totalSeconds % 60

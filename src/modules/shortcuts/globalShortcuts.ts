@@ -21,6 +21,12 @@ export interface ShortcutActions {
   adjustVolume: (delta: number) => void
   toggleMute: () => void
   toggleNowPlaying: () => void
+  /** ↑：详情页关闭时展开，否则按旧行为调音量 */
+  expandDetail: () => void
+  /** ↓：详情页打开时收起，否则按旧行为调音量 */
+  collapseDetail: () => void
+  /** Q：在简介与评论 / 播放队列两个右栏面板之间切换 */
+  toggleInspectorTab: () => void
   closeOverlay: () => boolean
   focusSearch: () => void
   toggleShuffle: () => void
@@ -48,8 +54,9 @@ export function shortcutDescriptors(): ShortcutDescriptor[] {
     { id: 'seek_back', keys: ['←'] },
     { id: 'seek_forward_large', keys: ['Shift', '→'] },
     { id: 'seek_back_large', keys: ['Shift', '←'] },
-    { id: 'volume_up', keys: ['↑'] },
-    { id: 'volume_down', keys: ['↓'] },
+    { id: 'expand_detail', keys: ['↑'] },
+    { id: 'collapse_detail', keys: ['↓'] },
+    { id: 'toggle_queue_tab', keys: ['Q'] },
     { id: 'mute', keys: ['M'] },
     { id: 'now_playing', keys: [`${mod}`, 'P'] },
     { id: 'search', keys: [`${mod}`, 'F'] },
@@ -114,16 +121,19 @@ export function installGlobalShortcuts(actions: ShortcutActions): () => void {
         actions.seekBy(event.shiftKey ? -SEEK_STEP_LARGE_MS : -SEEK_STEP_MS)
         break
       case 'ArrowUp':
-        actions.adjustVolume(VOLUME_STEP)
+        actions.expandDetail()
         break
       case 'ArrowDown':
-        actions.adjustVolume(-VOLUME_STEP)
+        actions.collapseDetail()
         break
       default: {
         if (!hasNoModifier(event) && !event.shiftKey) return
         switch (event.key.toLowerCase()) {
           case 'm':
             actions.toggleMute()
+            break
+          case 'q':
+            actions.toggleInspectorTab()
             break
           case 's':
             actions.toggleShuffle()

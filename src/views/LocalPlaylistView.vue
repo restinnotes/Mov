@@ -15,6 +15,14 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import M3Dialog from '@/components/ui/M3Dialog.vue'
 import AddToPlaylistDialog from '@/components/AddToPlaylistDialog.vue'
+import BiliPartsDialog from '@/components/BiliPartsDialog.vue'
+import {
+  fetchBiliVideoPages,
+  extractTrackBvid,
+  extractTrackCid,
+  buildBiliPartTracks,
+  type BiliVideoPageItem,
+} from '@/modules/playback/biliParts'
 import BilibiliCoverImage from '@/components/BilibiliCoverImage.vue'
 import ContextMenu from '@/components/ui/ContextMenu.vue'
 import LocateTrackFab from '@/components/LocateTrackFab.vue'
@@ -761,7 +769,10 @@ function shufflePlay() {
   player.shufflePlay(tracks.value)
 }
 
-function playTrack(track: TrackInfo) {
+const showBiliPartsDialog = ref(false)
+const dialogVideo = ref<TrackInfo | null>(null)
+
+async function playTrack(track: TrackInfo) {
   tracePlaybackUi(
     'local_playlist_click',
     track,
@@ -771,7 +782,76 @@ function playTrack(track: TrackInfo) {
     toggleSelected(trackSelectionKey(track))
     return
   }
-  player.playAll(filteredTracks.value, track.id, trackSelectionKey(track))
+  const bvid = extractTrackBvid(track)
+  if (bvid && !extractTrackCid(track)) {
+    const pages = await fetchBiliVideoPages(bvid)
+    if (pages.length > 1) {
+      dialogVideo.value = track
+      showBiliPartsDialog.value = true
+      return
+    }
+  }
+  player.playAll(filteredTracks.value, track.id, trackSelectionKey(track), extractTrackCid(track))
+}
+
+function handleDialogPlayPart(page: BiliVideoPageItem) {
+  if (!dialogVideo.value) return
+  const track = dialogVideo.value
+  const bvid = extractTrackBvid(track)
+  if (!bvid) return
+  player.play({
+    id: `bilibili:${bvid}`,
+    title: page.part.trim() || track.title,
+    artist: track.artist,
+    album: `Bilibili|${page.cid}|${bvid}|${track.title}`,
+    durationMs: (page.duration || 0) * 1000,
+    coverUrl: track.coverUrl,
+    audioUrl: '',
+    source: 'bilibili',
+    syncPayload: {
+      bvid,
+      subAudioId: String(page.cid),
+    },
+  })
+}
+
+function handleDialogPlayAll(allPages: BiliVideoPageItem[]) {
+  if (!dialogVideo.value) return
+  const track = dialogVideo.value
+  const bvid = extractTrackBvid(track)
+  if (!bvid) return
+  const parts = buildBiliPartTracks(bvid, track, allPages)
+  if (parts.length > 0) {
+    player.playAll(parts, parts[0].id, undefined, allPages[0]?.cid ?? null)
+  }
+}
+
+async function handleDialogAddToPlaylist(chosenPages: BiliVideoPageItem[]) {
+  if (!dialogVideo.value) return
+  const track = dialogVideo.value
+  const bvid = extractTrackBvid(track)
+  if (!bvid) return
+  const parts = buildBiliPartTracks(bvid, track, chosenPages)
+  if (parts.length > 0) {
+    await invoke('add_tracks_to_playlist', {
+      playlistId: Number(route.params.id),
+      tracks: parts.map(p => ({
+        id: p.id,
+        title: p.title,
+        artist: p.artist,
+        album: p.album || '',
+        duration_ms: p.durationMs || 0,
+        source: 'bilibili',
+        url: '',
+        cover_url: p.coverUrl || null,
+        added_at: Date.now(),
+        sync_payload: p.syncPayload ?? null,
+        playlist_key: null,
+      })),
+    })
+    toast.show(t('common.success'))
+    await loadDetail()
+  }
 }
 
 function prefetchTrack(track: TrackInfo) {
@@ -1024,6 +1104,13 @@ onUnmounted(() => {
     </M3Dialog>
 
     <AddToPlaylistDialog v-model:open="showAddToPlaylist" :track="addToPlaylistTarget" :tracks="addToPlaylistTargets" />
+    <BiliPartsDialog
+      v-model:open="showBiliPartsDialog"
+      :video="dialogVideo"
+      @play-part="handleDialogPlayPart"
+      @play-all="handleDialogPlayAll"
+      @add-to-playlist="handleDialogAddToPlaylist"
+    />
   </div>
 </template>
 

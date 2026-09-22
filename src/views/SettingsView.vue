@@ -18,6 +18,7 @@ import { useSyncStore, type SyncFrequency } from '@/stores/sync'
 import { useDownloadStore } from '@/stores/download'
 import { usePlayerStore } from '@/stores/player'
 import { useToastStore } from '@/stores/toast'
+import { ClassicalLowPower } from '@/classical'
 import BilibiliCoverImage from '@/components/BilibiliCoverImage.vue'
 import { DEFAULT_DOWNLOAD_NAME_TEMPLATE } from '@/stores/settings'
 import StorageManagementDialog from '@/components/StorageManagementDialog.vue'
@@ -436,12 +437,12 @@ const settingsNavGroups = computed(() => [
         description: t('settings.motion_desc'),
         icon: 'bolt',
       },
-      {
+      ...(ClassicalLowPower.lyricsDisabled ? [] : [{
         id: 'lyrics' as SettingsSectionId,
         label: t('settings.lyrics'),
         description: t('settings.nav_lyrics_desc'),
         icon: 'lyrics',
-      },
+      }]),
       {
         id: 'network' as SettingsSectionId,
         label: t('settings.network'),
@@ -1271,7 +1272,7 @@ function confirmDataSaverChange() {
         <label class="m3-switch"><input type="checkbox" v-model="showAudioSpec" /><span class="track"><span class="thumb"><span v-if="showAudioSpec" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
       </div>
 
-      <div class="setting-card">
+      <div v-if="!ClassicalLowPower.lyricsDisabled" class="setting-card">
         <div class="setting-icon-wrap"><span class="material-symbols-rounded">format_size</span></div>
         <div class="setting-info">
           <div class="setting-title">{{ t('settings.lyric_font_size') }}</div>
@@ -1667,7 +1668,7 @@ function confirmDataSaverChange() {
         </div>
 
     <!-- 歌词 -->
-        <div v-show="activeSettingsSection === 'lyrics'" class="settings-section-panel">
+    <div v-if="!ClassicalLowPower.lyricsDisabled" v-show="activeSettingsSection === 'lyrics'" class="settings-section-panel">
     <div class="section-label clickable" @click="toggleSection('lyrics')">
       <span class="material-symbols-rounded" style="font-size: 18px">lyrics</span>
       <span>{{ t('settings.lyrics') }}</span>

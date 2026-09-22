@@ -4,6 +4,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { usePlayerStore, type TrackInfo } from '@/stores/player'
 import { toBackendTrack } from '@/modules/lyrics/syncTrackPayload'
+import { trackPlaybackIdentityKey } from '@/modules/playback/biliParts'
 import {
   PLAYBACK_STATS_PERIODIC_FLUSH_MS,
   PlaybackStatsTracker,
@@ -88,8 +89,8 @@ export const usePlaybackStatsStore = defineStore('playbackStats', () => {
   function toTracked(track: TrackInfo | null): TrackedPlayback | null {
     if (!track || !track.id) return null
     return {
-      // identityKey 只用于本地区分「是不是同一首」，真实身份键由后端派生
-      identityKey: `${track.source}:${track.id}`,
+      // 区分分 P：同一视频的不同分 P 靠 cid 分别累计收听时长与播放次数
+      identityKey: trackPlaybackIdentityKey(track),
       durationMs: track.durationMs || 0,
       track,
     }

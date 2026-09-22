@@ -857,18 +857,44 @@
     "seek_back": "Back 5s",
     "seek_forward_large": "Forward 30s",
     "seek_back_large": "Back 30s",
-    "volume_up": "Volume up",
-    "volume_down": "Volume down",
     "mute": "Mute / unmute",
     "now_playing": "Open / close now playing",
     "search": "Go to search",
     "shuffle": "Shuffle",
     "repeat": "Repeat mode",
-    "close": "Dismiss overlay"
+    "close": "Dismiss overlay",
+    "expand_detail": "Open details (volume up when open)",
+    "collapse_detail": "Collapse details (volume down when closed)",
+    "toggle_queue_tab": "Toggle intro+comments / queue"
   },
   "lyrics": {
     "copy_line": "Copy this line",
     "copy_all": "Copy all lyrics",
     "seek_here": "Jump to this line"
+  },
+  "source": {
+    "intro": "Intro",
+    "comments": "Comments",
+    "loading": "Loading",
+    "loadingMore": "Loading more",
+    "noMore": "No more comments",
+    "loadFailed": "Load failed",
+    "retry": "Retry",
+    "noComments": "No comments yet",
+    "notBilibili": "Intro and comments are only available for Bilibili tracks",
+    "descEmpty": "No description",
+    "anonymous": "Anonymous",
+    "viewReplies": "View replies ({count})",
+    "hideReplies": "Hide replies",
+    "loadMoreReplies": "Load more replies",
+    "showInspector": "Show source inspector",
+    "hideInspector": "Hide source inspector",
+    "statView": "Views",
+    "statLike": "Likes",
+    "statReply": "Replies",
+    "statDanmaku": "Danmaku",
+    "statFavorite": "Favorites",
+    "statCoin": "Coins",
+    "statShare": "Shares"
   }
 }

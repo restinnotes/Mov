@@ -2,6 +2,7 @@
 import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { usePlayerStore, displayAlbum } from '@/stores/player'
+import { useSourceInspectorStore } from '@/stores/sourceInspector'
 import { usePlaybackStatsStore } from '@/stores/playbackStats'
 import { installGlobalShortcuts } from '@/modules/shortcuts/globalShortcuts'
 import { syncFrequencyDelayMs, useSyncStore } from '@/stores/sync'
@@ -348,6 +349,29 @@ onMounted(async () => {
       if (isNowPlayingOpen.value) void closeNowPlaying()
       else if (player.hasPlaybackSession) openNowPlaying()
     },
+    expandDetail: () => {
+      // ↑：详情页关闭时展开它；已打开时按旧行为调高音量
+      if (!isNowPlayingOpen.value && player.hasPlaybackSession) openNowPlaying()
+      else void player.setVolume(Math.max(0, Math.min(1, player.volume + 0.05)))
+    },
+    collapseDetail: () => {
+      // ↓：详情页打开时收起它；已收起时按旧行为调低音量
+      if (isNowPlayingOpen.value) void closeNowPlaying()
+      else void player.setVolume(Math.max(0, Math.min(1, player.volume - 0.05)))
+    },
+    toggleInspectorTab: () => {
+      // Q：在简介与评论 / 播放队列之间切换；详情页关闭时先打开并直达队列
+      const inspector = useSourceInspectorStore()
+      if (!isNowPlayingOpen.value) {
+        if (!player.hasPlaybackSession) return
+        inspector.setCollapsed(false)
+        inspector.setPanelTab('queue')
+        openNowPlaying()
+        return
+      }
+      if (inspector.collapsed) inspector.setCollapsed(false)
+      inspector.setPanelTab(inspector.panelTab === 'queue' ? 'source' : 'queue')
+    },
     closeOverlay: () => {
       if (!isNowPlayingOpen.value) return false
       void closeNowPlaying()
@@ -367,7 +391,7 @@ onMounted(async () => {
     // 覆盖所有实际存在的弹层根类；旧选择器 .dialog-overlay/.m3-dialog-scrim 均不存在，
     // 导致弹层打开时全局播放快捷键仍生效（UI-002）
     isOverlayOpen: () => document.querySelector(
-      '.m3-dialog-overlay, .atp-overlay, .lt-overlay, .queue-overlay, .notif-overlay, .debug-dialog-overlay',
+      '.m3-dialog-overlay, .atp-overlay, .lt-overlay, .notif-overlay, .debug-dialog-overlay',
     ) !== null,
   })
 

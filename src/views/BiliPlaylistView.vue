@@ -142,6 +142,8 @@ async function loadDetail() {
         const bvid = canonicalBilibiliBvid(String(item.bvid || item.bv_id || ''))
         const cid = Number(item.cid ?? item.first_cid)
         const hasCid = Number.isSafeInteger(cid) && cid > 0
+        const rawDuration = Number(item.duration || 0)
+        const durationMs = rawDuration > 100_000 ? rawDuration : rawDuration * 1000
         return {
           id: `bilibili:${bvid || item.bvid || item.bv_id || item.id || item.aid || ''}`,
           title: item.title || '',
@@ -149,7 +151,7 @@ async function loadDetail() {
           // Keep CID and BVID with the materialized track so marker identity is
           // isolated per Bilibili page rather than per video only.
           album: hasCid ? `Bilibili|${String(cid)}${bvid ? `|${bvid}` : ''}` : 'Bilibili',
-          durationMs: (item.duration || 0) * 1000,
+          durationMs,
           coverUrl: item.cover || '',
           audioUrl: '',
           source: 'bilibili',

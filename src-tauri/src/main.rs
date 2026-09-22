@@ -6,7 +6,7 @@ use neri_player_desktop::auth;
 use neri_player_desktop::classical::ClassicalLowPower;
 use neri_player_desktop::commands::{
     auth_cmd, download_cmd, image_cmd, library_cmd, listen_together_cmd, lyrics_cmd, player_cmd,
-    recommend_cmd, search_cmd, settings_cmd, stats_cmd, storage_cmd, sync_cmd, debug_cmd, marker_cmd,};
+    recommend_cmd, search_cmd, settings_cmd, source_cmd, stats_cmd, storage_cmd, sync_cmd, debug_cmd, marker_cmd,};
 use neri_player_desktop::state::AppState;
 use std::sync::mpsc;
 use std::time::Duration;
@@ -486,6 +486,10 @@ fn main() {
              marker_cmd::get_bilibili_view_point_markers,
              marker_cmd::get_bilibili_marker_comment_candidates,
              marker_cmd::add_imported_markers,
+             source_cmd::get_bili_source_info,
+             source_cmd::get_bili_comments,
+             source_cmd::get_bili_comment_replies,
+             source_cmd::get_bili_video_pages,
             settings_cmd::get_settings,
             settings_cmd::save_settings,
             settings_cmd::get_app_data_dir,

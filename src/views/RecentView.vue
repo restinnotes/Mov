@@ -6,6 +6,14 @@ import { useHistoryStore } from '@/stores/history'
 import { useDownloadStore } from '@/stores/download'
 import { useI18n } from 'vue-i18n'
 import AddToPlaylistDialog from '@/components/AddToPlaylistDialog.vue'
+import BiliPartsDialog from '@/components/BiliPartsDialog.vue'
+import {
+  fetchBiliVideoPages,
+  extractTrackBvid,
+  extractTrackCid,
+  buildBiliPartTracks,
+  type BiliVideoPageItem,
+} from '@/modules/playback/biliParts'
 import BilibiliCoverImage from '@/components/BilibiliCoverImage.vue'
 import ContextMenu from '@/components/ui/ContextMenu.vue'
 import TrackSelectionToolbar from '@/components/TrackSelectionToolbar.vue'
@@ -96,13 +104,60 @@ function shufflePlay() {
   player.shufflePlay(tracks)
 }
 
-function playEntry(index: number) {
+const showBiliPartsDialog = ref(false)
+const dialogVideo = ref<TrackInfo | null>(null)
+
+async function playEntry(index: number) {
+  const target = filteredEntries.value[index]?.track
+  if (!target) return
   if (selectionMode.value) {
-    toggleSelected(filteredEntries.value[index].track.id)
+    toggleSelected(target.id)
     return
   }
+  const bvid = extractTrackBvid(target)
+  const cid = extractTrackCid(target)
+  if (bvid && !cid) {
+    const pages = await fetchBiliVideoPages(bvid)
+    if (pages.length > 1) {
+      dialogVideo.value = target
+      showBiliPartsDialog.value = true
+      return
+    }
+  }
   const tracks = filteredEntries.value.map(e => e.track)
-  player.playAll(tracks, tracks[index]?.id)
+  player.playAll(tracks, target.id, undefined, cid)
+}
+
+function handleDialogPlayPart(page: BiliVideoPageItem) {
+  if (!dialogVideo.value) return
+  const track = dialogVideo.value
+  const bvid = extractTrackBvid(track)
+  if (!bvid) return
+  player.play({
+    id: `bilibili:${bvid}`,
+    title: page.part.trim() || track.title,
+    artist: track.artist,
+    album: `Bilibili|${page.cid}|${bvid}|${track.title}`,
+    durationMs: (page.duration || 0) * 1000,
+    coverUrl: track.coverUrl,
+    audioUrl: '',
+    source: 'bilibili',
+    syncPayload: {
+      bvid,
+      subAudioId: String(page.cid),
+    },
+  })
+}
+
+function handleDialogPlayAll(allPages: BiliVideoPageItem[]) {
+  if (!dialogVideo.value) return
+  const track = dialogVideo.value
+  const bvid = extractTrackBvid(track)
+  if (!bvid) return
+  const parts = buildBiliPartTracks(bvid, track, allPages)
+  if (parts.length > 0) {
+    player.playAll(parts, parts[0].id, undefined, allPages[0]?.cid ?? null)
+  }
 }
 
 function clearHistory() {
@@ -323,6 +378,12 @@ function handleTrackMenuClick(item: ContextMenuActionItem) {
     />
 
     <AddToPlaylistDialog v-model:open="showAddToPlaylist" :track="addToPlaylistTarget" :tracks="addToPlaylistTargets" />
+    <BiliPartsDialog
+      v-model:open="showBiliPartsDialog"
+      :video="dialogVideo"
+      @play-part="handleDialogPlayPart"
+      @play-all="handleDialogPlayAll"
+    />
   </div>
 </template>
 

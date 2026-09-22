@@ -52,9 +52,161 @@ pub struct BiliViewPoint {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BiliVideoPageItem {
+    pub page: u64,
+    pub cid: u64,
+    pub part: String,
+    pub duration: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BiliComment {
     pub rpid: String,
     pub message: String,
+}
+
+/// Source Inspector 用：视频来源简介（标题/UP/发布时间/简介/统计）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BiliSourceInfo {
+    pub bvid: String,
+    pub avid: u64,
+    pub title: String,
+    pub owner: String,
+    pub owner_mid: u64,
+    pub pubdate: i64,
+    pub desc: String,
+    pub cover: String,
+    pub cid: u64,
+    pub duration: u64,
+    pub tname: String,
+    pub stat_view: u64,
+    pub stat_danmaku: u64,
+    pub stat_reply: u64,
+    pub stat_favorite: u64,
+    pub stat_coin: u64,
+    pub stat_share: u64,
+    pub stat_like: u64,
+}
+
+/// Source Inspector 用：单条评论（楼中楼只按需拉取，不在此嵌套）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BiliCommentItem {
+    pub rpid: String,
+    pub mid: u64,
+    pub uname: String,
+    pub avatar: String,
+    pub ctime: i64,
+    pub message: String,
+    pub like: u64,
+    pub rcount: u64,
+}
+
+/// Source Inspector 用：评论分页结果。调用方不得用 items.isEmpty 推断状态。
+/// 主评论楼使用 cursor 翻页（`nextCursor == 0` 表示到末尾）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BiliCommentPage {
+    pub comments: Vec<BiliCommentItem>,
+    pub page_num: u64,
+    pub page_size: u64,
+    pub total: u64,
+    pub has_more: bool,
+    pub next_cursor: u64,
+}
+
+fn parse_comment_item(item: &Value) -> Option<BiliCommentItem> {
+    let rpid_num = item.get("rpid").and_then(|v| v.as_u64()).unwrap_or(0);
+    let rpid = if rpid_num > 0 {
+        rpid_num.to_string()
+    } else {
+        item.get("rpid").and_then(|v| v.as_str()).unwrap_or("").trim().to_string()
+    };
+    let message = item
+        .get("content")
+        .and_then(|c| c.get("message"))
+        .and_then(|m| m.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if rpid.is_empty() || message.is_empty() {
+        return None;
+    }
+    Some(BiliCommentItem {
+        rpid,
+        mid: item.get("mid").and_then(|v| v.as_u64()).unwrap_or(0),
+        uname: item
+            .get("member")
+            .and_then(|m| m.get("uname"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+        avatar: item
+            .get("member")
+            .and_then(|m| m.get("avatar"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+        ctime: item.get("ctime").and_then(|v| v.as_i64()).unwrap_or(0),
+        message,
+        like: item.get("like").and_then(|v| v.as_u64()).unwrap_or(0),
+        rcount: item.get("rcount").and_then(|v| v.as_u64()).unwrap_or(0),
+    })
+}
+
+fn parse_comment_page(resp: &Value, page_num: u64, page_size: u64) -> BiliCommentPage {
+    // 楼中楼（x/v2/reply/reply）：pn 分页，total 取 page.count。
+    let data = &resp["data"];
+    let comments: Vec<BiliCommentItem> = data
+        .get("replies")
+        .and_then(|v| v.as_array())
+        .map(|items| items.iter().filter_map(parse_comment_item).collect())
+        .unwrap_or_default();
+    let total = data
+        .get("page")
+        .and_then(|p| p.get("count"))
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    let has_more = if total > 0 {
+        page_num.saturating_mul(page_size) < total
+    } else {
+        // total 缺失时按“本页是否填满”判断，避免永久 loading
+        (comments.len() as u64) >= page_size && page_size > 0
+    };
+    BiliCommentPage {
+        comments,
+        page_num,
+        page_size,
+        total,
+        has_more,
+        next_cursor: 0,
+    }
+}
+
+fn parse_main_comment_page(resp: &Value, page_num: u64, page_size: u64) -> BiliCommentPage {
+    // 主评论楼（x/v2/reply/main）：cursor 翻页。旧 x/v2/reply 的热度排序只有
+    // 第一页有数据，翻页必须走 main 接口，否则滚动 5 页必定提前 END。
+    let data = &resp["data"];
+    let comments: Vec<BiliCommentItem> = data
+        .get("replies")
+        .and_then(|v| v.as_array())
+        .map(|items| items.iter().filter_map(parse_comment_item).collect())
+        .unwrap_or_default();
+    let cursor = &data["cursor"];
+    let total = cursor.get("all_count").and_then(|v| v.as_u64()).unwrap_or(0);
+    let is_end = cursor.get("is_end").and_then(|v| v.as_bool()).unwrap_or(true);
+    let next = cursor.get("next").and_then(|v| v.as_u64()).unwrap_or(0);
+    let has_more = !is_end && !comments.is_empty();
+    BiliCommentPage {
+        comments,
+        page_num,
+        page_size,
+        total,
+        has_more,
+        next_cursor: if has_more { next } else { 0 },
+    }
 }
 
 impl BiliClient {
@@ -313,6 +465,119 @@ impl BiliClient {
         self.wbi_get("https://api.bilibili.com/x/v3/fav/folder/info", params).await
     }
 
+    /// Source Inspector 用：按 bvid 或 avid 获取完整来源简介（含描述与统计）。
+    pub async fn get_source_info(
+        &self,
+        bvid: Option<&str>,
+        avid: Option<u64>,
+    ) -> AppResult<BiliSourceInfo> {
+        let mut params = BTreeMap::new();
+        if let Some(bvid) = bvid.map(str::trim).filter(|v| !v.is_empty()) {
+            params.insert("bvid".into(), bvid.to_string());
+        } else if let Some(avid) = avid.filter(|v| *v > 0) {
+            params.insert("aid".into(), avid.to_string());
+        } else {
+            return Err(AppError::Api("Missing bvid/avid for source info".into()));
+        }
+
+        let resp = self
+            .wbi_get("https://api.bilibili.com/x/web-interface/wbi/view", params)
+            .await?;
+        let data = &resp["data"];
+        let stat = &data["stat"];
+        Ok(BiliSourceInfo {
+            bvid: data["bvid"].as_str().unwrap_or("").to_string(),
+            avid: data["aid"].as_u64().unwrap_or(0),
+            title: data["title"].as_str().unwrap_or("").to_string(),
+            owner: data["owner"]["name"].as_str().unwrap_or("").to_string(),
+            owner_mid: data["owner"]["mid"].as_u64().unwrap_or(0),
+            pubdate: data["pubdate"].as_i64().unwrap_or(0),
+            desc: data["desc"].as_str().unwrap_or("").to_string(),
+            cover: data["pic"].as_str().unwrap_or("").to_string(),
+            cid: data["cid"].as_u64().unwrap_or(0),
+            duration: data["duration"].as_u64().unwrap_or(0),
+            tname: data["tname"].as_str().unwrap_or("").to_string(),
+            stat_view: stat["view"].as_u64().unwrap_or(0),
+            stat_danmaku: stat["danmaku"].as_u64().unwrap_or(0),
+            stat_reply: stat["reply"].as_u64().unwrap_or(0),
+            stat_favorite: stat["favorite"].as_u64().unwrap_or(0),
+            stat_coin: stat["coin"].as_u64().unwrap_or(0),
+            stat_share: stat["share"].as_u64().unwrap_or(0),
+            stat_like: stat["like"].as_u64().unwrap_or(0),
+        })
+    }
+
+    /// Source Inspector 用：主评论楼 cursor 分页（x/v2/reply/main）。
+    /// mode 透传：2 按时间，3 按热度（默认 3，首屏即热评）。
+    /// `cursor == 0` 取第一页；后续页传上页返回的 `next_cursor`。
+    pub async fn get_comments(
+        &self,
+        oid: u64,
+        cursor: u64,
+        ps: u64,
+        mode: u8,
+    ) -> AppResult<BiliCommentPage> {
+        if oid == 0 {
+            return Err(AppError::Api("Missing oid for comments".into()));
+        }
+        let page_size = ps.clamp(1, 20);
+        let mode = match mode {
+            2 | 3 => mode,
+            _ => 3,
+        };
+        let mut params: BTreeMap<String, String> = BTreeMap::new();
+        params.insert("oid".into(), oid.to_string());
+        params.insert("type".into(), "1".into());
+        params.insert("mode".into(), mode.to_string());
+        params.insert("ps".into(), page_size.to_string());
+        params.insert("pn".into(), "1".into());
+        if cursor > 0 {
+            params.insert("next".into(), cursor.to_string());
+        }
+        let resp: Value = self.http.send(|client| {
+            client.get("https://api.bilibili.com/x/v2/reply/main")
+                .query(&params)
+                .header("User-Agent", USER_AGENT)
+                .header("Referer", "https://www.bilibili.com")
+        }).await.map(|response| parse_json_response::<Value>(response, "bilibili comments"))?.await?;
+        if resp["code"].as_i64() != Some(0) {
+            return Err(AppError::Api(format!("Bili API error: {}", resp["message"])));
+        }
+        // page_num 由调用方按顺序计数；此处先占位，命令层不做合并所以用 1。
+        Ok(parse_main_comment_page(&resp, 1, page_size))
+    }
+
+    /// Source Inspector 用：楼中楼按需分页。每个 root 独立调用，禁止全局 replyGeneration。
+    pub async fn get_comment_replies(
+        &self,
+        oid: u64,
+        root: u64,
+        pn: u64,
+        ps: u64,
+    ) -> AppResult<BiliCommentPage> {
+        if oid == 0 || root == 0 {
+            return Err(AppError::Api("Missing oid/root for comment replies".into()));
+        }
+        let page_num = pn.max(1);
+        let page_size = ps.clamp(1, 20);
+        let mut params: BTreeMap<String, String> = BTreeMap::new();
+        params.insert("type".into(), "1".into());
+        params.insert("oid".into(), oid.to_string());
+        params.insert("root".into(), root.to_string());
+        params.insert("pn".into(), page_num.to_string());
+        params.insert("ps".into(), page_size.to_string());
+        let resp: Value = self.http.send(|client| {
+            client.get("https://api.bilibili.com/x/v2/reply/reply")
+                .query(&params)
+                .header("User-Agent", USER_AGENT)
+                .header("Referer", "https://www.bilibili.com")
+        }).await.map(|response| parse_json_response::<Value>(response, "bilibili comment replies"))?.await?;
+        if resp["code"].as_i64() != Some(0) {
+            return Err(AppError::Api(format!("Bili API error: {}", resp["message"])));
+        }
+        Ok(parse_comment_page(&resp, page_num, page_size))
+    }
+
     /// 按 avid 获取视频信息
     pub async fn get_video_info_by_avid(&self, avid: u64) -> AppResult<BiliVideoInfo> {
         let mut params = BTreeMap::new();
@@ -339,36 +604,205 @@ impl BiliClient {
         self.wbi_get("https://api.bilibili.com/x/player/wbi/pagelist", params).await
     }
 
-    /// 按 Android 旧式分 P 编号查找对应 cid
+    /// 获取解析后的分 P 列表（供前端整视频自动入队与分P展示）
+    ///
+    /// 注意：`x/player/wbi/pagelist` 对无登录态请求会返回风控 HTML（非 JSON，
+    /// 实测复现），此时回退到 `x/web-interface/wbi/view`（简介/搜索同链路，
+    /// 已验证可用），其 `data.pages[]` 含 page/cid/part/duration。
+    pub async fn get_parsed_video_pages(&self, bvid: &str) -> AppResult<Vec<BiliVideoPageItem>> {
+        if let Ok(resp) = self.get_video_pages(bvid).await {
+            let pages = parse_video_pages_value(&resp);
+            if (!pages.is_empty()) {
+                return Ok(pages);
+            }
+        }
+        let mut params = BTreeMap::new();
+        params.insert("bvid".into(), bvid.into());
+        let resp = self
+            .wbi_get("https://api.bilibili.com/x/web-interface/wbi/view", params)
+            .await?;
+        if resp["code"].as_i64() != Some(0) {
+            return Err(AppError::Api(format!("Bili API error: {}", resp["message"])));
+        }
+        Ok(parse_video_pages_value(&resp))
+    }
+
+    /// 按 Android 旧式分 P 编号查找对应 cid（走与分P列表相同的回退链路）
     pub async fn get_video_page_cid(&self, bvid: &str, page: u64) -> AppResult<Option<u64>> {
-        let response = self.get_video_pages(bvid).await?;
-        Ok(find_video_page_cid(&response, page))
+        let pages = self.get_parsed_video_pages(bvid).await?;
+        Ok(pages
+            .iter()
+            .find(|item| item.page == page)
+            .map(|item| item.cid))
     }
 }
 
-fn find_video_page_cid(response: &Value, page: u64) -> Option<u64> {
-    response["data"]
-        .as_array()?
-        .iter()
-        .find(|item| item["page"].as_u64() == Some(page))
-        .and_then(|item| item["cid"].as_u64())
+/// 解析分 P 列表，兼容两种返回形状：
+/// - `x/player/wbi/pagelist`：`data: [...]`
+/// - `x/web-interface/wbi/view`：`data: { pages: [...] }`
+fn parse_video_pages_value(response: &Value) -> Vec<BiliVideoPageItem> {
+    let arr = if response["data"].is_array() {
+        response["data"].as_array()
+    } else {
+        response["data"]["pages"].as_array()
+    };
+    arr.map(|items| {
+        items
+            .iter()
+            .filter_map(|item| {
+                let cid = item["cid"].as_u64()?;
+                Some(BiliVideoPageItem {
+                    page: item["page"].as_u64().unwrap_or(1),
+                    cid,
+                    part: item["part"].as_str().unwrap_or("").trim().to_string(),
+                    duration: item["duration"].as_u64().unwrap_or(0),
+                })
+            })
+            .collect()
+    })
+    .unwrap_or_default()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::find_video_page_cid;
+    use super::{parse_comment_item, parse_comment_page, parse_main_comment_page, parse_video_pages_value};
     use serde_json::json;
 
     #[test]
-    fn finds_cid_for_legacy_page_number() {
+    fn parses_pagelist_array_shape() {
         let response = json!({
             "data": [
-                { "page": 1, "cid": 101 },
-                { "page": 7, "cid": 707 }
+                { "page": 1, "cid": 101, "part": "P1", "duration": 207 },
+                { "page": 7, "cid": 707, "part": "P7", "duration": 300 }
             ]
         });
 
-        assert_eq!(find_video_page_cid(&response, 7), Some(707));
-        assert_eq!(find_video_page_cid(&response, 2), None);
+        let pages = parse_video_pages_value(&response);
+        assert_eq!(pages.len(), 2);
+        assert_eq!(pages[1].cid, 707);
+        assert_eq!(pages[1].duration, 300);
+    }
+
+    #[test]
+    fn parses_view_pages_object_shape() {
+        let response = json!({
+            "code": 0,
+            "data": {
+                "bvid": "BV1Xf4y1W7ax",
+                "pages": [
+                    { "page": 1, "cid": 324035137, "part": "01 Beethoven", "duration": 207 },
+                    { "page": 2, "cid": 324035199, "part": "02 Beethoven", "duration": 371 }
+                ]
+            }
+        });
+
+        let pages = parse_video_pages_value(&response);
+        assert_eq!(pages.len(), 2);
+        assert_eq!(pages[0].cid, 324035137);
+        assert_eq!(pages[0].part, "01 Beethoven");
+        assert_eq!(pages[1].duration, 371);
+    }
+
+    #[test]
+    fn parses_comment_item_with_stable_rpid_key() {
+        let item = json!({
+            "rpid": 123456,
+            "mid": 789,
+            "ctime": 1700000000,
+            "like": 42,
+            "rcount": 3,
+            "member": { "uname": "up", "avatar": "https://example.com/a.jpg" },
+            "content": { "message": "01:23 intro" }
+        });
+        let parsed = parse_comment_item(&item).expect("comment item");
+        assert_eq!(parsed.rpid, "123456");
+        assert_eq!(parsed.uname, "up");
+        assert_eq!(parsed.message, "01:23 intro");
+        assert_eq!(parsed.like, 42);
+        assert_eq!(parsed.rcount, 3);
+    }
+
+    #[test]
+    fn drops_empty_comment_messages() {
+        let item = json!({
+            "rpid": 1,
+            "member": { "uname": "x", "avatar": "" },
+            "content": { "message": "   " }
+        });
+        assert!(parse_comment_item(&item).is_none());
+    }
+
+    #[test]
+    fn comment_page_has_more_uses_total_first() {
+        let resp = json!({
+            "code": 0,
+            "data": {
+                "page": { "num": 1, "size": 20, "count": 45 },
+                "replies": [
+                    { "rpid": 1, "content": { "message": "a" } },
+                    { "rpid": 2, "content": { "message": "b" } }
+                ]
+            }
+        });
+        let page = parse_comment_page(&resp, 1, 20);
+        assert_eq!(page.total, 45);
+        assert!(page.has_more);
+        assert_eq!(page.comments.len(), 2);
+
+        let last = json!({
+            "code": 0,
+            "data": {
+                "page": { "num": 3, "size": 20, "count": 45 },
+                "replies": [{ "rpid": 3, "content": { "message": "c" } }]
+            }
+        });
+        assert!(!parse_comment_page(&last, 3, 20).has_more);
+    }
+
+    #[test]
+    fn comment_page_without_total_falls_back_to_full_page() {
+        let full = json!({
+            "code": 0,
+            "data": { "replies": [{ "rpid": 1, "content": { "message": "a" } }] }
+        });
+        assert!(parse_comment_page(&full, 1, 1).has_more);
+        assert!(!parse_comment_page(&full, 2, 20).has_more);
+    }
+
+    #[test]
+    fn main_comment_page_uses_cursor_not_total() {
+        let resp = json!({
+            "code": 0,
+            "data": {
+                "cursor": { "all_count": 6197, "next": 5531, "prev": 0, "is_begin": true, "is_end": false, "mode": 3 },
+                "replies": [
+                    { "rpid": 11, "content": { "message": "a" } },
+                    { "rpid": 12, "content": { "message": "b" } }
+                ]
+            }
+        });
+        let page = parse_main_comment_page(&resp, 1, 20);
+        assert_eq!(page.total, 6197);
+        assert!(page.has_more);
+        assert_eq!(page.next_cursor, 5531);
+        assert_eq!(page.comments.len(), 2);
+
+        let last = json!({
+            "code": 0,
+            "data": {
+                "cursor": { "all_count": 6197, "next": 0, "prev": 1, "is_begin": false, "is_end": true, "mode": 3 },
+                "replies": [{ "rpid": 13, "content": { "message": "c" } }]
+            }
+        });
+        let tail = parse_main_comment_page(&last, 5, 20);
+        assert!(!tail.has_more);
+        assert_eq!(tail.next_cursor, 0);
+    }
+
+    #[test]
+    fn main_comment_page_empty_never_reports_more() {
+        // 空页即使 is_end 缺失也不得返回 has_more，避免永久 loading
+        let resp = json!({ "code": 0, "data": { "replies": [] } });
+        assert!(!parse_main_comment_page(&resp, 2, 20).has_more);
     }
 }

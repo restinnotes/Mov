@@ -857,18 +857,44 @@
     "seek_back": "倒轉 5 秒",
     "seek_forward_large": "快轉 30 秒",
     "seek_back_large": "倒轉 30 秒",
-    "volume_up": "音量 +",
-    "volume_down": "音量 -",
     "mute": "靜音 / 取消靜音",
     "now_playing": "展開 / 收合播放頁",
     "search": "前往並聚焦搜尋",
     "shuffle": "隨機播放",
     "repeat": "循環模式",
-    "close": "關閉目前彈層"
+    "close": "關閉目前彈層",
+    "expand_detail": "展開詳情頁（已展開時為音量加）",
+    "collapse_detail": "收起詳情頁（已收起時為音量減）",
+    "toggle_queue_tab": "切換簡介與評論/播放隊列"
   },
   "lyrics": {
     "copy_line": "複製這一句",
     "copy_all": "複製全部歌詞",
     "seek_here": "跳到這一句"
+  },
+  "source": {
+    "intro": "簡介",
+    "comments": "評論",
+    "loading": "載入中",
+    "loadingMore": "正在載入更多",
+    "noMore": "沒有更多了",
+    "loadFailed": "載入失敗",
+    "retry": "重試",
+    "noComments": "暫無評論",
+    "notBilibili": "非 Bilibili 內容暫無簡介與評論",
+    "descEmpty": "暫無簡介",
+    "anonymous": "匿名使用者",
+    "viewReplies": "查看回覆（{count}）",
+    "hideReplies": "收起回覆",
+    "loadMoreReplies": "載入更多回覆",
+    "showInspector": "顯示來源資訊",
+    "hideInspector": "隱藏來源資訊",
+    "statView": "播放",
+    "statLike": "按讚",
+    "statReply": "評論",
+    "statDanmaku": "彈幕",
+    "statFavorite": "收藏",
+    "statCoin": "投幣",
+    "statShare": "分享"
   }
 }

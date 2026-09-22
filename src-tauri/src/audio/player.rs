@@ -2031,11 +2031,33 @@ fn prepare_session(
         return Err("Timed out waiting for decoded audio".into());
     }
     let decoder_ms = decoder_started.elapsed().as_millis();
-    let duration_ms = decoder
+    let decoder_duration_ms = decoder
         .total_duration()
         .map(|duration| duration.as_millis() as u64)
-        .filter(|duration| *duration > 0)
-        .unwrap_or_else(|| source.duration_hint_ms());
+        .unwrap_or(0);
+    let hint_ms = source.duration_hint_ms();
+    let valid_hint_ms = if hint_ms > 0 && hint_ms <= 24 * 3600 * 1000 {
+        hint_ms
+    } else {
+        0
+    };
+    // 对齐 Android: 当上层元数据已知有效时长 (valid_hint_ms > 0) 时优先采用；
+    // 流式 DASH fMP4 容器的 mvhd/mdhd 常为 0xFFFFFFFF 或缺失导致解出上千小时伪时长。
+    let duration_ms = if valid_hint_ms > 0 {
+        if decoder_duration_ms > 0
+            && decoder_duration_ms <= 24 * 3600 * 1000
+            && decoder_duration_ms <= valid_hint_ms.saturating_mul(2)
+            && decoder_duration_ms.saturating_mul(2) >= valid_hint_ms
+        {
+            decoder_duration_ms
+        } else {
+            valid_hint_ms
+        }
+    } else if decoder_duration_ms > 0 && decoder_duration_ms <= 24 * 3600 * 1000 {
+        decoder_duration_ms
+    } else {
+        0
+    };
     let start_position_ms = clamp_position(start_position_ms, duration_ms);
     // 字节跳转路径已经在目标附近顺序打开，不再走 format.seek（它会扫全文件）
     if start_position_ms > 0 && !use_byte_seek {

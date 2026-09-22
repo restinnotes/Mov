@@ -13,6 +13,7 @@ import { useI18n } from 'vue-i18n'
 import type { TrackInfo } from '@/stores/player'
 import { useToastStore } from '@/stores/toast'
 import BilibiliCoverImage from '@/components/BilibiliCoverImage.vue'
+import { ClassicalLowPower } from '@/classical'
 
 const router = useRouter()
 const player = usePlayerStore()
@@ -200,33 +201,42 @@ function openYoutubeHomeItem(item: any) {
   }
 }
 
-// 启动时恢复上次扫描 + 拉取推荐
+// 启动时恢复上次扫描 + 拉取推荐（Classical 模式不加载网络推荐流）
 onMounted(() => {
   if (library.tracks.length === 0) library.restoreLastScan()
-  if (recommend.recommendedPlaylists.length === 0) recommend.fetchRecommendedPlaylists()
-  if (auth.netease.loggedIn) {
-    if (recommend.recommendedSongs.length === 0) recommend.fetchRecommendedSongs()
-    if (!recommend.userPlaylists['netease']?.length) recommend.fetchUserPlaylists('netease')
-    recommend.fetchHomeSearchRecommendations()
+  if (!ClassicalLowPower.enabled) {
+    if (recommend.recommendedPlaylists.length === 0) recommend.fetchRecommendedPlaylists()
+    if (auth.netease.loggedIn) {
+      if (recommend.recommendedSongs.length === 0) recommend.fetchRecommendedSongs()
+      if (!recommend.userPlaylists['netease']?.length) recommend.fetchUserPlaylists('netease')
+      recommend.fetchHomeSearchRecommendations()
+    } else {
+      recommend.clearHomeSearchRecommendations()
+    }
   } else {
     recommend.clearHomeSearchRecommendations()
+    if (auth.netease.loggedIn && !recommend.userPlaylists['netease']?.length) {
+      recommend.fetchUserPlaylists('netease')
+    }
   }
   if (auth.bilibili.loggedIn && !recommend.userPlaylists.bilibili?.length) {
     recommend.fetchUserPlaylists('bilibili')
   }
   if (auth.youtube.loggedIn) {
     if (!recommend.userPlaylists.youtube?.length) recommend.fetchUserPlaylists('youtube')
-    if (recommend.homeFeedShelves.length === 0) recommend.fetchHomeFeed()
+    if (!ClassicalLowPower.enabled && recommend.homeFeedShelves.length === 0) recommend.fetchHomeFeed()
   }
 })
 
 // 登录状态变化时刷新推荐
 watch(() => auth.netease.loggedIn, (loggedIn) => {
   if (loggedIn) {
-    recommend.fetchRecommendedPlaylists()
-    recommend.fetchRecommendedSongs()
     recommend.fetchUserPlaylists('netease')
-    recommend.fetchHomeSearchRecommendations(true)
+    if (!ClassicalLowPower.enabled) {
+      recommend.fetchRecommendedPlaylists()
+      recommend.fetchRecommendedSongs()
+      recommend.fetchHomeSearchRecommendations(true)
+    }
   } else {
     recommend.clearHomeSearchRecommendations()
   }
@@ -348,17 +358,194 @@ function formatNotifTime(ts: number): string {
       </div>
     </section>
 
-    <!-- YouTube Music 信息流（国际化开启时置顶按分区展示, 对齐 Android isInternational 分支） -->
-    <template v-if="ytFeedFirst">
-      <section
-        v-for="shelf in youtubeHomeShelves"
-        :key="'ytm-shelf-' + shelf.title"
-        class="section"
-      >
+    <!-- 流行推荐流（Classical 桌面模式不加载，仅在标准模式展示） -->
+    <template v-if="!ClassicalLowPower.enabled">
+      <!-- YouTube Music 信息流（国际化开启时置顶按分区展示, 对齐 Android isInternational 分支） -->
+      <template v-if="ytFeedFirst">
+        <section
+          v-for="shelf in youtubeHomeShelves"
+          :key="'ytm-shelf-' + shelf.title"
+          class="section"
+        >
+          <div class="section-header">
+            <h2 class="section-title">
+              <span class="platform-inline-icon" style="--platform-color: #ff0033; mask-image: url('/icons/ic_youtube.svg')"></span>
+              {{ shelf.title || 'YouTube Music' }}
+            </h2>
+            <button class="section-more" @click="router.push({ name: 'explore', query: { platform: 'youtube' } })">
+              <span>{{ t('home.more') }}</span>
+              <span class="material-symbols-rounded" style="font-size: 18px">arrow_forward</span>
+            </button>
+          </div>
+          <div class="daily-scroll">
+            <div
+              v-for="item in shelf.items.slice(0, 14)"
+              :key="item.browseId || item.videoId || item.title"
+              class="daily-card"
+              @click="openYoutubeHomeItem(item)"
+            >
+              <div class="daily-cover">
+                <span class="material-symbols-rounded filled cover-fallback">music_note</span>
+                <BilibiliCoverImage v-if="item.coverUrl" :src="item.coverUrl" loading="lazy" />
+              </div>
+              <div class="daily-name">{{ item.title }}</div>
+              <div class="daily-artist">{{ item.subtitle }}</div>
+            </div>
+          </div>
+        </section>
+      </template>
+
+      <!-- 骨架屏（首次加载且无缓存时） -->
+      <section v-if="showSkeleton" class="section">
+        <div class="skeleton-title" />
+        <div class="skeleton-grid">
+          <div v-for="n in 6" :key="n" class="skeleton-card">
+            <div class="skeleton-cover" />
+            <div class="skeleton-text" />
+            <div class="skeleton-text-short" />
+          </div>
+        </div>
+      </section>
+
+      <!-- 热力飙升：三列网格 + 分页箭头 -->
+      <section v-if="auth.netease.loggedIn && (hotSongs.length > 0 || hotSection.loading || hotSection.error)" class="section">
+        <div class="section-header">
+          <h2 class="section-title">
+            <span class="material-symbols-rounded filled" style="font-size: 22px; color: var(--md-error); vertical-align: middle; margin-right: 6px">bolt</span>
+            {{ t('home.trending') }}
+          </h2>
+          <div class="grid-nav" v-if="hotTotalPages > 1">
+            <button class="grid-nav-btn" :disabled="hotPage === 0" @click="hotPage--">
+              <span class="material-symbols-rounded">chevron_left</span>
+            </button>
+            <button class="grid-nav-btn" :disabled="hotPage >= hotTotalPages - 1" @click="hotPage++">
+              <span class="material-symbols-rounded">chevron_right</span>
+            </button>
+          </div>
+        </div>
+        <div v-if="hotSection.loading && hotSongs.length === 0" class="section-state">
+          <span class="material-symbols-rounded spinning">progress_activity</span>
+          <span>{{ t('player.loading') }}</span>
+        </div>
+        <div v-else-if="hotSection.error && hotSongs.length === 0" class="section-state error">
+          <span>{{ hotSection.error || t('home.recommend_load_failed') }}</span>
+          <button class="section-state-action" @click="recommend.fetchHomeSearchRecommendations(true)">{{ t('player.retry') }}</button>
+        </div>
+        <div v-else class="song-grid">
+          <div
+            v-for="song in hotPageItems"
+            :key="song.id"
+            class="song-grid-item"
+            @click="player.play(searchResultToTrack(song))"
+          >
+            <div class="song-grid-cover">
+              <span class="material-symbols-rounded filled cover-fallback">music_note</span>
+              <BilibiliCoverImage v-if="song.cover_url" :src="song.cover_url" loading="lazy" />
+            </div>
+            <div class="song-grid-info">
+              <div class="song-grid-title">{{ song.title }}</div>
+              <div class="song-grid-meta">{{ song.artist }}<template v-if="song.album"> · {{ song.album }}</template></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 私人雷达：三列网格 + 分页箭头 -->
+      <section v-if="auth.netease.loggedIn && (radarSongs.length > 0 || radarSection.loading || radarSection.error)" class="section">
+        <div class="section-header">
+          <h2 class="section-title">
+            <span class="material-symbols-rounded filled" style="font-size: 22px; color: var(--md-primary); vertical-align: middle; margin-right: 6px">radar</span>
+            {{ t('home.radar') }}
+          </h2>
+          <div class="grid-nav" v-if="radarTotalPages > 1">
+            <button class="grid-nav-btn" :disabled="radarPage === 0" @click="radarPage--">
+              <span class="material-symbols-rounded">chevron_left</span>
+            </button>
+            <button class="grid-nav-btn" :disabled="radarPage >= radarTotalPages - 1" @click="radarPage++">
+              <span class="material-symbols-rounded">chevron_right</span>
+            </button>
+          </div>
+        </div>
+        <div v-if="radarSection.loading && radarSongs.length === 0" class="section-state">
+          <span class="material-symbols-rounded spinning">progress_activity</span>
+          <span>{{ t('player.loading') }}</span>
+        </div>
+        <div v-else-if="radarSection.error && radarSongs.length === 0" class="section-state error">
+          <span>{{ radarSection.error || t('home.recommend_load_failed') }}</span>
+          <button class="section-state-action" @click="recommend.fetchHomeSearchRecommendations(true)">{{ t('player.retry') }}</button>
+        </div>
+        <div v-else class="song-grid">
+          <div
+            v-for="song in radarPageItems"
+            :key="song.id"
+            class="song-grid-item"
+            @click="player.play(searchResultToTrack(song))"
+          >
+            <div class="song-grid-cover">
+              <span class="material-symbols-rounded filled cover-fallback">music_note</span>
+              <BilibiliCoverImage v-if="song.cover_url" :src="song.cover_url" loading="lazy" />
+            </div>
+            <div class="song-grid-info">
+              <div class="song-grid-title">{{ song.title }}</div>
+              <div class="song-grid-meta">{{ song.artist }}<template v-if="song.album"> · {{ song.album }}</template></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 为你推荐（登录网易云后显示） -->
+      <section v-if="recommend.recommendedPlaylists.length > 0" class="section">
+        <div class="section-header">
+          <h2 class="section-title">{{ t('home.for_you') }}</h2>
+          <button class="section-more" @click="router.push('/explore')">
+            <span>{{ t('home.more') }}</span>
+            <span class="material-symbols-rounded" style="font-size: 18px">arrow_forward</span>
+          </button>
+        </div>
+        <div class="daily-scroll">
+          <div
+            v-for="pl in recommend.recommendedPlaylists.slice(0, 18)"
+            :key="pl.id"
+            class="playlist-card"
+            @click="router.push({ name: 'netease-playlist', params: { id: pl.id } })"
+          >
+            <div class="playlist-cover">
+              <span class="material-symbols-rounded filled cover-fallback">queue_music</span>
+              <BilibiliCoverImage v-if="pl.coverUrl" :src="pl.coverUrl" loading="lazy" />
+            </div>
+            <div class="playlist-name">{{ pl.name }}</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 每日推荐歌曲 -->
+      <section v-if="dailySongs.length > 0" class="section">
+        <div class="section-header">
+          <h2 class="section-title">{{ t('home.daily_recommend') }}</h2>
+        </div>
+        <div class="daily-scroll">
+          <div
+            v-for="song in dailySongs"
+            :key="song.id"
+            class="daily-card"
+            @click="playDailySong(song)"
+          >
+            <div class="daily-cover">
+              <span class="material-symbols-rounded filled cover-fallback">music_note</span>
+              <BilibiliCoverImage v-if="song.al?.picUrl" :src="song.al.picUrl" loading="lazy" />
+            </div>
+            <div class="daily-name">{{ song.name }}</div>
+            <div class="daily-artist">{{ song.ar?.map((a: any) => a.name).join(', ') }}</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- YouTube Music 首页 Feed（国际化关闭时保持在底部的单分区形态） -->
+      <section v-if="!ytFeedFirst && youtubeHomeItems.length > 0" class="section">
         <div class="section-header">
           <h2 class="section-title">
             <span class="platform-inline-icon" style="--platform-color: #ff0033; mask-image: url('/icons/ic_youtube.svg')"></span>
-            {{ shelf.title || 'YouTube Music' }}
+            YouTube Music
           </h2>
           <button class="section-more" @click="router.push({ name: 'explore', query: { platform: 'youtube' } })">
             <span>{{ t('home.more') }}</span>
@@ -367,7 +554,7 @@ function formatNotifTime(ts: number): string {
         </div>
         <div class="daily-scroll">
           <div
-            v-for="item in shelf.items.slice(0, 14)"
+            v-for="item in youtubeHomeItems"
             :key="item.browseId || item.videoId || item.title"
             class="daily-card"
             @click="openYoutubeHomeItem(item)"
@@ -382,180 +569,6 @@ function formatNotifTime(ts: number): string {
         </div>
       </section>
     </template>
-
-    <!-- 骨架屏（首次加载且无缓存时） -->
-    <section v-if="showSkeleton" class="section">
-      <div class="skeleton-title" />
-      <div class="skeleton-grid">
-        <div v-for="n in 6" :key="n" class="skeleton-card">
-          <div class="skeleton-cover" />
-          <div class="skeleton-text" />
-          <div class="skeleton-text-short" />
-        </div>
-      </div>
-    </section>
-
-    <!-- 热力飙升：三列网格 + 分页箭头 -->
-    <section v-if="auth.netease.loggedIn && (hotSongs.length > 0 || hotSection.loading || hotSection.error)" class="section">
-      <div class="section-header">
-        <h2 class="section-title">
-          <span class="material-symbols-rounded filled" style="font-size: 22px; color: var(--md-error); vertical-align: middle; margin-right: 6px">bolt</span>
-          {{ t('home.trending') }}
-        </h2>
-        <div class="grid-nav" v-if="hotTotalPages > 1">
-          <button class="grid-nav-btn" :disabled="hotPage === 0" @click="hotPage--">
-            <span class="material-symbols-rounded">chevron_left</span>
-          </button>
-          <button class="grid-nav-btn" :disabled="hotPage >= hotTotalPages - 1" @click="hotPage++">
-            <span class="material-symbols-rounded">chevron_right</span>
-          </button>
-        </div>
-      </div>
-      <div v-if="hotSection.loading && hotSongs.length === 0" class="section-state">
-        <span class="material-symbols-rounded spinning">progress_activity</span>
-        <span>{{ t('player.loading') }}</span>
-      </div>
-      <div v-else-if="hotSection.error && hotSongs.length === 0" class="section-state error">
-        <span>{{ hotSection.error || t('home.recommend_load_failed') }}</span>
-        <button class="section-state-action" @click="recommend.fetchHomeSearchRecommendations(true)">{{ t('player.retry') }}</button>
-      </div>
-      <div v-else class="song-grid">
-        <div
-          v-for="song in hotPageItems"
-          :key="song.id"
-          class="song-grid-item"
-          @click="player.play(searchResultToTrack(song))"
-        >
-          <div class="song-grid-cover">
-            <span class="material-symbols-rounded filled cover-fallback">music_note</span>
-            <BilibiliCoverImage v-if="song.cover_url" :src="song.cover_url" loading="lazy" />
-          </div>
-          <div class="song-grid-info">
-            <div class="song-grid-title">{{ song.title }}</div>
-            <div class="song-grid-meta">{{ song.artist }}<template v-if="song.album"> · {{ song.album }}</template></div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 私人雷达：三列网格 + 分页箭头 -->
-    <section v-if="auth.netease.loggedIn && (radarSongs.length > 0 || radarSection.loading || radarSection.error)" class="section">
-      <div class="section-header">
-        <h2 class="section-title">
-          <span class="material-symbols-rounded filled" style="font-size: 22px; color: var(--md-primary); vertical-align: middle; margin-right: 6px">radar</span>
-          {{ t('home.radar') }}
-        </h2>
-        <div class="grid-nav" v-if="radarTotalPages > 1">
-          <button class="grid-nav-btn" :disabled="radarPage === 0" @click="radarPage--">
-            <span class="material-symbols-rounded">chevron_left</span>
-          </button>
-          <button class="grid-nav-btn" :disabled="radarPage >= radarTotalPages - 1" @click="radarPage++">
-            <span class="material-symbols-rounded">chevron_right</span>
-          </button>
-        </div>
-      </div>
-      <div v-if="radarSection.loading && radarSongs.length === 0" class="section-state">
-        <span class="material-symbols-rounded spinning">progress_activity</span>
-        <span>{{ t('player.loading') }}</span>
-      </div>
-      <div v-else-if="radarSection.error && radarSongs.length === 0" class="section-state error">
-        <span>{{ radarSection.error || t('home.recommend_load_failed') }}</span>
-        <button class="section-state-action" @click="recommend.fetchHomeSearchRecommendations(true)">{{ t('player.retry') }}</button>
-      </div>
-      <div v-else class="song-grid">
-        <div
-          v-for="song in radarPageItems"
-          :key="song.id"
-          class="song-grid-item"
-          @click="player.play(searchResultToTrack(song))"
-        >
-          <div class="song-grid-cover">
-            <span class="material-symbols-rounded filled cover-fallback">music_note</span>
-            <BilibiliCoverImage v-if="song.cover_url" :src="song.cover_url" loading="lazy" />
-          </div>
-          <div class="song-grid-info">
-            <div class="song-grid-title">{{ song.title }}</div>
-            <div class="song-grid-meta">{{ song.artist }}<template v-if="song.album"> · {{ song.album }}</template></div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 为你推荐（登录网易云后显示） -->
-    <section v-if="recommend.recommendedPlaylists.length > 0" class="section">
-      <div class="section-header">
-        <h2 class="section-title">{{ t('home.for_you') }}</h2>
-        <button class="section-more" @click="router.push('/explore')">
-          <span>{{ t('home.more') }}</span>
-          <span class="material-symbols-rounded" style="font-size: 18px">arrow_forward</span>
-        </button>
-      </div>
-      <div class="daily-scroll">
-        <div
-          v-for="pl in recommend.recommendedPlaylists.slice(0, 18)"
-          :key="pl.id"
-          class="playlist-card"
-          @click="router.push({ name: 'netease-playlist', params: { id: pl.id } })"
-        >
-          <div class="playlist-cover">
-            <span class="material-symbols-rounded filled cover-fallback">queue_music</span>
-            <BilibiliCoverImage v-if="pl.coverUrl" :src="pl.coverUrl" loading="lazy" />
-          </div>
-          <div class="playlist-name">{{ pl.name }}</div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 每日推荐歌曲 -->
-    <section v-if="dailySongs.length > 0" class="section">
-      <div class="section-header">
-        <h2 class="section-title">{{ t('home.daily_recommend') }}</h2>
-      </div>
-      <div class="daily-scroll">
-        <div
-          v-for="song in dailySongs"
-          :key="song.id"
-          class="daily-card"
-          @click="playDailySong(song)"
-        >
-          <div class="daily-cover">
-            <span class="material-symbols-rounded filled cover-fallback">music_note</span>
-            <BilibiliCoverImage v-if="song.al?.picUrl" :src="song.al.picUrl" loading="lazy" />
-          </div>
-          <div class="daily-name">{{ song.name }}</div>
-          <div class="daily-artist">{{ song.ar?.map((a: any) => a.name).join(', ') }}</div>
-        </div>
-      </div>
-    </section>
-
-    <!-- YouTube Music 首页 Feed（国际化关闭时保持在底部的单分区形态） -->
-    <section v-if="!ytFeedFirst && youtubeHomeItems.length > 0" class="section">
-      <div class="section-header">
-        <h2 class="section-title">
-          <span class="platform-inline-icon" style="--platform-color: #ff0033; mask-image: url('/icons/ic_youtube.svg')"></span>
-          YouTube Music
-        </h2>
-        <button class="section-more" @click="router.push({ name: 'explore', query: { platform: 'youtube' } })">
-          <span>{{ t('home.more') }}</span>
-          <span class="material-symbols-rounded" style="font-size: 18px">arrow_forward</span>
-        </button>
-      </div>
-      <div class="daily-scroll">
-        <div
-          v-for="item in youtubeHomeItems"
-          :key="item.browseId || item.videoId || item.title"
-          class="daily-card"
-          @click="openYoutubeHomeItem(item)"
-        >
-          <div class="daily-cover">
-            <span class="material-symbols-rounded filled cover-fallback">music_note</span>
-            <BilibiliCoverImage v-if="item.coverUrl" :src="item.coverUrl" loading="lazy" />
-          </div>
-          <div class="daily-name">{{ item.title }}</div>
-          <div class="daily-artist">{{ item.subtitle }}</div>
-        </div>
-      </div>
-    </section>
 
     <!-- 我的歌单 -->
     <section v-if="myPlaylists.length > 0" class="section">

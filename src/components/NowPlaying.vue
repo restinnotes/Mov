@@ -2,6 +2,7 @@
 import { ref, computed, watch, nextTick, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
 import { usePlayerStore, displayAlbum, type LyricLine, type TrackInfo } from '@/stores/player'
 import { usePlaybackMarkersStore } from '@/stores/playbackMarkers'
+import { useSourceInspectorStore } from '@/stores/sourceInspector'
 import { useLikedSongsStore } from '@/stores/likedSongs'
 import { useSettingsStore } from '@/stores/settings'
 import { useToastStore } from '@/stores/toast'
@@ -36,8 +37,8 @@ import CoverBlurBackground from './CoverBlurBackground.vue'
 import BilibiliCoverImage from './BilibiliCoverImage.vue'
 import PlaybackProgressSlider from './PlaybackProgressSlider.vue'
 import MarkerOverlay from './MarkerOverlay.vue'
+import SourceInspector from './SourceInspector.vue'
 import { ClassicalLowPower } from '@/classical'
-import QueuePanel from './QueuePanel.vue'
 import AddToPlaylistDialog from './AddToPlaylistDialog.vue'
 import ListenTogetherPanel from './ListenTogetherPanel.vue'
 import CustomSelect from './ui/CustomSelect.vue'
@@ -55,6 +56,12 @@ import {
   formatMarkerTimestamp,
   type PlaybackMarkerTrack,
 } from '@/modules/markers'
+import {
+  fetchBiliVideoPages,
+  extractTrackBvid,
+  extractTrackCid,
+  type BiliVideoPageItem,
+} from '@/modules/playback/biliParts'
 
 const log = createLogger('now-playing')
 
@@ -70,6 +77,7 @@ const props = defineProps<{
 }>()
 const player = usePlayerStore()
 const playbackMarkers = usePlaybackMarkersStore()
+const sourceInspector = useSourceInspectorStore()
 const likedSongs = useLikedSongsStore()
 const settings = useSettingsStore()
 const toast = useToastStore()
@@ -78,6 +86,7 @@ const lyricOffsetStore = useLyricOffsetStore()
 const router = useRouter()
 const { t } = useI18n()
 const playViewMode = ref<'cover' | 'lyrics'>('cover')
+const isCoverCompact = ref(false)
 const showMarkersSheet = ref(false)
 const markerLabelDraft = ref('')
 const markerEditId = ref<string | null>(null)
@@ -86,7 +95,6 @@ const commentCandidates = ref<Array<{ rpid: string; message: string; markers: Ar
 const coverLoadError = ref(false)
 const coverUrl = ref('')
 const showVolumeSlider = ref(false)
-const showQueue = ref(false)
 const showAddToPlaylist = ref(false)
 const showAudioFxPanel = ref(false)
 const showSleepMenu = ref(false)
@@ -135,6 +143,57 @@ const markerTrack = computed<PlaybackMarkerTrack | null>(() => {
 watch(() => markerTrack.value?.trackKey, () => {
   void playbackMarkers.loadForTrack(markerTrack.value)
 }, { immediate: true })
+// Source Inspector：当前播放项确认即后台预加载简介 + 评论第一页（fire-and-forget，不影响播放）
+const currentBiliPages = ref<BiliVideoPageItem[]>([])
+const showBiliPartsSheet = ref(false)
+
+watch(() => player.currentTrack, async track => {
+  sourceInspector.bindTrack(track)
+  const bvid = extractTrackBvid(track)
+  if (!bvid) {
+    currentBiliPages.value = []
+    return
+  }
+  const pages = await fetchBiliVideoPages(bvid)
+  if (extractTrackBvid(player.currentTrack) === bvid) {
+    currentBiliPages.value = pages
+  }
+}, { immediate: true })
+
+const currentPartIndex = computed(() => {
+  const cid = extractTrackCid(player.currentTrack)
+  if (!cid || currentBiliPages.value.length <= 1) return 0
+  const idx = currentBiliPages.value.findIndex(p => p.cid === cid)
+  return idx >= 0 ? idx : 0
+})
+
+const currentPartTitle = computed(() => {
+  if (currentBiliPages.value.length <= 1) return ''
+  return currentBiliPages.value[currentPartIndex.value]?.part || ''
+})
+
+function selectBiliPart(page: BiliVideoPageItem) {
+  const track = player.currentTrack
+  if (!track) return
+  const bvid = extractTrackBvid(track)
+  if (!bvid) return
+  player.play({
+    id: `bilibili:${bvid}`,
+    title: page.part.trim() || track.title,
+    artist: track.artist,
+    album: `Bilibili|${page.cid}|${bvid}|${track.title}`,
+    durationMs: (page.duration || 0) * 1000,
+    coverUrl: track.coverUrl,
+    audioUrl: '',
+    source: 'bilibili',
+    syncPayload: {
+      bvid,
+      avid: track.syncPayload?.avid,
+      subAudioId: String(page.cid),
+    },
+  })
+  showBiliPartsSheet.value = false
+}
 watch(() => player.interpolatedPositionMs, position => playbackMarkers.setPosition(position))
 watch(() => player.hasPlaybackSession, hasSession => {
   if (!hasSession) showMarkersSheet.value = false
@@ -813,8 +872,7 @@ const controlsPulseClass = computed(() => (
 const isVisualBeatActive = computed(() => isTrackSwitchAnimating.value)
 const cardCoverRef = ref<HTMLDivElement>()
 
-function closeToolbarPopovers(except?: 'queue' | 'sleep' | 'volume' | 'audiofx' | 'add') {
-  if (except !== 'queue') showQueue.value = false
+function closeToolbarPopovers(except?: 'sleep' | 'volume' | 'audiofx' | 'add') {
   if (except !== 'sleep') showSleepMenu.value = false
   if (except !== 'volume') showVolumeSlider.value = false
   if (except !== 'audiofx') showAudioFxPanel.value = false
@@ -877,8 +935,10 @@ function handleToggleRepeatMode() {
 
 function handleOpenQueue() {
   triggerControlFeedbackPulse('misc')
-  closeToolbarPopovers('queue')
-  showQueue.value = true
+  closeToolbarPopovers()
+  // 队列已改为右栏 Tab，不再使用抽屉
+  sourceInspector.setCollapsed(false)
+  sourceInspector.setPanelTab('queue')
 }
 
 type CoverSnapshot = {
@@ -1113,7 +1173,7 @@ function handleEscapeLayered(event: KeyboardEvent) {
     event.preventDefault()
     return
   }
-  if (showQueue.value || showSleepMenu.value || showVolumeSlider.value || showAudioFxPanel.value) {
+  if (showSleepMenu.value || showVolumeSlider.value || showAudioFxPanel.value) {
     closeToolbarPopovers()
     event.preventDefault()
   }
@@ -1146,7 +1206,6 @@ const contextMenu = ref({ show: false, x: 0, y: 0, type: '' as 'title' | 'artist
 watch(() => player.hasPlaybackSession, (hasSession) => {
   if (hasSession) return
   closeToolbarPopovers()
-  showQueue.value = false
   showMoreSheet.value = false
   showLtPanel.value = false
   contextMenu.value.show = false
@@ -2055,6 +2114,22 @@ const sliderActiveColor = computed(() => {
       <button v-if="player.hasPlaybackSession" class="np-icon-btn" @click="showMoreSheet = !showMoreSheet">
         <span class="material-symbols-rounded">more_vert</span>
       </button>
+      <button
+        v-if="player.hasPlaybackSession && ClassicalLowPower.lyricsDisabled"
+        class="np-icon-btn"
+        :title="isCoverCompact ? '展开大封面' : '精简封面居顶'"
+        @click.stop="isCoverCompact = !isCoverCompact"
+      >
+        <span class="material-symbols-rounded">{{ isCoverCompact ? 'aspect_ratio' : 'vertical_align_top' }}</span>
+      </button>
+      <button
+        v-if="player.hasPlaybackSession && ClassicalLowPower.lyricsDisabled"
+        class="np-icon-btn"
+        :title="sourceInspector.collapsed ? t('source.showInspector') : t('source.hideInspector')"
+        @click.stop="sourceInspector.setCollapsed(!sourceInspector.collapsed)"
+      >
+        <span class="material-symbols-rounded">{{ sourceInspector.collapsed ? 'dock_to_right' : 'right_panel_close' }}</span>
+      </button>
       <span v-else class="np-header-spacer" aria-hidden="true" />
     </header>
 
@@ -2067,7 +2142,7 @@ const sliderActiveColor = computed(() => {
     </div>
 
     <!-- 双栏 -->
-    <div v-else class="np-body" :class="[{ 'np-body--no-header': props.hideHeader, 'np-body--classical': ClassicalLowPower.lyricsDisabled }, playViewMode === 'lyrics' ? 'np-body--lyrics-mode' : 'np-body--cover-mode']">
+    <div v-else class="np-body" :class="[{ 'np-body--no-header': props.hideHeader, 'np-body--classical': ClassicalLowPower.lyricsDisabled, 'np-body--inspector-hidden': ClassicalLowPower.lyricsDisabled && sourceInspector.collapsed, 'np-body--compact-cover': ClassicalLowPower.lyricsDisabled && isCoverCompact }, playViewMode === 'lyrics' ? 'np-body--lyrics-mode' : 'np-body--cover-mode']">
       <!-- 左侧：stack 固定内部高度，外层居中，切歌不上下重排 -->
       <section class="np-left">
         <div class="np-left-stack">
@@ -2144,6 +2219,21 @@ const sliderActiveColor = computed(() => {
               <p class="np-artist" @contextmenu="openContextMenu($event, 'artist')">{{ player.currentTrack?.artist || '' }}</p>
             </div>
           </transition>
+        </div>
+
+        <!-- 多分P选集胶囊：独立行（不可塞进上面 52px 固定叠层，否则标题会被裁剪） -->
+        <div class="np-parts-chip-wrap">
+          <button
+            v-if="currentBiliPages.length > 1"
+            class="np-parts-chip"
+            @click.stop="showBiliPartsSheet = true"
+          >
+            <span class="material-symbols-rounded np-parts-icon">video_library</span>
+            <span class="np-parts-text">
+              选集：P{{ currentPartIndex + 1 }}/{{ currentBiliPages.length }} {{ currentPartTitle }}
+            </span>
+            <span class="material-symbols-rounded np-parts-arrow">chevron_right</span>
+          </button>
         </div>
 
         <div class="np-slider-area">
@@ -2476,22 +2566,56 @@ const sliderActiveColor = computed(() => {
           <p>{{ t('player.loading') }}</p>
         </div>
          <div v-else-if="!ClassicalLowPower.lyricsDisabled" class="lyrics-empty">
-           <span class="material-symbols-rounded" style="font-size: 36px">lyrics</span>
-           <p>{{ t('player.no_lyrics') }}</p>
-         </div>
-         <div v-else class="lyrics-empty lyrics-empty--classical">
-           <span class="material-symbols-rounded" style="font-size: 36px">music_note</span>
-           <p>{{ t('player.not_playing') }}</p>
-         </div>
+            <span class="material-symbols-rounded" style="font-size: 36px">lyrics</span>
+            <p>{{ t('player.no_lyrics') }}</p>
+          </div>
+          <SourceInspector v-else-if="!sourceInspector.collapsed" />
+          <button
+            v-else
+            class="np-inspector-rail"
+            :title="t('source.showInspector')"
+            @click="sourceInspector.setCollapsed(false)"
+          >
+            <span class="material-symbols-rounded">dock_to_right</span>
+          </button>
       </section>
     </div>
 
-    <!-- 播放队列面板（Teleport 到 body，避免被全屏页开合动画的 transform 包含块限制） -->
-    <Teleport to="body">
-      <QueuePanel v-if="player.hasPlaybackSession && showQueue" @close="showQueue = false" />
-    </Teleport>
+    <!-- 播放队列已改为右栏 Tab，不再使用抽屉 -->
     <AddToPlaylistDialog v-if="player.hasPlaybackSession" v-model:open="showAddToPlaylist" :track="player.currentTrack" />
     <ListenTogetherPanel v-if="player.hasPlaybackSession" v-model:open="showLtPanel" />
+
+    <!-- B站分P选集面板 -->
+    <Teleport to="body">
+      <Transition name="more-sheet">
+        <div v-if="showBiliPartsSheet" class="np-more-overlay" @click="showBiliPartsSheet = false">
+          <div class="np-more-sheet np-parts-sheet" @click.stop>
+            <div class="np-parts-sheet-header">
+              <div class="np-parts-sheet-title">
+                <span class="material-symbols-rounded">video_library</span>
+                <span>选集 (共 {{ currentBiliPages.length }} 个分P)</span>
+              </div>
+              <button class="np-parts-sheet-close" @click="showBiliPartsSheet = false">
+                <span class="material-symbols-rounded">close</span>
+              </button>
+            </div>
+            <div class="np-parts-sheet-list">
+              <div
+                v-for="(page, idx) in currentBiliPages"
+                :key="page.cid"
+                class="np-part-sheet-item"
+                :class="{ active: idx === currentPartIndex }"
+                @click="selectBiliPart(page)"
+              >
+                <span class="np-part-sheet-num">P{{ page.page }}</span>
+                <span class="np-part-sheet-name">{{ page.part || `第 ${page.page} 部分` }}</span>
+                <span class="np-part-sheet-dur">{{ formatDurationMs(page.duration * 1000) }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
 
     <!-- 更多选项面板（对齐 Android MoreOptionsSheet） -->
     <Teleport to="body">
@@ -2579,7 +2703,7 @@ const sliderActiveColor = computed(() => {
             </button>
 
             <!-- 歌词偏移 -->
-            <button class="np-more-list-item" @click="goToSubView('offset')">
+            <button v-if="!ClassicalLowPower.lyricsDisabled" class="np-more-list-item" @click="goToSubView('offset')">
               <span class="material-symbols-rounded">timer</span>
               <div class="np-more-list-info">
                 <span class="np-more-list-headline">{{ t('player.lyric_offset') }}</span>
@@ -3415,6 +3539,77 @@ const sliderActiveColor = computed(() => {
       padding: 8px 48px 16px 16px;
     }
   }
+
+  /* Source Inspector 收起：右侧栏收成 44px 窄轨，保留展开按钮（此前整栏 display:none 导致无处展开） */
+  &.np-body--inspector-hidden {
+    .np-right {
+      flex: 0 0 44px;
+      min-width: 44px;
+      padding: 8px 0 16px;
+      align-items: stretch;
+    }
+
+    .np-left {
+      flex: 1 1 100%;
+      max-width: none;
+      padding: 20px 48px 24px;
+    }
+
+    .np-left-stack {
+      max-width: 420px;
+    }
+  }
+
+  /* 紧凑封面模式：封面缩小居顶，下方整屏用于评论与简介滚动（对齐 Android） */
+  &.np-body--compact-cover {
+    flex-direction: column;
+
+    .np-left {
+      flex: 0 0 auto;
+      max-width: none;
+      padding: 10px 32px 12px;
+      justify-content: flex-start;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+
+      .np-left-stack {
+        max-width: none;
+        flex-direction: row;
+        align-items: center;
+        gap: 16px;
+      }
+
+      .cover-wrap {
+        width: 76px;
+        height: 76px;
+        min-width: 76px;
+        aspect-ratio: 1;
+        cursor: pointer;
+        border-radius: 8px;
+        overflow: hidden;
+      }
+
+      .np-info {
+        flex: 1 1 200px;
+        min-width: 140px;
+        text-align: left;
+      }
+
+      .np-slider-area {
+        flex: 2 1 280px;
+        min-width: 180px;
+      }
+
+      .np-controls {
+        flex: 0 0 auto;
+      }
+    }
+
+    .np-right {
+      flex: 1 1 auto;
+      min-height: 0;
+      padding: 8px 32px 16px;
+    }
+  }
 }
 
 /* 大屏/全屏：封面更大、左右留白更均衡 */
@@ -3476,6 +3671,28 @@ const sliderActiveColor = computed(() => {
   overflow: hidden;
   padding: 0 40px 8px 8px;
   transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1), opacity 280ms ease, filter 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 收起窄轨：整栏可点击展开 */
+.np-inspector-rail {
+  flex: 1;
+  border: none;
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  background: transparent;
+  color: rgba(255, 255, 255, 0.55);
+  cursor: pointer;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 16px;
+  border-radius: 0;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.06);
+    color: #fff;
+  }
+
+  .material-symbols-rounded { font-size: 22px; }
 }
 
 /* 封面：全屏时更大更稳 */
@@ -3672,6 +3889,153 @@ const sliderActiveColor = computed(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.np-parts-chip-wrap {
+  min-height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.np-parts-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #fff;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  transition: background 150ms;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.2);
+  }
+
+  .np-parts-icon {
+    font-size: 16px;
+    color: #9d8df0;
+    flex-shrink: 0;
+  }
+
+  .np-parts-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .np-parts-arrow {
+    font-size: 16px;
+    opacity: 0.7;
+    flex-shrink: 0;
+  }
+}
+
+.np-parts-sheet {
+  max-height: 70vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.np-parts-sheet-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px 20px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.np-parts-sheet-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 600;
+  color: #fff;
+
+  .material-symbols-rounded {
+    color: #9d8df0;
+  }
+}
+
+.np-parts-sheet-close {
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.6);
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 50%;
+  display: flex;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.1);
+    color: #fff;
+  }
+}
+
+.np-parts-sheet-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.np-part-sheet-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 120ms;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.08);
+  }
+
+  &.active {
+    background: rgba(157, 141, 240, 0.18);
+    .np-part-sheet-name {
+      color: #9d8df0;
+      font-weight: 600;
+    }
+  }
+}
+
+.np-part-sheet-num {
+  font-size: 11px;
+  font-weight: 700;
+  color: #9d8df0;
+  background: rgba(157, 141, 240, 0.15);
+  padding: 1px 6px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.np-part-sheet-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.9);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.np-part-sheet-dur {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.5);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
 }
 
 /* 进度条区域：固定高度，音质行始终占位 */

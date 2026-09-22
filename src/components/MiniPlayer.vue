@@ -2,8 +2,8 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { usePlayerStore } from '@/stores/player'
 import { useListenTogetherStore } from '@/stores/listenTogether'
+import { useSourceInspectorStore } from '@/stores/sourceInspector'
 import { useI18n } from 'vue-i18n'
-import QueuePanel from './QueuePanel.vue'
 import ListenTogetherPanel from './ListenTogetherPanel.vue'
 import BilibiliCoverImage from './BilibiliCoverImage.vue'
 import EditableRangeValue from './ui/EditableRangeValue.vue'
@@ -26,9 +26,9 @@ const props = withDefaults(defineProps<{
 })
 const player = usePlayerStore()
 const lt = useListenTogetherStore()
+const sourceInspector = useSourceInspectorStore()
 const { t } = useI18n()
 
-const showQueue = ref(false)
 const showLtPanel = ref(false)
 const showVolumeSlider = ref(false)
 const volumeWrapRef = ref<HTMLDivElement>()
@@ -117,6 +117,13 @@ function handleMiniPlayerPointerDown(e: PointerEvent) {
   const target = e.target as Node | null
   if (target && volumeWrapRef.value?.contains(target)) return
   showVolumeSlider.value = false
+}
+
+// 队列已改为播放页右栏 Tab：切到队列 Tab 并展开详情页
+function openQueueTab() {
+  sourceInspector.setCollapsed(false)
+  sourceInspector.setPanelTab('queue')
+  emit('expand')
 }
 
 onMounted(() => {
@@ -303,11 +310,11 @@ defineExpose({
         <button
           class="mp-tool-btn"
           :class="{ active: lt.isConnected }"
-          @click="showLtPanel = !showLtPanel; if (showLtPanel) showQueue = false"
+          @click="showLtPanel = !showLtPanel"
         >
           <span class="material-symbols-rounded">group</span>
         </button>
-        <button class="mp-tool-btn" @click="showQueue = !showQueue; if (showQueue) showLtPanel = false">
+        <button class="mp-tool-btn" @click="openQueueTab">
           <span class="material-symbols-rounded">queue_music</span>
         </button>
         <button class="mp-tool-btn" @click="emit('expand')">
@@ -315,11 +322,6 @@ defineExpose({
         </button>
       </div>
     </div>
-
-    <!-- 队列面板（Teleport 到 body，避免被 .mini-player 的 backdrop-filter 包含块限制） -->
-    <Teleport to="body">
-      <QueuePanel v-if="showQueue" @close="showQueue = false" />
-    </Teleport>
 
     <!-- 一起听弹窗（组件内部自带 Teleport） -->
     <ListenTogetherPanel v-model:open="showLtPanel" />
