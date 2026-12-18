@@ -1,5 +1,9 @@
 package moe.ouom.neriplayer.core.classical
 
+import moe.ouom.neriplayer.core.api.bili.BiliClient
+import moe.ouom.neriplayer.core.api.bili.buildBiliPartSong
+import moe.ouom.neriplayer.core.api.bili.biliVideoTitleOrNull
+import moe.ouom.neriplayer.data.model.stableKey
 import moe.ouom.neriplayer.core.api.bili.buildBiliSongAlbum
 import moe.ouom.neriplayer.data.model.SongItem
 import org.junit.Assert.assertEquals
@@ -26,9 +30,26 @@ class ClassicalPresentationTest {
         val localA = song(3)
         val localB = song(4)
         assertEquals(
-            listOf(latest, other, localA, localB),
+            listOf(latest, other, localA, song(1, "BV1first", 1), localB),
             classicalRecentWorks(listOf(latest, other, localA, song(1, "BV1first", 1), localB, localA))
         )
+    }
+
+    @Test
+    fun `three large covers expand by two three-column rows at a time and stop at real size`() {
+        assertEquals(9, expandedBrowseCount(3, 19))
+        assertEquals(15, expandedBrowseCount(9, 19))
+        assertEquals(19, expandedBrowseCount(15, 19))
+        assertEquals(0, expandedBrowseCount(3, 0))
+    }
+
+    @Test
+    fun `saved Bilibili part labels do not change the historical recording identity`() {
+        val part = BiliClient.VideoPage(100L, 4, "Finale", 60, 1920, 1080)
+        val fresh = buildBiliPartSong(part, 42L, "BV1meta", "Parent|Title", "UP", "")
+        assertEquals(buildBiliSongAlbum(100L, "BV1meta", "Parent|Title"), fresh.album)
+        assertEquals("Parent Title", fresh.biliVideoTitleOrNull())
+        assertEquals(song(42L, "BV1meta", 100L).stableKey(), fresh.stableKey())
     }
 
     @Test

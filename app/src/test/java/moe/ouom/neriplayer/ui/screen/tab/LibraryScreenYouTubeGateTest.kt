@@ -9,18 +9,17 @@ class LibraryScreenYouTubeGateTest {
 
     @Test
     fun `existing local and favorite destinations still resolve without renaming stored playlists`() {
-        for (legacy in listOf(LibraryTab.LOCAL, LibraryTab.FAVORITE)) {
-            assertEquals(LibraryTab.COLLECTION, legacy.asVisibleLibraryTab(classical = true))
-            assertEquals(legacy, legacy.asVisibleLibraryTab(classical = false))
-        }
+        assertEquals(LibraryTab.LOCAL, LibraryTab.LOCAL.asVisibleLibraryTab(classical = true))
+        assertEquals(LibraryTab.COLLECTION, LibraryTab.FAVORITE.asVisibleLibraryTab(classical = true))
+        assertEquals(LibraryTab.FAVORITE, LibraryTab.FAVORITE.asVisibleLibraryTab(classical = false))
         assertEquals(LibraryTab.OFFLINE, LibraryTab.OFFLINE.asVisibleLibraryTab(classical = true))
         assertEquals(LibraryTab.NETEASE, LibraryTab.NETEASEALBUM.asVisibleLibraryTab(classical = true))
         assertFalse(LibraryTab.OFFLINE in libraryTabDisplayOrder(isInternational = false))
     }
 
     @Test
-    fun `classical shows collection and offline ahead of online sources in both regions`() {
-        val expected = listOf(LibraryTab.COLLECTION, LibraryTab.OFFLINE, LibraryTab.BILI, LibraryTab.YTMUSIC)
+    fun `classical shows local and offline as peer filters in both regions`() {
+        val expected = listOf(LibraryTab.COLLECTION, LibraryTab.LOCAL, LibraryTab.BILI, LibraryTab.NETEASE, LibraryTab.YTMUSIC, LibraryTab.OFFLINE)
         assertEquals(expected, libraryTabDisplayOrder(isInternational = false, classical = true))
         assertEquals(expected, libraryTabDisplayOrder(isInternational = true, classical = true))
     }
@@ -28,13 +27,13 @@ class LibraryScreenYouTubeGateTest {
     @Test
     fun `classical respects YouTube switch`() {
         assertEquals(
-            listOf(LibraryTab.COLLECTION, LibraryTab.OFFLINE, LibraryTab.BILI),
+            listOf(LibraryTab.COLLECTION, LibraryTab.LOCAL, LibraryTab.BILI, LibraryTab.NETEASE, LibraryTab.OFFLINE),
             libraryTabDisplayOrder(isInternational = true, youtubeEnabled = false, classical = true)
         )
     }
 
     @Test
-    fun `classical shows Netease only with a signed in account`() {
+    fun `classical retains scope order across login and locale`() {
         for (international in listOf(false, true)) {
             for (youtube in listOf(false, true)) {
                 for (signedIn in listOf(false, true)) {
@@ -44,9 +43,9 @@ class LibraryScreenYouTubeGateTest {
                         classical = true,
                         neteaseLoggedIn = signedIn
                     )
-                    val expected = listOf(LibraryTab.COLLECTION, LibraryTab.OFFLINE, LibraryTab.BILI) +
+                    val expected = listOf(LibraryTab.COLLECTION, LibraryTab.LOCAL, LibraryTab.BILI, LibraryTab.NETEASE) +
                         (if (youtube) listOf(LibraryTab.YTMUSIC) else emptyList()) +
-                        (if (signedIn) listOf(LibraryTab.NETEASE) else emptyList())
+                        listOf(LibraryTab.OFFLINE)
                     assertEquals(expected, tabs)
                     assertFalse(tabs.contains(LibraryTab.QQMUSIC))
                 }

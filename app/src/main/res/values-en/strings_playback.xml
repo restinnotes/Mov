@@ -200,6 +200,8 @@
     <string name="classical_repeat_one">Repeat one</string>
     <string name="classical_repeat_all">Repeat all</string>
     <string name="classical_repeat_off">Sequential</string>
+    <string name="classical_playback_uploader">Uploader: %1$s</string>
+    <string name="classical_playback_open_uploader">View uploader</string>
     <string name="bili_uploader_search_hint">Search this uploader’s videos</string>
     <string name="bili_uploader_search_empty">No matching videos</string>
     <string name="classical_like_song">Add to liked songs. Hold to save to a playlist</string>

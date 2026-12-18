@@ -1,10 +1,13 @@
 package moe.ouom.neriplayer.ui.viewmodel.tab
 
 import moe.ouom.neriplayer.data.model.SongItem
+import moe.ouom.neriplayer.data.search.ClassicalAggregateSource
 import moe.ouom.neriplayer.data.search.ClassicalDefaultSearchMode
 import moe.ouom.neriplayer.data.search.normalizeDefaultSearchMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 class ExploreAggregateSearchTest {
@@ -83,6 +86,46 @@ class ExploreAggregateSearchTest {
         val grown = mergeAggregateProviderItems(first, listOf(ExploreSearchResult.Song(other)))
         assertEquals(2, grown.size)
         assertTrue(grown.map { it.stableKey }.distinct().size == 2)
+    }
+
+    @Test
+    fun retriesTargetTheFailedSourceAndKeepOtherSourceState() {
+        val ready = AggregateProviderState(page = 1, hasMore = true)
+        val failed = AggregateProviderState(error = "login")
+        val aggregate = AggregateSearchState(
+            providers = mapOf(ClassicalAggregateSource.BILIBILI to ready, ClassicalAggregateSource.NETEASE to failed)
+        )
+        assertEquals(2, ready.nextRequestPage())
+        assertEquals(1, failed.nextRequestPage())
+        assertNull(failed.copy(loading = true).nextRequestPage())
+        val updated = aggregate.updateProviderIfCurrent(ClassicalAggregateSource.NETEASE, 2, 2) {
+            it.copy(loading = true, error = null)
+        }
+        assertSame(ready, updated.providers[ClassicalAggregateSource.BILIBILI])
+        assertTrue(requireNotNull(updated.providers[ClassicalAggregateSource.NETEASE]).loading)
+    }
+
+    @Test
+    fun staleRepliesAndDeselectedSourcesCannotPublishResults() {
+        val aggregate = AggregateSearchState(
+            providers = mapOf(ClassicalAggregateSource.BILIBILI to AggregateProviderState(loading = true))
+        )
+        assertSame(aggregate, aggregate.updateProviderIfCurrent(ClassicalAggregateSource.BILIBILI, 1, 2) {
+            error("stale reply must not run")
+        })
+        assertSame(aggregate, aggregate.updateProviderIfCurrent(ClassicalAggregateSource.NETEASE, 2, 2) {
+            error("deselected provider must not run")
+        })
+    }
+
+    @Test
+    fun pagingDeduplicatesIdsNotIdenticalTitles() {
+        val first = ExploreSearchResult.Song(biliSong(1001, "BV1xx411c7mD").copy(name = "D. 899"))
+        val differentRecording = ExploreSearchResult.Song(biliSong(1002, "BV1yy411c7mE").copy(name = "D. 899"))
+        val initial = AggregateProviderState().acceptPage(1, listOf(first), hasMore = true)
+        val next = initial.acceptPage(2, listOf(first, differentRecording), hasMore = false)
+        assertEquals(listOf(first, differentRecording), next.items)
+        assertNull(next.nextRequestPage())
     }
 
     private fun biliSong(aid: Long, bvid: String): SongItem {

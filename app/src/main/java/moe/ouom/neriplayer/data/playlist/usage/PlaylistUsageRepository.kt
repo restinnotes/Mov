@@ -150,6 +150,7 @@ class PlaylistUsageRepository internal constructor(
     private val roomStore: PlaylistUsageRoomStore? = null
 ) {
     companion object {
+        const val SOURCE_BILI_VIDEO = "biliVideo"
         const val SOURCE_LOCAL = "local"
         const val SOURCE_LOCAL_ARTIST = "localArtist"
 

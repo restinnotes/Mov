@@ -197,6 +197,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -217,6 +218,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.api.bili.resolveBiliVideoSkipTargetOptions
+import moe.ouom.neriplayer.core.classical.ClassicalLowPower
+import moe.ouom.neriplayer.core.classical.classicalBiliUploaderTarget
+import moe.ouom.neriplayer.core.classical.isClassicalBiliCreditSource
+import moe.ouom.neriplayer.ui.screen.classical.ClassicalBiliUploaderByline
 import moe.ouom.neriplayer.core.api.lyrics.EditableLyricMatchRequest
 import moe.ouom.neriplayer.core.api.lyrics.EditableLyricMatchConfidence
 import moe.ouom.neriplayer.core.api.lyrics.EditableLyricMatchSource
@@ -2457,12 +2462,20 @@ fun NowPlayingScreen(
         }
     }
 
+    val classical = ClassicalLowPower.enabled
+    val classicalUploaderTarget = if (classical) currentSong?.classicalBiliUploaderTarget() else null
     val openCurrentBiliUploader: () -> Unit = {
         val song = currentSong
-        if (song != null && isBiliUploaderNavigationSource(song) && !resolvingBiliUploader) {
+        val canOpenUploader = if (classical) {
+            !offlineMode && classicalUploaderTarget != null
+        } else {
+            song?.let(::isBiliUploaderNavigationSource) == true
+        }
+        if (song != null && canOpenUploader && !resolvingBiliUploader) {
             resolvingBiliUploader = true
             nowPlayingViewModel.resolveBiliUploader(
                 song = song,
+                classicalTarget = classicalUploaderTarget,
                 onResult = { uploader ->
                     resolvingBiliUploader = false
                     if (currentSong?.sameIdentityAs(song) == true) {
@@ -2521,7 +2534,8 @@ fun NowPlayingScreen(
 
     val openCurrentArtist: () -> Unit = {
         when {
-            currentSong?.let(::isBiliUploaderNavigationSource) == true -> {
+            classical && currentSong?.isClassicalBiliCreditSource() == true -> Unit
+            !classical && currentSong?.let(::isBiliUploaderNavigationSource) == true -> {
                 openCurrentBiliUploader()
             }
             currentSong?.let(::isYouTubeMusicArtistNavigationSource) == true -> {
@@ -2532,6 +2546,21 @@ fun NowPlayingScreen(
             }
         }
     }
+
+    // Classical playback does not infer a performer from Bilibili title or artist text.
+    val classicalBiliByline: (@Composable (TextStyle) -> Unit)? =
+        if (classical && currentSong?.isClassicalBiliCreditSource() == true) {
+            { style ->
+                ClassicalBiliUploaderByline(
+                    target = classicalUploaderTarget,
+                    sourceViewModel = sourceViewModel,
+                    onOpenUploader = if (offlineMode) null else openCurrentBiliUploader,
+                    style = style
+                )
+            }
+        } else {
+            null
+        }
 
     LaunchedEffect(
         currentSong?.id,
@@ -3465,7 +3494,9 @@ fun NowPlayingScreen(
                                     )
                                 }
                             }
-                            Box {
+                            if (classicalBiliByline != null) {
+                                classicalBiliByline(MaterialTheme.typography.bodyLarge)
+                            } else Box {
                                 Text(
                                     text = currentSong?.customArtist ?: currentSong?.artist ?: "",
                                     style = MaterialTheme.typography.bodyLarge,
@@ -3941,6 +3972,7 @@ fun NowPlayingScreen(
                                     onOpenMoreOptions = { showMoreOptions = true },
                                     onNavigateUp = onNavigateUp,
                                     onOpenArtist = openCurrentArtist,
+                                    biliUploaderByline = classicalBiliByline,
                                     shuffleEnabled = shuffleEnabled,
                                     onToggleShuffle = { PlayerManager.setShuffle(!shuffleEnabled) },
                                     repeatMode = repeatMode,

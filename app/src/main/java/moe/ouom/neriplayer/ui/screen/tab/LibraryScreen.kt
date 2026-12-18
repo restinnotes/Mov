@@ -57,6 +57,7 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -147,6 +148,9 @@ import moe.ouom.neriplayer.data.local.playlist.system.SystemLocalPlaylists
 import moe.ouom.neriplayer.data.model.displayArtist
 import moe.ouom.neriplayer.data.model.displayName
 import moe.ouom.neriplayer.ui.LocalMiniPlayerHeight
+import moe.ouom.neriplayer.ui.screen.LOCAL_CATEGORY_ARTIST
+import moe.ouom.neriplayer.ui.screen.LOCAL_CATEGORY_PLAYLIST
+import moe.ouom.neriplayer.ui.screen.visibleLocalLibraryCategory
 import moe.ouom.neriplayer.ui.feedback.AppFeedback
 import moe.ouom.neriplayer.ui.component.playlist.showPlaylistDeleteResultGlobally
 import moe.ouom.neriplayer.ui.util.shouldAllowCollapsingTopAppBar
@@ -182,8 +186,6 @@ private const val NETEASE_CATEGORY_ALBUM = 1
 private const val FAVORITE_CATEGORY_PLAYLIST = 0
 private const val FAVORITE_CATEGORY_ARTIST = 1
 private const val FAVORITE_CATEGORY_HOT = 2
-private const val LOCAL_CATEGORY_PLAYLIST = 0
-private const val LOCAL_CATEGORY_ARTIST = 1
 private const val LIBRARY_UI_PREFS = "library_ui_preferences"
 private const val KEY_LOCAL_ARTIST_SORT_MODE = "local_artist_sort_mode"
 private val LibraryPrimaryTabShape = RoundedCornerShape(20.dp)
@@ -275,6 +277,7 @@ fun LibraryScreen(
     qqMusicListState: LazyListState,
     topAppBarState: TopAppBarState,
     onLocalPlaylistClick: (LocalPlaylist) -> Unit = {},
+    onOfflineSongClick: (List<moe.ouom.neriplayer.data.model.SongItem>, Int) -> Unit = { _, _ -> },
     onOpenOfflineFolder: (LibraryOfflineFolder) -> Unit = {},
     onLocalArtistClick: (LocalArtistSummary) -> Unit = {},
     onHotPlaylistClick: (PlaybackStatsPeriod) -> Unit = {},
@@ -307,17 +310,12 @@ fun LibraryScreen(
         )
     }
     val classical = ClassicalLowPower.enabled
-    val collectionState = rememberSaveableStateHolder()
-    var showSavedCollections by rememberSaveable { mutableStateOf(classical && initialTab == LibraryTab.FAVORITE) }
     val initialPage = remember(orderedTabs, initialTab) {
         orderedTabs.indexOf(initialTab.asVisibleLibraryTab(classical)).takeIf { it >= 0 } ?: 0
     }
 
     val pagerState = key(if (classical) "collection_offline_pager" else "library_pager") {
         rememberPagerState(initialPage = initialPage, pageCount = { orderedTabs.size })
-    }
-    BackHandler(enabled = orderedTabs.getOrNull(pagerState.currentPage) == LibraryTab.COLLECTION && showSavedCollections) {
-        showSavedCollections = false
     }
     var selectedNeteaseCategory by rememberSaveable {
         mutableIntStateOf(NETEASE_CATEGORY_PLAYLIST)
@@ -327,7 +325,7 @@ fun LibraryScreen(
         canScroll = {
             when (orderedTabs.getOrNull(pagerState.currentPage)) {
                 LibraryTab.COLLECTION -> {
-                    val list = if (showSavedCollections) favoriteListState else localListState
+                    val list = favoriteListState
                     shouldAllowCollapsingTopAppBar(list.canScrollForward, list.canScrollBackward, topAppBarState.collapsedFraction)
                 }
                 LibraryTab.LOCAL -> shouldAllowCollapsingTopAppBar(
@@ -378,6 +376,8 @@ fun LibraryScreen(
             }
         }
     )
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var shelfQuery by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val windowWidthDp = currentWindowWidthDp()
     val isTabletLayout = windowWidthDp >= 720.dp
@@ -393,9 +393,9 @@ fun LibraryScreen(
     }
 
     @Composable
-    fun PersonalPlaylists(collection: Boolean) {
+    fun PersonalPlaylists() {
         LocalPlaylistList(
-            playlists = ui.localPlaylists,
+            playlists = if (classical) ui.localPlaylists.filterNot { LocalFilesPlaylist.isSystemPlaylist(it, context) } else ui.localPlaylists,
             listState = localListState,
             onCreate = { name ->
                 val finalName = name.trim().ifBlank { defaultPlaylistName }
@@ -418,7 +418,6 @@ fun LibraryScreen(
             onReorder = { order ->
                 vm.reorderLocalPlaylists(order)
             },
-            onOpenSavedCollections = if (collection) ({ showSavedCollections = true }) else null,
             offlineMode = offlineMode
         )
     }
@@ -443,7 +442,17 @@ fun LibraryScreen(
             .nestedScroll(scrollBehavior.nestedScrollConnection),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        LargeTopAppBar(
+        if (classical) androidx.compose.material3.TopAppBar(
+            title = { Text(stringResource(R.string.library_title)) },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+            actions = {
+                if (orderedTabs.getOrNull(pagerState.currentPage) != LibraryTab.LOCAL) {
+                    HapticIconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) shelfQuery = "" }) {
+                        Icon(Icons.Outlined.Search, stringResource(R.string.mov_library_search))
+                    }
+                }
+            }
+        ) else LargeTopAppBar(
             title = { Text(stringResource(R.string.library_title)) },
             scrollBehavior = scrollBehavior,
             colors = TopAppBarDefaults.topAppBarColors(
@@ -502,31 +511,33 @@ fun LibraryScreen(
                     }
                 )
 
+                if (classical && searchOpen && currentTab != LibraryTab.LOCAL) {
+                    androidx.compose.material3.OutlinedTextField(shelfQuery, { shelfQuery = it },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                        singleLine = true, placeholder = { Text(stringResource(R.string.mov_library_search)) })
+                }
                 HorizontalPager(
                     state = pagerState,
                     modifier = Modifier.fillMaxSize(),
                     pageSpacing = 0.dp
                 ) { page ->
-                    when (orderedTabs[safePageIndex(page, orderedTabs.size)]) {
-                        LibraryTab.LOCAL -> PersonalPlaylists(false)
+                    val tab = orderedTabs[safePageIndex(page, orderedTabs.size)]
+                    if (classical && (tab == LibraryTab.COLLECTION || tab == LibraryTab.BILI ||
+                            tab == LibraryTab.NETEASE || tab == LibraryTab.YTMUSIC)) {
+                        MovAllCollections(ui, youtubeEnabled, offlineMode, when (tab) {
+                            LibraryTab.BILI -> biliListState
+                            LibraryTab.NETEASE -> neteaseListState
+                            LibraryTab.YTMUSIC -> youtubeMusicListState
+                            else -> favoriteListState
+                        }, onLocalPlaylistClick, onBiliPlaylistClick, onNeteasePlaylistClick,
+                            onNeteaseAlbumClick, onYouTubeMusicPlaylistClick, tab, shelfQuery)
+                    } else when (tab) {
+                        LibraryTab.LOCAL -> PersonalPlaylists()
                         LibraryTab.FAVORITE -> SavedCollections()
-                        LibraryTab.COLLECTION -> {
-                            collectionState.SaveableStateProvider(if (showSavedCollections) "saved" else "personal") {
-                                if (showSavedCollections) {
-                                    Column {
-                                        HapticTextButton(onClick = { showSavedCollections = false }) {
-                                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null)
-                                            Text(stringResource(R.string.library_tab_favorite))
-                                        }
-                                        SavedCollections()
-                                    }
-                                } else {
-                                    PersonalPlaylists(true)
-                                }
-                            }
-                        }
-                        LibraryTab.OFFLINE -> LibraryOfflineFolders(onOpenOfflineFolder)
-
+                        LibraryTab.COLLECTION -> SavedCollections()
+                        LibraryTab.OFFLINE -> MovOfflineShelf(ui.localPlaylists, shelfQuery, onOfflineSongClick,
+                            onImport = { onOpenOfflineFolder(LibraryOfflineFolder.MY_FILES) },
+                            onManageDownloads = { onOpenOfflineFolder(LibraryOfflineFolder.DOWNLOADS) })
                         LibraryTab.NETEASE,
                         LibraryTab.NETEASEALBUM -> NeteaseLibraryList(
                             playlists = ui.neteasePlaylists,
@@ -575,6 +586,10 @@ private fun LibraryMainTabs(
     onTabSelected: (Int) -> Unit,
     onRefresh: () -> Unit
 ) {
+    if (ClassicalLowPower.enabled) {
+        MovLibrarySourceRow(tabs, selectedTabIndex, onTabSelected, refreshEnabled, onRefresh)
+        return
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -1091,12 +1106,14 @@ private fun LocalPlaylistList(
 ) {
     val context = LocalContext.current
     val composeResources = LocalResources.current
-    var selectedLocalCategory by rememberSaveable {
-        mutableIntStateOf(LOCAL_CATEGORY_PLAYLIST)
-    }
+    val showLocalArtists = ClassicalLowPower.localArtistDirectoryEnabled
+    var savedLocalCategory by rememberSaveable { mutableIntStateOf(LOCAL_CATEGORY_PLAYLIST) }
+    val selectedLocalCategory = visibleLocalLibraryCategory(savedLocalCategory, showLocalArtists)
     var localSearchQuery by rememberSaveable { mutableStateOf("") }
     var localArtistSortMode by rememberSaveable {
-        mutableStateOf(readLocalArtistSortMode(context))
+        mutableStateOf(
+            if (showLocalArtists) readLocalArtistSortMode(context) else LocalArtistSortMode.SONG_COUNT
+        )
     }
     var showDialog by rememberSaveable { mutableStateOf(false) }
     var newName by rememberSaveable { mutableStateOf("") }
@@ -1110,8 +1127,8 @@ private fun LocalPlaylistList(
     val autoShowKeyboard by AppContainer.settingsRepo.autoShowKeyboardFlow.collectAsStateWithLifecycle(
         initialValue = false
     )
-    val localArtists = remember(playlists, context) {
-        buildLocalArtistSummaries(playlists, context)
+    val localArtists = remember(playlists, context, showLocalArtists) {
+        if (showLocalArtists) buildLocalArtistSummaries(playlists, context) else emptyList()
     }
     val filteredLocalArtists = remember(localArtists, localSearchQuery) {
         filterLocalArtists(localArtists, localSearchQuery)
@@ -1326,6 +1343,7 @@ private fun LocalPlaylistList(
         item(key = "local_library_header") {
             LocalLibraryHeaderContent(
                 selectedLocalCategory = selectedLocalCategory,
+                showLocalArtists = showLocalArtists,
                 selectionMode = selectionMode,
                 searchQuery = localSearchQuery,
                 onSearchQueryChange = { localSearchQuery = it },
@@ -1338,13 +1356,13 @@ private fun LocalPlaylistList(
                 onPlaylistSelected = {
                     if (selectedLocalCategory != LOCAL_CATEGORY_PLAYLIST) {
                         exitSelection()
-                        selectedLocalCategory = LOCAL_CATEGORY_PLAYLIST
+                        savedLocalCategory = LOCAL_CATEGORY_PLAYLIST
                     }
                 },
                 onArtistSelected = {
                     if (selectedLocalCategory != LOCAL_CATEGORY_ARTIST) {
                         exitSelection()
-                        selectedLocalCategory = LOCAL_CATEGORY_ARTIST
+                        savedLocalCategory = LOCAL_CATEGORY_ARTIST
                     }
                 }
             )
@@ -1882,8 +1900,9 @@ private fun localPlaylistSummary(playlist: LocalPlaylist): String {
 }
 
 @Composable
-private fun LocalLibraryHeaderContent(
+internal fun LocalLibraryHeaderContent(
     selectedLocalCategory: Int,
+    showLocalArtists: Boolean,
     selectionMode: Boolean,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
@@ -1894,11 +1913,13 @@ private fun LocalLibraryHeaderContent(
     onArtistSelected: () -> Unit
 ) {
     Column(Modifier.fillMaxWidth()) {
-        LocalCategoryTabs(
-            selectedCategory = selectedLocalCategory,
-            onPlaylistSelected = onPlaylistSelected,
-            onArtistSelected = onArtistSelected
-        )
+        if (showLocalArtists) {
+            LocalCategoryTabs(
+                selectedCategory = selectedLocalCategory,
+                onPlaylistSelected = onPlaylistSelected,
+                onArtistSelected = onArtistSelected
+            )
+        }
         if (!selectionMode) {
             if (selectedLocalCategory == LOCAL_CATEGORY_ARTIST) {
                 LocalArtistSearchAndSortRow(
@@ -2215,16 +2236,11 @@ private fun LocalPlaylist.matchesLocalPlaylistSearch(query: String, context: Con
     if (query.isBlank()) return true
     val displayName = SystemLocalPlaylists.resolve(id, name, context)?.currentName ?: name
     return queryMatches(query, id, name, displayName, songs.size) ||
-        songs.any { song ->
-            queryMatches(
-                query,
-                song.displayName(),
-                song.displayArtist(),
-                song.album,
-                song.localFileName
-            )
-        }
+        songs.any { song -> song.matchesLocalLibrarySearch(query) }
 }
+
+internal fun SongItem.matchesLocalLibrarySearch(query: String): Boolean =
+    queryMatches(query, displayName(), displayArtist(), album, localFileName)
 
 private fun filterFavoritePlaylists(
     favorites: List<FavoritePlaylist>,

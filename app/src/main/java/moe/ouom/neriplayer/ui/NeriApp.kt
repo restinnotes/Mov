@@ -1591,7 +1591,7 @@ private fun NeriAppContent(
             value = HomeUsageSnapshot(entries = entries, isLoaded = true)
         }
     }
-    val showHomeTab =
+    val showHomeTab = moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled ||
         shouldShowHomeContinueSection(
             showContinueCard = showHomeContinueCard,
             usageLoaded = homeUsageSnapshot.isLoaded,
@@ -2781,6 +2781,7 @@ private fun NeriAppContent(
                         homeUsageLoaded = homeUsageSnapshot.isLoaded,
                         onSongPlayPreservingQueue = ::playSongPreservingQueueAndOpenNowPlaying,
                         onOpenHistory = { navController.navigate(Destinations.Recent.route) },
+                        onOpenStats = { navController.navigate(Destinations.PlaybackStats.route) },
                         onOpenLibrary = { navigateToMainTab(Destinations.Library.route) },
                         offlineMode = offlineMode,
                         runtimeState = homeHostRuntimeState,

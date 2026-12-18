@@ -319,6 +319,7 @@ fun LocalPlaylistDetailScreen(
     onSongClick: (List<SongItem>, Int) -> Unit = { _, _ -> },
     offlineMode: Boolean = false,
     offlineFolder: LibraryOfflineFolder? = null,
+    startImport: Boolean = false,
     onBrowseLegacyDownloads: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -550,7 +551,7 @@ fun LocalPlaylistDetailScreen(
                 onQueryChange = { searchQuery = it }
             )
             var showDownloadManager by remember { mutableStateOf(false) }
-            var showLocalScanModeDialog by remember { mutableStateOf(false) }
+            var showLocalScanModeDialog by rememberSaveable(playlistId) { mutableStateOf(startImport && isLocalFilesPlaylist) }
             var showScanPlaylistExportSheet by remember { mutableStateOf(false) }
             val searchFocusRequester = remember { FocusRequester() }
             val focusManager = LocalFocusManager.current

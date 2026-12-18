@@ -1,0 +1,12 @@
+<resources>
+    <string name="mov_recent_browsing">Recently browsed</string>
+    <string name="mov_library_all">All</string>
+    <string name="mov_bili">Bilibili</string>
+    <string name="mov_empty_library">Nothing here yet</string>
+    <string name="mov_import_audio">Import audio</string>
+    <string name="mov_manage_copy">Manage download</string>
+    <string name="mov_file">File</string>
+    <string name="mov_library_search">Search library</string>
+    <string name="mov_netease_logged_out">Sign in to see your NetEase playlists.</string>
+    <string name="mov_bili_part">Part</string>
+</resources>

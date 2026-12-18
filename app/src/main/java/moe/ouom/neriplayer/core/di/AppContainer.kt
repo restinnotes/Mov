@@ -350,7 +350,15 @@ object AppContainer {
         }
     }
 
-    val biliClient by lazy { BiliClient(biliCookieRepo, client = sharedOkHttpClient) }
+    val biliClient by lazy {
+        BiliClient(biliCookieRepo, client = sharedOkHttpClient, onOfficialPages = { bv, pages ->
+            if (moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled) {
+                moe.ouom.neriplayer.data.platform.bili.MovBiliPageLabels.record(
+                    applicationContext, bv, pages.associate { it.cid to it.page }
+                )
+            }
+        })
+    }
     internal val biliSponsorBlockRepository by lazy { BiliSponsorBlockRepository(sharedOkHttpClient) }
     internal val biliVideoSkipRepository by lazy { BiliVideoSkipRepository.getInstance(application) }
     private val youtubeMusicClientDelegate = lazy {

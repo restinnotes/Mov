@@ -78,6 +78,8 @@ import moe.ouom.neriplayer.ui.viewmodel.playlist.BiliVideoItem
 import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.data.stats.PlaybackStatsPeriod
 import moe.ouom.neriplayer.core.api.bili.BiliClient
+import moe.ouom.neriplayer.core.classical.ClassicalLowPower
+import moe.ouom.neriplayer.ui.screen.restoredLocalArtistName
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.data.model.displayCoverUrl
 import moe.ouom.neriplayer.data.playlist.usage.PlaylistUsageRepository
@@ -194,7 +196,7 @@ fun LibraryHostScreen(
     var pendingTopAppBarHeightOffset by rememberSaveable { mutableFloatStateOf(Float.NaN) }
     var pendingTopAppBarContentOffset by rememberSaveable { mutableFloatStateOf(Float.NaN) }
     // 保存当前选中的标签页类型，避免国际化切换后索引错位
-    var selectedTab by rememberSaveable { mutableStateOf(LibraryTab.LOCAL) }
+    var selectedTab by rememberSaveable { mutableStateOf(if (ClassicalLowPower.enabled) LibraryTab.COLLECTION else LibraryTab.LOCAL) }
     val libraryStateHolder = rememberSaveableStateHolder()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -439,6 +441,7 @@ fun LibraryHostScreen(
                             qqMusicListState = qqMusicListState,
                             topAppBarState = topAppBarState,
                             offlineMode = offlineMode,
+                            onOfflineSongClick = { songs, index -> onSongClickWithSourceRoute(songs, index, null) },
                             onOpenOfflineFolder = { folder ->
                                 skipDetailCloseAnimation = false
                                 openLibrarySelectedItem(LibrarySelectedItem.Offline(folder))
@@ -573,6 +576,7 @@ fun LibraryHostScreen(
                             LocalPlaylistDetailScreen(
                                 playlistId = LocalFilesPlaylist.SYSTEM_ID,
                                 offlineFolder = current.folder,
+                                startImport = current.folder == LibraryOfflineFolder.MY_FILES,
                                 onBrowseLegacyDownloads = onBrowseLegacyDownloads,
                                 onBack = { closeSelectedDetail() },
                                 onSongClick = { songs, index ->
@@ -777,9 +781,10 @@ private val librarySelectedItemSaver = mapSaver<LibrarySelectedItem?>(
             "offlineFolder" -> LibraryOfflineFolder.entries.firstOrNull { it.name == saved["folder"] }
                 ?.let { LibrarySelectedItem.Offline(it) }
             "local" -> (saved["playlistId"] as? Number)?.toLong()?.let { LibrarySelectedItem.Local(it) }
-            "localArtist" -> (saved["artistName"] as? String)
-                ?.takeIf { it.isNotBlank() }
-                ?.let { LibrarySelectedItem.LocalArtist(it) }
+            "localArtist" -> restoredLocalArtistName(
+                savedName = saved["artistName"],
+                showLocalArtists = ClassicalLowPower.localArtistDirectoryEnabled
+            )?.let { LibrarySelectedItem.LocalArtist(it) }
             "hot" -> LibrarySelectedItem.Hot(saved["monthly"] as? Boolean ?: false)
             "neteaseAlbum" -> restoreAlbumSummary(saved["album"] as? Map<*, *>)?.let { LibrarySelectedItem.NeteaseAlbum(it) }
             "netease" -> restorePlaylistSummary(saved["playlist"] as? Map<*, *>)?.let { LibrarySelectedItem.Netease(it) }

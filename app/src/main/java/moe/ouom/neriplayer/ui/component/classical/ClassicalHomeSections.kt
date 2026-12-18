@@ -2,6 +2,12 @@ package moe.ouom.neriplayer.ui.component.classical
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import moe.ouom.neriplayer.data.platform.bili.MovBiliPageLabels
+import moe.ouom.neriplayer.core.api.bili.biliCidOrNull
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -66,25 +72,45 @@ internal fun ClassicalRecentShelf(
             onPlay(it)
         })
     }
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        items(songs.take(12), key = { it.stableKey() }) { song ->
-            val bvid = song.biliBvidOrNull()
-            // Only display an exact part count when the video metadata is known.
-            val partCount = bvid?.let { sharedBiliVideoInfoCache.get(it)?.pages?.size }
-            Column {
-                ClassicalShelfCard(
-                    title = song.biliVideoTitleOrNull()?.takeIf { it.isNotBlank() } ?: song.displayName(),
-                    subtitle = song.displayArtist(),
-                    coverUrl = rememberSongDisplayCoverUrl(song),
-                    badge = partCount?.takeIf { it > 1 }?.let { "${it}P" },
-                    offlineMode = offlineMode,
-                    onClick = { onPlay(song) }
-                )
-                if (bvid != null) TextButton(onClick = { partsSong = song }, modifier = Modifier.width(111.dp)) {
-                    Text(stringResource(R.string.classical_all_parts), maxLines = 1)
+    val groups = remember(songs) {
+        songs.take(12).groupBy { it.biliBvidOrNull()?.let { bv -> "bv:$bv" } ?: "song:${it.stableKey()}" }
+    }
+    val context = LocalContext.current
+    val storedPages by produceState<Map<String, Map<Long, Int>>>(emptyMap(), groups, context) {
+        value = withContext(Dispatchers.IO) {
+            groups.values.mapNotNull { it.first().biliBvidOrNull() }.associateWith { MovBiliPageLabels.read(context, it) }
+        }
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        for (group in groups.values) {
+            val first = group.first()
+            val bv = first.biliBvidOrNull()
+            val pages = bv?.let { sharedBiliVideoInfoCache.get(it)?.pages }
+            if (bv != null) {
+                Row(Modifier.fillMaxWidth().clickable { partsSong = first }.padding(vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(first.biliVideoTitleOrNull() ?: bv, modifier = Modifier.weight(1f),
+                        maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+                    Text(pages?.takeIf { it.isNotEmpty() }?.let { "B站 · ${it.size}P" } ?: "B站",
+                        style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            group.forEach { song ->
+                val cid = song.biliCidOrNull()
+                val page = pages?.firstOrNull { it.cid == cid }?.page ?: storedPages[bv]?.get(cid)
+                val label = page?.takeIf { it > 0 }?.let { "P$it" } ?:
+                    if (bv != null && cid != null) stringResource(R.string.mov_bili_part) else null
+                Row(Modifier.fillMaxWidth().clickable { onPlay(song) }.padding(
+                        start = if (bv != null) 16.dp else 0.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Outlined.MusicNote, null, modifier = Modifier.size(19.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(listOfNotNull(label, song.displayName()).joinToString(" · "),
+                            style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(song.displayArtist(), style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }

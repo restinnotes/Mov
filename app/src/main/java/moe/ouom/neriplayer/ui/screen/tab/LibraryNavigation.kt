@@ -3,7 +3,7 @@ package moe.ouom.neriplayer.ui.screen.tab
 import moe.ouom.neriplayer.R
 
 enum class LibraryTab(val labelResId: Int) {
-    COLLECTION(R.string.library_tab_favorite),
+    COLLECTION(R.string.mov_library_all),
     OFFLINE(R.string.library_offline),
     LOCAL(R.string.library_tab_local),
     FAVORITE(R.string.library_tab_favorite),
@@ -21,8 +21,14 @@ internal fun libraryTabDisplayOrder(
     neteaseLoggedIn: Boolean = false
 ): List<LibraryTab> {
     val orderedTabs = if (classical) {
-        listOf(LibraryTab.COLLECTION, LibraryTab.OFFLINE, LibraryTab.BILI, LibraryTab.YTMUSIC) +
-            if (neteaseLoggedIn) listOf(LibraryTab.NETEASE) else emptyList()
+        buildList {
+            add(LibraryTab.COLLECTION)
+            add(LibraryTab.LOCAL)
+            add(LibraryTab.BILI)
+            add(LibraryTab.NETEASE)
+            if (youtubeEnabled) add(LibraryTab.YTMUSIC)
+            add(LibraryTab.OFFLINE)
+        }
     } else if (isInternational && youtubeEnabled) {
         listOf(
             LibraryTab.LOCAL,
@@ -48,6 +54,6 @@ internal fun libraryTabDisplayOrder(
 /** Old saved tabs still open their corresponding shelf; no playlist IDs or contents change. */
 internal fun LibraryTab.asVisibleLibraryTab(classical: Boolean): LibraryTab = when {
     this == LibraryTab.NETEASEALBUM -> LibraryTab.NETEASE
-    classical && (this == LibraryTab.LOCAL || this == LibraryTab.FAVORITE) -> LibraryTab.COLLECTION
+    classical && this == LibraryTab.FAVORITE -> LibraryTab.COLLECTION
     else -> this
 }
