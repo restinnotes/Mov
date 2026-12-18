@@ -2836,6 +2836,8 @@ private fun NeriAppContent(
                         neteaseAlbumSourceRoute = ::neteaseAlbumSourceRoute,
                         biliPlaylistSourceRoute = ::biliPlaylistSourceRoute,
                         localPlaylistSourceRoute = ::localPlaylistSourceRoute,
+                        downloadedSourceRoute = Destinations.DownloadManager.route,
+                        onBrowseLegacyDownloads = { navController.navigate(Destinations.DownloadManager.route) },
                         onOpenRecent = {
                             navController.navigate(Destinations.Recent.route)
                         },

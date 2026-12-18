@@ -25,6 +25,7 @@ package moe.ouom.neriplayer.ui.screen
 
 
 import android.app.Application
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -99,6 +100,16 @@ fun DownloadManagerScreen(
     var searchQuery by remember { mutableStateOf("") }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedSongKeys by remember { mutableStateOf(setOf<String>()) }
+
+    fun removeCopies(songs: List<DownloadedSong>) {
+        viewModel.deleteDownloadedSongs(songs) { result ->
+            if (result.failedSongs.isNotEmpty()) {
+                val message = if (result.deletedSongs.isEmpty()) context.getString(R.string.local_files_delete_downloaded_failed)
+                    else context.getString(R.string.local_files_delete_downloaded_partial, result.deletedSongs.size, result.failedSongs.size)
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 
     // State for deletion confirmation dialogs
     var showSingleDeleteDialog by remember { mutableStateOf(false) }
@@ -361,7 +372,7 @@ fun DownloadManagerScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        songToDelete?.let { viewModel.deleteDownloadedSong(it) }
+                        songToDelete?.let { removeCopies(listOf(it)) }
                         showSingleDeleteDialog = false
                         songToDelete = null
                     }
@@ -402,7 +413,7 @@ fun DownloadManagerScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        viewModel.deleteDownloadedSongs(songsPendingDelete)
+                        removeCopies(songsPendingDelete)
                         songsPendingDelete = emptyList()
                         selectedSongKeys = emptySet()
                         selectionMode = false

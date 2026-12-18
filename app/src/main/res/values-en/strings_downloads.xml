@@ -32,7 +32,7 @@
     <string name="download_finalizing">Audio has been written; lyrics, covers, and metadata are being sorted</string>
     <string name="download_waiting_network_recovery">Network is switching, download will resume automatically</string>
     <string name="download_search_hint">Search downloaded songs…</string>
-    <string name="download_delete_confirm">Are you sure you want to delete song "%s"? This action cannot be undone.</string>
+    <string name="download_delete_confirm">Remove the downloaded copy of “%s”? Favorites, playlists, history and imported originals will stay.</string>
     <string name="download_starting">Starting download: %s</string>
     <string name="download_file_exists">File exists, skipping download: %s</string>
     <string name="download_no_url">Cannot get download URL: %s</string>
@@ -42,7 +42,7 @@
     <string name="download_lyrics_api">Saved with translated lyrics from API: %s</string>
     <string name="download_local_file">Local File</string>
     <string name="download_manager_title">Download Manager</string>
-    <string name="download_manager_subtitle">Manage downloads</string>
+    <string name="download_manager_subtitle">Files in the download directory, including older files of unconfirmed origin</string>
     <string name="download_scan_local">Scan Local Music</string>
     <string name="download_scanning">Scanning local audio…</string>
     <string name="download_scan_empty">No local audio files found</string>

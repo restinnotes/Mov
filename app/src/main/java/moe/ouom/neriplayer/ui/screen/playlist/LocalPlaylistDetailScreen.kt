@@ -164,7 +164,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.di.AppContainer
+import moe.ouom.neriplayer.data.library.LibraryDownloadEvidence
+import moe.ouom.neriplayer.data.library.LibraryAudioReferences
+import moe.ouom.neriplayer.data.library.LibraryOfflineCopies
+import moe.ouom.neriplayer.core.classical.ClassicalLowPower
+import moe.ouom.neriplayer.ui.screen.tab.LibraryOfflineFolder
 import moe.ouom.neriplayer.core.download.countPendingDownloadTasks
+import moe.ouom.neriplayer.core.download.DownloadedSong
 import moe.ouom.neriplayer.core.download.GlobalDownloadManager
 import moe.ouom.neriplayer.core.download.toPlaybackSongItem
 import moe.ouom.neriplayer.core.player.download.AudioDownloadManager
@@ -237,22 +243,6 @@ import org.burnoutcrew.reorderable.reorderable
 import java.io.File
 import kotlin.random.Random
 
-internal enum class LocalFilesSongTab {
-    MANUALLY_ADDED,
-    DOWNLOADED
-}
-
-internal fun localFilesSongsForTab(
-    manuallyAddedSongs: List<SongItem>,
-    downloadedSongs: List<SongItem>,
-    tab: LocalFilesSongTab
-): List<SongItem> {
-    return when (tab) {
-        LocalFilesSongTab.MANUALLY_ADDED -> manuallyAddedSongs
-        LocalFilesSongTab.DOWNLOADED -> downloadedSongs
-    }
-}
-
 private const val BLANK_COVER_MODEL = "about:blank"
 
 private fun playlistNameFieldValue(text: String, maxLength: Int): TextFieldValue {
@@ -274,36 +264,6 @@ private fun limitedPlaylistNameFieldValue(value: TextFieldValue, maxLength: Int)
             end = value.selection.end.coerceIn(0, limited.length)
         )
     )
-}
-
-internal fun areDisplayedSongKeysSelected(
-    selectedKeys: Set<String>,
-    displayedKeys: Set<String>
-): Boolean {
-    return displayedKeys.isNotEmpty() && displayedKeys.all(selectedKeys::contains)
-}
-
-internal fun toggleDisplayedSongSelection(
-    selectedKeys: Set<String>,
-    displayedKeys: Set<String>
-): Set<String> {
-    if (displayedKeys.isEmpty()) return selectedKeys
-    return if (areDisplayedSongKeysSelected(selectedKeys, displayedKeys)) {
-        selectedKeys - displayedKeys
-    } else {
-        selectedKeys + displayedKeys
-    }
-}
-
-internal fun <T> snapshotDisplayOrderList(items: List<T>): List<T> {
-    return items.toList()
-}
-
-internal fun selectedStoredLocalSongsForExport(
-    storedSongs: List<SongItem>,
-    selectedKeys: Set<String>
-): List<SongItem> {
-    return storedSongs.filter { it.stableKey() in selectedKeys }
 }
 
 private fun SongItem.optimisticPlaylistInsertKeys(): Set<String> {
@@ -357,7 +317,9 @@ fun LocalPlaylistDetailScreen(
     onBack: () -> Unit,
     onDeleted: () -> Unit = onBack,
     onSongClick: (List<SongItem>, Int) -> Unit = { _, _ -> },
-    offlineMode: Boolean = false
+    offlineMode: Boolean = false,
+    offlineFolder: LibraryOfflineFolder? = null,
+    onBrowseLegacyDownloads: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val vm: LocalPlaylistDetailViewModel = viewModel()
@@ -378,7 +340,17 @@ fun LocalPlaylistDetailScreen(
     }
     val scanPreviewState by vm.scanPreviewState.collectAsState()
     val metadataProcessingState by vm.metadataProcessingState.collectAsState()
-    val downloadedSongs by GlobalDownloadManager.downloadedSongs.collectAsState()
+    val catalog by GlobalDownloadManager.downloadedSongs.collectAsState()
+    var confirmedDownloads by remember(catalog) { mutableStateOf<List<DownloadedSong>?>(null) }
+    if (ClassicalLowPower.enabled) {
+        LaunchedEffect(catalog) {
+            confirmedDownloads = withContext(Dispatchers.IO) {
+                val evidence = LibraryDownloadEvidence(context.applicationContext)
+                catalog.filter(evidence::confirmed)
+            }
+        }
+    }
+    val downloadedSongs = if (ClassicalLowPower.enabled) confirmedDownloads.orEmpty() else catalog
     val downloadedPlaybackCoverCandidates = remember(downloadedSongs) {
         downloadedSongs.map { it.toPlaybackSongItem() }
     }
@@ -400,7 +372,7 @@ fun LocalPlaylistDetailScreen(
     // 在Screen销毁时更新使用记录, 确保返回主页时卡片显示最新信息
     DisposableEffect(Unit) {
         onDispose {
-            if (playlistDeleted) return@onDispose
+            if (playlistDeleted || offlineFolder == LibraryOfflineFolder.DOWNLOADS) return@onDispose
             latestPlaylist?.let { playlist ->
                 AppContainer.launchBackgroundIo {
                     AppContainer.playlistUsageRepo.updateInfo(
@@ -408,7 +380,7 @@ fun LocalPlaylistDetailScreen(
                         name = playlist.name,
                         picUrl = playlist.displayCoverUrl(
                             context = context,
-                            additionalCoverCandidates = if (LocalFilesPlaylist.isSystemPlaylist(
+                            additionalCoverCandidates = if (!ClassicalLowPower.enabled && LocalFilesPlaylist.isSystemPlaylist(
                                     playlist,
                                     context
                                 )
@@ -513,6 +485,23 @@ fun LocalPlaylistDetailScreen(
             val isFavorites = FavoritesPlaylist.isSystemPlaylist(playlist, context)
             val isLocalFilesPlaylist = LocalFilesPlaylist.isSystemPlaylist(playlist, context)
             val isSystemPlaylist = isFavorites || isLocalFilesPlaylist
+            // The legacy local-files ID still points to imports; no data or names are migrated.
+            val fixedFolder = if (isLocalFilesPlaylist && ClassicalLowPower.enabled) {
+                offlineFolder ?: LibraryOfflineFolder.MY_FILES
+            } else null
+            var selectedLocalFilesTabIndex by rememberSaveable(playlistId, offlineFolder) {
+                mutableIntStateOf(0)
+            }
+            val selectedLocalFilesTab = when (fixedFolder) {
+                LibraryOfflineFolder.MY_FILES -> LocalFilesSongTab.MANUALLY_ADDED
+                LibraryOfflineFolder.DOWNLOADS -> LocalFilesSongTab.DOWNLOADED
+                null -> LocalFilesSongTab.entries.getOrNull(selectedLocalFilesTabIndex) ?: LocalFilesSongTab.MANUALLY_ADDED
+            }
+            val showingDownloads = isLocalFilesPlaylist && selectedLocalFilesTab == LocalFilesSongTab.DOWNLOADED
+            fun rowKey(song: SongItem): String = librarySongRowKey(song, showingDownloads)
+            LaunchedEffect(showingDownloads) {
+                if (showingDownloads) GlobalDownloadManager.refreshDownloadedSongsForManager(context)
+            }
             val isPlaying by PlayerManager.isPlayingFlow.collectAsState()
             val shuffleEnabled by PlayerManager.shuffleModeFlow.collectAsState()
             val repeatMode by PlayerManager.repeatModeFlow.collectAsState()
@@ -832,7 +821,7 @@ fun LocalPlaylistDetailScreen(
             val selectedKeysState = remember(playlistId) { mutableStateOf<Set<String>>(emptySet()) }
 
             fun toggleSelect(song: SongItem) {
-                val songKey = song.stableKey()
+                val songKey = rowKey(song)
                 selectedKeysState.value =
                     if (selectedKeysState.value.contains(songKey)) selectedKeysState.value - songKey
                     else selectedKeysState.value + songKey
@@ -1059,16 +1048,6 @@ fun LocalPlaylistDetailScreen(
 
             val headerKey = LOCAL_PLAYLIST_HEADER_KEY
             val metadataProcessingVisible = visibleMetadataProcessingState.isProcessing
-            var selectedLocalFilesTabIndex by rememberSaveable(playlistId) {
-                mutableIntStateOf(0)
-            }
-            val selectedLocalFilesTab = if (
-                selectedLocalFilesTabIndex == LocalFilesSongTab.DOWNLOADED.ordinal
-            ) {
-                LocalFilesSongTab.DOWNLOADED
-            } else {
-                LocalFilesSongTab.MANUALLY_ADDED
-            }
             val canReorderCurrentSongs = !isLocalFilesPlaylist ||
                 selectedLocalFilesTab == LocalFilesSongTab.MANUALLY_ADDED
             val canReorderCurrentSongsState = rememberUpdatedState(canReorderCurrentSongs)
@@ -1112,24 +1091,12 @@ fun LocalPlaylistDetailScreen(
             val baseQueue by remember(localSongs) {
                 derivedStateOf { snapshotDisplayOrderList(localSongs) }
             }
-            val downloadedPlaybackSongs = remember(downloadedSongs) {
-                downloadedSongs.map { it.toPlaybackSongItem() }
-            }
-            val downloadedSongsBySongKey = remember(downloadedSongs, downloadedPlaybackSongs) {
-                buildMap {
-                    downloadedSongs.forEachIndexed { index, downloadedSong ->
-                        put(downloadedPlaybackSongs[index].stableKey(), downloadedSong)
-                    }
-                }
-            }
-            val downloadedSongKeys = remember(baseQueue, downloadedSongsBySongKey) {
-                buildSet {
-                    addAll(downloadedSongsBySongKey.keys)
-                    baseQueue.forEach { song ->
-                        if (GlobalDownloadManager.findDownloadedSongCached(song) != null) {
-                            add(song.stableKey())
-                        }
-                    }
+            val downloadedPlaybackSongs = downloadedPlaybackCoverCandidates
+            val legacyDownloadedKeys = remember(baseQueue, downloadedSongs) {
+                if (ClassicalLowPower.enabled) emptySet() else buildSet {
+                    downloadedPlaybackSongs.forEach { add(it.stableKey()) }
+                    baseQueue.filter { GlobalDownloadManager.findDownloadedSongCached(it) != null }
+                        .forEach { add(it.stableKey()) }
                 }
             }
             val tabSongs = if (isLocalFilesPlaylist) {
@@ -1141,11 +1108,20 @@ fun LocalPlaylistDetailScreen(
             } else {
                 baseQueue
             }
+            val importedSongs = remember(allPlaylists, context) {
+                LocalFilesPlaylist.firstOrNull(allPlaylists, context)?.songs.orEmpty()
+            }
+            val verifiedCopies = if (ClassicalLowPower.enabled) {
+                rememberOfflinePlaybackCopies(tabSongs, importedSongs, downloadedSongs, isLocalFilesPlaylist)
+            } else null
+            val playbackQueue = remember(tabSongs, verifiedCopies) {
+                verifiedCopies?.let { copies -> tabSongs.map { copies[it] ?: it } } ?: tabSongs
+            }
             val queueIndexBySongKey by remember(tabSongs) {
                 derivedStateOf {
                     buildMap(tabSongs.size) {
                         tabSongs.forEachIndexed { index, song ->
-                            put(song.stableKey(), index)
+                            put(rowKey(song), index)
                         }
                     }
                 }
@@ -1196,7 +1172,7 @@ fun LocalPlaylistDetailScreen(
                             if (metadataProcessingVisible) 2 else null
                         }
                         else -> {
-                            val idx = displayedSongs.indexOfFirst { it.stableKey() == key }
+                            val idx = displayedSongs.indexOfFirst { rowKey(it) == key }
                             if (idx >= 0) {
                                 resolveLocalPlaylistSongListIndex(
                                     songIndex = idx,
@@ -1220,8 +1196,28 @@ fun LocalPlaylistDetailScreen(
             val totalDurationText = formatTotalDuration(context, totalDurationMs)
             val headerDisplayName = when {
                 isFavorites -> stringResource(R.string.favorite_my_music)
+                fixedFolder != null -> stringResource(fixedFolder.titleRes)
                 isLocalFilesPlaylist -> stringResource(R.string.local_files)
                 else -> playlist.name
+            }
+
+            fun playAt(index: Int) {
+                // Do not race the initial background badge pass. In particular, a remote
+                // favorite with a user-imported copy must work on the very first tap offline.
+                if (!ClassicalLowPower.enabled || verifiedCopies != null) {
+                    onSongClick(playbackQueue, index)
+                    return
+                }
+                val row = tabSongs.getOrNull(index) ?: return
+                scope.launch {
+                    val copy = withContext(Dispatchers.IO) {
+                        LibraryOfflineCopies(importedSongs, downloadedSongs)
+                            .playableCopy(row, isLocalFilesPlaylist, LibraryAudioReferences(context)::readableSize)
+                    }
+                    val queue = if (copy == null || copy === row) tabSongs
+                        else tabSongs.toMutableList().also { it[index] = copy }
+                    onSongClick(queue, index)
+                }
             }
 
             fun playPlaylist(shuffle: Boolean) {
@@ -1232,7 +1228,7 @@ fun LocalPlaylistDetailScreen(
                 )
                 if (startIndex < 0) return
                 PlayerManager.setShuffle(shuffle)
-                onSongClick(tabSongs, startIndex)
+                playAt(startIndex)
             }
 
             // 当前播放 & FAB
@@ -1242,17 +1238,12 @@ fun LocalPlaylistDetailScreen(
             }
             val selectedSongsForAction by remember(tabSongs, selectedKeysState.value) {
                 derivedStateOf {
-                    tabSongs.filter { it.stableKey() in selectedKeysState.value }
+                    tabSongs.filter { rowKey(it) in selectedKeysState.value }
                 }
             }
-            val selectedDownloadedSongsForAction by remember(
-                selectedSongsForAction,
-                downloadedSongsBySongKey
-            ) {
-                derivedStateOf {
-                    selectedSongsForAction
-                        .mapNotNull { song -> downloadedSongsBySongKey[song.stableKey()] }
-                        .distinct()
+            val selectedDownloadedSongsForAction = remember(showingDownloads, downloadedSongs, selectedKeysState.value) {
+                if (!showingDownloads) emptyList() else downloadedSongs.filter { download ->
+                    "download:${download.deletionIdentity()}" in selectedKeysState.value
                 }
             }
             val hasSelectedOnlineSongs by remember(selectedSongsForAction) {
@@ -1634,13 +1625,8 @@ fun LocalPlaylistDetailScreen(
                     if (!selectionMode) {
                         TopAppBar(
                             title = {
-                                val displayName = when {
-                                    isFavorites -> stringResource(R.string.favorite_my_music)
-                                    isLocalFilesPlaylist -> stringResource(R.string.local_files)
-                                    else -> playlist.name
-                                }
                                 Text(
-                                    displayName,
+                                    headerDisplayName,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -1736,7 +1722,7 @@ fun LocalPlaylistDetailScreen(
                             )
                         )
                     } else {
-                        val displayedSongKeys = displayedSongs.map { it.stableKey() }.toSet()
+                        val displayedSongKeys = displayedSongs.map(::rowKey).toSet()
                         val allSelected = areDisplayedSongKeysSelected(
                             selectedKeys = selectedKeysState.value,
                             displayedKeys = displayedSongKeys
@@ -1940,7 +1926,15 @@ fun LocalPlaylistDetailScreen(
                                         hasCustomBackground = hasCustomBackground
                                     ) {
                                         Column {
-                                            if (isLocalFilesPlaylist) {
+                                            if (fixedFolder == LibraryOfflineFolder.DOWNLOADS &&
+                                                onBrowseLegacyDownloads != null && confirmedDownloads != null &&
+                                                downloadedSongs.size < catalog.size
+                                            ) {
+                                                HapticTextButton(onClick = onBrowseLegacyDownloads) {
+                                                    Text(stringResource(R.string.library_legacy_files_hint))
+                                                }
+                                            }
+                                            if (isLocalFilesPlaylist && fixedFolder == null) {
                                                 PrimaryTabRow(
                                                     selectedTabIndex = selectedLocalFilesTabIndex,
                                                     modifier = Modifier
@@ -2019,17 +2013,17 @@ fun LocalPlaylistDetailScreen(
                                 // 列表
                                 itemsIndexed(
                                     items = displayedSongs,
-                                    key = { _, song -> song.stableKey() },
+                                    key = { _, song -> rowKey(song) },
                                     contentType = { _, _ -> "local_playlist_song" }
                                 ) { revIndex, song ->
-                                ReorderableItem(state = reorderState, key = song.stableKey()) { isDragging ->
+                                ReorderableItem(state = reorderState, key = rowKey(song)) { isDragging ->
                                     val rowScale by animateFloatAsState(
                                         targetValue = if (isDragging) 1.02f else 1f,
                                         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                                         label = "row-scale"
                                     )
                                     val isSelectedSong =
-                                        selectionMode && selectedKeysState.value.contains(song.stableKey())
+                                        selectionMode && selectedKeysState.value.contains(rowKey(song))
                                     val isFavoriteSong = favoriteSongs.any {
                                         it.sameIdentityAs(song)
                                     }
@@ -2055,14 +2049,14 @@ fun LocalPlaylistDetailScreen(
                                                         if (selectionMode) {
                                                             toggleSelect(song)
                                                         } else {
-                                                            val pos = queueIndexBySongKey[song.stableKey()] ?: -1
-                                                            if (pos >= 0) onSongClick(tabSongs, pos)
+                                                            val pos = queueIndexBySongKey[rowKey(song)] ?: -1
+                                                            if (pos >= 0) playAt(pos)
                                                         }
                                                     },
                                                     onLongClick = {
                                                         if (!selectionMode) {
                                                             selectionMode = true
-                                                            selectedKeysState.value = setOf(song.stableKey())
+                                                            selectedKeysState.value = setOf(rowKey(song))
                                                         } else {
                                                             toggleSelect(song)
                                                         }
@@ -2082,7 +2076,7 @@ fun LocalPlaylistDetailScreen(
                                             ) {
                                                 if (selectionMode) {
                                                     Checkbox(
-                                                        checked = selectedKeysState.value.contains(song.stableKey()),
+                                                        checked = selectedKeysState.value.contains(rowKey(song)),
                                                         onCheckedChange = { toggleSelect(song) }
                                                     )
                                                 } else {
@@ -2121,7 +2115,11 @@ fun LocalPlaylistDetailScreen(
 
                                             // 标题/歌手
                                             Column(Modifier.weight(1f)) {
-                                                val downloaded = song.stableKey() in downloadedSongKeys
+                                                val offlineLabel = when {
+                                                    verifiedCopies?.containsKey(song) == true -> stringResource(R.string.library_available_offline)
+                                                    verifiedCopies != null && (fixedFolder != null || song.isLocalSong()) -> stringResource(R.string.library_offline_file_unavailable)
+                                                    else -> null
+                                                }
                                                 Text(
                                                     text = song.displayName(),
                                                     maxLines = 1,
@@ -2131,7 +2129,8 @@ fun LocalPlaylistDetailScreen(
                                                 )
                                                 SongDownloadSubtitle(
                                                     text = song.displayArtist(),
-                                                    downloaded = downloaded,
+                                                    downloaded = !ClassicalLowPower.enabled && song.stableKey() in legacyDownloadedKeys,
+                                                    statusLabel = offlineLabel,
                                                     color = playlistModernListSecondaryContentColor()
                                                 )
                                             }
@@ -2385,8 +2384,7 @@ fun LocalPlaylistDetailScreen(
                 // 多选删除确认
                 if (showDeleteMultiConfirm) {
                     val count = selectedKeysState.value.size
-                    val deletesDownloadedSongs = isLocalFilesPlaylist &&
-                        selectedLocalFilesTab == LocalFilesSongTab.DOWNLOADED
+                    val deletesDownloadedSongs = showingDownloads
                     AlertDialog(
                         onDismissRequest = { showDeleteMultiConfirm = false },
                         title = {
@@ -2504,7 +2502,8 @@ fun LocalPlaylistDetailScreen(
                         onCreateAndExport = { name ->
                             val songs = selectedStoredLocalSongsForExport(
                                 storedSongs = tabSongs,
-                                selectedKeys = selectedKeysState.value
+                                selectedKeys = selectedKeysState.value,
+                                downloadedFiles = showingDownloads
                             )
                             launchWithLocalSyncWarning(
                                 songs = songs,
@@ -2529,7 +2528,8 @@ fun LocalPlaylistDetailScreen(
                         onExportToPlaylist = { target ->
                             val songs = selectedStoredLocalSongsForExport(
                                 storedSongs = tabSongs,
-                                selectedKeys = selectedKeysState.value
+                                selectedKeys = selectedKeysState.value,
+                                downloadedFiles = showingDownloads
                             )
                             launchWithLocalSyncWarning(
                                 songs = songs,

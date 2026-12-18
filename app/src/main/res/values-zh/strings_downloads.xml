@@ -32,7 +32,7 @@
     <string name="download_finalizing">音频已写入，正在整理歌词、封面和元信息</string>
     <string name="download_waiting_network_recovery">网络切换中，恢复后会自动继续</string>
     <string name="download_search_hint">搜索已下载的歌曲…</string>
-    <string name="download_delete_confirm">确定要删除歌曲 "%s" 吗？此操作不可撤销。</string>
+    <string name="download_delete_confirm">移除“%s”的下载副本？收藏、歌单、播放记录和导入的原文件会保留。</string>
     <string name="download_starting">开始下载：%s</string>
     <string name="download_file_exists">文件已存在,跳过下载: %s</string>
     <string name="download_no_url">无法获取下载链接: %s</string>
@@ -42,7 +42,7 @@
     <string name="download_lyrics_api">从API获取翻译歌词保存: %s</string>
     <string name="download_local_file">本地文件</string>
     <string name="download_manager_title">下载管理</string>
-    <string name="download_manager_subtitle">管理音乐下载和本地文件</string>
+    <string name="download_manager_subtitle">下载目录中的文件，包括来源待确认的旧文件</string>
     <string name="download_scan_local">扫描本地音乐</string>
     <string name="download_scanning">正在扫描本地音频…</string>
     <string name="download_scan_empty">未找到本地音频文件</string>

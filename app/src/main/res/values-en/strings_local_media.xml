@@ -6,9 +6,9 @@
     <string name="local_files_manual_added">Manually Added</string>
     <string name="local_files_downloaded">Downloaded</string>
     <string name="local_files_delete_downloaded_title">Delete Downloaded Songs</string>
-    <string name="local_files_delete_downloaded_confirm">Delete %d downloaded songs and their local files? This cannot be undone.</string>
+    <string name="local_files_delete_downloaded_confirm">Remove %d downloaded copies? Favorites, playlists, history and imported originals will stay.</string>
     <string name="local_files_delete_downloaded_partial">Deleted %1$d downloaded songs and their local files; %2$d were not deleted</string>
-    <string name="local_files_delete_downloaded_failed">Could not delete the downloaded files. Their download records remain.</string>
+    <string name="local_files_delete_downloaded_failed">File not removed. It may be an imported original, have no verified download record, or be inaccessible.</string>
     <string name="local_playlist_scan_mode_title">Choose Scan Mode</string>
     <string name="local_playlist_scan_mode_message">Authorized folder scans only the selected folder and its subfolders. Global scan reads the device music library.</string>
     <string name="local_playlist_scan_folder">Authorized Folder</string>

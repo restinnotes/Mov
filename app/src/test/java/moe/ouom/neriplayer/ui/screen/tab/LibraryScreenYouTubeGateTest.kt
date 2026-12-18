@@ -8,8 +8,19 @@ import org.junit.Test
 class LibraryScreenYouTubeGateTest {
 
     @Test
-    fun `classical puts Bilibili next to local in both regions`() {
-        val expected = listOf(LibraryTab.LOCAL, LibraryTab.BILI, LibraryTab.FAVORITE, LibraryTab.YTMUSIC)
+    fun `existing local and favorite destinations still resolve without renaming stored playlists`() {
+        for (legacy in listOf(LibraryTab.LOCAL, LibraryTab.FAVORITE)) {
+            assertEquals(LibraryTab.COLLECTION, legacy.asVisibleLibraryTab(classical = true))
+            assertEquals(legacy, legacy.asVisibleLibraryTab(classical = false))
+        }
+        assertEquals(LibraryTab.OFFLINE, LibraryTab.OFFLINE.asVisibleLibraryTab(classical = true))
+        assertEquals(LibraryTab.NETEASE, LibraryTab.NETEASEALBUM.asVisibleLibraryTab(classical = true))
+        assertFalse(LibraryTab.OFFLINE in libraryTabDisplayOrder(isInternational = false))
+    }
+
+    @Test
+    fun `classical shows collection and offline ahead of online sources in both regions`() {
+        val expected = listOf(LibraryTab.COLLECTION, LibraryTab.OFFLINE, LibraryTab.BILI, LibraryTab.YTMUSIC)
         assertEquals(expected, libraryTabDisplayOrder(isInternational = false, classical = true))
         assertEquals(expected, libraryTabDisplayOrder(isInternational = true, classical = true))
     }
@@ -17,7 +28,7 @@ class LibraryScreenYouTubeGateTest {
     @Test
     fun `classical respects YouTube switch`() {
         assertEquals(
-            listOf(LibraryTab.LOCAL, LibraryTab.BILI, LibraryTab.FAVORITE),
+            listOf(LibraryTab.COLLECTION, LibraryTab.OFFLINE, LibraryTab.BILI),
             libraryTabDisplayOrder(isInternational = true, youtubeEnabled = false, classical = true)
         )
     }
@@ -33,7 +44,7 @@ class LibraryScreenYouTubeGateTest {
                         classical = true,
                         neteaseLoggedIn = signedIn
                     )
-                    val expected = listOf(LibraryTab.LOCAL, LibraryTab.BILI, LibraryTab.FAVORITE) +
+                    val expected = listOf(LibraryTab.COLLECTION, LibraryTab.OFFLINE, LibraryTab.BILI) +
                         (if (youtube) listOf(LibraryTab.YTMUSIC) else emptyList()) +
                         (if (signedIn) listOf(LibraryTab.NETEASE) else emptyList())
                     assertEquals(expected, tabs)

@@ -135,13 +135,11 @@ internal fun matchesDownloadedSongCatalogEntry(
     if (!targetMediaUri.isNullOrBlank() && existing.mediaUri == targetMediaUri) {
         return true
     }
-    target.catalogStableKey()
-        ?.takeIf(String::isNotBlank)
-        ?.let { stableIdentityKey ->
-            if (existing.catalogStableKey() == stableIdentityKey) {
-                return true
-            }
-        }
+    val existingKey = existing.catalogStableKey()
+    val targetKey = target.catalogStableKey()
+    if (!existingKey.isNullOrBlank() && !targetKey.isNullOrBlank()) {
+        return existingKey == targetKey
+    }
     return existing.id == target.id &&
         existing.name == target.name &&
         existing.artist == target.artist

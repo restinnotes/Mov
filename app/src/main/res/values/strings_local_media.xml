@@ -6,9 +6,9 @@
     <string name="local_files_manual_added">手动添加</string>
     <string name="local_files_downloaded">已下载</string>
     <string name="local_files_delete_downloaded_title">删除已下载歌曲</string>
-    <string name="local_files_delete_downloaded_confirm">确定要删除 %d 首已下载歌曲及其本地文件吗？此操作无法撤销。</string>
+    <string name="local_files_delete_downloaded_confirm">移除 %d 首的下载副本？收藏、歌单、播放记录和导入的原文件会保留。</string>
     <string name="local_files_delete_downloaded_partial">已删除 %1$d 首下载文件；%2$d 首未删除</string>
-    <string name="local_files_delete_downloaded_failed">未能删除下载文件，下载记录已保留</string>
+    <string name="local_files_delete_downloaded_failed">文件未移除：可能与导入原件共用、没有可核实的下载记录，或无法访问。</string>
     <string name="local_playlist_scan_mode_title">选择扫描方式</string>
     <string name="local_playlist_scan_mode_message">授权文件夹只扫描你选择的文件夹及其子文件夹；全局扫描会读取设备音乐库。</string>
     <string name="local_playlist_scan_folder">授权文件夹</string>

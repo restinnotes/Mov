@@ -26,7 +26,7 @@
         <item quantity="other">%d songs selected</item>
     </plurals>
     <plurals name="download_delete_selected_confirm">
-        <item quantity="one">Are you sure you want to delete %d selected song? This action cannot be undone.</item>
-        <item quantity="other">Are you sure you want to delete %d selected songs? This action cannot be undone.</item>
+        <item quantity="one">Remove %d downloaded copy? Favorites, playlists, history and imported originals will stay.</item>
+        <item quantity="other">Remove %d downloaded copies? Favorites, playlists, history and imported originals will stay.</item>
     </plurals>
 </resources>
