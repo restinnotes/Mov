@@ -25,6 +25,11 @@ internal fun BiliTrackDetailsDialog(song: SongItem, source: ClassicalSourceViewM
     val state by source.uiState.collectAsStateWithLifecycle()
     val bvid = song.biliBvidOrNull()
     val cid = song.biliCidOrNull()
+    var organize by remember(bvid) { mutableStateOf(false) }
+    if(organize && bvid!=null) {
+        moe.ouom.neriplayer.ui.component.classical.ManuscriptOrganizerDialog(bvid,cid) { organize=false }
+        return
+    }
     val intro = (state.intro as? ClassicalSourceViewModel.IntroState.Ready)?.intro?.takeIf { it.bvid == bvid }
     val uriHandler = LocalUriHandler.current
     val storedTitle = song.album.split('|', limit = 4).getOrNull(3)?.takeIf { it.isNotBlank() }
@@ -34,6 +39,7 @@ internal fun BiliTrackDetailsDialog(song: SongItem, source: ClassicalSourceViewM
         text = {
             SelectionContainer {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    if(bvid!=null) TextButton(onClick={ organize=true }) { Text(stringResource(R.string.manuscript_action)) }
                     listOf(
                         "作品" to (intro?.title ?: storedTitle ?: song.displayName()),
                         "当前分P" to song.displayName(),

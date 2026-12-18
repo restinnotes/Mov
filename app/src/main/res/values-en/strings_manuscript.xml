@@ -1,0 +1,40 @@
+<resources>
+    <string name="manuscript_action">Organize manuscript</string>
+    <string name="manuscript_privacy">Only on your request: send this public video’s title, description, parts, available chapters and selected timestamp text to your model. No cookies, comment accounts, history, library or media. Your provider may charge.</string>
+    <string name="manuscript_settings">API settings</string>
+    <string name="manuscript_key_help">Use your own OpenAI-compatible service. The key is encrypted on this device. A different endpoint needs a new key. No automatic model changes or paid retries.</string>
+    <string name="manuscript_saved">View applied edition offline</string>
+    <string name="manuscript_range">Part range (blank = all, e.g. 1–50)</string>
+    <string name="manuscript_comments">Include timestamps from public comments</string>
+    <string name="manuscript_paste">Optional: paste public timestamps. Specify P for multipart videos.</string>
+    <string name="manuscript_working">Working. You can close this at any time.</string>
+    <string name="manuscript_preview">Preview. Check the quoted sources before applying locally.</string>
+    <string name="manuscript_cached">Reused the local draft. No new model call.</string>
+    <string name="manuscript_no_comments">Public comments were unavailable. Used the other sources only.</string>
+    <string name="manuscript_apply">Apply locally</string>
+    <string name="manuscript_send">Organize once</string>
+    <string name="manuscript_set_key">Set API key</string>
+    <string name="manuscript_model">Model ID</string>
+    <string name="manuscript_existing_key">API key (blank keeps key for same endpoint)</string>
+    <string name="manuscript_clear_key">Remove key from this device</string>
+    <string name="manuscript_bad_config">Enter an HTTPS base URL, model ID and key. Re-enter the key for a different endpoint.</string>
+    <string name="manuscript_save">Save</string>
+    <string name="manuscript_cancel">Cancel</string>
+    <string name="manuscript_back">Back</string>
+    <string name="manuscript_original">Original</string>
+    <string name="manuscript_no_evidence">Not enough evidence. Original titles remain; no chapters were added.</string>
+    <string name="manuscript_album">Album</string>
+    <string name="manuscript_collection">Collection</string>
+    <string name="manuscript_work">Complete work</string>
+    <string name="manuscript_movement">Movement</string>
+    <string name="manuscript_track">Track</string>
+    <string name="manuscript_store_error">Could not access local settings or storage. If the device key is invalid, remove it and reconfigure.</string>
+    <string name="manuscript_not_public">Could not verify the public video. Nothing was sent to the model.</string>
+    <string name="manuscript_limit">Range or response limit reached. Select a smaller part range yourself; no automatic paid batches.</string>
+    <string name="manuscript_invalid">The model did not return a verifiable result. The original is unchanged.</string>
+    <string name="manuscript_auth_error">The provider rejected authorization. Check your endpoint, key and model.</string>
+    <string name="manuscript_quota">Rate or quota limit reached. No automatic retry.</string>
+    <string name="manuscript_provider_error">Model request failed. Check network, service address, quota and model configuration.</string>
+    <string name="manuscript_local_chapters">Locally accepted chapters · from quoted timestamps</string>
+    <string name="manuscript_forget">Restore original display</string>
+</resources>

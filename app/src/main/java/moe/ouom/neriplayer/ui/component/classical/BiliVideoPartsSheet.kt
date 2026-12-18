@@ -20,6 +20,7 @@ import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.api.bili.BiliClient
 import moe.ouom.neriplayer.core.api.bili.biliBvidOrNull
 import moe.ouom.neriplayer.core.api.bili.biliCidOrNull
+import moe.ouom.neriplayer.core.classical.manuscript.manuscriptSource
 import moe.ouom.neriplayer.core.classical.formatClassicalDuration
 import moe.ouom.neriplayer.core.classical.queue.buildBiliVideoPartSongs
 import moe.ouom.neriplayer.core.classical.queue.sharedBiliVideoInfoCache
@@ -68,11 +69,24 @@ internal fun BiliVideoPartsSheet(bvid: String, fallbackTitle: String, cover: Str
             )
         }
     }
+    var organizer by remember(bvid) { mutableStateOf(false) }
+    val signature = remember(info) { info?.let { runCatching { it.manuscriptSource().signature }.getOrNull() } }
+    val (edition, language) = manuscriptOverlay(bvid,signature)
+    val nativePages = remember(info) { info?.pages?.associate { it.cid to it.page }.orEmpty() }
+    val localTitles = remember(edition,language) {
+        if(edition==null || language==moe.ouom.neriplayer.core.classical.manuscript.TitleLanguage.ORIGINAL) emptyMap()
+        else buildMap<Long,String> {
+            edition.rows.filter { it.cid!=null && it.page!=null && it.id=="p"+it.page }.groupBy { it.cid!! }
+                .forEach { (cid,rows)-> rows.singleOrNull()?.let { put(cid,it.title(language)) } }
+            edition.singleCid?.let { cid-> edition.header("t",language)?.let { putIfAbsent(cid,it) } }
+        }
+    }
+    fun titleOf(part: SongItem) = part.customName ?: localTitles[part.biliCidOrNull()] ?: part.displayName()
     val parts = remember(info, cover) { info?.let { buildBiliVideoPartSongs(it, cover.orEmpty()) }.orEmpty() }
-    val visibleParts = remember(parts, query) {
+    val visibleParts = remember(parts, query, nativePages, localTitles) {
         parts.mapIndexed { index, part -> index to part }.filter { (index, part) ->
-            query.isBlank() || part.displayName().contains(query, ignoreCase = true) ||
-                (index + 1).toString() == query.trim().removePrefix("P").removePrefix("p")
+            query.isBlank() || titleOf(part).contains(query,ignoreCase=true) || part.displayName().contains(query, ignoreCase = true) ||
+                (nativePages[part.biliCidOrNull()] ?: (index+1)).toString() == query.trim().removePrefix("P").removePrefix("p")
         }
     }
     LaunchedEffect(info, locateRequest) {
@@ -81,12 +95,19 @@ internal fun BiliVideoPartsSheet(bvid: String, fallbackTitle: String, cover: Str
             if (index >= 0) listState.scrollToItem(index)
         }
     }
+    if (organizer) {
+        ManuscriptOrganizerDialog(bvid,currentCid ?: preferredCid) { organizer=false }
+        return
+    }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp)) {
             Text(stringResource(R.string.classical_all_parts), style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(horizontal = 20.dp))
-            Text(info?.title ?: fallbackTitle, style = MaterialTheme.typography.bodyMedium,
+            Text(edition?.header("t",language) ?: info?.title ?: fallbackTitle, style = MaterialTheme.typography.bodyMedium,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+            TextButton(onClick={ organizer=true }, modifier=Modifier.padding(horizontal=12.dp)) {
+                Text(stringResource(R.string.manuscript_action))
+            }
             if (info != null) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(query, { query = it }, modifier = Modifier.weight(1f), singleLine = true,
@@ -99,8 +120,8 @@ internal fun BiliVideoPartsSheet(bvid: String, fallbackTitle: String, cover: Str
                     itemsIndexed(visibleParts, key = { _, item -> item.second.biliCidOrNull() ?: item.first }) { _, (index, part) ->
                         val selected = part.biliCidOrNull() == currentCid
                         ListItem(
-                            headlineContent = { Text(part.displayName(), maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                            leadingContent = { Text("P${index + 1}", color = MaterialTheme.colorScheme.primary) },
+                            headlineContent = { Text(titleOf(part), maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                            leadingContent = { Text("P${nativePages[part.biliCidOrNull()] ?: index + 1}", color = MaterialTheme.colorScheme.primary) },
                             trailingContent = { Text(formatClassicalDuration(part.durationMs), style = MaterialTheme.typography.bodySmall) },
                             colors = ListItemDefaults.colors(containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface),
                             modifier = Modifier.clickable { onPlay(part) }

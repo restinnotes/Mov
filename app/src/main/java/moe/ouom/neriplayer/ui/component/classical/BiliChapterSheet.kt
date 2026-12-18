@@ -74,9 +74,13 @@ internal fun BiliChapterSheet(
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp)) {
             Text(stringResource(R.string.classical_chapters), style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-            val part = timeline
+            val (edition,lang) = manuscriptOverlay(song.biliBvidOrNull())
+            val (part, localOnly) = moe.ouom.neriplayer.core.classical.manuscript.manuscriptTimeline(
+                timeline, failed, song.biliCidOrNull(), song.audioId?.toLongOrNull(), edition, lang)
+            if(localOnly) Text(stringResource(R.string.manuscript_local_chapters),modifier=Modifier.padding(horizontal=20.dp),
+                style=MaterialTheme.typography.labelMedium)
             when {
-                failed -> {
+                (failed && !localOnly) || (timeline != null && part == null) -> {
                     Text(stringResource(R.string.classical_chapters_failed), modifier = Modifier.padding(horizontal = 20.dp))
                     TextButton(onClick = { attempt++ }, modifier = Modifier.padding(horizontal = 12.dp)) {
                         Text(stringResource(R.string.classical_parts_retry))

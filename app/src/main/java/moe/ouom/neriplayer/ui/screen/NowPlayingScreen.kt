@@ -2225,6 +2225,7 @@ fun NowPlayingScreen(
         playbackAudioSource = currentPlaybackAudioInfo?.source,
         isNeteaseLocalFallback = currentPlaybackAudioInfo?.isNeteaseLocalFallback == true
     )
+    val manuscriptTitle = moe.ouom.neriplayer.ui.component.classical.manuscriptPlayingTitle(currentSong)
     val playbackSourceSongKey = currentSong?.let {
         listOf(it.id.toString(), it.album, it.mediaUri.orEmpty(), it.localFilePath.orEmpty())
             .joinToString(separator = "|")
@@ -3463,7 +3464,7 @@ fun NowPlayingScreen(
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             BoxWithConstraints {
                                 NowPlayingSongTitle(
-                                    text = currentSong?.customName ?: currentSong?.name ?: "",
+                                    text = currentSong?.customName ?: manuscriptTitle ?: currentSong?.name ?: "",
                                     marqueeEnabled = nowPlayingSongTitleMarqueeEnabled,
                                     wrap = moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled,
                                     style = MaterialTheme.typography.headlineSmall,
@@ -3483,7 +3484,7 @@ fun NowPlayingScreen(
                                     DropdownMenuItem(
                                         text = { Text(stringResource(R.string.action_copy_song_name)) },
                                         onClick = {
-                                            val displayName = currentSong?.customName ?: currentSong?.name
+                                            val displayName = currentSong?.customName ?: manuscriptTitle ?: currentSong?.name
                                             displayName?.let { text ->
                                                 screenScope.launch {
                                                     clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("text", text)))
