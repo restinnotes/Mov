@@ -981,7 +981,8 @@ internal suspend fun PlayerManager.getLyricsImpl(song: SongItem): List<LyricEntr
 internal fun PlayerManager.playFromQueueImpl(
     index: Int,
     commandSource: PlaybackCommandSource = PlaybackCommandSource.LOCAL,
-    bypassLoudVolumeWarning: Boolean = false
+    bypassLoudVolumeWarning: Boolean = false,
+    includeBiliSeason: Boolean = false
 ) {
     ensureInitialized()
     if (!initialized) return
@@ -1004,7 +1005,8 @@ internal fun PlayerManager.playFromQueueImpl(
                 playFromQueueImpl(
                     index = index,
                     commandSource = commandSource,
-                    bypassLoudVolumeWarning = true
+                    bypassLoudVolumeWarning = true,
+                    includeBiliSeason = includeBiliSeason
                 )
             }
         )
@@ -1013,7 +1015,7 @@ internal fun PlayerManager.playFromQueueImpl(
     }
 
     currentIndex = index
-    playAtIndex(index, commandSource = commandSource)
+    playAtIndex(index, commandSource = commandSource, includeBiliSeason = includeBiliSeason)
     emitPlaybackCommand(
         type = "PLAY_FROM_QUEUE",
         source = commandSource,
@@ -1025,7 +1027,8 @@ internal fun PlayerManager.playFromQueueImpl(
 
 internal fun PlayerManager.playSongAppendingToQueueImpl(
     song: SongItem,
-    bypassLoudVolumeWarning: Boolean = false
+    bypassLoudVolumeWarning: Boolean = false,
+    includeBiliSeason: Boolean = false
 ) {
     ensureInitialized()
     if (!initialized) return
@@ -1034,7 +1037,7 @@ internal fun PlayerManager.playSongAppendingToQueueImpl(
     if (requestUsbExclusiveLoudPlaybackConfirmation(
             commandSource = source,
             bypassWarning = bypassLoudVolumeWarning,
-            continuePlayback = { playSongAppendingToQueueImpl(song, true) }
+            continuePlayback = { playSongAppendingToQueueImpl(song, true, includeBiliSeason) }
         )) return
     val plan = moe.ouom.neriplayer.core.classical.queue.planQueueAppendAndPlay(currentPlaylist, song)
     if (plan.queue != currentPlaylist) {
@@ -1042,7 +1045,7 @@ internal fun PlayerManager.playSongAppendingToQueueImpl(
         _currentQueueFlow.value = currentPlaylist
         bumpCurrentQueueDisplayRevision()
     }
-    playFromQueueImpl(plan.targetIndex, source, bypassLoudVolumeWarning = true)
+    playFromQueueImpl(plan.targetIndex, source, bypassLoudVolumeWarning = true, includeBiliSeason = includeBiliSeason)
 }
 
 /** Extend the logical queue while leaving the active media and playback position intact. */
@@ -1050,12 +1053,18 @@ internal fun PlayerManager.mergeBiliPartsIntoQueue(
     tappedKey: String,
     parts: List<SongItem>,
     resolvedRootCid: Long? = null
+): Boolean = applyBiliQueueExpansion { queue, index ->
+    moe.ouom.neriplayer.core.classical.queue.mergeBiliVideoPartsAfterCurrent(
+        queue, index, tappedKey, parts, resolvedRootCid
+    )
+}
+
+internal fun PlayerManager.applyBiliQueueExpansion(
+    plan: (List<SongItem>, Int) -> moe.ouom.neriplayer.core.classical.queue.BiliPartsMergeResult?
 ): Boolean {
     ensureInitialized()
     if (!initialized || shouldBlockLocalRoomControl(PlaybackCommandSource.LOCAL)) return false
-    val merged = moe.ouom.neriplayer.core.classical.queue.mergeBiliVideoPartsAfterCurrent(
-        currentPlaylist, currentIndex, tappedKey, parts, resolvedRootCid
-    ) ?: return false
+    val merged = plan(currentPlaylist, currentIndex) ?: return false
     currentPlaylist = merged.queue
     currentIndex = merged.currentIndex
     _currentQueueFlow.value = currentPlaylist

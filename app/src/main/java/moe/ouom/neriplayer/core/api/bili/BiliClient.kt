@@ -290,7 +290,19 @@ class BiliClient(
     data class UgcSeason(
         val id: Long,
         val mid: Long,
-        val title: String
+        val title: String,
+        val episodeCount: Int = 0,
+        val episodes: List<SeasonEpisode> = emptyList()
+    )
+
+    data class SeasonEpisode(
+        val aid: Long,
+        val bvid: String,
+        val title: String,
+        val ownerName: String,
+        val coverUrl: String,
+        val durationSec: Int,
+        val pages: List<VideoPage>
     )
 
     data class VideoPage(
@@ -574,7 +586,14 @@ class BiliClient(
     suspend fun getVideoBasicInfoByAvid(avid: Long): VideoBasicInfo =
         fetchVideoBasicInfo(mapOf("aid" to avid.toString()))
 
-    private suspend fun fetchVideoBasicInfo(params: Map<String, String>): VideoBasicInfo =
+    /** Search taps need the publisher's episode order. Ordinary view/playback requests keep only the season header. */
+    internal suspend fun getSearchQueueVideo(bvid: String): VideoBasicInfo =
+        fetchVideoBasicInfo(mapOf("bvid" to bvid), includeEpisodes = true)
+
+    private suspend fun fetchVideoBasicInfo(
+        params: Map<String, String>,
+        includeEpisodes: Boolean = false
+    ): VideoBasicInfo =
         withContext(Dispatchers.IO) {
             // 优先 WBI 版本
             val jo = getJsonWbi(VIEW_URL, params)
@@ -621,35 +640,8 @@ class BiliClient(
                 like = stat.optLong("like")
             )
 
-            val pagesArr = data.optJSONArray("pages")
-            val pages = if (pagesArr != null) {
-                val out = ArrayList<VideoPage>(pagesArr.length())
-                for (i in 0 until pagesArr.length()) {
-                    val p = pagesArr.optJSONObject(i) ?: continue
-                    val dim = p.optJSONObject("dimension") ?: JSONObject()
-                    out += VideoPage(
-                        cid = p.optLong("cid"),
-                        page = p.optInt("page"),
-                        part = p.optString("part"),
-                        durationSec = p.optInt("duration"),
-                        width = dim.optInt("width"),
-                        height = dim.optInt("height")
-                    )
-                }
-                out
-            } else emptyList()
-
-            val ugcSeason = data.optJSONObject("ugc_season")
-                ?.let { season ->
-                    val seasonId = season.optLong("id", season.optLong("season_id"))
-                    seasonId.takeIf { it > 0L }?.let {
-                        UgcSeason(
-                            id = it,
-                            mid = season.optLong("mid"),
-                            title = season.optString("title")
-                        )
-                    }
-                }
+            val pages = parseBiliVideoPages(data.optJSONArray("pages"))
+            val ugcSeason = data.optJSONObject("ugc_season")?.let { parseBiliUgcSeason(it, includeEpisodes) }
 
             VideoBasicInfo(
                 aid = aid,
@@ -2077,25 +2069,8 @@ class BiliClient(
     /**
      * 解析分页列表响应
      */
-    private fun parsePageListResponse(jo: JSONObject): List<VideoPage> {
-        val data = jo.optJSONArray("data") ?: JSONArray()
-        val pages = ArrayList<VideoPage>(data.length())
-
-        for (i in 0 until data.length()) {
-            val p = data.optJSONObject(i) ?: continue
-            val dim = p.optJSONObject("dimension") ?: JSONObject()
-            pages += VideoPage(
-                cid = p.optLong("cid"),
-                page = p.optInt("page"),
-                part = p.optString("part"),
-                durationSec = p.optInt("duration"),
-                width = dim.optInt("width"),
-                height = dim.optInt("height")
-            )
-        }
-
-        return pages
-    }
+    private fun parsePageListResponse(jo: JSONObject): List<VideoPage> =
+        parseBiliVideoPages(jo.optJSONArray("data"))
 
 }
 
@@ -2250,7 +2225,7 @@ private fun parseBiliSpaceArchiveItem(item: JSONObject): BiliClient.CollectionAr
     )
 }
 
-private fun normalizeBiliImageUrl(url: String?): String {
+internal fun normalizeBiliImageUrl(url: String?): String {
     val value = url?.trim().orEmpty()
     return when {
         value.startsWith("//") -> "https:$value"

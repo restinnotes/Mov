@@ -654,6 +654,7 @@ object PlayerManager {
         get() = _localPlaylistsReadyFlow.value
 
     internal var playJob: Job? = null
+    internal var biliQueueExpansionJob: Job? = null
     internal var currentYouTubePrefetchJob: Job? = null
     internal var currentYouTubePrefetchVideoIds: Set<String> = emptySet()
     internal val youtubeStreamWarmupJobs = ConcurrentHashMap<String, Job>()
@@ -2771,8 +2772,8 @@ object PlayerManager {
         commandSource: PlaybackCommandSource = PlaybackCommandSource.LOCAL
     ) = replaceCurrentInQueueAndPlayImpl(song, commandSource)
 
-    fun playSongAppendingToQueue(song: SongItem) =
-        playSongAppendingToQueueImpl(song)
+    fun playSongAppendingToQueue(song: SongItem, includeBiliSeason: Boolean = false) =
+        playSongAppendingToQueueImpl(song, includeBiliSeason = includeBiliSeason)
 
     fun addToQueueNext(song: SongItem) = addToQueueNextImpl(song)
 

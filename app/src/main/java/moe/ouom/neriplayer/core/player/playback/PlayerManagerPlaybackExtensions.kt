@@ -15,6 +15,7 @@ import moe.ouom.neriplayer.core.api.bili.BiliClient
 import moe.ouom.neriplayer.core.api.bili.buildBiliPartSong
 import moe.ouom.neriplayer.core.api.bili.biliBvidOrNull
 import moe.ouom.neriplayer.core.classical.ClassicalLowPower
+import moe.ouom.neriplayer.core.classical.queue.expandBiliSearchQueue
 import moe.ouom.neriplayer.core.classical.queue.expandBiliVideoPartsAfterCurrent
 import moe.ouom.neriplayer.core.logging.NPLogger
 import moe.ouom.neriplayer.core.lyricon.LyriconManager
@@ -816,7 +817,8 @@ internal fun PlayerManager.playAtIndex(
     forceStartupProtectionFade: Boolean = false,
     startPlanOverride: PlaybackStartPlan? = null,
     allowRememberedLongFormPosition: Boolean =
-        commandSource == PlaybackCommandSource.LOCAL
+        commandSource == PlaybackCommandSource.LOCAL,
+    includeBiliSeason: Boolean = false
 ) {
     if (currentPlaylist.isEmpty() || index !in currentPlaylist.indices) {
         NPLogger.w("NERI-Player", "playAtIndex called with invalid index: $index")
@@ -889,15 +891,15 @@ internal fun PlayerManager.playAtIndex(
     val requestToken = playbackRequestToken
     // All entry points (including search and Bili playlists) complete the work.
     // Use the player lifetime so navigating away cannot cancel the expansion.
-    if (ClassicalLowPower.enabled && song.biliBvidOrNull() != null &&
+    biliQueueExpansionJob?.cancel()
+    biliQueueExpansionJob = if (ClassicalLowPower.enabled && song.biliBvidOrNull() != null &&
         commandSource == PlaybackCommandSource.LOCAL && !isListenTogetherActive()
     ) {
         ioScope.launch {
-            if (requestToken == playbackRequestToken) {
-                expandBiliVideoPartsAfterCurrent(song.stableKey(), biliClient)
-            }
+            if (includeBiliSeason) expandBiliSearchQueue(song, biliClient)
+            else expandBiliVideoPartsAfterCurrent(song.stableKey(), biliClient)
         }
-    }
+    } else null
     BiliSponsorBlockPlaybackController.onPlaybackRequestStarted(song, requestToken)
     BiliVideoSkipPlaybackController.onPlaybackRequestStarted(song, requestToken)
     if (isBiliTrack(song) && !isListenTogetherActive()) {

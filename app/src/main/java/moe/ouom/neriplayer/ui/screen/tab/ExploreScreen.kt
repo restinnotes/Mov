@@ -311,11 +311,6 @@ internal fun shouldRenderExploreSearchResults(
 internal fun exploreSearchResultsBottomPadding(miniPlayerHeight: Dp): Dp =
     16.dp + miniPlayerHeight
 
-internal fun shouldShowBiliPartsPicker(song: SongItem): Boolean {
-    return song.album == PlayerManager.BILI_SOURCE_TAG ||
-        song.album.startsWith("${PlayerManager.BILI_SOURCE_TAG}|")
-}
-
 @Composable
 private fun searchSourceLabel(source: SearchSource): String {
     return when (source) {
@@ -921,8 +916,10 @@ fun ExploreScreen(
             // 单源与聚合共用的歌曲点击（含 B 站分 P 选择）。
             val handleSearchSongClick: (SongItem, List<SongItem>, Int) -> Unit =
                 { song, results, songListIndex ->
-                    if (shouldShowBiliPartsPicker(song)) {
-                        scope.launch {
+                    when (exploreSongTapAction(song, ClassicalLowPower.enabled)) {
+                        ExploreSongTapAction.PLAY_BILI_COLLECTION -> onSongPlayPreservingQueue(song)
+                        ExploreSongTapAction.PLAY_RESULTS -> onSongClick(results, songListIndex)
+                        ExploreSongTapAction.PICK_BILI_PART -> scope.launch {
                             try {
                                 val info = vm.getVideoInfoByAvid(song.id)
                                 if (info.pages.size <= 1) {
@@ -933,15 +930,9 @@ fun ExploreScreen(
                                     showPartsSheet = true
                                 }
                             } catch (e: Exception) {
-                                NPLogger.e(
-                                    "ExploreScreen",
-                                    composeResources.getString(R.string.search_error),
-                                    e
-                                )
+                                NPLogger.e("ExploreScreen", composeResources.getString(R.string.search_error), e)
                             }
                         }
-                    } else {
-                        onSongClick(results, songListIndex)
                     }
                 }
 

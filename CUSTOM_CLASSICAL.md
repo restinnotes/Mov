@@ -61,6 +61,10 @@
 - **薄聚合**：Bili + YouTube 并发，各自独立排序/结果/错误/分页，分区展示，不做跨平台
   AI rerank（`ui/viewmodel/tab/ExploreAggregateSearch.kt`，
   `ui/screen/tab/ClassicalAggregateSearchResults.kt`，`ClassicalSearchModeRow.kt`）。
+- 在 B 站搜索、聚合搜索或普通视频链接的结果里，点 B 站视频即播该视频/指定 P；
+  如果它属于合集，队列按 UP 主的分区、投稿、分 P 顺序补全，不把命中的投稿挪到最前。
+  例如点科尔托的舒曼时，肖邦仍在舒曼之前。与合集无关的已有曲目不删除。
+  没有合集则只补该视频的分 P。缺少分 P 清单时仍保留可点的投稿，不阻塞当前播放。
 - **Bili 排序补丁**（`util/search/RemotePlatformSearchRanker.kt`）：仅当 `hit_columns` 标明命中时
   才把 description/tag 纳入匹配；server 顺序做 tie-break；音乐区轻微 boost、绝不过滤。
 - Classical 源顺序 Bili 优先，不预拉网易推荐；pager 越界 clamp（`ui/util/PagerTabSafety.kt`）。
@@ -71,6 +75,8 @@
 
 ## 5. Source 与播放体验（BBPlayer 风格，用 Compose 重写，无共享代码）
 
+- 播放 B 站曲目时点「乐章」，只读取当前分 P 已发布的章节；点章节跳到它的起点，
+  点同行的分享按钮得到带原站 `p` 和 `t` 的链接。空列表不从高能图、评论或标题猜乐章。
 - Classical 竖屏中央播放页提供睡眠定时器入口，开启时高亮；支持倒计时、播完当前曲目、
   播完队列，以及倒计时到期后播完当前曲目。加载/中途缓冲使用现有播放控件的旋转等待动画，
   等待超过 1 秒显示，恢复或暂停后移除。
