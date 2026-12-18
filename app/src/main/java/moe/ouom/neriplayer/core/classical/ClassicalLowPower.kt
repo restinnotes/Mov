@@ -18,6 +18,10 @@ object ClassicalLowPower {
     val enabled: Boolean
         get() = testOverride ?: BuildConfig.CLASSICAL_LOW_POWER
 
+    /** Classical 不把作品署名、视频 UP 主和演奏者混作本地歌手目录。 */
+    val localArtistDirectoryEnabled: Boolean
+        get() = !enabled
+
     /** 歌词子系统总开关：Classical 下彻底不运行（不断网、不解析、不 tick）。 */
     val lyricsDisabled: Boolean
         get() = enabled

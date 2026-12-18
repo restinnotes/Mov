@@ -35,6 +35,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.ouom.neriplayer.core.api.bili.resolveBiliSong
+import moe.ouom.neriplayer.core.classical.ClassicalBiliUploaderTarget
+import moe.ouom.neriplayer.core.classical.verifiedBiliUploader
 import moe.ouom.neriplayer.core.api.search.MusicPlatform
 import moe.ouom.neriplayer.core.api.search.SongSearchInfo
 import moe.ouom.neriplayer.core.api.youtube.YouTubeMusicCreatorSummary
@@ -344,8 +346,9 @@ class NowPlayingViewModel : ViewModel() {
         }
     }
 
-    fun resolveBiliUploader(
+    internal fun resolveBiliUploader(
         song: SongItem,
+        classicalTarget: ClassicalBiliUploaderTarget?,
         onResult: (BiliUploaderSummary) -> Unit,
         onUnavailable: () -> Unit = {},
         onError: (Throwable) -> Unit = {}
@@ -353,16 +356,26 @@ class NowPlayingViewModel : ViewModel() {
         viewModelScope.launch {
             try {
                 val uploader = withContext(Dispatchers.IO) {
-                    resolveBiliSong(song, AppContainer.biliClient)
-                        ?.videoInfo
-                        ?.takeIf { it.ownerMid > 0L }
-                        ?.let { videoInfo ->
-                            BiliUploaderSummary(
-                                mid = videoInfo.ownerMid,
-                                name = videoInfo.ownerName.ifBlank { song.artist },
-                                avatarUrl = videoInfo.ownerFace
-                            )
+                    val client = AppContainer.biliClient
+                    val videoInfo = when (classicalTarget) {
+                        is ClassicalBiliUploaderTarget.ByBvid -> client.getVideoBasicInfoByBvid(classicalTarget.bvid)
+                        is ClassicalBiliUploaderTarget.ByAid -> client.getVideoBasicInfoByAvid(classicalTarget.aid)
+                        null -> resolveBiliSong(song, client)?.videoInfo
+                    }
+                    videoInfo?.let { info ->
+                        if (classicalTarget != null) {
+                            classicalTarget.verifiedBiliUploader(info)
+                        } else {
+                            // The Official path retains its original display-name fallback.
+                            info.takeIf { it.ownerMid > 0L }?.let {
+                                BiliUploaderSummary(
+                                    mid = it.ownerMid,
+                                    name = it.ownerName.ifBlank { song.artist },
+                                    avatarUrl = it.ownerFace
+                                )
+                            }
                         }
+                    }
                 }
                 if (uploader != null) {
                     onResult(uploader)

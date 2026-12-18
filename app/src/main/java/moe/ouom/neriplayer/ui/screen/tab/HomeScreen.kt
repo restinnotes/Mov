@@ -125,6 +125,7 @@ import moe.ouom.neriplayer.core.classical.classicalRecentWorks
 import moe.ouom.neriplayer.data.history.toSongItem
 import moe.ouom.neriplayer.ui.component.classical.ClassicalPlaylistShelf
 import moe.ouom.neriplayer.ui.component.classical.ClassicalRecentShelf
+import moe.ouom.neriplayer.ui.screen.visibleLibraryUsageEntries
 import moe.ouom.neriplayer.ui.haptic.HapticTextButton
 import moe.ouom.neriplayer.core.download.GlobalDownloadManager
 import moe.ouom.neriplayer.core.download.toPlaybackSongItem
@@ -305,14 +306,19 @@ fun HomeScreen(
         localPlaylists.filterNot { it.id == LocalFilesPlaylist.SYSTEM_ID }
     }
 
-    val hasLocalUsage = remember(usageEntries) {
-        usageEntries.any {
+    val showLocalArtists = ClassicalLowPower.localArtistDirectoryEnabled
+    val visibleUsageEntries = remember(usageEntries, showLocalArtists) {
+        visibleLibraryUsageEntries(usageEntries, showLocalArtists)
+    }
+    val hasLocalUsage = remember(visibleUsageEntries) {
+        visibleUsageEntries.any {
             it.source == PlaylistUsageRepository.SOURCE_LOCAL ||
                 it.source == PlaylistUsageRepository.SOURCE_LOCAL_ARTIST
         }
     }
     LaunchedEffect(
         hasLocalUsage,
+        showLocalArtists,
         localPlaylistsReady,
         localPlaylists,
         downloadedPlaybackCoverCandidates
@@ -323,7 +329,9 @@ fun HomeScreen(
                     playlists = localPlaylists,
                     localFilesCoverCandidates = downloadedPlaybackCoverCandidates
                 )
-                AppContainer.playlistUsageRepo.syncLocalArtistEntries(localPlaylists)
+                if (showLocalArtists) {
+                    AppContainer.playlistUsageRepo.syncLocalArtistEntries(localPlaylists)
+                }
             }
         }
     }
@@ -367,7 +375,7 @@ fun HomeScreen(
     val showContinue = shouldShowHomeContinueSection(
         showContinueCard = showContinueCard,
         usageLoaded = usageLoaded,
-        hasUsage = usageEntries.isNotEmpty()
+        hasUsage = visibleUsageEntries.isNotEmpty()
     )
     val isInternational = ui.internationalizationEnabled
     val showNeteaseTrending = showTrendingCard
@@ -535,7 +543,7 @@ fun HomeScreen(
                         ) {
                             if (usageLoaded) {
                                 ContinueSection(
-                                    items = usageEntries.take(12),
+                                    items = visibleUsageEntries.take(12),
                                     localPlaylistLookup = localPlaylistUsageLookup,
                                     localFilesCoverCandidates = downloadedPlaybackCoverCandidates,
                                     onClick = { entry -> onOpenRecent(entry) },
