@@ -2157,7 +2157,7 @@ private fun NeriAppContent(
         )
     }
 
-    fun playSongPreservingQueueAndOpenNowPlaying(song: SongItem) {
+    fun playSongPreservingQueueAndOpenNowPlaying(song: SongItem, includeBiliSeason: Boolean = false) {
         restoreLyricsAfterAlbumBack = false
         lyricsAlbumRouteObserved = false
         currentPlaybackSourceRoute = null
@@ -2167,7 +2167,7 @@ private fun NeriAppContent(
             source = "ui_click_preserve_queue_before_play"
         )
         if (moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled) {
-            PlayerManager.playSongAppendingToQueue(song)
+            PlayerManager.playSongAppendingToQueue(song, includeBiliSeason = includeBiliSeason)
         } else PlayerManager.replaceCurrentInQueueAndPlay(song)
         // 先提交当前歌曲, 播放页首帧不能继续绘制上一首封面
         showNowPlaying = true
@@ -2809,8 +2809,9 @@ private fun NeriAppContent(
                         onSongClick = ::playSongsAndOpenNowPlaying,
                         onSongClickWithSourceRoute = ::playSongsAndOpenNowPlaying,
                         neteasePlaylistSourceRoute = ::neteasePlaylistSourceRoute,
-                        onSongPlayPreservingQueue =
-                            ::playSongPreservingQueueAndOpenNowPlaying,
+                        onSongPlayPreservingQueue = { song ->
+                            playSongPreservingQueueAndOpenNowPlaying(song, includeBiliSeason = true)
+                        },
                         onSongPlayNext = ::addSongToQueueNextFromSearch,
                         onSongAddToQueueEnd = ::addSongToQueueEndFromSearch,
                         onPlayParts = ::playBiliPartsAndOpenNowPlaying,

@@ -83,21 +83,28 @@ fun buildBiliPartSong(
     coverUrl: String,
     videoTitle: String? = null
 ): SongItem {
-    val (title, artist) = parseBiliPartMetadata(page.part, basicInfo.ownerName)
+    return buildBiliPartSong(page, basicInfo.aid, basicInfo.bvid, videoTitle ?: basicInfo.title,
+        basicInfo.ownerName, coverUrl)
+}
+
+internal fun buildBiliPartSong(
+    page: BiliClient.VideoPage, aid: Long, bvid: String, videoTitle: String, ownerName: String, coverUrl: String
+): SongItem {
+    val (title, artist) = parseBiliPartMetadata(page.part, ownerName)
     return SongItem(
-        id = basicInfo.aid,
+        id = aid,
         name = title,
         artist = artist,
         album = buildBiliSongAlbum(
             cid = page.cid,
-            bvid = basicInfo.bvid,
-            videoTitle = videoTitle ?: basicInfo.title
+            bvid = bvid,
+            videoTitle = videoTitle
         ),
         albumId = 0L,
         durationMs = page.durationSec * 1000L,
         coverUrl = coverUrl,
         channelId = "bilibili",
-        audioId = basicInfo.aid.toString(),
+        audioId = aid.toString(),
         subAudioId = page.cid.toString()
     )
 }

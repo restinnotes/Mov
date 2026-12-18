@@ -2269,6 +2269,9 @@ fun NowPlayingScreen(
     val collectionRepo = remember(context) { LocalPlaylistRepository.getInstance(context) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var biliPartsSong by remember { mutableStateOf<SongItem?>(null) }
+    var showChapters by remember(currentSong?.stableKey()) { mutableStateOf(false) }
+    val canOpenChapters = !offlineMode && moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled &&
+        currentSong?.let(PlayerManager::isBiliTrack) == true
     // Classical 评论区页面（BBPlayer 风格）：由播放器次控栏评论图标进入。
     var showCommentsScreen by remember { mutableStateOf(false) }
     // Bilibili 来源预加载：切歌即在后台拉简介 + 第一页评论，不阻塞播放。
@@ -3218,6 +3221,11 @@ fun NowPlayingScreen(
                         Row(
                             modifier = Modifier.align(Alignment.CenterEnd)
                         ) {
+                            if (canOpenChapters) {
+                                HapticTextButton(onClick = { showChapters = true }) {
+                                    Text(stringResource(R.string.classical_chapters))
+                                }
+                            }
                             HapticIconButton(
                                 onClick = {
                                     val song = currentSong ?: return@HapticIconButton
@@ -3938,6 +3946,7 @@ fun NowPlayingScreen(
                                     repeatMode = repeatMode,
                                     onCycleRepeatMode = { PlayerManager.cycleRepeatMode() },
                                     onShare = { showShare = true },
+                                    onOpenChapters = if (canOpenChapters) ({ showChapters = true }) else null,
                                     onOpenParts = if (currentSong?.biliBvidOrNull() != null) ({ biliPartsSong = currentSong }) else null,
                                     sleepTimerActive = sleepTimerState.isActive,
                                     onOpenSleepTimer = { showSleepTimerDialog = true },
@@ -4017,6 +4026,19 @@ fun NowPlayingScreen(
             }
 
             // 播放队列弹窗
+            if (showChapters) currentSong?.let { song ->
+                moe.ouom.neriplayer.ui.component.classical.BiliChapterSheet(
+                    song = song,
+                    seekEnabled = playbackProgressSeekEnabled,
+                    onSeek = { position ->
+                        if (PlayerManager.currentSongFlow.value?.stableKey() == song.stableKey()) {
+                            PlayerManager.seekTo(position)
+                        }
+                        showChapters = false
+                    },
+                    onDismiss = { showChapters = false }
+                )
+            }
             biliPartsSong?.let { partsSong ->
                 moe.ouom.neriplayer.ui.component.classical.BiliVideoPartsSheet(
                     song = partsSong,
