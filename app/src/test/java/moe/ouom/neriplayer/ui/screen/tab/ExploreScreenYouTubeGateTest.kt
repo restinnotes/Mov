@@ -1,6 +1,7 @@
 package moe.ouom.neriplayer.ui.screen.tab
 
 import androidx.compose.ui.unit.dp
+import moe.ouom.neriplayer.data.search.ClassicalAggregateSource
 import moe.ouom.neriplayer.ui.viewmodel.tab.NeteaseExploreSearchType
 import moe.ouom.neriplayer.ui.viewmodel.tab.SearchSource
 import moe.ouom.neriplayer.ui.viewmodel.tab.YouTubeExploreSearchType
@@ -118,6 +119,19 @@ class ExploreScreenYouTubeGateTest {
         assertEquals("YOUTUBE_MUSIC|SONG|demo", songs)
         assertEquals("YOUTUBE_MUSIC|CREATOR|demo", creators)
         assertTrue(shouldResetExploreSearchScroll(songs, creators))
+    }
+
+    @Test
+    fun `switching aggregate membership keeps the query and resets result scroll`() {
+        fun key(sources: Set<ClassicalAggregateSource>?) = exploreSearchScrollContextKey(
+            keyword = "D. 899", source = SearchSource.BILIBILI,
+            neteaseSearchType = NeteaseExploreSearchType.SONG, aggregateSources = sources
+        )
+        val bili = ClassicalAggregateSource.BILIBILI
+        val youtube = ClassicalAggregateSource.YOUTUBE
+        assertTrue(shouldResetExploreSearchScroll(key(null), key(setOf(bili))))
+        assertTrue(shouldResetExploreSearchScroll(key(setOf(bili)), key(setOf(bili, youtube))))
+        assertEquals(key(setOf(bili, youtube)), key(setOf(youtube, bili)))
     }
 
     @Test

@@ -70,6 +70,8 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -114,6 +116,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarState
@@ -127,10 +131,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
@@ -150,6 +157,9 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -171,6 +181,7 @@ import moe.ouom.neriplayer.core.api.youtube.YouTubeMusicCreatorSummary
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.core.download.GlobalDownloadManager
 import moe.ouom.neriplayer.data.platform.youtube.YouTubeFeatureGate
+import moe.ouom.neriplayer.data.search.ClassicalAggregateSource
 import moe.ouom.neriplayer.data.search.ExploreSearchHistoryRepository
 import moe.ouom.neriplayer.data.search.exploreSearchHistoryRecordKeyword
 import moe.ouom.neriplayer.data.search.exploreSearchHistoryForDisplay
@@ -284,10 +295,15 @@ internal fun exploreSearchScrollContextKey(
     keyword: String,
     source: SearchSource,
     neteaseSearchType: NeteaseExploreSearchType,
-    youtubeSearchType: YouTubeExploreSearchType = YouTubeExploreSearchType.SONG
+    youtubeSearchType: YouTubeExploreSearchType = YouTubeExploreSearchType.SONG,
+    aggregateSources: Set<ClassicalAggregateSource>? = null
 ): String? {
     val normalizedKeyword = keyword.trim()
     if (normalizedKeyword.isBlank()) return null
+    if (aggregateSources != null) {
+        val included = ClassicalAggregateSource.entries.filter { it in aggregateSources }
+        return "AGGREGATE|${included.joinToString(",")}|$normalizedKeyword"
+    }
     val sourceType = when (source) {
         SearchSource.NETEASE -> neteaseSearchType.name
         SearchSource.YOUTUBE_MUSIC -> youtubeSearchType.name
@@ -322,7 +338,7 @@ private fun searchSourceLabel(source: SearchSource): String {
 }
 
 @Composable
-private fun neteaseSearchTypeLabel(type: NeteaseExploreSearchType): String {
+internal fun neteaseSearchTypeLabel(type: NeteaseExploreSearchType): String {
     return when (type) {
         NeteaseExploreSearchType.SONG -> stringResource(R.string.explore_search_type_song)
         NeteaseExploreSearchType.PLAYLIST -> stringResource(R.string.explore_search_type_playlist)
@@ -395,6 +411,15 @@ fun ExploreScreen(
         }
     )
     val ui by vm.uiState.collectAsStateWithLifecycle()
+    val classical = ClassicalLowPower.enabled
+    val classicalLinkMode = classical && ui.selectedSearchSource == SearchSource.LINK_RECOGNITION
+    var linkQuery by rememberSaveable { mutableStateOf("") }
+    var showClassicalScope by rememberSaveable { mutableStateOf(false) }
+    val activeQuery = if (classicalLinkMode) linkQuery else searchQuery
+    fun changeActiveQuery(query: String) {
+        if (classicalLinkMode) linkQuery = query else onSearchQueryChange(query)
+    }
+    val linkFocusRequester = remember { FocusRequester() }
     val uriHandler = LocalUriHandler.current
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
@@ -409,11 +434,11 @@ fun ExploreScreen(
     val availableSearchHistory = remember(searchHistoryEnabled, searchHistory) {
         exploreSearchHistoryForDisplay(searchHistoryEnabled, searchHistory)
     }
-    val effectiveSearchKeyword = remember(searchQuery, availableSearchHistory, ui.selectedSearchSource) {
+    val effectiveSearchKeyword = remember(activeQuery, availableSearchHistory, ui.selectedSearchSource) {
         if (ui.selectedSearchSource == SearchSource.LINK_RECOGNITION) {
-            searchQuery.trim()
+            activeQuery.trim()
         } else {
-            resolveExploreSearchKeyword(searchQuery, availableSearchHistory)
+            resolveExploreSearchKeyword(activeQuery, availableSearchHistory)
         }
     }
     val visibleSearchHistory = remember(availableSearchHistory, ui.selectedSearchSource) {
@@ -484,7 +509,7 @@ fun ExploreScreen(
     val tagChipBorderAlpha = if (backgroundImageUri == null) 1f else 0.58f
     var previousSearchSource by remember { mutableStateOf(ui.selectedSearchSource) }
     val isExploreContentScrolled by remember(
-        searchQuery,
+        activeQuery,
         ui.selectedSearchSource,
         searchListState,
         gridState,
@@ -494,7 +519,7 @@ fun ExploreScreen(
         derivedStateOf {
             when {
                 topAppBarState.collapsedFraction > 0f -> true
-                searchQuery.isNotBlank() -> searchListState.canScrollBackward
+                activeQuery.isNotBlank() -> searchListState.canScrollBackward
                 ui.selectedSearchSource == SearchSource.NETEASE -> gridState.canScrollBackward
                 ui.selectedSearchSource == SearchSource.YOUTUBE_MUSIC -> {
                     youtubeGridState.canScrollBackward
@@ -503,11 +528,11 @@ fun ExploreScreen(
             }
         }
     }
-    val shouldShowSearchHistory = shouldShowExploreSearchHistory(
+    val shouldShowSearchHistory = (!classical || activeQuery.isBlank()) && shouldShowExploreSearchHistory(
         history = visibleSearchHistory,
         contentScrolled = isExploreContentScrolled
     )
-    val searchTypeBarSource = exploreSearchTypeBarSource(
+    val searchTypeBarSource = if (classical) null else exploreSearchTypeBarSource(
         selectedSearchSource = ui.selectedSearchSource,
         contentScrolled = isExploreContentScrolled
     )
@@ -630,49 +655,56 @@ fun ExploreScreen(
         }
     }
 
+    val aggregateSources = ui.aggregateSources.takeIf { ui.aggregateEnabled }
     LaunchedEffect(
-        searchQuery,
+        activeQuery,
         effectiveSearchKeyword,
         searchHistoryEnabled,
-        ui.aggregateEnabled,
+        aggregateSources,
         ui.selectedSearchSource,
-        ui.selectedNeteaseSearchType,
-        ui.selectedYouTubeMusicSearchType
+        ui.selectedNeteaseSearchType.takeIf { ui.selectedSearchSource == SearchSource.NETEASE },
+        ui.selectedYouTubeMusicSearchType.takeIf { ui.selectedSearchSource == SearchSource.YOUTUBE_MUSIC }
     ) {
-        if (searchQuery.isBlank()) {
+        if (activeQuery.isBlank()) {
             lastRecordedSearchKeyword = null
             pendingSearchHistoryRecord = null
             vm.search("")
             return@LaunchedEffect
         }
         delay(SEARCH_INPUT_DEBOUNCE_MS)
-        val displayQuery = searchQuery.trim()
-        if (
-            ui.searchKeyword != effectiveSearchKeyword ||
-            ui.searchDisplayQuery != displayQuery
-        ) {
+        val displayQuery = activeQuery.trim()
+        val current = vm.uiState.value
+        val searchedTerm = if (current.aggregateEnabled) current.aggregate.keyword else current.searchKeyword
+        val searchedDisplay = if (current.aggregateEnabled) current.aggregate.matchQuery else current.searchDisplayQuery
+        if (searchedTerm != effectiveSearchKeyword || searchedDisplay != displayQuery) {
             vm.search(effectiveSearchKeyword, displayQuery = displayQuery)
         }
     }
 
     LaunchedEffect(ui.selectedSearchSource) {
-        if (shouldClearExploreSearchQuery(previousSearchSource, ui.selectedSearchSource)) {
+        if (!classical && shouldClearExploreSearchQuery(previousSearchSource, ui.selectedSearchSource)) {
             onSearchQueryChange("")
         }
         previousSearchSource = ui.selectedSearchSource
+    }
+
+    LaunchedEffect(classicalLinkMode) {
+        if (classicalLinkMode) linkFocusRequester.requestFocus()
     }
 
     val currentSearchScrollContextKey = remember(
         effectiveSearchKeyword,
         ui.selectedSearchSource,
         ui.selectedNeteaseSearchType,
-        ui.selectedYouTubeMusicSearchType
+        ui.selectedYouTubeMusicSearchType,
+        aggregateSources
     ) {
         exploreSearchScrollContextKey(
             keyword = effectiveSearchKeyword,
             source = ui.selectedSearchSource,
             neteaseSearchType = ui.selectedNeteaseSearchType,
-            youtubeSearchType = ui.selectedYouTubeMusicSearchType
+            youtubeSearchType = ui.selectedYouTubeMusicSearchType,
+            aggregateSources = aggregateSources
         )
     }
 
@@ -705,7 +737,7 @@ fun ExploreScreen(
         }
     }
 
-    fun submitExploreSearch(query: String = searchQuery) {
+    fun submitExploreSearch(query: String = activeQuery) {
         val normalizedQuery = query.trim()
         if (normalizedQuery.isBlank()) return
         val keyword = if (ui.selectedSearchSource == SearchSource.LINK_RECOGNITION) {
@@ -713,17 +745,27 @@ fun ExploreScreen(
         } else {
             resolveExploreSearchKeyword(normalizedQuery, availableSearchHistory)
         }
-        onSearchQueryChange(normalizedQuery)
+        changeActiveQuery(normalizedQuery)
         focusManager.clearFocus()
         vm.search(keyword, displayQuery = normalizedQuery)
         queueExploreSearchRecord(normalizedQuery)
+    }
+
+    fun leaveClassicalLink() {
+        focusManager.clearFocus()
+        vm.exitClassicalLinkRecognition()
+        linkQuery = ""
+    }
+
+    BackHandler(enabled = classicalLinkMode && !showPartsSheet && !showExportSheet) {
+        leaveClassicalLink()
     }
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(
         state = topAppBarState,
         canScroll = {
             when {
-                searchQuery.isNotEmpty() -> shouldAllowCollapsingTopAppBar(
+                activeQuery.isNotEmpty() -> shouldAllowCollapsingTopAppBar(
                     canScrollForward = searchListState.canScrollForward,
                     canScrollBackward = searchListState.canScrollBackward,
                     collapsedFraction = topAppBarState.collapsedFraction
@@ -762,7 +804,13 @@ fun ExploreScreen(
         },
         topBar = {
             LargeTopAppBar(
-                title = { Text(stringResource(R.string.nav_explore)) },
+                title = {
+                    if (classical) {
+                        Text(stringResource(R.string.nav_explore), fontFamily = FontFamily.Serif)
+                    } else {
+                        Text(stringResource(R.string.nav_explore))
+                    }
+                },
                 scrollBehavior = scrollBehavior,
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = Color.Transparent,
@@ -783,6 +831,42 @@ fun ExploreScreen(
                     .fillMaxWidth()
                     .padding(horizontal = searchPanelHorizontalPadding, vertical = 8.dp)
             ) {
+                if (classical) {
+                    ClassicalSearchField(
+                        query = activeQuery,
+                        linkMode = classicalLinkMode,
+                        onValueChange = ::changeActiveQuery,
+                        onClear = {
+                            changeActiveQuery("")
+                            vm.search("")
+                        },
+                        onSubmit = { submitExploreSearch() },
+                        modifier = if (classicalLinkMode) Modifier.focusRequester(linkFocusRequester) else Modifier
+                    )
+                    ClassicalSearchScopeLine(
+                        mode = ui.defaultSearchMode,
+                        neteaseType = ui.selectedNeteaseSearchType,
+                        aggregateSourceCount = ui.aggregateSources.size,
+                        hasQuery = activeQuery.isNotBlank(),
+                        linkMode = classicalLinkMode,
+                        onClick = {
+                            if (classicalLinkMode) {
+                                leaveClassicalLink()
+                            } else {
+                                focusManager.clearFocus()
+                                showClassicalScope = true
+                            }
+                        }
+                    )
+                    if (classicalLinkMode) {
+                        Text(
+                            text = stringResource(R.string.explore_link_input_hint),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(top = 8.dp)
+                        )
+                    }
+                } else {
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = {
@@ -821,19 +905,19 @@ fun ExploreScreen(
                         shape = ExploreSearchFieldShape,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    ExploreSearchHistoryRow(
-                        history = visibleSearchHistory,
-                        visible = shouldShowSearchHistory,
-                        query = searchQuery,
-                        onHistoryClick = { item -> submitExploreSearch(item) },
-                        onClearHistory = {
-                            lastRecordedSearchKeyword = null
-                            pendingSearchHistoryRecord = null
-                            scope.launch {
-                                searchHistoryRepository.clear()
-                            }
-                        }
-                    )
+                }
+                ExploreSearchHistoryRow(
+                    history = visibleSearchHistory,
+                    visible = shouldShowSearchHistory,
+                    query = activeQuery,
+                    onHistoryClick = { item -> submitExploreSearch(item) },
+                    onClearHistory = {
+                        lastRecordedSearchKeyword = null
+                        pendingSearchHistoryRecord = null
+                        scope.launch { searchHistoryRepository.clear() }
+                    }
+                )
+                if (!classical) {
                     if (ui.selectedSearchSource == SearchSource.LINK_RECOGNITION) {
                         Spacer(Modifier.height(6.dp))
                         Text(
@@ -843,9 +927,8 @@ fun ExploreScreen(
                         )
                     }
                     Spacer(Modifier.height(8.dp))
-                    // Official 模式：保留上游 Tab 栏与 SearchTypeBar；
-                    // Classical 模式：隐藏上游 Tab 栏，仅展示单行三选一 (B站/聚合/YouTube)，彻底杜绝双套标签并存。
-                    if (!ClassicalLowPower.enabled && !ui.aggregateEnabled && orderedSearchSources.size > 1) {
+                    // Official retains the upstream source tabs and content type bar.
+                    if (!ui.aggregateEnabled && orderedSearchSources.size > 1) {
                         AdvancedGlassSurface(
                             role = AdvancedGlassRole.ScreenTopTab,
                             modifier = Modifier
@@ -886,11 +969,7 @@ fun ExploreScreen(
                             }
                         }
                     }
-                    if (!ui.aggregateEnabled && (
-                            !ClassicalLowPower.enabled ||
-                                ui.selectedSearchSource == SearchSource.NETEASE
-                            )
-                    ) {
+                    if (!ui.aggregateEnabled) {
                         ExploreSearchTypeBar(
                             source = searchTypeBarSource,
                             selectedNeteaseSearchType = ui.selectedNeteaseSearchType,
@@ -902,16 +981,8 @@ fun ExploreScreen(
                             borderAlpha = tagChipBorderAlpha
                         )
                     }
-                    if (ClassicalLowPower.enabled) {
-                        ClassicalSearchModeRow(
-                            defaultMode = ui.defaultSearchMode,
-                            linkSelected = !ui.aggregateEnabled && ui.selectedSearchSource == SearchSource.LINK_RECOGNITION,
-                            onDefaultModeChange = vm::setDefaultSearchMode,
-                            onLinkClick = vm::selectClassicalLinkRecognition,
-                            youtubeAvailable = youtubeEnabled
-                        )
-                    }
                 }
+            }
 
             // 单源与聚合共用的歌曲点击（含 B 站分 P 选择）。
             val handleSearchSongClick: (SongItem, List<SongItem>, Int) -> Unit =
@@ -936,18 +1007,24 @@ fun ExploreScreen(
                     }
                 }
 
-            if (ClassicalLowPower.enabled && ui.aggregateEnabled) {
-                ClassicalAggregateSearchResults(
-                    aggregate = ui.aggregate,
-                    youtubeAvailable = youtubeEnabled,
-                    onLoadMoreBili = vm::loadMoreSearchResults,
-                    onSongTap = handleSearchSongClick,
-                    onPlaySong = onSongPlayPreservingQueue,
-                    onYouTubeCreatorClick = onYouTubeCreatorClick,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                )
+            if (classical && ui.aggregateEnabled) {
+                val listModifier = Modifier.weight(1f).fillMaxWidth()
+                if (activeQuery.isBlank()) {
+                    ClassicalSearchFeedback(
+                        message = stringResource(R.string.explore_classical_search_idle),
+                        modifier = listModifier
+                    )
+                } else {
+                    ClassicalAggregateSearchResults(
+                        aggregate = ui.aggregate,
+                        state = searchListState,
+                        onRequestPage = vm::requestNextAggregatePage,
+                        onSongTap = handleSearchSongClick,
+                        onPlaySong = onSongPlayPreservingQueue,
+                        onYouTubeCreatorClick = onYouTubeCreatorClick,
+                        modifier = listModifier
+                    )
+                }
             } else {
                 HorizontalPager(
                     state = pagerState,
@@ -958,7 +1035,7 @@ fun ExploreScreen(
                 ) { page ->
                     val currentSource = orderedSearchSources.getOrNull(page)
                         ?: return@HorizontalPager
-                if (searchQuery.isNotEmpty()) {
+                if (if (classical) activeQuery.isNotBlank() else activeQuery.isNotEmpty()) {
                     if (shouldRenderExploreSearchResults(page, pagerState.currentPage) &&
                         currentSource == ui.selectedSearchSource
                     ) {
@@ -972,23 +1049,30 @@ fun ExploreScreen(
                                 ) { CircularProgressIndicator() }
                             }
                             ui.searchError != null -> {
-                                Box(
-                                    Modifier
-                                        .fillMaxSize()
-                                        .padding(bottom = miniPlayerHeight),
-                                    Alignment.Center
-                                ) {
-                                    Text(ui.searchError!!, color = MaterialTheme.colorScheme.error)
+                                val error = requireNotNull(ui.searchError)
+                                if (classical) {
+                                    ClassicalSearchFeedback(
+                                        message = error,
+                                        onRetry = { submitExploreSearch() }
+                                    )
+                                } else {
+                                    Box(
+                                        Modifier.fillMaxSize().padding(bottom = miniPlayerHeight),
+                                        Alignment.Center
+                                    ) { Text(error, color = MaterialTheme.colorScheme.error) }
                                 }
                             }
                             ui.searchKeyword.isBlank() -> Box(Modifier.fillMaxSize())
                             ui.searchItems.isEmpty() -> {
-                                Box(
-                                    Modifier
-                                        .fillMaxSize()
-                                        .padding(bottom = miniPlayerHeight),
-                                    Alignment.Center
-                                ) { Text(stringResource(R.string.search_no_result)) }
+                                val message = stringResource(R.string.search_no_result)
+                                if (classical) {
+                                    ClassicalSearchFeedback(message)
+                                } else {
+                                    Box(
+                                        Modifier.fillMaxSize().padding(bottom = miniPlayerHeight),
+                                        Alignment.Center
+                                    ) { Text(message) }
+                                }
                             }
                             else -> {
                                 LazyColumn(
@@ -1018,6 +1102,7 @@ fun ExploreScreen(
                                                 isFavorite = isFavoriteSong,
                                                 favoriteActionEnabled = localPlaylistsReady,
                                                 offlineMode = offlineMode,
+                                                classicalResult = classical,
                                                 snackbarHostState = snackbarHostState,
                                                 onClick = {
                                                     handleSearchSongClick(song, ui.searchResults, songListIndex)
@@ -1103,6 +1188,7 @@ fun ExploreScreen(
                                                     isFavorite = isFavoriteSong,
                                                     favoriteActionEnabled = localPlaylistsReady,
                                                     offlineMode = offlineMode,
+                                                    classicalResult = classical,
                                                     snackbarHostState = snackbarHostState,
                                                     onClick = {
                                                         handleSearchSongClick(playable, ui.searchResults, songListIndex)
@@ -1183,17 +1269,8 @@ fun ExploreScreen(
                 } else {
                     when (currentSource) {
                         SearchSource.NETEASE -> {
-                            // Classical 默认不展示网易推荐：干净空态（搜当前源 + 历史 + 聚合 hint）。
-                            if (ClassicalLowPower.enabled) {
-                                ClassicalEmptySearchState(
-                                    aggregateEnabled = ui.aggregateEnabled,
-                                    onEnableAggregate = {
-                                        vm.setDefaultSearchMode(
-                                            moe.ouom.neriplayer.data.search
-                                                .ClassicalDefaultSearchMode.AGGREGATE
-                                        )
-                                    }
-                                )
+                            if (classical) {
+                                ClassicalSearchFeedback(stringResource(R.string.explore_classical_search_idle))
                             } else {
                                 NeteaseDefaultContent(
                                     gridState = gridState,
@@ -1211,8 +1288,12 @@ fun ExploreScreen(
                             }
                         }
                         SearchSource.BILIBILI -> {
-                            Box(Modifier.fillMaxSize(), Alignment.Center) {
-                                Text(stringResource(R.string.explore_bili_desc), style = MaterialTheme.typography.bodyLarge)
+                            if (classical) {
+                                ClassicalSearchFeedback(stringResource(R.string.explore_classical_search_idle))
+                            } else {
+                                Box(Modifier.fillMaxSize(), Alignment.Center) {
+                                    Text(stringResource(R.string.explore_bili_desc), style = MaterialTheme.typography.bodyLarge)
+                                }
                             }
                         }
                         SearchSource.YOUTUBE_MUSIC -> {
@@ -1226,7 +1307,9 @@ fun ExploreScreen(
                             )
                         }
                         SearchSource.LINK_RECOGNITION -> {
-                            Box(Modifier.fillMaxSize(), Alignment.Center) {
+                            if (classical) {
+                                ClassicalSearchFeedback(stringResource(R.string.explore_link_recognition_placeholder))
+                            } else Box(Modifier.fillMaxSize(), Alignment.Center) {
                                 Text(
                                     text = stringResource(R.string.explore_link_recognition_placeholder),
                                     style = MaterialTheme.typography.bodyLarge
@@ -1238,6 +1321,26 @@ fun ExploreScreen(
             }
             }
         }
+    }
+
+    if (classical && showClassicalScope && !classicalLinkMode) {
+        ClassicalSearchScopeSheet(
+            mode = ui.defaultSearchMode,
+            neteaseType = ui.selectedNeteaseSearchType,
+            preferredSources = ui.aggregatePreferredSources,
+            youtubeAvailable = youtubeEnabled,
+            neteaseAvailable = ui.neteaseAggregateAvailable,
+            onDismiss = { showClassicalScope = false },
+            onApply = { mode, type, sources ->
+                showClassicalScope = false
+                vm.setClassicalSearchScope(mode, type, sources)
+            },
+            onOpenLink = {
+                showClassicalScope = false
+                linkQuery = ""
+                vm.selectClassicalLinkRecognition()
+            }
+        )
     }
 
     if (showPartsSheet && partsInfo != null) {
@@ -1573,6 +1676,77 @@ fun ExploreScreen(
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ClassicalSearchField(
+    query: String,
+    linkMode: Boolean,
+    onValueChange: (String) -> Unit,
+    onClear: () -> Unit,
+    onSubmit: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val label = stringResource(if (linkMode) R.string.explore_link_input_label else R.string.search_keyword)
+    TextField(
+        value = query,
+        onValueChange = onValueChange,
+        modifier = modifier.fillMaxWidth()
+            .semantics { contentDescription = label }
+            .testTag("classical_query"),
+        placeholder = {
+            Text(
+                stringResource(if (linkMode) R.string.explore_link_input_placeholder else R.string.explore_classical_search_hint),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        shape = ExploreSearchFieldShape,
+        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+        trailingIcon = if (query.isNotEmpty()) {
+            {
+                HapticIconButton(onClick = onClear) {
+                    Icon(Icons.Default.Clear, contentDescription = stringResource(R.string.action_clear))
+                }
+            }
+        } else null,
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+            focusedIndicatorColor = MaterialTheme.colorScheme.primary,
+            unfocusedIndicatorColor = Color.Transparent
+        ),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
+        singleLine = true
+    )
+}
+
+@Composable
+private fun ClassicalSearchFeedback(
+    message: String,
+    modifier: Modifier = Modifier,
+    onRetry: (() -> Unit)? = null
+) {
+    Box(
+        modifier = modifier.fillMaxSize().padding(bottom = LocalMiniPlayerHeight.current),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (onRetry == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                textAlign = TextAlign.Center
+            )
+            if (onRetry != null) {
+                HapticTextButton(onClick = onRetry) { Text(stringResource(R.string.action_retry)) }
+            }
+        }
+    }
+}
+
 @Composable
 private fun ExploreOfflineContent(topAppBarState: TopAppBarState) {
     val miniPlayerHeight = LocalMiniPlayerHeight.current
@@ -2510,77 +2684,15 @@ internal fun SongRow(
     onPlayNext: () -> Unit,
     onAddToQueueEnd: () -> Unit,
     onDownload: () -> Unit,
-    onToggleFavorite: () -> Unit
+    onToggleFavorite: () -> Unit,
+    classicalResult: Boolean = false
 ) {
     val context = LocalContext.current
     val composeResources = LocalResources.current
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
-    val coverUrl = rememberSongDisplayCoverUrl(song)
     var showMoreMenu by remember { mutableStateOf(false) }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable {
-                context.performHapticFeedback()
-                onClick()
-            }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(modifier = Modifier.width(48.dp), contentAlignment = Alignment.Center) {
-            Text(
-                text = index.toString(),
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Clip,
-                textAlign = TextAlign.Center
-            )
-        }
-
-        if (!coverUrl.isNullOrBlank()) {
-            AsyncImage(
-                model = fastScrollableImageRequest(
-                    context = context,
-                    data = coverUrl,
-                    sizePx = 128,
-                    offlineMode = offlineMode
-                ),
-                contentDescription = song.displayName(),
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(10.dp))
-            )
-            Spacer(Modifier.width(12.dp))
-        } else {
-            Spacer(Modifier.width(12.dp))
-        }
-
-        Column(Modifier.weight(1f)) {
-            SearchResultTitle(text = song.displayName())
-            Text(
-                text = listOfNotNull(
-                    song.displayArtist().takeIf { it.isNotBlank() },
-                    song.displayAlbum(context).takeIf { it.isNotBlank() }
-                ).joinToString(" · "),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-
-        if (song.durationMs > 0L) {
-            Text(
-                text = formatDuration(song.durationMs),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-
-        Spacer(Modifier.width(8.dp))
+    val moreActions: @Composable () -> Unit = {
         Box {
             HapticIconButton(onClick = { showMoreMenu = true }) {
                 Icon(
@@ -2708,6 +2820,78 @@ internal fun SongRow(
                 )
             }
         }
+    }
+
+    if (classicalResult) {
+        ClassicalSearchSongRow(song, offlineMode, onClick, moreActions)
+        return
+    }
+
+    val coverUrl = rememberSongDisplayCoverUrl(song)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable {
+                context.performHapticFeedback()
+                onClick()
+            }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(modifier = Modifier.width(48.dp), contentAlignment = Alignment.Center) {
+            Text(
+                text = index.toString(),
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Clip,
+                textAlign = TextAlign.Center
+            )
+        }
+
+        if (!coverUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = fastScrollableImageRequest(
+                    context = context,
+                    data = coverUrl,
+                    sizePx = 128,
+                    offlineMode = offlineMode
+                ),
+                contentDescription = song.displayName(),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(10.dp))
+            )
+            Spacer(Modifier.width(12.dp))
+        } else {
+            Spacer(Modifier.width(12.dp))
+        }
+
+        Column(Modifier.weight(1f)) {
+            SearchResultTitle(text = song.displayName())
+            Text(
+                text = listOfNotNull(
+                    song.displayArtist().takeIf { it.isNotBlank() },
+                    song.displayAlbum(context).takeIf { it.isNotBlank() }
+                ).joinToString(" · "),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        if (song.durationMs > 0L) {
+            Text(
+                text = formatDuration(song.durationMs),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        Spacer(Modifier.width(8.dp))
+        moreActions()
     }
 }
 
