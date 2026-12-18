@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -76,7 +77,7 @@ import moe.ouom.neriplayer.util.format.formatDuration
  * 结构：
  * - 顶部仅保留返回和更多操作
  * - 封面：居中大圆角矩形封面 (RoundedCornerShape 28dp)，无任何角标
- * - 标题栏：左侧大字标题 (加粗) + 作者 (点击进 UP 主)，右侧爱心收藏
+ * - 标题栏：左侧标题与来源署名，B 站仅由明确的 UP 主入口跳转，右侧爱心收藏
  * - 进度条：简洁 Slider + 左右两端时间 ("00:04" / "01:45:52")，无杂乱码率文本
  * - 主控区：上一首、大号圆形边框播放/暂停按钮 (直径 76dp)、下一首
  * - 底部依次为随机、循环、定时、分享；长按封面打开全部分P
@@ -100,6 +101,7 @@ fun BBPlayerPlaybackPortraitContent(
     onOpenMoreOptions: () -> Unit,
     onNavigateUp: () -> Unit,
     onOpenArtist: () -> Unit,
+    biliUploaderByline: (@Composable (TextStyle) -> Unit)?,
     shuffleEnabled: Boolean,
     onToggleShuffle: () -> Unit,
     repeatMode: Int,
@@ -222,15 +224,21 @@ fun BBPlayerPlaybackPortraitContent(
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = currentSong?.displayArtist() ?: "未知艺术家",
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.clickable(onClick = onOpenArtist)
-                )
+                val bylineStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp)
+                if (biliUploaderByline != null) {
+                    Spacer(Modifier.height(4.dp))
+                    biliUploaderByline(bylineStyle)
+                } else if (currentSong != null && currentSong.displayArtist().isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = currentSong.displayArtist(),
+                        style = bylineStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clickable(onClick = onOpenArtist)
+                    )
+                }
             }
             Box(
                 contentAlignment = Alignment.Center,

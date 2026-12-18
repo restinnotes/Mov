@@ -142,6 +142,9 @@ import moe.ouom.neriplayer.data.local.playlist.system.SystemLocalPlaylists
 import moe.ouom.neriplayer.data.model.displayArtist
 import moe.ouom.neriplayer.data.model.displayName
 import moe.ouom.neriplayer.ui.LocalMiniPlayerHeight
+import moe.ouom.neriplayer.ui.screen.LOCAL_CATEGORY_ARTIST
+import moe.ouom.neriplayer.ui.screen.LOCAL_CATEGORY_PLAYLIST
+import moe.ouom.neriplayer.ui.screen.visibleLocalLibraryCategory
 import moe.ouom.neriplayer.ui.feedback.AppFeedback
 import moe.ouom.neriplayer.ui.component.playlist.showPlaylistDeleteResultGlobally
 import moe.ouom.neriplayer.ui.util.shouldAllowCollapsingTopAppBar
@@ -187,8 +190,6 @@ private const val NETEASE_CATEGORY_ALBUM = 1
 private const val FAVORITE_CATEGORY_PLAYLIST = 0
 private const val FAVORITE_CATEGORY_ARTIST = 1
 private const val FAVORITE_CATEGORY_HOT = 2
-private const val LOCAL_CATEGORY_PLAYLIST = 0
-private const val LOCAL_CATEGORY_ARTIST = 1
 private const val LIBRARY_UI_PREFS = "library_ui_preferences"
 private const val KEY_LOCAL_ARTIST_SORT_MODE = "local_artist_sort_mode"
 private val LibraryPrimaryTabShape = RoundedCornerShape(20.dp)
@@ -1099,12 +1100,14 @@ private fun LocalPlaylistList(
 ) {
     val context = LocalContext.current
     val composeResources = LocalResources.current
-    var selectedLocalCategory by rememberSaveable {
-        mutableIntStateOf(LOCAL_CATEGORY_PLAYLIST)
-    }
+    val showLocalArtists = ClassicalLowPower.localArtistDirectoryEnabled
+    var savedLocalCategory by rememberSaveable { mutableIntStateOf(LOCAL_CATEGORY_PLAYLIST) }
+    val selectedLocalCategory = visibleLocalLibraryCategory(savedLocalCategory, showLocalArtists)
     var localSearchQuery by rememberSaveable { mutableStateOf("") }
     var localArtistSortMode by rememberSaveable {
-        mutableStateOf(readLocalArtistSortMode(context))
+        mutableStateOf(
+            if (showLocalArtists) readLocalArtistSortMode(context) else LocalArtistSortMode.SONG_COUNT
+        )
     }
     var showDialog by rememberSaveable { mutableStateOf(false) }
     var newName by rememberSaveable { mutableStateOf("") }
@@ -1118,8 +1121,8 @@ private fun LocalPlaylistList(
     val autoShowKeyboard by AppContainer.settingsRepo.autoShowKeyboardFlow.collectAsStateWithLifecycle(
         initialValue = false
     )
-    val localArtists = remember(playlists, context) {
-        buildLocalArtistSummaries(playlists, context)
+    val localArtists = remember(playlists, context, showLocalArtists) {
+        if (showLocalArtists) buildLocalArtistSummaries(playlists, context) else emptyList()
     }
     val filteredLocalArtists = remember(localArtists, localSearchQuery) {
         filterLocalArtists(localArtists, localSearchQuery)
@@ -1333,6 +1336,7 @@ private fun LocalPlaylistList(
         item(key = "local_library_header") {
             LocalLibraryHeaderContent(
                 selectedLocalCategory = selectedLocalCategory,
+                showLocalArtists = showLocalArtists,
                 selectionMode = selectionMode,
                 searchQuery = localSearchQuery,
                 onSearchQueryChange = { localSearchQuery = it },
@@ -1345,13 +1349,13 @@ private fun LocalPlaylistList(
                 onPlaylistSelected = {
                     if (selectedLocalCategory != LOCAL_CATEGORY_PLAYLIST) {
                         exitSelection()
-                        selectedLocalCategory = LOCAL_CATEGORY_PLAYLIST
+                        savedLocalCategory = LOCAL_CATEGORY_PLAYLIST
                     }
                 },
                 onArtistSelected = {
                     if (selectedLocalCategory != LOCAL_CATEGORY_ARTIST) {
                         exitSelection()
-                        selectedLocalCategory = LOCAL_CATEGORY_ARTIST
+                        savedLocalCategory = LOCAL_CATEGORY_ARTIST
                     }
                 }
             )
@@ -1877,8 +1881,9 @@ private fun localPlaylistSummary(playlist: LocalPlaylist): String {
 }
 
 @Composable
-private fun LocalLibraryHeaderContent(
+internal fun LocalLibraryHeaderContent(
     selectedLocalCategory: Int,
+    showLocalArtists: Boolean,
     selectionMode: Boolean,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
@@ -1889,11 +1894,13 @@ private fun LocalLibraryHeaderContent(
     onArtistSelected: () -> Unit
 ) {
     Column(Modifier.fillMaxWidth()) {
-        LocalCategoryTabs(
-            selectedCategory = selectedLocalCategory,
-            onPlaylistSelected = onPlaylistSelected,
-            onArtistSelected = onArtistSelected
-        )
+        if (showLocalArtists) {
+            LocalCategoryTabs(
+                selectedCategory = selectedLocalCategory,
+                onPlaylistSelected = onPlaylistSelected,
+                onArtistSelected = onArtistSelected
+            )
+        }
         if (!selectionMode) {
             if (selectedLocalCategory == LOCAL_CATEGORY_ARTIST) {
                 LocalArtistSearchAndSortRow(
@@ -2210,16 +2217,11 @@ private fun LocalPlaylist.matchesLocalPlaylistSearch(query: String, context: Con
     if (query.isBlank()) return true
     val displayName = SystemLocalPlaylists.resolve(id, name, context)?.currentName ?: name
     return queryMatches(query, id, name, displayName, songs.size) ||
-        songs.any { song ->
-            queryMatches(
-                query,
-                song.displayName(),
-                song.displayArtist(),
-                song.album,
-                song.localFileName
-            )
-        }
+        songs.any { song -> song.matchesLocalLibrarySearch(query) }
 }
+
+internal fun SongItem.matchesLocalLibrarySearch(query: String): Boolean =
+    queryMatches(query, displayName(), displayArtist(), album, localFileName)
 
 private fun filterFavoritePlaylists(
     favorites: List<FavoritePlaylist>,

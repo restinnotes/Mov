@@ -54,6 +54,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import moe.ouom.neriplayer.core.api.bili.BiliClient
+import moe.ouom.neriplayer.core.classical.ClassicalLowPower
+import moe.ouom.neriplayer.ui.screen.restoredLocalArtistName
 import moe.ouom.neriplayer.core.player.PlayerManager
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.data.platform.youtube.stableYouTubeMusicId
@@ -590,9 +592,10 @@ private val homeSelectedItemSaver = mapSaver<HomeSelectedItem?>(
         when (saved["type"] as? String) {
             null -> null
             "local" -> (saved["playlistId"] as? Number)?.toLong()?.let { HomeSelectedItem.Local(it) }
-            "localArtist" -> (saved["artistName"] as? String)
-                ?.takeIf { it.isNotBlank() }
-                ?.let { HomeSelectedItem.LocalArtist(it) }
+            "localArtist" -> restoredLocalArtistName(
+                savedName = saved["artistName"],
+                showLocalArtists = ClassicalLowPower.localArtistDirectoryEnabled
+            )?.let { HomeSelectedItem.LocalArtist(it) }
             "neteaseAlbum" -> restoreAlbumSummary(saved["album"] as? Map<*, *>)?.let { HomeSelectedItem.NeteaseAlbumList(it) }
             "netease" -> restorePlaylistSummary(saved["playlist"] as? Map<*, *>)?.let { HomeSelectedItem.Netease(it) }
             "bili" -> restoreBiliPlaylist(saved["playlist"] as? Map<*, *>)?.let { HomeSelectedItem.Bili(it) }

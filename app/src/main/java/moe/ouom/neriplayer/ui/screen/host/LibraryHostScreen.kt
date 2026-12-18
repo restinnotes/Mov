@@ -76,6 +76,8 @@ import moe.ouom.neriplayer.ui.viewmodel.playlist.BiliVideoItem
 import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.data.stats.PlaybackStatsPeriod
 import moe.ouom.neriplayer.core.api.bili.BiliClient
+import moe.ouom.neriplayer.core.classical.ClassicalLowPower
+import moe.ouom.neriplayer.ui.screen.restoredLocalArtistName
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.data.model.displayCoverUrl
 import moe.ouom.neriplayer.data.playlist.usage.PlaylistUsageRepository
@@ -749,9 +751,10 @@ private val librarySelectedItemSaver = mapSaver<LibrarySelectedItem?>(
         when (saved["type"] as? String) {
             null -> null
             "local" -> (saved["playlistId"] as? Number)?.toLong()?.let { LibrarySelectedItem.Local(it) }
-            "localArtist" -> (saved["artistName"] as? String)
-                ?.takeIf { it.isNotBlank() }
-                ?.let { LibrarySelectedItem.LocalArtist(it) }
+            "localArtist" -> restoredLocalArtistName(
+                savedName = saved["artistName"],
+                showLocalArtists = ClassicalLowPower.localArtistDirectoryEnabled
+            )?.let { LibrarySelectedItem.LocalArtist(it) }
             "hot" -> LibrarySelectedItem.Hot(saved["monthly"] as? Boolean ?: false)
             "neteaseAlbum" -> restoreAlbumSummary(saved["album"] as? Map<*, *>)?.let { LibrarySelectedItem.NeteaseAlbum(it) }
             "netease" -> restorePlaylistSummary(saved["playlist"] as? Map<*, *>)?.let { LibrarySelectedItem.Netease(it) }
