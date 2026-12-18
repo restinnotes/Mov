@@ -1617,6 +1617,52 @@ private suspend fun PlayerManager.getNeteaseSongUrl(
             }
         }
 
+        if (previewFallback == null &&
+            (lastFailureReason != null || requiresLogin)
+        ) {
+            if (neteaseClient.currentRealIpConfig().mode ==
+                moe.ouom.neriplayer.core.api.netease.NeteaseRealIpMode.AUTO_CN
+            ) {
+                neteaseClient.rotateRealIpSession()
+            }
+            for (bitrate in intArrayOf(320000, 128000)) {
+                val weapiResp = runCatching { neteaseClient.getSongUrl(song.id, bitrate = bitrate) }.getOrNull() ?: continue
+                when (val weapiParsed = NeteasePlaybackResponseParser.parsePlayback(weapiResp, song.durationMs)) {
+                    is NeteasePlaybackResponseParser.PlaybackResult.Success -> {
+                        val success = buildNeteaseSuccessResult(
+                            parsed = weapiParsed,
+                            resolvedQualityKey = if (bitrate >= 320000) "exhigh" else "standard",
+                            fallbackDurationMs = song.durationMs,
+                            getLocalizedString = { getLocalizedString(it) }
+                        ).let { result ->
+                            if (weapiParsed.notice == NeteasePlaybackResponseParser.Notice.PREVIEW_CLIP) {
+                                result.copy(
+                                    cacheKeyOverride = buildNeteasePreviewCacheKey(
+                                        songId = song.id,
+                                        preferredQuality = if (bitrate >= 320000) "exhigh" else "standard"
+                                    )
+                                )
+                            } else {
+                                result
+                            }
+                        }
+                        if (weapiParsed.notice != NeteasePlaybackResponseParser.Notice.PREVIEW_CLIP) {
+                            return@withContext success
+                        }
+                        if (previewFallback == null) {
+                            previewFallback = success
+                        }
+                    }
+                    is NeteasePlaybackResponseParser.PlaybackResult.Failure -> {
+                        if (lastFailureReason == null) lastFailureReason = weapiParsed.reason
+                    }
+                    is NeteasePlaybackResponseParser.PlaybackResult.RequiresLogin -> {
+                        requiresLogin = true
+                    }
+                }
+            }
+        }
+
         if (previewFallback != null ||
             lastFailureReason == NeteasePlaybackResponseParser.FailureReason.NO_PERMISSION
         ) {

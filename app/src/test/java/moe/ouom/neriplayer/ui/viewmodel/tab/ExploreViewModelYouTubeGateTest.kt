@@ -3,6 +3,8 @@ package moe.ouom.neriplayer.ui.viewmodel.tab
 import moe.ouom.neriplayer.core.classical.ClassicalLowPower
 import moe.ouom.neriplayer.data.auth.common.SavedCookieAuthState
 import moe.ouom.neriplayer.data.model.SongItem
+import moe.ouom.neriplayer.data.search.ClassicalDefaultSearchMode
+import moe.ouom.neriplayer.data.search.normalizeDefaultSearchMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -22,13 +24,27 @@ class ExploreViewModelYouTubeGateTest {
     )
 
     @Test
+    fun classicalStartupUsesExplicitNeteaseWithoutChangingTheDefault() {
+        assertEquals(ClassicalDefaultSearchMode.BILIBILI, normalizeDefaultSearchMode(null, false))
+        assertEquals(ClassicalDefaultSearchMode.NETEASE, normalizeDefaultSearchMode("NETEASE", false))
+        assertEquals(
+            ExploreSearchMode.Provider(SearchSource.NETEASE),
+            resolveInitialSearchMode(true, ClassicalDefaultSearchMode.NETEASE, false)
+        )
+        assertEquals(
+            ExploreSearchMode.Provider(SearchSource.BILIBILI),
+            resolveInitialSearchMode(true, ClassicalDefaultSearchMode.YOUTUBE, false)
+        )
+    }
+
+    @Test
     fun `valid Netease auth keeps search available`() {
         assertTrue(isNeteaseExploreSearchAvailable(SavedCookieAuthState.Valid))
     }
 
     @Test
-    fun `missing Netease auth blocks search`() {
-        assertFalse(isNeteaseExploreSearchAvailable(SavedCookieAuthState.Missing))
+    fun `missing Netease auth still allows anonymous PC search`() {
+        assertTrue(isNeteaseExploreSearchAvailable(SavedCookieAuthState.Missing))
     }
 
     @Test

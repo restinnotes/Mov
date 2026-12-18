@@ -25,6 +25,12 @@
     <string name="explore_search_type_song">歌曲</string>
     <string name="explore_search_type_playlist">歌单</string>
     <string name="explore_search_type_artist">歌手</string>
+    <string name="explore_search_type_podcast">播客</string>
+    <string name="explore_search_type_voice">声音</string>
+    <string name="explore_podcast_episodes_count">%1$d 期节目</string>
+    <string name="explore_podcast_loading">正在加载播客节目...</string>
+    <string name="explore_podcast_empty">没有单集</string>
+    <string name="explore_podcast_load_failed">加载播客节目失败：%s</string>
     <string name="explore_search_type_video">视频</string>
     <string name="explore_search_type_creator">创作者</string>
     <string name="explore_tag_link_recognition">链接识别</string>
@@ -54,4 +60,8 @@
     <string name="youtube_creator_choose_title">选择 YouTube 创作者</string>
     <string name="youtube_creator_not_available">这首歌没有可打开的 YouTube 创作者信息</string>
     <string name="youtube_creator_open_failed">无法打开 YouTube 创作者主页：%s</string>
+    <string name="explore_classical_aggregate">聚合</string>
+    <string name="explore_podcast_catalog_note">最近返回的单集。请在网易云音乐查看播放和下载权限。</string>
+    <string name="explore_episode_open_netease">在网易云音乐打开</string>
+    <string name="explore_episode_link_failed">无法打开网易云音乐链接。</string>
 </resources>

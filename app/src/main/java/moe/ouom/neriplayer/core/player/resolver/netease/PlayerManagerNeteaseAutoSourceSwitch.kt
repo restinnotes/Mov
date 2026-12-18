@@ -12,6 +12,7 @@ import moe.ouom.neriplayer.core.player.url.inferBiliQualityKey
 import moe.ouom.neriplayer.data.platform.bili.BiliAudioStreamInfo
 import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.core.logging.NPLogger
+import moe.ouom.neriplayer.core.classical.ClassicalLowPower
 import kotlin.math.absoluteValue
 
 private const val NETEASE_AUTO_SOURCE_SEARCH_LIMIT = 6
@@ -25,7 +26,8 @@ internal suspend fun PlayerManager.tryResolveNeteaseAutoBiliSource(
     song: SongItem,
     sideEffects: RefreshResolverSideEffects
 ): SongUrlResult? {
-    if (!neteaseAutoSourceSwitchEnabled) return null
+    // Metadata matching does not prove the same recording, especially in Classical.
+    if (ClassicalLowPower.enabled || song.subAudioId?.startsWith("program:") == true || !neteaseAutoSourceSwitchEnabled) return null
 
     val queries = buildNeteaseAutoSourceQueries(song)
     if (queries.isEmpty()) return null

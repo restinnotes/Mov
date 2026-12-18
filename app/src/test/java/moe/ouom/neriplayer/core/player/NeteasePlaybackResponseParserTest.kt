@@ -148,6 +148,16 @@ class NeteasePlaybackResponseParserTest {
     }
 
     @Test
+    fun parsePlaybackAndDownload_rejectNonMediaUrlValues() {
+        for (value in listOf("{}", "123", "\"content://private/episode\"", "\"//example.test/audio\"", "\"https://name@example.test/audio\"")) {
+            val raw = """{"code":200,"data":[{"url":$value}]}"""
+            assertTrue(NeteasePlaybackResponseParser.parsePlayback(raw, 180_000L) is
+                NeteasePlaybackResponseParser.PlaybackResult.Failure)
+            assertNull(NeteasePlaybackResponseParser.parseDownloadInfo(raw))
+        }
+    }
+
+    @Test
     fun parsePlayback_readsServerReportedLevelAndBitrate() {
         val raw = """
             {

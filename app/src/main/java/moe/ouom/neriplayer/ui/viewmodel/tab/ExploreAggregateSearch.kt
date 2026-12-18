@@ -57,5 +57,6 @@ internal fun resolveInitialSearchMode(
             } else {
                 ExploreSearchMode.Provider(SearchSource.BILIBILI)
             }
+        ClassicalDefaultSearchMode.NETEASE -> ExploreSearchMode.Provider(SearchSource.NETEASE)
     }
 }

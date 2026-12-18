@@ -3,6 +3,7 @@ package moe.ouom.neriplayer.core.player.resolver.netease
 import androidx.core.net.toUri
 import moe.ouom.neriplayer.core.api.search.MusicPlatform
 import moe.ouom.neriplayer.core.logging.NPLogger
+import moe.ouom.neriplayer.core.classical.ClassicalLowPower
 import moe.ouom.neriplayer.core.player.PlayerManager
 import moe.ouom.neriplayer.core.player.model.PlaybackAudioInfo
 import moe.ouom.neriplayer.core.player.model.PlaybackAudioSource
@@ -19,7 +20,8 @@ internal const val NETEASE_LOCAL_FALLBACK_DURATION_TOLERANCE_MS = 8_000L
 private val localFallbackNonTextRegex = Regex("[^\\p{L}\\p{N}]+")
 
 internal fun PlayerManager.tryResolveNeteaseMatchedLocalSource(song: SongItem): SongUrlResult? {
-    if (!neteaseLocalSourceFallbackEnabled) return null
+    // Metadata matching does not prove the same recording, especially in Classical.
+    if (ClassicalLowPower.enabled || song.subAudioId?.startsWith("program:") == true || !neteaseLocalSourceFallbackEnabled) return null
 
     val localSongs = localRepo.playlists.value.flatMap { it.songs }
     val candidates = selectNeteaseLocalFallbackCandidates(song, localSongs)

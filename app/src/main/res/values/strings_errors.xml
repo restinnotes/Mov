@@ -21,6 +21,9 @@
     <string name="error_parse">解析/未知错误：%s</string>
     <string name="error_bilibili_search">哔哩哔哩搜索失败: %s</string>
     <string name="error_netease_search">网易云搜索失败: %s</string>
+    <string name="error_netease_risk_control">网易云音乐要求安全校验（%1$d）。请打开网易云音乐查看账户状态。</string>
+    <string name="error_netease_throttled">请求过于频繁（%1$d），请稍后再试</string>
+    <string name="error_netease_api_code">服务器返回错误码 %1$d</string>
     <string name="error_youtube_search">YouTube 搜索失败: %s</string>
     <string name="error_link_recognition">链接识别失败: %s</string>
     <string name="error_load_playlist">加载歌单失败: %s</string>
@@ -37,4 +40,7 @@
     <string name="exception_logged">详细错误信息已记录到日志文件中。</string>
     <string name="exception_contact">如果问题持续存在，请重启应用或联系开发者。</string>
     <string name="exception_test">这是一个测试异常，用于验证异常处理器的功能</string>
+    <string name="error_netease_response_format">网易云音乐返回了无法读取的结果。</string>
+    <string name="error_netease_connection">暂时无法连接网易云音乐。</string>
+    <string name="error_netease_request_failed">网易云音乐暂时无法完成请求。</string>
 </resources>
