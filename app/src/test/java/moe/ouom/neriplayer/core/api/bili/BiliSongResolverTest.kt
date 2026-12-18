@@ -108,6 +108,8 @@ class BiliSongResolverTest {
         assertEquals("${PlayerManager.BILI_SOURCE_TAG}|456|BV1parttest", album)
         assertEquals(456L, song.biliCidOrNull())
         assertEquals("BV1parttest", song.biliBvidOrNull())
+        assertEquals(BiliPlaybackIds("BV1parttest", 456L), song.storedBiliPlaybackIdsOrNull())
+        assertNull(song.copy(album = buildBiliSongAlbum(cid = 456L)).storedBiliPlaybackIdsOrNull())
     }
 
     @Test
@@ -127,6 +129,7 @@ class BiliSongResolverTest {
 
         assertEquals("${PlayerManager.BILI_SOURCE_TAG}||BV1videotest", album)
         assertNull(song.biliCidOrNull())
+        assertNull(song.storedBiliPlaybackIdsOrNull())
         assertEquals("BV1videotest", song.biliBvidOrNull())
         assertTrue(song.toBiliResolutionSongOrNull() != null)
     }
