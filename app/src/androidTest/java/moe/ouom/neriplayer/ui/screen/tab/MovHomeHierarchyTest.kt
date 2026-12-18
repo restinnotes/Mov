@@ -2,6 +2,8 @@ package moe.ouom.neriplayer.ui.screen.tab
 
 import android.content.Context
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -10,6 +12,10 @@ import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import moe.ouom.neriplayer.R
+import moe.ouom.neriplayer.core.api.bili.buildBiliSongAlbum
+import moe.ouom.neriplayer.core.classical.classicalRecentWorks
+import moe.ouom.neriplayer.data.model.SongItem
+import moe.ouom.neriplayer.ui.component.classical.ClassicalRecentShelf
 import moe.ouom.neriplayer.core.classical.ClassicalLowPower
 import moe.ouom.neriplayer.data.playlist.usage.UsageEntry
 import moe.ouom.neriplayer.testutil.assumeComposeHostAvailable
@@ -52,4 +58,20 @@ class MovHomeHierarchyTest {
         compose.onNodeWithContentDescription(ctx.getString(R.string.stats_title)).performClick()
         compose.runOnIdle { assertEquals(1, stats); assertEquals(0, plays) }
     }
+    @Test fun recentShelfShowsOneManuscriptCardAndOpensTheLastListenedPart() {
+        assumeComposeHostAvailable()
+        val newest = SongItem(4L, "Finale", "UP", buildBiliSongAlbum(40L, "BV1fixture", "Recital"),
+            0L, 500_000L, null, channelId = "bilibili", audioId = "4", subAudioId = "40")
+        val prior = newest.copy(name = "Opening", album = buildBiliSongAlbum(39L, "BV1fixture", "Recital"),
+            subAudioId = "39")
+        var played: SongItem? = null
+        compose.setContent {
+            MaterialTheme { ClassicalRecentShelf(classicalRecentWorks(listOf(newest, prior)), offlineMode = true) { played = it } }
+        }
+        compose.onNodeWithText("Opening", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText("Finale", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("recent-play:bili:bv:BV1fixture").performClick()
+        compose.runOnIdle { assertEquals("40", played?.subAudioId) }
+    }
+
 }

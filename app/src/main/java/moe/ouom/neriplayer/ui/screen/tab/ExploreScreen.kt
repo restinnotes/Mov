@@ -159,14 +159,12 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -201,6 +199,7 @@ import moe.ouom.neriplayer.data.model.stableKey
 import moe.ouom.neriplayer.data.model.NeteaseArtistSummary
 import moe.ouom.neriplayer.data.playlist.favorite.FavoritePlaylistRepository
 import moe.ouom.neriplayer.ui.LocalMiniPlayerHeight
+import moe.ouom.neriplayer.ui.component.classical.MovPageTitle
 import moe.ouom.neriplayer.ui.component.playlist.PlaylistExportSheet
 import moe.ouom.neriplayer.ui.component.playlist.showPlaylistBatchExportAddedResult
 import moe.ouom.neriplayer.ui.component.playlist.showPlaylistBatchExportCreatedResult
@@ -224,6 +223,7 @@ import moe.ouom.neriplayer.ui.viewmodel.tab.shouldLoadExploreSearchMore
 import moe.ouom.neriplayer.ui.util.currentWindowWidthDp
 import moe.ouom.neriplayer.ui.util.rememberSongDisplayCoverUrl
 import moe.ouom.neriplayer.core.classical.ClassicalLowPower
+import moe.ouom.neriplayer.core.classical.MovRecordingSource
 import moe.ouom.neriplayer.ui.util.safePageIndex
 import moe.ouom.neriplayer.ui.util.ClipboardCopyResult
 import moe.ouom.neriplayer.ui.util.copyPlainTextSafely
@@ -803,20 +803,21 @@ fun ExploreScreen(
             )
         },
         topBar = {
-            LargeTopAppBar(
-                title = {
-                    if (classical) {
-                        Text(stringResource(R.string.nav_explore), fontFamily = FontFamily.Serif)
-                    } else {
-                        Text(stringResource(R.string.nav_explore))
-                    }
-                },
-                scrollBehavior = scrollBehavior,
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent,
-                    scrolledContainerColor = Color.Transparent
+            if (classical) {
+                androidx.compose.material3.TopAppBar(
+                    title = { MovPageTitle(stringResource(R.string.nav_explore)) },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
                 )
-            )
+            } else {
+                LargeTopAppBar(
+                    title = { Text(stringResource(R.string.nav_explore)) },
+                    scrollBehavior = scrollBehavior,
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = Color.Transparent
+                    )
+                )
+            }
         }
     ) { innerPadding ->
         Column(
@@ -1008,12 +1009,9 @@ fun ExploreScreen(
                 }
 
             if (classical && ui.aggregateEnabled) {
-                val listModifier = Modifier.weight(1f).fillMaxWidth()
+                val listModifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = searchResultHorizontalPadding)
                 if (activeQuery.isBlank()) {
-                    ClassicalSearchFeedback(
-                        message = stringResource(R.string.explore_classical_search_idle),
-                        modifier = listModifier
-                    )
+                    Spacer(listModifier)
                 } else {
                     ClassicalAggregateSearchResults(
                         aggregate = ui.aggregate,
@@ -1269,9 +1267,7 @@ fun ExploreScreen(
                 } else {
                     when (currentSource) {
                         SearchSource.NETEASE -> {
-                            if (classical) {
-                                ClassicalSearchFeedback(stringResource(R.string.explore_classical_search_idle))
-                            } else {
+                            if (!classical) {
                                 NeteaseDefaultContent(
                                     gridState = gridState,
                                     ui = ui,
@@ -1288,9 +1284,7 @@ fun ExploreScreen(
                             }
                         }
                         SearchSource.BILIBILI -> {
-                            if (classical) {
-                                ClassicalSearchFeedback(stringResource(R.string.explore_classical_search_idle))
-                            } else {
+                            if (!classical) {
                                 Box(Modifier.fillMaxSize(), Alignment.Center) {
                                     Text(stringResource(R.string.explore_bili_desc), style = MaterialTheme.typography.bodyLarge)
                                 }
@@ -1329,7 +1323,6 @@ fun ExploreScreen(
             neteaseType = ui.selectedNeteaseSearchType,
             preferredSources = ui.aggregatePreferredSources,
             youtubeAvailable = youtubeEnabled,
-            neteaseAvailable = ui.neteaseAggregateAvailable,
             onDismiss = { showClassicalScope = false },
             onApply = { mode, type, sources ->
                 showClassicalScope = false
@@ -1694,12 +1687,14 @@ internal fun ClassicalSearchField(
             .testTag("classical_query"),
         placeholder = {
             Text(
-                stringResource(if (linkMode) R.string.explore_link_input_placeholder else R.string.explore_classical_search_hint),
+                stringResource(if (linkMode) R.string.explore_link_input_placeholder else R.string.mov_search_prompt),
+                style = MaterialTheme.typography.bodyMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         },
         shape = ExploreSearchFieldShape,
+        textStyle = MaterialTheme.typography.bodyMedium,
         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
         trailingIcon = if (query.isNotEmpty()) {
             {
@@ -2366,6 +2361,7 @@ private fun NeteasePlaylistSearchRow(
         ),
         coverUrl = playlist.picUrl,
         offlineMode = offlineMode,
+        source = MovRecordingSource.NETEASE,
         fallbackIcon = {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.QueueMusic,
@@ -2396,6 +2392,7 @@ private fun BiliPlaylistSearchRow(
         ).joinToString(" · "),
         coverUrl = playlist.coverUrl,
         offlineMode = offlineMode,
+        source = MovRecordingSource.BILIBILI,
         fallbackIcon = {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.QueueMusic,
@@ -2426,6 +2423,7 @@ private fun YouTubePlaylistSearchRow(
         ).joinToString(" · "),
         coverUrl = playlist.coverUrl,
         offlineMode = offlineMode,
+        source = MovRecordingSource.YOUTUBE,
         fallbackIcon = {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.QueueMusic,
@@ -2460,6 +2458,7 @@ private fun NeteaseArtistSearchRow(
         ).joinToString(" · "),
         coverUrl = result.picUrl,
         offlineMode = offlineMode,
+        source = MovRecordingSource.NETEASE,
         fallbackIcon = {
             Icon(
                 imageVector = Icons.Filled.AccountCircle,
@@ -2488,6 +2487,7 @@ private fun NeteasePodcastSearchRow(
         subtitle = subtitle,
         coverUrl = podcast.picUrl,
         offlineMode = offlineMode,
+        source = MovRecordingSource.NETEASE,
         fallbackIcon = {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.QueueMusic,
@@ -2514,6 +2514,8 @@ private fun NeteaseEpisodeRow(
             .joinToString(" · "),
         coverUrl = episode.coverUrl,
         offlineMode = offlineMode,
+        source = MovRecordingSource.NETEASE,
+        external = true,
         fallbackIcon = {
             Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null)
         },
@@ -2534,6 +2536,7 @@ private fun YouTubeCreatorSearchRow(
         },
         coverUrl = creator.coverUrl,
         offlineMode = offlineMode,
+        source = MovRecordingSource.YOUTUBE,
         fallbackIcon = {
             Icon(
                 imageVector = Icons.Filled.AccountCircle,
@@ -2552,9 +2555,15 @@ private fun LinkedCollectionRow(
     subtitle: String,
     coverUrl: String?,
     offlineMode: Boolean,
+    source: MovRecordingSource,
+    external: Boolean = false,
     fallbackIcon: @Composable () -> Unit,
     onClick: () -> Unit
 ) {
+    if (ClassicalLowPower.enabled) {
+        ClassicalSearchCollectionRow(title, subtitle, coverUrl, source, offlineMode, external, onClick)
+        return
+    }
     val context = LocalContext.current
     Row(
         modifier = Modifier
@@ -2663,10 +2672,7 @@ private fun SearchLoadMoreErrorRow(
 internal fun SearchResultTitle(text: String) {
     Text(
         text = text,
-        style = MaterialTheme.typography.titleMedium.copy(
-            fontSize = 15.sp,
-            lineHeight = 20.sp
-        ),
+        style = MaterialTheme.typography.titleSmall,
         softWrap = true,
         maxLines = Int.MAX_VALUE
     )

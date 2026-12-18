@@ -24,33 +24,41 @@ class ClassicalSearchScopeTest {
     }
 
     @Test
-    fun existingAggregateKeepsBiliAndOptionalYoutubeNotNetease() {
-        val existing = decodeClassicalAggregateSources(null)
-        assertEquals(setOf(BILIBILI, YOUTUBE), existing)
-        assertEquals(setOf(BILIBILI), resolveClassicalAggregateSources(
-            existing, classicalAggregateAvailableSources(youtubeAvailable = false, neteaseAvailable = true)
+    fun freshAggregateChecksEveryEnabledSourceIncludingAnonymousNetease() {
+        val fresh = decodeClassicalAggregateSources(null)
+        assertEquals(setOf(BILIBILI, YOUTUBE, NETEASE), fresh)
+        assertEquals(setOf(BILIBILI, NETEASE), resolveClassicalAggregateSources(
+            fresh, classicalAggregateAvailableSources(youtubeAvailable = false)
         ))
-        assertEquals(existing, decodeClassicalAggregateSources(setOf("not-a-source")))
+        assertEquals(fresh, decodeClassicalAggregateSources(setOf("not-a-source")))
         assertEquals(setOf(NETEASE), decodeClassicalAggregateSources(setOf("NETEASE", "unknown")))
     }
 
     @Test
-    fun lastAvailableSourceCannotBeUnchecked() {
-        val available = classicalAggregateAvailableSources(youtubeAvailable = false, neteaseAvailable = false)
-        val preferred = setOf(BILIBILI, YOUTUBE)
-        assertEquals(setOf(BILIBILI), resolveClassicalAggregateSources(preferred, available))
-        assertFalse(canToggleClassicalAggregateSource(BILIBILI, setOf(BILIBILI), available))
-        assertEquals(preferred, toggleClassicalAggregateSource(preferred, available, BILIBILI))
+    fun oldSavedSubsetIsPreservedUntilUserMakesAnExplicitChange() {
+        val saved = decodeClassicalAggregateSources(setOf("BILIBILI", "YOUTUBE"))
+        val enabled = classicalAggregateAvailableSources(youtubeAvailable = true)
+        assertEquals(setOf(BILIBILI, YOUTUBE), resolveClassicalAggregateSources(saved, enabled))
+        assertEquals(enabled, toggleClassicalAggregateSource(saved, enabled, NETEASE))
+    }
+
+    @Test
+    fun lastAvailableSourceCannotBeUncheckedEvenWhenSignedOut() {
+        val available = classicalAggregateAvailableSources(youtubeAvailable = false)
+        val preferred = setOf(NETEASE)
+        assertEquals(setOf(NETEASE), resolveClassicalAggregateSources(preferred, available))
+        assertFalse(canToggleClassicalAggregateSource(NETEASE, setOf(NETEASE), available))
         assertEquals(preferred, toggleClassicalAggregateSource(preferred, available, NETEASE))
+        assertEquals(preferred, toggleClassicalAggregateSource(preferred, available, YOUTUBE))
     }
 
     @Test
     fun hiddenSourcesKeepTheirPreferenceAndFallbackIsNotPermanentlySaved() {
         val onlyYoutube = setOf(YOUTUBE)
-        val hidden = classicalAggregateAvailableSources(youtubeAvailable = false, neteaseAvailable = true)
+        val hidden = classicalAggregateAvailableSources(youtubeAvailable = false)
         assertEquals(setOf(BILIBILI), resolveClassicalAggregateSources(onlyYoutube, hidden))
         assertEquals(onlyYoutube, toggleClassicalAggregateSource(onlyYoutube, hidden, BILIBILI))
-        val enabled = classicalAggregateAvailableSources(youtubeAvailable = true, neteaseAvailable = true)
+        val enabled = classicalAggregateAvailableSources(youtubeAvailable = true)
         assertEquals(onlyYoutube, resolveClassicalAggregateSources(onlyYoutube, enabled))
         val edited = toggleClassicalAggregateSource(onlyYoutube, hidden, NETEASE)
         assertEquals(setOf(BILIBILI, YOUTUBE, NETEASE), edited)

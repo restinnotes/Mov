@@ -14,7 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasSetTextAction
@@ -49,10 +49,10 @@ class ClassicalSearchScopeSheetTest {
     }
 
     @Test
-    fun aggregateIsFirstAndAnActuallyAvailableNeteaseCanBeEnabled() {
+    fun aggregateIsFirstAndAnonymousNeteaseStartsSelectedAndCanBeToggled() {
         var applied: Pair<ClassicalDefaultSearchMode, Set<ClassicalAggregateSource>>? = null
         rule.setContent {
-            TestSearchScope(youtube = true, netease = true, onApply = { mode, _, sources ->
+            TestSearchScope(youtube = true, onApply = { mode, _, sources ->
                 applied = mode to sources
             })
         }
@@ -62,8 +62,9 @@ class ClassicalSearchScopeSheetTest {
         assertTrue(aggregate.fetchSemanticsNode().boundsInRoot.top < bili.fetchSemanticsNode().boundsInRoot.top)
         bili.assertIsSelected()
         aggregate.performClick()
-        rule.onNodeWithTag("classical_scope_source_NETEASE").performScrollTo()
-            .assertIsEnabled().performClick().assertIsOn()
+        val netease = rule.onNodeWithTag("classical_scope_source_NETEASE")
+        netease.performScrollTo().assertIsEnabled().assertIsOn().performClick().assertIsOff()
+        netease.performClick().assertIsOn()
         rule.onNodeWithTag(CLASSICAL_SCOPE_DONE).performClick()
         rule.runOnIdle {
             assertEquals(ClassicalDefaultSearchMode.AGGREGATE to ClassicalAggregateSource.entries.toSet(), applied)
@@ -77,7 +78,6 @@ class ClassicalSearchScopeSheetTest {
         rule.setContent {
             TestSearchScope(
                 youtube = false,
-                netease = false,
                 largeText = true,
                 onApply = { _, _, _ -> applied++ }
             )
@@ -85,9 +85,8 @@ class ClassicalSearchScopeSheetTest {
         rule.onNodeWithTag(CLASSICAL_SCOPE_TRIGGER).performClick()
         rule.onNodeWithTag("classical_scope_mode_YOUTUBE").assertDoesNotExist()
         rule.onNodeWithTag("classical_scope_mode_AGGREGATE").performScrollTo().performClick()
-        rule.onNodeWithTag("classical_scope_source_BILIBILI").performScrollTo().assertIsOn()
-            .assertIsNotEnabled()
-        rule.onNodeWithTag("classical_scope_source_NETEASE").performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithTag("classical_scope_source_BILIBILI").performScrollTo().assertIsOn().assertIsEnabled()
+        rule.onNodeWithTag("classical_scope_source_NETEASE").performScrollTo().assertIsOn().assertIsEnabled()
         pressBack()
         rule.onNodeWithTag(CLASSICAL_SCOPE_SHEET).assertDoesNotExist()
         rule.runOnIdle { assertEquals(0, applied) }
@@ -98,7 +97,7 @@ class ClassicalSearchScopeSheetTest {
         var links = 0
         var applied = 0
         rule.setContent {
-            TestSearchScope(youtube = true, netease = true, onLink = { links++ }, onApply = { _, _, _ -> applied++ })
+            TestSearchScope(youtube = true, onLink = { links++ }, onApply = { _, _, _ -> applied++ })
         }
         rule.onNodeWithTag(CLASSICAL_SCOPE_TRIGGER).performClick()
         rule.onNodeWithTag("classical_scope_mode_NETEASE").performClick()
@@ -117,7 +116,7 @@ class ClassicalSearchScopeSheetTest {
         rule.setContent {
             MaterialTheme {
                 ClassicalSearchField(
-                    query = "舒伯特 D. 899",
+                    query = "Op. 111",
                     linkMode = false,
                     onValueChange = {},
                     onClear = {},
@@ -133,7 +132,6 @@ class ClassicalSearchScopeSheetTest {
     @Composable
     private fun TestSearchScope(
         youtube: Boolean,
-        netease: Boolean,
         largeText: Boolean = false,
         onLink: () -> Unit = {},
         onApply: (ClassicalDefaultSearchMode, NeteaseExploreSearchType, Set<ClassicalAggregateSource>) -> Unit
@@ -157,7 +155,6 @@ class ClassicalSearchScopeSheetTest {
                             neteaseType = NeteaseExploreSearchType.SONG,
                             preferredSources = defaultClassicalAggregateSources,
                             youtubeAvailable = youtube,
-                            neteaseAvailable = netease,
                             sheetMaxWidth = 360.dp,
                             onDismiss = { open = false },
                             onApply = { mode, type, sources ->

@@ -88,8 +88,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.BarChart
 import moe.ouom.neriplayer.core.classical.expandedBrowseCount
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -128,6 +127,10 @@ import moe.ouom.neriplayer.core.classical.classicalRecentWorks
 import moe.ouom.neriplayer.data.history.toSongItem
 import moe.ouom.neriplayer.ui.component.classical.ClassicalPlaylistShelf
 import moe.ouom.neriplayer.ui.component.classical.ClassicalRecentShelf
+import moe.ouom.neriplayer.ui.component.classical.MovItemTitle
+import moe.ouom.neriplayer.ui.component.classical.MovPageTitle
+import moe.ouom.neriplayer.ui.component.classical.MovSectionHeader
+import moe.ouom.neriplayer.ui.component.classical.MovSquareCover
 import moe.ouom.neriplayer.ui.screen.visibleLibraryUsageEntries
 import moe.ouom.neriplayer.ui.haptic.HapticTextButton
 import moe.ouom.neriplayer.core.download.GlobalDownloadManager
@@ -448,10 +451,10 @@ fun HomeScreen(
         ) {
             if (classical) {
                 TopAppBar(
-                    title = { Text(stringResource(R.string.app_name)) },
+                    title = { MovPageTitle(stringResource(R.string.nav_home)) },
                     actions = {
                         HapticIconButton(onClick = onOpenStats) {
-                            Icon(Icons.Filled.BarChart, contentDescription = stringResource(R.string.stats_title))
+                            Icon(Icons.Outlined.BarChart, contentDescription = stringResource(R.string.stats_title))
                         }
                     },
                     windowInsets = WindowInsets(0),
@@ -540,10 +543,7 @@ fun HomeScreen(
                             key = registerGridItemKey(HomeScrollKeyContinueHeader),
                             span = { GridItemSpan(maxLineSpan) }
                         ) {
-                            if (classical) Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Outlined.FolderOpen, null, modifier = Modifier.padding(horizontal = 8.dp))
-                                Text(stringResource(R.string.mov_recent_browsing), modifier = Modifier.weight(1f),
-                                    style = MaterialTheme.typography.titleMedium)
+                            if (classical) MovSectionHeader(stringResource(R.string.mov_recent_browsing)) {
                                 if (browseLimit > 3) HapticTextButton(onClick = { browseLimit = 3 }) {
                                     Text(stringResource(R.string.action_collapse))
                                 }
@@ -594,11 +594,11 @@ fun HomeScreen(
                             key = registerGridItemKey("home:classical:recent:header"),
                             span = { GridItemSpan(maxLineSpan) }
                         ) {
-                            SectionHeader(
-                                icon = Icons.Outlined.History,
-                                title = stringResource(R.string.library_recent_played),
-                                onSeeAll = onOpenHistory
-                            )
+                            MovSectionHeader(stringResource(R.string.library_recent_played)) {
+                                HapticTextButton(onClick = onOpenHistory) {
+                                    Text(stringResource(R.string.mov_history_all))
+                                }
+                            }
                         }
                         item(
                             key = registerGridItemKey("home:classical:recent:content"),
@@ -621,11 +621,9 @@ fun HomeScreen(
                             key = registerGridItemKey("home:classical:playlists:header"),
                             span = { GridItemSpan(maxLineSpan) }
                         ) {
-                            SectionHeader(
-                                icon = Icons.AutoMirrored.Outlined.PlaylistPlay,
-                                title = stringResource(R.string.classical_home_my_playlists),
-                                onSeeAll = onOpenLibrary
-                            )
+                            MovSectionHeader(stringResource(R.string.classical_home_my_playlists)) {
+                                HapticTextButton(onClick = onOpenLibrary) { Text(stringResource(R.string.common_all)) }
+                            }
                         }
                         item(
                             key = registerGridItemKey("home:classical:playlists:content"),
@@ -2165,27 +2163,19 @@ private fun ContinueCard(
                 }
             )
     ) {
-        AsyncImage(
-            model = fastScrollableImageRequest(
-                context = context,
-                data = coverUrl,
-                sizePx = 384,
-                offlineMode = offlineMode
-            ),
-            contentDescription = displayName,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .clip(RoundedCornerShape(8.dp))
-        )
-        Column(modifier = Modifier.padding(6.dp)) {
-            Text(
-                text = displayName,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleSmall
+        val compact = ClassicalLowPower.enabled
+        if (compact) {
+            MovSquareCover(coverUrl, offlineMode, Modifier.fillMaxWidth().aspectRatio(1f))
+        } else {
+            AsyncImage(
+                model = fastScrollableImageRequest(context, coverUrl, sizePx = 384, offlineMode = offlineMode),
+                contentDescription = displayName,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp))
             )
+        }
+        Column(modifier = Modifier.padding(horizontal = if (compact) 0.dp else 6.dp, vertical = 4.dp)) {
+            MovItemTitle(displayName, maxLines = 1)
             Text(
                 text = pluralStringResource(
                     R.plurals.home_song_count_format,

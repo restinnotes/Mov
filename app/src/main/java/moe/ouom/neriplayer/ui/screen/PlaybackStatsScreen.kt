@@ -2,23 +2,23 @@ package moe.ouom.neriplayer.ui.screen
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.filled.ClearAll
-import moe.ouom.neriplayer.ui.component.overlay.DensityScaledAlertDialog as AlertDialog
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -26,9 +26,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,23 +39,29 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.di.AppContainer
+import moe.ouom.neriplayer.data.model.SongItem
+import moe.ouom.neriplayer.data.stats.PlaybackStatBucket
 import moe.ouom.neriplayer.data.stats.PlaybackStatsPeriod
 import moe.ouom.neriplayer.data.stats.TrackStat
-import moe.ouom.neriplayer.data.stats.aggregatePlaybackStatBucketsForPeriod
-import moe.ouom.neriplayer.data.stats.aggregatePlaybackStatsCompatForPeriod
+import moe.ouom.neriplayer.data.stats.playbackStatsPanel
+import moe.ouom.neriplayer.data.stats.resolvePlaybackStatsTimeRange
 import moe.ouom.neriplayer.data.stats.toPlaybackStatsSongItem
 import moe.ouom.neriplayer.ui.LocalMiniPlayerHeight
-import moe.ouom.neriplayer.data.model.SongItem
+import moe.ouom.neriplayer.ui.component.classical.MovPageTitle
+import moe.ouom.neriplayer.ui.component.classical.MovSectionHeader
 import moe.ouom.neriplayer.ui.haptic.HapticIconButton
 import moe.ouom.neriplayer.ui.haptic.HapticTextButton
 
-internal enum class StatsSortMode {
-    PLAY_COUNT, LISTEN_TIME, RECENT, FIRST_PLAYED
+internal enum class StatsSortMode(val label: Int) {
+    LISTEN_TIME(R.string.stats_sort_listen_time),
+    PLAY_COUNT(R.string.stats_sort_play_count),
+    RECENT(R.string.stats_sort_recent),
+    FIRST_PLAYED(R.string.stats_sort_first_played)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlaybackStatsScreen(
     onBack: () -> Unit = {},
@@ -61,205 +70,141 @@ fun PlaybackStatsScreen(
 ) {
     val stats by AppContainer.playbackStatsRepo.statsFlow.collectAsStateWithLifecycle()
     val dailyStats by AppContainer.playbackStatsRepo.dailyStatsFlow.collectAsStateWithLifecycle()
-    val mini = LocalMiniPlayerHeight.current
-    var selectedPeriod by remember { mutableStateOf(PlaybackStatsPeriod.ALL) }
-    var sortMode by remember { mutableStateOf(StatsSortMode.PLAY_COUNT) }
-    var showSortMenu by remember { mutableStateOf(false) }
-    var showClearDialog by remember { mutableStateOf(false) }
-    val periodNeedsCompatBreakdown = remember(stats, dailyStats, selectedPeriod) {
-        selectedPeriod != PlaybackStatsPeriod.ALL &&
-            stats.isNotEmpty() &&
-            dailyStats.isEmpty()
-    }
-
-    val periodStats = remember(stats, dailyStats, selectedPeriod) {
-        if (selectedPeriod == PlaybackStatsPeriod.ALL) {
-            stats
-        } else if (dailyStats.isEmpty()) {
-            aggregatePlaybackStatsCompatForPeriod(stats, selectedPeriod)
-        } else {
-            aggregatePlaybackStatBucketsForPeriod(dailyStats, selectedPeriod)
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = System.currentTimeMillis()
+            delay((PlaybackStatsPeriod.DAY.resolvePlaybackStatsTimeRange(now).endExclusive - now).coerceAtLeast(1L))
         }
     }
-    val usesCompatPeriodStats = periodNeedsCompatBreakdown && periodStats.isNotEmpty()
-    val sortedStats = remember(periodStats, sortMode) {
+    PlaybackStatsContent(stats, dailyStats, now, onBack, onSongClick, offlineMode,
+        onClear = { AppContainer.playbackStatsRepo.clearAll() })
+}
+
+/** The actual screen with its data source separated so periods and empty states are testable. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun PlaybackStatsContent(
+    stats: List<TrackStat>,
+    dailyStats: List<PlaybackStatBucket>,
+    nowMillis: Long,
+    onBack: () -> Unit,
+    onSongClick: (List<SongItem>, Int) -> Unit,
+    offlineMode: Boolean,
+    onClear: () -> Unit
+) {
+    var period by rememberSaveable { mutableStateOf(PlaybackStatsPeriod.WEEK) }
+    var sortMode by rememberSaveable { mutableStateOf(StatsSortMode.LISTEN_TIME) }
+    var showInfo by remember { mutableStateOf(false) }
+    var showSort by remember { mutableStateOf(false) }
+    var showClear by remember { mutableStateOf(false) }
+    val panel = remember(stats, dailyStats, period, nowMillis) {
+        playbackStatsPanel(stats, dailyStats, period, nowMillis)
+    }
+    val sorted = remember(panel.tracks, sortMode) {
         when (sortMode) {
-            StatsSortMode.PLAY_COUNT -> periodStats.sortedByDescending { it.playCount }
-            StatsSortMode.LISTEN_TIME -> periodStats.sortedByDescending { it.totalListenMs }
-            StatsSortMode.RECENT -> periodStats.sortedByDescending { it.lastPlayedAt }
-            StatsSortMode.FIRST_PLAYED -> periodStats.sortedBy { it.firstPlayedAt }
+            StatsSortMode.LISTEN_TIME -> panel.tracks.sortedByDescending { it.totalListenMs }
+            StatsSortMode.PLAY_COUNT -> panel.tracks.sortedByDescending { it.playCount }
+            StatsSortMode.RECENT -> panel.tracks.sortedByDescending { it.lastPlayedAt }
+            StatsSortMode.FIRST_PLAYED -> panel.tracks.sortedBy { it.firstPlayedAt }
         }
     }
-
-    val totalPlayCount = remember(periodStats) { periodStats.sumOf { it.playCount } }
-    val totalListenMs = remember(periodStats) { periodStats.sumOf { it.totalListenMs } }
-    val trackCount = periodStats.size
-
-    if (showClearDialog) {
+    if (showInfo) {
         AlertDialog(
-            onDismissRequest = { showClearDialog = false },
+            onDismissRequest = { showInfo = false },
+            title = { Text(stringResource(R.string.stats_about_title)) },
+            text = { Text(stringResource(R.string.stats_about_body)) },
+            confirmButton = {
+                HapticTextButton(onClick = { showInfo = false }) { Text(stringResource(R.string.action_done)) }
+            },
+            dismissButton = if (panel.hasAnyStats) {
+                { HapticTextButton(onClick = { showInfo = false; showClear = true }) {
+                    Text(stringResource(R.string.stats_clear_title))
+                } }
+            } else null
+        )
+    }
+    if (showClear) {
+        AlertDialog(
+            onDismissRequest = { showClear = false },
             title = { Text(stringResource(R.string.stats_clear_title)) },
             text = { Text(stringResource(R.string.stats_clear_message)) },
             confirmButton = {
-                HapticTextButton(onClick = {
-                    AppContainer.playbackStatsRepo.clearAll()
-                    showClearDialog = false
-                }) {
+                HapticTextButton(onClick = { onClear(); showClear = false }) {
                     Text(stringResource(R.string.action_confirm))
                 }
             },
             dismissButton = {
-                HapticTextButton(onClick = { showClearDialog = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
+                HapticTextButton(onClick = { showClear = false }) { Text(stringResource(R.string.action_cancel)) }
             }
         )
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Scaffold(
-            containerColor = Color.Transparent,
-            contentWindowInsets = WindowInsets.statusBars,
-            topBar = {
-                TopAppBar(
-                    title = { Text(stringResource(R.string.stats_title)) },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color.Transparent
-                    ),
-                    navigationIcon = {
-                        HapticIconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
-                        }
-                    },
-                    actions = {
-                        Box {
-                            HapticIconButton(onClick = { showSortMenu = true }) {
-                                Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = null)
-                            }
-                            DropdownMenu(
-                                expanded = showSortMenu,
-                                onDismissRequest = { showSortMenu = false }
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.stats_sort_play_count)) },
-                                    onClick = { sortMode = StatsSortMode.PLAY_COUNT; showSortMenu = false }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.stats_sort_listen_time)) },
-                                    onClick = { sortMode = StatsSortMode.LISTEN_TIME; showSortMenu = false }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.stats_sort_recent)) },
-                                    onClick = { sortMode = StatsSortMode.RECENT; showSortMenu = false }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.stats_sort_first_played)) },
-                                    onClick = { sortMode = StatsSortMode.FIRST_PLAYED; showSortMenu = false }
-                                )
-                            }
-                        }
-                        HapticIconButton(onClick = { showClearDialog = true }) {
-                            Icon(Icons.Filled.ClearAll, contentDescription = null)
-                        }
+    val mini = LocalMiniPlayerHeight.current
+    Scaffold(
+        containerColor = Color.Transparent,
+        contentWindowInsets = WindowInsets.statusBars,
+        topBar = {
+            TopAppBar(
+                title = { MovPageTitle(stringResource(R.string.stats_title)) },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+                navigationIcon = {
+                    HapticIconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.action_back))
                     }
-                )
-            }
-        ) { innerPadding ->
-            val hasAnyStats = stats.isNotEmpty() || dailyStats.isNotEmpty()
-            if (!hasAnyStats) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                    contentAlignment = Alignment.Center
-                ) {
-                    StatsEmptyContent(message = stringResource(R.string.stats_empty))
+                },
+                actions = {
+                    HapticIconButton(onClick = { showInfo = true }) {
+                        Icon(Icons.Outlined.Info, stringResource(R.string.stats_about_title))
+                    }
                 }
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                    contentPadding = PaddingValues(
-                        start = 8.dp, end = 8.dp, top = 8.dp,
-                        bottom = 8.dp + mini
-                    )
-                ) {
-                    item {
-                        StatsPeriodSelector(
-                            selectedPeriod = selectedPeriod,
-                            onPeriodSelected = { selectedPeriod = it }
+            )
+        }
+    ) { innerPadding ->
+        Box(Modifier.fillMaxSize().padding(innerPadding), contentAlignment = Alignment.TopCenter) {
+            LazyColumn(
+                modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = mini + 12.dp)
+            ) {
+                item("period") { MovStatsPeriodTabs(period, onSelect = { period = it }) }
+                if (sorted.isEmpty()) {
+                    item("empty") {
+                        Text(
+                            stringResource(when {
+                                !panel.hasAnyStats -> R.string.stats_empty
+                                panel.missingPeriodBreakdown -> R.string.stats_period_missing_breakdown
+                                else -> R.string.stats_period_empty
+                            }),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 24.dp)
                         )
-                        Spacer(Modifier.height(12.dp))
                     }
-
-                    if (usesCompatPeriodStats) {
-                        item {
-                            Text(
-                                text = stringResource(R.string.stats_period_compat_notice),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 8.dp)
-                            )
-                            Spacer(Modifier.height(12.dp))
-                        }
+                } else {
+                    item("overview") { MovStatsOverview(panel) }
+                    if (panel.trend.isNotEmpty()) {
+                        item("trend") { MovListeningTrend(panel.trend, panel.trendByMonth, period) }
                     }
-
-                    if (periodStats.isEmpty()) {
-                        item {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(320.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                StatsEmptyContent(
-                                    message = stringResource(
-                                        if (periodNeedsCompatBreakdown) {
-                                            R.string.stats_period_missing_breakdown
-                                        } else {
-                                            R.string.stats_period_empty
-                                        }
-                                    )
-                                )
-                            }
-                        }
-                    } else {
-                        // 概览卡片
-                        item {
-                            StatsOverviewCard(
-                                totalPlayCount = totalPlayCount,
-                                totalListenMs = totalListenMs,
-                                trackCount = trackCount
-                            )
-                            Spacer(Modifier.height(16.dp))
-                        }
-
-                        // Top 5 条形图
-                        if (sortedStats.size >= 2) {
-                            item {
-                                TopTracksBarChart(
-                                    tracks = sortedStats.take(5),
-                                    sortMode = sortMode
-                                )
-                                Spacer(Modifier.height(16.dp))
-                            }
-                        }
-
-                        // 歌曲列表
-                        itemsIndexed(sortedStats, key = { _, stat -> stat.identityKey }) { index, stat ->
-                            StatTrackRow(
-                                rank = index + 1,
-                                stat = stat,
-                                offlineMode = offlineMode,
-                                onClick = {
-                                    val songItem = stat.toPlaybackStatsSongItem()
-                                    onSongClick(listOf(songItem), 0)
+                    item("list-heading") {
+                        MovSectionHeader(stringResource(R.string.stats_top_tracks), Modifier.padding(top = 8.dp)) {
+                            Box {
+                                HapticTextButton(onClick = { showSort = true }) {
+                                    Text(stringResource(sortMode.label), style = MaterialTheme.typography.labelLarge)
+                                    Icon(Icons.Default.KeyboardArrowDown, null)
                                 }
-                            )
+                                DropdownMenu(expanded = showSort, onDismissRequest = { showSort = false }) {
+                                    StatsSortMode.entries.forEach { option ->
+                                        DropdownMenuItem(text = { Text(stringResource(option.label)) },
+                                            onClick = { sortMode = option; showSort = false })
+                                    }
+                                }
+                            }
                         }
+                        HorizontalDivider()
+                    }
+                    items(sorted, key = { track -> "track:${track.identityKey}" }) { track ->
+                        StatTrackRow(stat = track, offlineMode = offlineMode,
+                            onClick = { onSongClick(listOf(track.toPlaybackStatsSongItem()), 0) })
                     }
                 }
             }

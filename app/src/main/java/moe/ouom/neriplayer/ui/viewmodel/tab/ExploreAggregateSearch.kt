@@ -51,6 +51,19 @@ internal inline fun AggregateSearchState.updateProviderIfCurrent(
 internal fun AggregateProviderState.nextRequestPage(): Int? =
     if (!loading && (hasMore || error != null)) page + 1 else null
 
+/** Dispatch all pages through their public search adapters, independent of account state. */
+internal suspend fun <T> dispatchClassicalAggregatePage(
+    source: ClassicalAggregateSource,
+    page: Int,
+    fetchBilibili: suspend (Int) -> T,
+    fetchYouTube: suspend (Int) -> T,
+    fetchNetease: suspend (Int) -> T
+): T = when (source) {
+    ClassicalAggregateSource.BILIBILI -> fetchBilibili(page)
+    ClassicalAggregateSource.YOUTUBE -> fetchYouTube(page)
+    ClassicalAggregateSource.NETEASE -> fetchNetease(page)
+}
+
 /**
  * 同一 provider 内确定性去重：仅当 source 身份可证明同一条目时合并
  *（同 BVID / 同 videoId / 同规范 URL → 同 stableKey）。

@@ -48,8 +48,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import moe.ouom.neriplayer.R
@@ -59,10 +57,13 @@ import moe.ouom.neriplayer.data.search.canToggleClassicalAggregateSource
 import moe.ouom.neriplayer.data.search.classicalAggregateAvailableSources
 import moe.ouom.neriplayer.data.search.classicalSearchModeOptions
 import moe.ouom.neriplayer.data.search.decodeClassicalAggregateSources
+import moe.ouom.neriplayer.data.search.defaultClassicalAggregateSources
 import moe.ouom.neriplayer.data.search.normalizeDefaultSearchMode
 import moe.ouom.neriplayer.data.search.resolveClassicalAggregateSources
 import moe.ouom.neriplayer.data.search.toggleClassicalAggregateSource
 import moe.ouom.neriplayer.ui.component.overlay.DensityScaledModalBottomSheet
+import moe.ouom.neriplayer.ui.component.classical.MovPageTitle
+import moe.ouom.neriplayer.ui.component.classical.MovSectionTitle
 import moe.ouom.neriplayer.ui.haptic.HapticTextButton
 import moe.ouom.neriplayer.ui.haptic.performHapticFeedback
 import moe.ouom.neriplayer.ui.viewmodel.tab.NeteaseExploreSearchType
@@ -126,14 +127,7 @@ internal fun ClassicalSearchScopeLine(
         verticalArrangement = Arrangement.Center,
         itemVerticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = sectionTitle,
-            modifier = Modifier
-                .semantics { heading() }
-                .padding(vertical = 8.dp),
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold
-        )
+        MovSectionTitle(sectionTitle, Modifier.padding(vertical = 8.dp))
         HapticTextButton(
             onClick = onClick,
             modifier = Modifier
@@ -158,14 +152,13 @@ internal fun ClassicalSearchScopeSheet(
     neteaseType: NeteaseExploreSearchType,
     preferredSources: Set<ClassicalAggregateSource>,
     youtubeAvailable: Boolean,
-    neteaseAvailable: Boolean,
     onDismiss: () -> Unit,
     onApply: (ClassicalDefaultSearchMode, NeteaseExploreSearchType, Set<ClassicalAggregateSource>) -> Unit,
     onOpenLink: () -> Unit,
     sheetMaxWidth: Dp = BottomSheetDefaults.SheetMaxWidth
 ) {
     val context = LocalContext.current
-    val available = classicalAggregateAvailableSources(youtubeAvailable, neteaseAvailable)
+    val available = classicalAggregateAvailableSources(youtubeAvailable)
     var draftMode by rememberSaveable(mode) { mutableStateOf(mode) }
     var draftType by rememberSaveable(neteaseType) { mutableStateOf(neteaseType.forClassical()) }
     var draftSourceNames by rememberSaveable(preferredSources) {
@@ -187,11 +180,7 @@ internal fun ClassicalSearchScopeSheet(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = title,
-                    modifier = Modifier.weight(1f).semantics { heading() },
-                    style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Serif)
-                )
+                Column(Modifier.weight(1f).semantics { heading() }) { MovPageTitle(title) }
                 HapticTextButton(
                     onClick = { onApply(shownMode, draftType, draftSources) },
                     modifier = Modifier.heightIn(min = 48.dp).testTag(CLASSICAL_SCOPE_DONE)
@@ -223,7 +212,7 @@ internal fun ClassicalSearchScopeSheet(
                             Text(
                                 text = classicalModeLabel(option),
                                 modifier = Modifier.weight(1f),
-                                style = MaterialTheme.typography.bodyLarge,
+                                style = MaterialTheme.typography.bodyMedium,
                                 color = if (selected) MaterialTheme.colorScheme.primary
                                     else MaterialTheme.colorScheme.onSurface
                             )
@@ -241,7 +230,16 @@ internal fun ClassicalSearchScopeSheet(
 
                 when (shownMode) {
                     ClassicalDefaultSearchMode.AGGREGATE -> {
-                        ScopeSectionTitle(stringResource(R.string.explore_classical_aggregate_sources))
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                ScopeSectionTitle(stringResource(R.string.explore_classical_aggregate_sources))
+                            }
+                            if (selectedSources != available) {
+                                HapticTextButton(onClick = {
+                                    draftSourceNames = ArrayList(defaultClassicalAggregateSources.map { it.name })
+                                }) { Text(stringResource(R.string.mov_select_all_sources)) }
+                            }
+                        }
                         Text(
                             stringResource(R.string.explore_classical_aggregate_hint),
                             style = MaterialTheme.typography.bodySmall,
@@ -253,13 +251,6 @@ internal fun ClassicalSearchScopeSheet(
                             .forEach { source ->
                                 val checked = source in selectedSources
                                 val canToggle = canToggleClassicalAggregateSource(source, selectedSources, available)
-                                val gated = source !in available
-                                val hint = when {
-                                    gated -> stringResource(R.string.explore_classical_netease_login)
-                                    source == ClassicalAggregateSource.NETEASE ->
-                                        stringResource(R.string.explore_search_type_song)
-                                    else -> null
-                                }
                                 Row(
                                     modifier = Modifier.fillMaxWidth()
                                         .heightIn(min = 48.dp)
@@ -272,21 +263,11 @@ internal fun ClassicalSearchScopeSheet(
                                         .padding(vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            classicalAggregateSourceLabel(source),
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = if (gated) MaterialTheme.colorScheme.onSurfaceVariant
-                                                else MaterialTheme.colorScheme.onSurface
-                                        )
-                                        if (hint != null) {
-                                            Text(
-                                                hint,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
+                                    Text(
+                                        classicalAggregateSourceLabel(source),
+                                        modifier = Modifier.weight(1f),
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
                                     // Row owns the checkbox role and hit target, not the visual mark.
                                     Checkbox(checked = checked, onCheckedChange = null, enabled = canToggle)
                                 }
@@ -373,6 +354,6 @@ private fun ScopeSectionTitle(text: String) {
         text = text,
         modifier = Modifier.semantics { heading() }.padding(top = 12.dp, bottom = 6.dp),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.labelMedium
+        style = MaterialTheme.typography.labelLarge
     )
 }
