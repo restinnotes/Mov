@@ -56,11 +56,12 @@
 
 ## 4. 搜索（基于 upstream 的薄增强）
 
-- Classical 干净安装默认 **Bilibili**；默认来源可在设置行切换：Bilibili / 聚合 / YouTube
- （`data/search/ClassicalSearchPreference.kt`，`normalizeDefaultSearchMode` 保证 stale 偏好回退）。
-- **薄聚合**：Bili + YouTube 并发，各自独立排序/结果/错误/分页，分区展示，不做跨平台
-  AI rerank（`ui/viewmodel/tab/ExploreAggregateSearch.kt`，
-  `ui/screen/tab/ClassicalAggregateSearchResults.kt`，`ClassicalSearchModeRow.kt`）。
+- Classical 干净安装仍默认 **Bilibili**。探索页点当前搜索范围打开底部面板，最近确认的音源会记住；
+  「打开分享链接」是临时操作，返回后恢复原关键词与音源。
+- **聚合**排在面板首位，可勾选来源并保留至少一个当前可用的音源。默认是 B 站和启用时的 YouTube；
+  有网易云登录 Cookie 时可另选网易云（仅歌曲），不影响网易云单源搜索。各源独立出结果、报错、重试与翻页，
+  同一源内只去重相同条目，不跨平台混排或合并录音。切换来源后旧请求不可写回。
+- 网易云单源保留歌曲、歌单、播客与声音；不再设歌手分类。演奏者仍可作关键词，既有歌手数据及链接不受影响。
 - 在 B 站搜索、聚合搜索或普通视频链接的结果里，点 B 站视频即播该视频/指定 P；
   如果它属于合集，队列按 UP 主的分区、投稿、分 P 顺序补全，不把命中的投稿挪到最前。
   例如点科尔托的舒曼时，肖邦仍在舒曼之前。与合集无关的已有曲目不删除。

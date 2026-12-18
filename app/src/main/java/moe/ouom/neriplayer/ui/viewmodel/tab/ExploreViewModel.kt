@@ -29,7 +29,6 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -40,6 +39,7 @@ import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.api.bili.BiliClient
 import moe.ouom.neriplayer.core.api.bili.buildBiliPartSong
 import moe.ouom.neriplayer.core.api.bili.buildBiliSongAlbum
+import moe.ouom.neriplayer.core.api.netease.NeteaseApiException
 import moe.ouom.neriplayer.core.api.youtube.YouTubeMusicCreatorSummary
 import moe.ouom.neriplayer.core.api.youtube.YouTubeMusicSearchFilter
 import moe.ouom.neriplayer.core.api.youtube.YouTubeMusicSearchResult
@@ -56,9 +56,14 @@ import moe.ouom.neriplayer.data.platform.youtube.YouTubeFeatureGate
 import moe.ouom.neriplayer.data.platform.youtube.buildYouTubeMusicMediaUri
 import moe.ouom.neriplayer.data.platform.youtube.stableYouTubeMusicId
 import moe.ouom.neriplayer.data.platform.youtube.youtubeMusicThumbnailUrl
+import moe.ouom.neriplayer.data.search.ClassicalAggregateSource
 import moe.ouom.neriplayer.data.search.ClassicalDefaultSearchMode
 import moe.ouom.neriplayer.data.search.ClassicalSearchPreference
+import moe.ouom.neriplayer.data.search.ClassicalSearchSettings
+import moe.ouom.neriplayer.data.search.classicalAggregateAvailableSources
+import moe.ouom.neriplayer.data.search.defaultClassicalAggregateSources
 import moe.ouom.neriplayer.data.search.normalizeDefaultSearchMode
+import moe.ouom.neriplayer.data.search.resolveClassicalAggregateSources
 import moe.ouom.neriplayer.util.search.RemotePlatformSearchRanker
 import moe.ouom.neriplayer.util.search.SearchTextMatcher
 import moe.ouom.neriplayer.util.search.searchValues
@@ -102,21 +107,6 @@ val TAG_TO_API_CATEGORY = mapOf(
 )
 
 /** 定义搜索源 */
-enum class SearchSource {
-    YOUTUBE_MUSIC,
-    NETEASE,
-    BILIBILI,
-    LINK_RECOGNITION
-}
-
-enum class NeteaseExploreSearchType(val apiType: Int) {
-    SONG(apiType = 1),
-    PLAYLIST(apiType = 1000),
-    ARTIST(apiType = 100),
-    PODCAST(apiType = 1009),
-    VOICE(apiType = 2000)
-}
-
 enum class YouTubeExploreSearchType(
     val filter: YouTubeMusicSearchFilter?
 ) {
@@ -211,6 +201,9 @@ data class ExploreUiState(
      */
     val aggregateEnabled: Boolean = false,
     val aggregate: AggregateSearchState = AggregateSearchState(),
+    val aggregatePreferredSources: Set<ClassicalAggregateSource> = defaultClassicalAggregateSources,
+    val aggregateSources: Set<ClassicalAggregateSource> = defaultClassicalAggregateSources,
+    val neteaseAggregateAvailable: Boolean = false,
     val defaultSearchMode: ClassicalDefaultSearchMode = ClassicalDefaultSearchMode.BILIBILI,
     val selectedPodcast: NeteasePodcastSummary? = null,
     val podcastProgramsLoading: Boolean = false,
@@ -372,16 +365,22 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
     private var highQualityLoadJob: Job? = null
     private var searchJob: Job? = null
     private var searchMoreJob: Job? = null
+    private val aggregatePageJobs = mutableMapOf<ClassicalAggregateSource, Job>()
     private var ytMusicPlaylistsJob: Job? = null
     private var ytMusicPlaylistsPending = false
     private var searchRequestVersion = 0L
     private var youtubeEnabled = YouTubeFeatureGate.isEnabled()
 
     private var classicalModeChosen = false
+    private var classicalPreferencesLoaded = false
     private var podcastProgramsRequest = 0L
     private val _uiState = MutableStateFlow(
         ExploreUiState(
-            selectedSearchSource = if (ClassicalLowPower.enabled) SearchSource.BILIBILI else SearchSource.NETEASE
+            selectedSearchSource = if (ClassicalLowPower.enabled) SearchSource.BILIBILI else SearchSource.NETEASE,
+            aggregateSources = resolveClassicalAggregateSources(
+                defaultClassicalAggregateSources,
+                classicalAggregateAvailableSources(youtubeEnabled, neteaseAvailable = false)
+            )
         )
     )
     val uiState: StateFlow<ExploreUiState> = _uiState
@@ -399,7 +398,14 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
                     clearNeteaseSearchForAuthRequired()
                 }
                 if (!isLoggedIn && currentState.selectedPodcast != null) dismissNeteasePodcast()
-                _uiState.value = _uiState.value.copy(isNeteaseLoggedIn = isLoggedIn)
+                _uiState.value = updateAggregateAvailability(
+                    _uiState.value.copy(
+                        isNeteaseLoggedIn = isLoggedIn,
+                        // Single-source search has its own guest policy. Aggregate NetEase is opt-in
+                        // and requires a saved login cookie; server-side expiry still surfaces as an error.
+                        neteaseAggregateAvailable = health.state == SavedCookieAuthState.Valid
+                    )
+                )
             }
         }
         viewModelScope.launch {
@@ -413,78 +419,135 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
                 youtubeEnabled = enabled
                 if (!enabled) {
                     disableYouTubeSource()
+                } else {
+                    _uiState.value = updateAggregateAvailability(_uiState.value)
                 }
             }
         }
-        // Classical 默认搜索：干净安装 Bilibili，可切 AGGREGATE/YOUTUBE。
-        viewModelScope.launch {
-            val stored = classicalSearchPref.defaultModeFlow.first()
-            if (!classicalModeChosen) applyDefaultSearchMode(stored)
+        if (ClassicalLowPower.enabled) {
+            viewModelScope.launch {
+                val stored = classicalSearchPref.settingsFlow.first()
+                classicalPreferencesLoaded = true
+                if (!classicalModeChosen) {
+                    val current = _uiState.value
+                    if (current.selectedSearchSource == SearchSource.LINK_RECOGNITION) {
+                        // Opening a share link before DataStore finishes reading does not select a new default.
+                        _uiState.value = updateAggregateAvailability(current.copy(
+                            defaultSearchMode = normalizeDefaultSearchMode(stored.mode.name, youtubeEnabled),
+                            aggregatePreferredSources = stored.aggregateSources
+                        ))
+                    } else {
+                        applyClassicalScope(stored, NeteaseExploreSearchType.SONG)
+                    }
+                }
+            }
         }
     }
 
-    private fun applyDefaultSearchMode(stored: ClassicalDefaultSearchMode) {
-        if (!ClassicalLowPower.enabled) return
-        val mode = normalizeDefaultSearchMode(stored.name, youtubeEnabled)
-        val initial = resolveInitialSearchMode(
-            classical = true,
-            defaultMode = mode,
-            youtubeAvailable = youtubeEnabled
+    private fun aggregateSourcesFor(state: ExploreUiState): Set<ClassicalAggregateSource> =
+        resolveClassicalAggregateSources(
+            preferred = state.aggregatePreferredSources,
+            available = classicalAggregateAvailableSources(youtubeEnabled, state.neteaseAggregateAvailable)
         )
-        dismissNeteasePodcast()
-        _uiState.value = _uiState.value.copy(defaultSearchMode = mode)
-        when (initial) {
-            is ExploreSearchMode.Aggregate -> {
-                // 聚合即来源模式：同一时刻只存在一套搜索界面，无独立开关。
-                searchJob?.cancel()
-                searchMoreJob?.cancel()
-                invalidateSearchRequest()
-                _uiState.value = _uiState.value.copy(
-                    aggregateEnabled = true,
-                    selectedSearchSource = SearchSource.BILIBILI,
-                    aggregate = AggregateSearchState(),
-                    searching = false,
-                    searchLoadMoreError = null,
-                    searchLoadingMore = false,
-                    searchKeyword = "",
-                    searchDisplayQuery = ""
-                )
-            }
-            is ExploreSearchMode.Provider -> {
-                searchJob?.cancel()
-                searchMoreJob?.cancel()
-                invalidateSearchRequest()
-                _uiState.value = _uiState.value.copy(
-                    aggregateEnabled = false,
-                    aggregate = AggregateSearchState(),
-                    selectedSearchSource = initial.source,
-                    searching = false,
-                    searchResults = emptyList(),
-                    searchItems = emptyList(),
-                    searchHasMore = false,
-                    searchPage = 0,
-                    searchLoadingMore = false,
-                    searchLoadMoreError = null,
-                    searchKeyword = "",
-                    searchDisplayQuery = "",
-                    searchError = null
-                )
-            }
+
+    private fun updateAggregateAvailability(state: ExploreUiState): ExploreUiState {
+        if (!ClassicalLowPower.enabled) return state
+        val sources = aggregateSourcesFor(state)
+        if (sources == state.aggregateSources) return state
+        if (state.aggregateEnabled) {
+            searchJob?.cancel()
+            searchMoreJob?.cancel()
+            invalidateSearchRequest()
+            return state.copy(aggregateSources = sources, aggregate = AggregateSearchState())
         }
+        return state.copy(aggregateSources = sources)
     }
 
-    /** 先更新界面，再保存初始来源偏好；慢存储不会把选择跳回去。 */
-    fun setDefaultSearchMode(mode: ClassicalDefaultSearchMode) {
+    private fun applyClassicalScope(stored: ClassicalSearchSettings, neteaseType: NeteaseExploreSearchType) {
+        val mode = normalizeDefaultSearchMode(stored.mode.name, youtubeEnabled)
+        val initial = resolveInitialSearchMode(true, mode, youtubeEnabled)
+        val source = (initial as? ExploreSearchMode.Provider)?.source ?: SearchSource.BILIBILI
+        val aggregate = initial == ExploreSearchMode.Aggregate
+        val previous = _uiState.value
+        val selectedType = neteaseType.forClassical()
+        val preferences = previous.copy(
+            defaultSearchMode = mode,
+            aggregatePreferredSources = stored.aggregateSources,
+            selectedNeteaseSearchType = selectedType
+        )
+        val effectiveSources = aggregateSourcesFor(preferences)
+        val searchChanged =
+            previous.aggregateEnabled != aggregate ||
+                previous.selectedSearchSource != source ||
+                (aggregate && previous.aggregateSources != effectiveSources) ||
+                (source == SearchSource.NETEASE && previous.selectedNeteaseSearchType != selectedType)
+        val updated = preferences.copy(aggregateSources = effectiveSources)
+        if (!searchChanged) {
+            _uiState.value = updated
+            return
+        }
+
+        dismissNeteasePodcast()
+        searchJob?.cancel()
+        searchMoreJob?.cancel()
+        invalidateSearchRequest()
+        _uiState.value = updated.copy(
+            aggregateEnabled = aggregate,
+            aggregate = AggregateSearchState(),
+            selectedSearchSource = source,
+            searching = false,
+            searchResults = emptyList(),
+            searchItems = emptyList(),
+            searchHasMore = false,
+            searchPage = 0,
+            searchLoadingMore = false,
+            searchLoadMoreError = null,
+            searchKeyword = "",
+            searchDisplayQuery = "",
+            searchError = null,
+            selectedPodcast = null,
+            podcastProgramsLoading = false,
+            podcastProgramsError = null,
+            podcastPrograms = emptyList()
+        )
+    }
+
+    /** Apply the sheet in one state update, before its persistence write completes. */
+    internal fun setClassicalSearchScope(
+        mode: ClassicalDefaultSearchMode,
+        neteaseType: NeteaseExploreSearchType,
+        aggregateSources: Set<ClassicalAggregateSource>
+    ) {
+        if (!ClassicalLowPower.enabled) return
         classicalModeChosen = true
-        applyDefaultSearchMode(mode)
-        viewModelScope.launch { classicalSearchPref.setDefaultMode(mode) }
+        val stored = ClassicalSearchSettings(
+            mode = normalizeDefaultSearchMode(mode.name, youtubeEnabled),
+            aggregateSources = aggregateSources.ifEmpty { defaultClassicalAggregateSources }
+        )
+        val before = _uiState.value
+        applyClassicalScope(stored, neteaseType)
+        if (!classicalPreferencesLoaded ||
+            before.defaultSearchMode != stored.mode ||
+            before.aggregatePreferredSources != stored.aggregateSources
+        ) {
+            viewModelScope.launch { classicalSearchPref.setScope(stored) }
+        }
     }
 
     fun selectClassicalLinkRecognition() {
         if (!ClassicalLowPower.enabled) return
-        classicalModeChosen = true
         _uiState.value = _uiState.value.copy(aggregateEnabled = false, aggregate = AggregateSearchState())
         setSearchSource(SearchSource.LINK_RECOGNITION)
+    }
+
+    fun exitClassicalLinkRecognition() {
+        if (!ClassicalLowPower.enabled) return
+        val state = _uiState.value
+        if (state.selectedSearchSource != SearchSource.LINK_RECOGNITION) return
+        applyClassicalScope(
+            ClassicalSearchSettings(state.defaultSearchMode, state.aggregatePreferredSources),
+            state.selectedNeteaseSearchType
+        )
     }
 
     /** 设置当前搜索源 */
@@ -512,6 +575,7 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun setNeteaseSearchType(type: NeteaseExploreSearchType) {
+        if (ClassicalLowPower.enabled && type !in classicalNeteaseSearchTypes) return
         if (type == _uiState.value.selectedNeteaseSearchType) return
         dismissNeteasePodcast()
         NPLogger.d(TAG, "setNeteaseSearchType: ${_uiState.value.selectedNeteaseSearchType} -> $type")
@@ -583,7 +647,9 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
         }
         // Classical 聚合模式：多 provider 并发，各自独立分页、错误隔离。
         if (ClassicalLowPower.enabled && _uiState.value.aggregateEnabled) {
-            val requestVersion = beginAggregateRequest(apiKeyword, matchQuery)
+            searchJob?.cancel()
+            searchMoreJob?.cancel()
+            val requestVersion = invalidateSearchRequest()
             NPLogger.d(
                 TAG,
                 "aggregate search start: request=$requestVersion, keyword=$apiKeyword"
@@ -607,11 +673,8 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
 
     fun loadMoreSearchResults() {
         val state = _uiState.value
-        // Classical 聚合模式：各 provider 独立翻页。
-        if (ClassicalLowPower.enabled && state.aggregateEnabled) {
-            loadMoreAggregateSearch()
-            return
-        }
+        // Aggregate uses explicit per-source pagination and retries.
+        if (ClassicalLowPower.enabled && state.aggregateEnabled) return
         val source = state.selectedSearchSource
         if (source == SearchSource.NETEASE && !isNeteaseSearchAllowed()) {
             clearNeteaseSearchForAuthRequired()
@@ -765,136 +828,86 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun searchAggregate(keyword: String, matchQuery: String, requestVersion: Long) {
+        val sources = _uiState.value.aggregateSources
         _uiState.value = _uiState.value.copy(
             aggregate = AggregateSearchState(
                 keyword = keyword,
                 matchQuery = matchQuery,
-                searching = true,
-                bili = AggregateProviderState(loading = true),
-                youtube = AggregateProviderState(loading = youtubeEnabled)
+                providers = sources.associateWith { AggregateProviderState(loading = true) }
             )
         )
         searchJob = viewModelScope.launch {
             supervisorScope {
-                val biliDeferred = async {
-                    runCatching { fetchBilibiliSearchPage(keyword, matchQuery, page = 1) }
-                }
-                val youtubeDeferred = async {
-                    if (!youtubeEnabled) {
-                        null
-                    } else {
-                        runCatching { fetchYouTubeSearchItems(keyword, matchQuery) }
-                    }
-                }
-                val biliOutcome = biliDeferred.await()
-                updateAggregateStateIfCurrent(requestVersion) { agg ->
-                    agg.copy(
-                        bili = biliOutcome.fold(
-                            onSuccess = { result ->
-                                AggregateProviderState(
-                                    items = result.items,
-                                    page = result.page,
-                                    hasMore = result.hasMore
-                                )
-                            },
-                            onFailure = { e ->
-                                NPLogger.e(TAG, "aggregate Bilibili failed: keyword=$keyword", e)
-                                AggregateProviderState(
-                                    error = searchErrorMessage(
-                                        SearchSource.BILIBILI,
-                                        e as? Exception ?: Exception(e.message)
-                                    )
-                                )
-                            }
-                        )
-                    )
-                }
-                val youtubeOutcome = youtubeDeferred.await()
-                if (youtubeOutcome != null) {
-                    updateAggregateStateIfCurrent(requestVersion) { agg ->
-                        agg.copy(
-                            youtube = youtubeOutcome.fold(
-                                onSuccess = { items ->
-                                    // YouTube 搜索无分页：单页结果。
-                                    AggregateProviderState(items = items, page = 1, hasMore = false)
-                                },
-                                onFailure = { e ->
-                                    NPLogger.e(TAG, "aggregate YouTube failed: keyword=$keyword", e)
-                                    AggregateProviderState(
-                                        error = searchErrorMessage(
-                                            SearchSource.YOUTUBE_MUSIC,
-                                            e as? Exception ?: Exception(e.message)
-                                        )
-                                    )
-                                }
-                            )
-                        )
-                    }
+                // Publish each result as it arrives, even if a different source is slow or fails.
+                sources.forEach { source ->
+                    launch { searchAggregatePage(source, keyword, matchQuery, page = 1, requestVersion) }
                 }
             }
-            updateAggregateStateIfCurrent(requestVersion) { agg -> agg.copy(searching = false) }
         }
     }
 
-    /** 聚合翻页：仅 Bilibili 有分页；YouTube 单页无更多。 */
-    private fun loadMoreAggregateSearch() {
+    internal fun requestNextAggregatePage(source: ClassicalAggregateSource) {
         val state = _uiState.value
-        val agg = state.aggregate
-        if (agg.keyword.isBlank() || agg.searching) return
-        val bili = agg.bili
-        if (bili.loading || !bili.hasMore) return
-        val nextPage = bili.page + 1
-        val keyword = agg.keyword
-        val matchQuery = agg.matchQuery.ifBlank { keyword }
+        val aggregate = state.aggregate
+        if (!state.aggregateEnabled || aggregate.keyword.isBlank()) return
+        val provider = aggregate.providers[source] ?: return
+        val page = provider.nextRequestPage() ?: return
         val requestVersion = searchRequestVersion
-        _uiState.value = state.copy(
-            aggregate = agg.copy(bili = bili.copy(loading = true, error = null))
-        )
-        searchMoreJob = viewModelScope.launch {
-            try {
-                val result = fetchBilibiliSearchPage(keyword, matchQuery, nextPage)
-                updateAggregateStateIfCurrent(requestVersion) { aggState ->
-                    aggState.copy(
-                        bili = aggState.bili.copy(
-                            items = mergeAggregateProviderItems(aggState.bili.items, result.items),
-                            page = result.page,
-                            hasMore = result.hasMore,
-                            loading = false
-                        )
-                    )
+        updateAggregateProvider(requestVersion, source) { it.copy(loading = true, error = null) }
+        aggregatePageJobs[source] = viewModelScope.launch {
+            searchAggregatePage(source, aggregate.keyword, aggregate.matchQuery, page, requestVersion)
+        }
+    }
+
+    private suspend fun searchAggregatePage(
+        source: ClassicalAggregateSource,
+        keyword: String,
+        matchQuery: String,
+        page: Int,
+        requestVersion: Long
+    ) {
+        try {
+            val result = when (source) {
+                ClassicalAggregateSource.BILIBILI -> fetchBilibiliSearchPage(keyword, matchQuery, page)
+                ClassicalAggregateSource.YOUTUBE -> ExploreSearchFetchResult(
+                    items = fetchYouTubeSearchItems(keyword, matchQuery),
+                    page = page,
+                    hasMore = false
+                )
+                ClassicalAggregateSource.NETEASE -> {
+                    if (neteaseRepo.getAuthHealthOnce().state != SavedCookieAuthState.Valid) {
+                        throw NeteaseApiException(301, null)
+                    }
+                    fetchNeteaseSearchPage(keyword, matchQuery, page, NeteaseExploreSearchType.SONG)
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                NPLogger.e(TAG, "aggregate Bilibili load more failed: page=$nextPage", e)
-                updateAggregateStateIfCurrent(requestVersion) { aggState ->
-                    aggState.copy(
-                        bili = aggState.bili.copy(
-                            loading = false,
-                            error = searchErrorMessage(SearchSource.BILIBILI, e),
-                            hasMore = true
-                        )
-                    )
-                }
+            }
+            updateAggregateProvider(requestVersion, source) {
+                it.acceptPage(page, result.items, result.hasMore)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            NPLogger.e(TAG, "Aggregate search failed: source=$source, page=$page", e)
+            val searchSource = when (source) {
+                ClassicalAggregateSource.BILIBILI -> SearchSource.BILIBILI
+                ClassicalAggregateSource.YOUTUBE -> SearchSource.YOUTUBE_MUSIC
+                ClassicalAggregateSource.NETEASE -> SearchSource.NETEASE
+            }
+            updateAggregateProvider(requestVersion, source) {
+                it.copy(loading = false, error = searchErrorMessage(searchSource, e))
             }
         }
     }
 
-    private fun beginAggregateRequest(keyword: String, matchQuery: String): Long {
-        searchJob?.cancel()
-        searchMoreJob?.cancel()
-        return invalidateSearchRequest()
-    }
-
-    private inline fun updateAggregateStateIfCurrent(
+    private inline fun updateAggregateProvider(
         requestVersion: Long,
-        transform: (AggregateSearchState) -> AggregateSearchState
+        source: ClassicalAggregateSource,
+        transform: (AggregateProviderState) -> AggregateProviderState
     ) {
-        if (searchRequestVersion != requestVersion) {
-            NPLogger.d(TAG, "drop stale aggregate update: request=$requestVersion")
-            return
-        }
-        _uiState.value = _uiState.value.copy(aggregate = transform(_uiState.value.aggregate))
+        val state = _uiState.value
+        if (!state.aggregateEnabled) return
+        val updated = state.aggregate.updateProviderIfCurrent(source, requestVersion, searchRequestVersion, transform)
+        if (updated !== state.aggregate) _uiState.value = state.copy(aggregate = updated)
     }
 
     private fun beginSearchRequest(keyword: String, displayQuery: String): Long {
@@ -918,6 +931,8 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
 
     private fun invalidateSearchRequest(): Long {
         searchRequestVersion += 1
+        aggregatePageJobs.values.forEach { it.cancel() }
+        aggregatePageJobs.clear()
         return searchRequestVersion
     }
 
@@ -1739,7 +1754,7 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
         ytMusicPlaylistsJob?.cancel()
         ytMusicPlaylistsJob = null
         ytMusicPlaylistsPending = false
-        _uiState.value = _uiState.value.withYouTubeDisabled()
+        _uiState.value = updateAggregateAvailability(_uiState.value.withYouTubeDisabled())
     }
 
     private fun searchErrorMessage(source: SearchSource, error: Exception): String {

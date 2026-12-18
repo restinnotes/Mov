@@ -1,5 +1,6 @@
 package moe.ouom.neriplayer.ui.viewmodel.tab
 
+import moe.ouom.neriplayer.data.search.ClassicalAggregateSource
 import moe.ouom.neriplayer.data.search.ClassicalDefaultSearchMode
 
 /**
@@ -21,12 +22,34 @@ data class AggregateProviderState(
 )
 
 data class AggregateSearchState(
-    val bili: AggregateProviderState = AggregateProviderState(),
-    val youtube: AggregateProviderState = AggregateProviderState(),
+    val providers: Map<ClassicalAggregateSource, AggregateProviderState> = emptyMap(),
     val keyword: String = "",
-    val matchQuery: String = "",
-    val searching: Boolean = false
+    val matchQuery: String = ""
 )
+
+internal fun AggregateProviderState.acceptPage(
+    page: Int,
+    items: List<ExploreSearchResult>,
+    hasMore: Boolean
+): AggregateProviderState = AggregateProviderState(
+    items = mergeAggregateProviderItems(if (page == 1) emptyList() else this.items, items),
+    page = page,
+    hasMore = hasMore
+)
+
+internal inline fun AggregateSearchState.updateProviderIfCurrent(
+    source: ClassicalAggregateSource,
+    requestVersion: Long,
+    currentVersion: Long,
+    transform: (AggregateProviderState) -> AggregateProviderState
+): AggregateSearchState {
+    if (requestVersion != currentVersion) return this
+    val provider = providers[source] ?: return this
+    return copy(providers = providers + (source to transform(provider)))
+}
+
+internal fun AggregateProviderState.nextRequestPage(): Int? =
+    if (!loading && (hasMore || error != null)) page + 1 else null
 
 /**
  * 同一 provider 内确定性去重：仅当 source 身份可证明同一条目时合并
