@@ -155,6 +155,8 @@ class NeteaseSearchSongParserTest {
         assertEquals("https://music.163.com/#/program?id=333", ep.officialUrl)
         assertEquals("Classical Talk", ep.showName)
         assertEquals("Host A", ep.creator)
+        assertEquals(777888L, ep.playableSong?.id)
+        assertEquals("program:333", ep.playableSong?.subAudioId)
     }
 
     @Test
@@ -201,7 +203,9 @@ class NeteaseSearchSongParserTest {
             {"id":3,"name":"Duplicate"},
             {"name":"No episode ID","mainTrackId":7}
         ]}"""
-        assertEquals(listOf(3L), parseNeteaseDjRadioPrograms(raw).map { it.id })
+        val episodes = parseNeteaseDjRadioPrograms(raw)
+        assertEquals(listOf(3L), episodes.map { it.id })
+        assertEquals(null, episodes.single().playableSong)
         assertThrows(NeteaseUnexpectedSearchResponse::class.java) {
             parseNeteaseDjRadioPrograms("""{"code":200,"programs":{}}""")
         }

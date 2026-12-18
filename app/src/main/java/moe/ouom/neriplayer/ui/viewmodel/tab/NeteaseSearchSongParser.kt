@@ -18,13 +18,14 @@ data class NeteasePodcastSummary(
     val desc: String
 )
 
-/** Catalogue identity, not a grant to resolve or download the audio. */
+/** Catalogue identity; includes [playableSong] when the upstream payload provides a playable track ID. */
 data class NeteaseEpisodeSummary(
     val id: Long,
     val name: String,
     val creator: String,
     val showName: String,
-    val coverUrl: String?
+    val coverUrl: String?,
+    val playableSong: SongItem? = null
 ) {
     val officialUrl: String get() = "https://music.163.com/#/program?id=$id"
 }
@@ -219,15 +220,39 @@ private fun parseNeteaseEpisodeRows(rows: JSONArray, unwrap: Boolean): List<Nete
             val name = if (episode.isNull("name")) "" else episode.optString("name", "").trim()
             if (id <= 0L || name.isBlank()) continue
             val show = episode.optJSONObject("radio")
+            val creator = episode.optJSONObject("dj")?.optString("nickname", "").orEmpty()
+            val showName = show?.optString("name", "").orEmpty()
             val cover = episode.optString("coverUrl", "")
                 .ifBlank { show?.optString("picUrl", "").orEmpty() }
+            val coverHttps = toHttps(cover).takeIf { it.startsWith("https://") }
+            val mainSong = episode.optJSONObject("mainSong")
+            val trackId = (mainSong?.optLong("id", 0L) ?: 0L).takeIf { it > 0L }
+                ?: episode.optLong("mainTrackId", 0L).takeIf { it > 0L }
+            val durationMs = episode.optLong("duration", 0L).takeIf { it > 0L }
+                ?: mainSong?.optLong("duration", 0L)
+                ?: 0L
+            val playableSong = trackId?.let { songId ->
+                SongItem(
+                    id = songId,
+                    name = name,
+                    artist = creator,
+                    album = showName,
+                    albumId = show?.optLong("id", 0L) ?: 0L,
+                    durationMs = durationMs,
+                    coverUrl = coverHttps,
+                    channelId = "netease",
+                    audioId = songId.toString(),
+                    subAudioId = "program:$id"
+                )
+            }
             add(
                 NeteaseEpisodeSummary(
                     id = id,
                     name = name,
-                    creator = episode.optJSONObject("dj")?.optString("nickname", "").orEmpty(),
-                    showName = show?.optString("name", "").orEmpty(),
-                    coverUrl = toHttps(cover).takeIf { it.startsWith("https://") }
+                    creator = creator,
+                    showName = showName,
+                    coverUrl = coverHttps,
+                    playableSong = playableSong
                 )
             )
         }

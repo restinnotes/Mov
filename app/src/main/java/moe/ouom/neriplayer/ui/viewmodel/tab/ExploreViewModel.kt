@@ -218,8 +218,9 @@ data class ExploreUiState(
     val podcastPrograms: List<NeteaseEpisodeSummary> = emptyList()
 )
 
-internal fun isNeteaseExploreSearchAvailable(authState: SavedCookieAuthState): Boolean =
-    authState != SavedCookieAuthState.Missing
+internal fun isNeteaseExploreSearchAvailable(
+    @Suppress("UNUSED_PARAMETER") authState: SavedCookieAuthState
+): Boolean = true
 
 internal fun ExploreUiState.withNeteaseAuthRequired(error: String): ExploreUiState = copy(
     searching = false,
@@ -320,7 +321,13 @@ internal fun mergeExploreSearchResults(
 }
 
 internal fun searchSongItems(items: List<ExploreSearchResult>): List<SongItem> {
-    return items.mapNotNull { (it as? ExploreSearchResult.Song)?.song }
+    return items.mapNotNull { item ->
+        when (item) {
+            is ExploreSearchResult.Song -> item.song
+            is ExploreSearchResult.NeteaseEpisode -> item.episode.playableSong
+            else -> null
+        }
+    }
 }
 
 internal fun hasMoreExploreSearchResults(
@@ -1530,13 +1537,6 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
             podcastProgramsError = null,
             podcastPrograms = emptyList()
         )
-        if (!isNeteaseSearchAllowed()) {
-            _uiState.value = _uiState.value.copy(
-                podcastProgramsLoading = false,
-                podcastProgramsError = app.getString(R.string.netease_login_required_search)
-            )
-            return
-        }
         podcastProgramsJob = viewModelScope.launch {
             try {
                 val raw = withContext(Dispatchers.IO) {

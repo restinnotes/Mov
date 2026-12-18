@@ -43,8 +43,8 @@ class ExploreViewModelYouTubeGateTest {
     }
 
     @Test
-    fun `missing Netease auth does not start search`() {
-        assertFalse(isNeteaseExploreSearchAvailable(SavedCookieAuthState.Missing))
+    fun `missing Netease auth still allows anonymous PC search`() {
+        assertTrue(isNeteaseExploreSearchAvailable(SavedCookieAuthState.Missing))
     }
 
     @Test

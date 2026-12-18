@@ -805,12 +805,8 @@ fun ExploreScreen(
                             )
                         },
                         placeholder = {
-                            when {
-                                ui.selectedSearchSource == SearchSource.LINK_RECOGNITION && !ui.aggregateEnabled ->
-                                    Text(stringResource(R.string.explore_link_input_placeholder))
-                                ui.selectedSearchSource == SearchSource.NETEASE && !ui.aggregateEnabled &&
-                                    !ui.isNeteaseLoggedIn ->
-                                    Text(stringResource(R.string.netease_login_required_search_placeholder))
+                            if (ui.selectedSearchSource == SearchSource.LINK_RECOGNITION && !ui.aggregateEnabled) {
+                                Text(stringResource(R.string.explore_link_input_placeholder))
                             }
                         },
                         leadingIcon = { Icon(Icons.Default.Search, "Search") },
@@ -1104,13 +1100,63 @@ fun ExploreScreen(
                                             )
                                         }
                                         is ExploreSearchResult.NeteaseEpisode -> {
-                                            NeteaseEpisodeRow(item.episode, offlineMode) {
-                                                runCatching { uriHandler.openUri(item.episode.officialUrl) }
-                                                    .onFailure {
+                                            val playable = item.episode.playableSong
+                                            if (playable != null) {
+                                                val songListIndex = ui.searchResults.indexOfFirst {
+                                                    it.stableKey() == playable.stableKey()
+                                                }.takeIf { it >= 0 } ?: 0
+                                                val isFavoriteSong = favoriteSongKeys.contains(playable.stableKey())
+                                                SongRow(
+                                                    index = index + 1,
+                                                    song = playable,
+                                                    isFavorite = isFavoriteSong,
+                                                    favoriteActionEnabled = localPlaylistsReady,
+                                                    offlineMode = offlineMode,
+                                                    snackbarHostState = snackbarHostState,
+                                                    onClick = {
+                                                        handleSearchSongClick(playable, ui.searchResults, songListIndex)
+                                                    },
+                                                    onPlayNow = { onSongPlayPreservingQueue(playable) },
+                                                    onPlayNext = { onSongPlayNext(playable) },
+                                                    onAddToQueueEnd = { onSongAddToQueueEnd(playable) },
+                                                    onDownload = {
+                                                        GlobalDownloadManager.startDownload(context, playable)
                                                         scope.launch {
-                                                            snackbarHostState.showSnackbar(composeResources.getString(R.string.explore_episode_link_failed))
+                                                            snackbarHostState.showNeriSnackbar(
+                                                                composeResources.getString(
+                                                                    R.string.download_starting,
+                                                                    playable.displayName()
+                                                                )
+                                                            )
+                                                        }
+                                                    },
+                                                    onToggleFavorite = {
+                                                        if (localPlaylistsReady) {
+                                                            scope.launchLocalPlaylistMutation(
+                                                                "toggleFavoriteEpisodeFromExplore"
+                                                            ) {
+                                                                val isFavoriteAtAction = FavoritesPlaylist
+                                                                    .firstOrNull(repo.playlists.value, context)
+                                                                    ?.songs
+                                                                    ?.any { it.sameIdentityAs(playable) } == true
+                                                                if (isFavoriteAtAction) {
+                                                                    repo.removeFromFavorites(playable)
+                                                                } else {
+                                                                    repo.addToFavorites(playable)
+                                                                }
+                                                            }
                                                         }
                                                     }
+                                                )
+                                            } else {
+                                                NeteaseEpisodeRow(item.episode, offlineMode) {
+                                                    runCatching { uriHandler.openUri(item.episode.officialUrl) }
+                                                        .onFailure {
+                                                            scope.launch {
+                                                                snackbarHostState.showSnackbar(composeResources.getString(R.string.explore_episode_link_failed))
+                                                            }
+                                                        }
+                                                }
                                             }
                                         }
                                         is ExploreSearchResult.YouTubeCreator -> {
@@ -1410,28 +1456,70 @@ fun ExploreScreen(
                         }
                     }
                     else -> {
+                        val playablePrograms = remember(ui.podcastPrograms) {
+                            ui.podcastPrograms.mapNotNull { it.playableSong }
+                        }
                         LazyColumn(
                             modifier = Modifier.fillMaxWidth(),
                             contentPadding = PaddingValues(vertical = 8.dp)
                         ) {
-                            item {
-                                Text(
-                                    text = stringResource(R.string.explore_podcast_catalog_note),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
-                                )
-                            }
                             itemsIndexed(
                                 items = ui.podcastPrograms,
                                 key = { _, episode -> episode.id }
-                            ) { _, episode ->
-                                NeteaseEpisodeRow(episode, offlineMode) {
-                                    runCatching { uriHandler.openUri(episode.officialUrl) }
-                                        .onFailure {
-                                            scope.launch {
-                                                snackbarHostState.showSnackbar(composeResources.getString(R.string.explore_episode_link_failed))
+                            ) { idx, episode ->
+                                val playable = episode.playableSong
+                                if (playable != null) {
+                                    val isFavoriteEpisode = favoriteSongKeys.contains(playable.stableKey())
+                                    val playableIndex = playablePrograms.indexOfFirst {
+                                        it.stableKey() == playable.stableKey()
+                                    }.takeIf { it >= 0 } ?: 0
+                                    SongRow(
+                                        index = idx + 1,
+                                        song = playable,
+                                        isFavorite = isFavoriteEpisode,
+                                        favoriteActionEnabled = localPlaylistsReady,
+                                        offlineMode = offlineMode,
+                                        snackbarHostState = snackbarHostState,
+                                        onClick = {
+                                            onSongClick(playablePrograms, playableIndex)
+                                            vm.dismissNeteasePodcast()
+                                        },
+                                        onPlayNow = {
+                                            onSongPlayPreservingQueue(playable)
+                                            vm.dismissNeteasePodcast()
+                                        },
+                                        onPlayNext = { onSongPlayNext(playable) },
+                                        onAddToQueueEnd = { onSongAddToQueueEnd(playable) },
+                                        onDownload = {
+                                            GlobalDownloadManager.startDownload(context, playable)
+                                        },
+                                        onToggleFavorite = {
+                                            if (localPlaylistsReady) {
+                                                scope.launchLocalPlaylistMutation(
+                                                    "togglePodcastFavoriteFromExplore"
+                                                ) {
+                                                    val isFav = FavoritesPlaylist
+                                                        .firstOrNull(repo.playlists.value, context)
+                                                        ?.songs
+                                                        ?.any { it.sameIdentityAs(playable) } == true
+                                                    if (isFav) {
+                                                        repo.removeFromFavorites(playable)
+                                                    } else {
+                                                        repo.addToFavorites(playable)
+                                                    }
+                                                }
                                             }
                                         }
+                                    )
+                                } else {
+                                    NeteaseEpisodeRow(episode, offlineMode) {
+                                        runCatching { uriHandler.openUri(episode.officialUrl) }
+                                            .onFailure {
+                                                scope.launch {
+                                                    snackbarHostState.showSnackbar(composeResources.getString(R.string.explore_episode_link_failed))
+                                                }
+                                            }
+                                    }
                                 }
                             }
                         }
