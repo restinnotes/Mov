@@ -144,6 +144,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -202,6 +203,7 @@ import moe.ouom.neriplayer.ui.viewmodel.tab.ExploreViewModel
 import moe.ouom.neriplayer.ui.viewmodel.tab.BiliPlaylist
 import moe.ouom.neriplayer.ui.viewmodel.tab.NeteaseExploreSearchType
 import moe.ouom.neriplayer.ui.viewmodel.tab.NeteasePodcastSummary
+import moe.ouom.neriplayer.ui.viewmodel.tab.NeteaseEpisodeSummary
 import moe.ouom.neriplayer.ui.viewmodel.tab.NeteaseSearchArtistResult
 import moe.ouom.neriplayer.ui.viewmodel.tab.PlaylistSummary
 import moe.ouom.neriplayer.ui.viewmodel.tab.SearchSource
@@ -398,6 +400,7 @@ fun ExploreScreen(
         }
     )
     val ui by vm.uiState.collectAsStateWithLifecycle()
+    val uriHandler = LocalUriHandler.current
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     val searchHistoryRepository = remember(context) {
@@ -563,6 +566,7 @@ fun ExploreScreen(
     }
 
     LaunchedEffect(pagerState.currentPage, orderedSearchSources, ui.selectedSearchSource) {
+        if (ClassicalLowPower.enabled) return@LaunchedEffect
         val currentSource = orderedSearchSources.getOrNull(pagerState.currentPage)
             ?: return@LaunchedEffect
         if (ui.selectedSearchSource != currentSource) {
@@ -599,7 +603,7 @@ fun ExploreScreen(
 
     // Initialize with default tag
     LaunchedEffect(Unit) {
-        if (ui.selectedTag == "tag_all" && ui.playlists.isEmpty()) {
+        if (!ClassicalLowPower.enabled && ui.selectedTag == "tag_all" && ui.playlists.isEmpty()) {
             vm.loadHighQuality("tag_all")
         }
     }
@@ -635,6 +639,7 @@ fun ExploreScreen(
         searchQuery,
         effectiveSearchKeyword,
         searchHistoryEnabled,
+        ui.aggregateEnabled,
         ui.selectedSearchSource,
         ui.selectedNeteaseSearchType,
         ui.selectedYouTubeMusicSearchType
@@ -700,7 +705,7 @@ fun ExploreScreen(
         ui.selectedNeteaseSearchType,
         ui.selectedYouTubeMusicSearchType
     ) {
-        if (shouldLoadMoreSearch) {
+        if (shouldLoadMoreSearch && !ui.aggregateEnabled) {
             vm.loadMoreSearchResults()
         }
     }
@@ -800,8 +805,12 @@ fun ExploreScreen(
                             )
                         },
                         placeholder = {
-                            if (ui.selectedSearchSource == SearchSource.LINK_RECOGNITION) {
-                                Text(stringResource(R.string.explore_link_input_placeholder))
+                            when {
+                                ui.selectedSearchSource == SearchSource.LINK_RECOGNITION && !ui.aggregateEnabled ->
+                                    Text(stringResource(R.string.explore_link_input_placeholder))
+                                ui.selectedSearchSource == SearchSource.NETEASE && !ui.aggregateEnabled &&
+                                    !ui.isNeteaseLoggedIn ->
+                                    Text(stringResource(R.string.netease_login_required_search_placeholder))
                             }
                         },
                         leadingIcon = { Icon(Icons.Default.Search, "Search") },
@@ -905,7 +914,9 @@ fun ExploreScreen(
                     if (ClassicalLowPower.enabled) {
                         ClassicalSearchModeRow(
                             defaultMode = ui.defaultSearchMode,
+                            linkSelected = !ui.aggregateEnabled && ui.selectedSearchSource == SearchSource.LINK_RECOGNITION,
                             onDefaultModeChange = vm::setDefaultSearchMode,
+                            onLinkClick = vm::selectClassicalLinkRecognition,
                             youtubeAvailable = youtubeEnabled
                         )
                     }
@@ -953,6 +964,7 @@ fun ExploreScreen(
             } else {
                 HorizontalPager(
                     state = pagerState,
+                    userScrollEnabled = !ClassicalLowPower.enabled,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
@@ -960,7 +972,9 @@ fun ExploreScreen(
                     val currentSource = orderedSearchSources.getOrNull(page)
                         ?: return@HorizontalPager
                 if (searchQuery.isNotEmpty()) {
-                    if (shouldRenderExploreSearchResults(page, pagerState.currentPage)) {
+                    if (shouldRenderExploreSearchResults(page, pagerState.currentPage) &&
+                        currentSource == ui.selectedSearchSource
+                    ) {
                         when {
                             ui.searching -> {
                                 Box(
@@ -980,6 +994,7 @@ fun ExploreScreen(
                                     Text(ui.searchError!!, color = MaterialTheme.colorScheme.error)
                                 }
                             }
+                            ui.searchKeyword.isBlank() -> Box(Modifier.fillMaxSize())
                             ui.searchItems.isEmpty() -> {
                                 Box(
                                     Modifier
@@ -1087,6 +1102,16 @@ fun ExploreScreen(
                                                 offlineMode = offlineMode,
                                                 onClick = { vm.openNeteasePodcast(item.podcast) }
                                             )
+                                        }
+                                        is ExploreSearchResult.NeteaseEpisode -> {
+                                            NeteaseEpisodeRow(item.episode, offlineMode) {
+                                                runCatching { uriHandler.openUri(item.episode.officialUrl) }
+                                                    .onFailure {
+                                                        scope.launch {
+                                                            snackbarHostState.showSnackbar(composeResources.getString(R.string.explore_episode_link_failed))
+                                                        }
+                                                    }
+                                            }
                                         }
                                         is ExploreSearchResult.YouTubeCreator -> {
                                             YouTubeCreatorSearchRow(
@@ -1389,49 +1414,25 @@ fun ExploreScreen(
                             modifier = Modifier.fillMaxWidth(),
                             contentPadding = PaddingValues(vertical = 8.dp)
                         ) {
+                            item {
+                                Text(
+                                    text = stringResource(R.string.explore_podcast_catalog_note),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+                                )
+                            }
                             itemsIndexed(
                                 items = ui.podcastPrograms,
-                                key = { _, episode -> episode.stableKey() }
-                            ) { idx, episode ->
-                                val isFavoriteEpisode = favoriteSongKeys.contains(episode.stableKey())
-                                SongRow(
-                                    index = idx + 1,
-                                    song = episode,
-                                    isFavorite = isFavoriteEpisode,
-                                    favoriteActionEnabled = localPlaylistsReady,
-                                    offlineMode = offlineMode,
-                                    snackbarHostState = snackbarHostState,
-                                    onClick = {
-                                        onSongClick(ui.podcastPrograms, idx)
-                                        vm.dismissNeteasePodcast()
-                                    },
-                                    onPlayNow = {
-                                        onSongPlayPreservingQueue(episode)
-                                        vm.dismissNeteasePodcast()
-                                    },
-                                    onPlayNext = { onSongPlayNext(episode) },
-                                    onAddToQueueEnd = { onSongAddToQueueEnd(episode) },
-                                    onDownload = {
-                                        GlobalDownloadManager.startDownload(context, episode)
-                                    },
-                                    onToggleFavorite = {
-                                        if (localPlaylistsReady) {
-                                            scope.launchLocalPlaylistMutation(
-                                                "togglePodcastFavoriteFromExplore"
-                                            ) {
-                                                val isFav = FavoritesPlaylist
-                                                    .firstOrNull(repo.playlists.value, context)
-                                                    ?.songs
-                                                    ?.any { it.sameIdentityAs(episode) } == true
-                                                if (isFav) {
-                                                    repo.removeFromFavorites(episode)
-                                                } else {
-                                                    repo.addToFavorites(episode)
-                                                }
+                                key = { _, episode -> episode.id }
+                            ) { _, episode ->
+                                NeteaseEpisodeRow(episode, offlineMode) {
+                                    runCatching { uriHandler.openUri(episode.officialUrl) }
+                                        .onFailure {
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar(composeResources.getString(R.string.explore_episode_link_failed))
                                             }
                                         }
-                                    }
-                                )
+                                }
                             }
                         }
                     }
@@ -2240,6 +2241,27 @@ private fun NeteasePodcastSearchRow(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(30.dp)
             )
+        },
+        onClick = onClick
+    )
+}
+
+@Composable
+private fun NeteaseEpisodeRow(
+    episode: NeteaseEpisodeSummary,
+    offlineMode: Boolean,
+    onClick: () -> Unit
+) {
+    LinkedCollectionRow(
+        title = episode.name,
+        subtitle = listOf(episode.showName, episode.creator, stringResource(R.string.explore_episode_open_netease))
+            .filter { it.isNotBlank() }
+            .distinct()
+            .joinToString(" · "),
+        coverUrl = episode.coverUrl,
+        offlineMode = offlineMode,
+        fallbackIcon = {
+            Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null)
         },
         onClick = onClick
     )

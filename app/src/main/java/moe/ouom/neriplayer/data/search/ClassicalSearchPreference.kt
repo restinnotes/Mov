@@ -23,7 +23,7 @@ private val Context.classicalSearchDataStore by preferencesDataStore(
 
 /**
  * Classical 默认搜索（Subagent 04 合约）。
- * 干净安装默认 BILIBILI；用户可切换为 AGGREGATE / YOUTUBE。
+ * 干净安装默认 BILIBILI；用户可切换为 NETEASE / AGGREGATE / YOUTUBE。
  */
 enum class ClassicalDefaultSearchMode {
     BILIBILI,

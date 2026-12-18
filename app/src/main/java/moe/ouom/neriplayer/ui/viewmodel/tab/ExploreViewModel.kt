@@ -167,6 +167,10 @@ sealed class ExploreSearchResult {
         override val stableKey: String = "netease|podcast|${podcast.id}"
     }
 
+    data class NeteaseEpisode(val episode: NeteaseEpisodeSummary) : ExploreSearchResult() {
+        override val stableKey: String = "netease|episode|${episode.id}"
+    }
+
     data class YouTubeCreator(val creator: YouTubeMusicCreatorSummary) : ExploreSearchResult() {
         override val stableKey: String = "youtubeMusic|creator|${creator.browseId}"
     }
@@ -211,14 +215,11 @@ data class ExploreUiState(
     val selectedPodcast: NeteasePodcastSummary? = null,
     val podcastProgramsLoading: Boolean = false,
     val podcastProgramsError: String? = null,
-    val podcastPrograms: List<SongItem> = emptyList()
+    val podcastPrograms: List<NeteaseEpisodeSummary> = emptyList()
 )
 
-internal fun isNeteaseExploreSearchAvailable(
-    @Suppress("UNUSED_PARAMETER") authState: SavedCookieAuthState
-): Boolean {
-    return true
-}
+internal fun isNeteaseExploreSearchAvailable(authState: SavedCookieAuthState): Boolean =
+    authState != SavedCookieAuthState.Missing
 
 internal fun ExploreUiState.withNeteaseAuthRequired(error: String): ExploreUiState = copy(
     searching = false,
@@ -251,6 +252,11 @@ internal fun ExploreUiState.withYouTubeDisabled(): ExploreUiState {
         searchKeyword = if (youtubeWasSelected) "" else searchKeyword,
         searchDisplayQuery = if (youtubeWasSelected) "" else searchDisplayQuery,
         searchError = if (youtubeWasSelected) null else searchError,
+        defaultSearchMode = if (defaultSearchMode == ClassicalDefaultSearchMode.YOUTUBE) {
+            ClassicalDefaultSearchMode.BILIBILI
+        } else {
+            defaultSearchMode
+        },
         ytMusicPlaylists = emptyList(),
         ytMusicPlaylistsLoading = false,
         ytMusicPlaylistsError = null
@@ -364,7 +370,13 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
     private var searchRequestVersion = 0L
     private var youtubeEnabled = YouTubeFeatureGate.isEnabled()
 
-    private val _uiState = MutableStateFlow(ExploreUiState())
+    private var classicalModeChosen = false
+    private var podcastProgramsRequest = 0L
+    private val _uiState = MutableStateFlow(
+        ExploreUiState(
+            selectedSearchSource = if (ClassicalLowPower.enabled) SearchSource.BILIBILI else SearchSource.NETEASE
+        )
+    )
     val uiState: StateFlow<ExploreUiState> = _uiState
 
     init {
@@ -379,13 +391,14 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
                 ) {
                     clearNeteaseSearchForAuthRequired()
                 }
+                if (!isLoggedIn && currentState.selectedPodcast != null) dismissNeteasePodcast()
                 _uiState.value = _uiState.value.copy(isNeteaseLoggedIn = isLoggedIn)
             }
         }
         viewModelScope.launch {
             neteaseRepo.cookieFlow.collect {
                 NPLogger.d(TAG, "cookieFlow updated, reload high quality playlists tag=${_uiState.value.selectedTag}")
-                loadHighQuality()
+                if (!ClassicalLowPower.enabled) loadHighQuality()
             }
         }
         viewModelScope.launch {
@@ -399,7 +412,7 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
         // Classical 默认搜索：干净安装 Bilibili，可切 AGGREGATE/YOUTUBE。
         viewModelScope.launch {
             val stored = classicalSearchPref.defaultModeFlow.first()
-            applyDefaultSearchMode(stored)
+            if (!classicalModeChosen) applyDefaultSearchMode(stored)
         }
     }
 
@@ -411,6 +424,7 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
             defaultMode = mode,
             youtubeAvailable = youtubeEnabled
         )
+        dismissNeteasePodcast()
         _uiState.value = _uiState.value.copy(defaultSearchMode = mode)
         when (initial) {
             is ExploreSearchMode.Aggregate -> {
@@ -420,7 +434,13 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
                 invalidateSearchRequest()
                 _uiState.value = _uiState.value.copy(
                     aggregateEnabled = true,
-                    aggregate = AggregateSearchState()
+                    selectedSearchSource = SearchSource.BILIBILI,
+                    aggregate = AggregateSearchState(),
+                    searching = false,
+                    searchLoadMoreError = null,
+                    searchLoadingMore = false,
+                    searchKeyword = "",
+                    searchDisplayQuery = ""
                 )
             }
             is ExploreSearchMode.Provider -> {
@@ -436,6 +456,8 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
                     searchItems = emptyList(),
                     searchHasMore = false,
                     searchPage = 0,
+                    searchLoadingMore = false,
+                    searchLoadMoreError = null,
                     searchKeyword = "",
                     searchDisplayQuery = "",
                     searchError = null
@@ -444,18 +466,25 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    /** 用户切换搜索来源（B站/聚合/YouTube）：持久化并立即生效。 */
+    /** 先更新界面，再保存初始来源偏好；慢存储不会把选择跳回去。 */
     fun setDefaultSearchMode(mode: ClassicalDefaultSearchMode) {
-        viewModelScope.launch {
-            classicalSearchPref.setDefaultMode(mode)
-            applyDefaultSearchMode(mode)
-        }
+        classicalModeChosen = true
+        applyDefaultSearchMode(mode)
+        viewModelScope.launch { classicalSearchPref.setDefaultMode(mode) }
+    }
+
+    fun selectClassicalLinkRecognition() {
+        if (!ClassicalLowPower.enabled) return
+        classicalModeChosen = true
+        _uiState.value = _uiState.value.copy(aggregateEnabled = false, aggregate = AggregateSearchState())
+        setSearchSource(SearchSource.LINK_RECOGNITION)
     }
 
     /** 设置当前搜索源 */
     fun setSearchSource(source: SearchSource) {
         if (source == SearchSource.YOUTUBE_MUSIC && !youtubeEnabled) return
         if (source == _uiState.value.selectedSearchSource) return
+        dismissNeteasePodcast()
         NPLogger.d(TAG, "setSearchSource: ${_uiState.value.selectedSearchSource} -> $source")
         searchJob?.cancel()
         searchMoreJob?.cancel()
@@ -477,6 +506,7 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
 
     fun setNeteaseSearchType(type: NeteaseExploreSearchType) {
         if (type == _uiState.value.selectedNeteaseSearchType) return
+        dismissNeteasePodcast()
         NPLogger.d(TAG, "setNeteaseSearchType: ${_uiState.value.selectedNeteaseSearchType} -> $type")
         searchJob?.cancel()
         searchMoreJob?.cancel()
@@ -621,6 +651,7 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
                     SearchSource.YOUTUBE_MUSIC,
                     SearchSource.LINK_RECOGNITION -> return@launch
                 }
+                if (!isSearchRequestCurrent(requestVersion, source)) return@launch
                 if (source == SearchSource.NETEASE && !isNeteaseSearchAllowed()) {
                     clearNeteaseSearchForAuthRequired()
                     return@launch
@@ -635,7 +666,8 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
                         searchItems = merged,
                         searchResults = searchSongItems(merged),
                         searchPage = result.page,
-                        searchHasMore = result.hasMore
+                        searchHasMore = result.hasMore &&
+                            (source != SearchSource.NETEASE || merged.size > it.searchItems.size)
                     )
                 }
             } catch (e: CancellationException) {
@@ -993,6 +1025,7 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
                     return@launch
                 }
                 val result = fetchNeteaseSearchPage(keyword, matchQuery, page = 1, type = type)
+                if (!isSearchRequestCurrent(requestVersion, SearchSource.NETEASE)) return@launch
                 if (!isNeteaseSearchAllowed()) {
                     clearNeteaseSearchForAuthRequired()
                     return@launch
@@ -1472,7 +1505,7 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
             )
         }
         val parsed = parseNeteaseSearchResults(raw, type)
-        val items = if (type == NeteaseExploreSearchType.SONG || type == NeteaseExploreSearchType.VOICE) {
+        val items = if (type == NeteaseExploreSearchType.SONG) {
             rankExploreSongSearchResults(matchQuery, parsed.items.mapNotNull {
                 (it as? ExploreSearchResult.Song)?.song
             }).map { ExploreSearchResult.Song(it) }
@@ -1482,12 +1515,7 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
         return ExploreSearchFetchResult(
             items = items,
             page = page,
-            hasMore = hasMoreExploreSearchResults(
-                totalCount = parsed.totalCount,
-                loadedCount = offset + parsed.items.size,
-                pageItemCount = parsed.items.size,
-                pageSize = NETEASE_SEARCH_PAGE_SIZE
-            )
+            hasMore = hasMoreNeteaseSearchResults(parsed, offset, NETEASE_SEARCH_PAGE_SIZE)
         )
     }
 
@@ -1495,18 +1523,27 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
 
     fun openNeteasePodcast(podcast: NeteasePodcastSummary) {
         podcastProgramsJob?.cancel()
+        val request = ++podcastProgramsRequest
         _uiState.value = _uiState.value.copy(
             selectedPodcast = podcast,
             podcastProgramsLoading = true,
             podcastProgramsError = null,
             podcastPrograms = emptyList()
         )
+        if (!isNeteaseSearchAllowed()) {
+            _uiState.value = _uiState.value.copy(
+                podcastProgramsLoading = false,
+                podcastProgramsError = app.getString(R.string.netease_login_required_search)
+            )
+            return
+        }
         podcastProgramsJob = viewModelScope.launch {
             try {
                 val raw = withContext(Dispatchers.IO) {
                     neteaseClient.getDjRadioPrograms(radioId = podcast.id, limit = 50, offset = 0)
                 }
                 val programs = parseNeteaseDjRadioPrograms(raw)
+                if (request != podcastProgramsRequest) return@launch
                 _uiState.value = _uiState.value.copy(
                     podcastProgramsLoading = false,
                     podcastProgramsError = null,
@@ -1515,12 +1552,13 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (request != podcastProgramsRequest) return@launch
                 NPLogger.e(TAG, "load Netease podcast programs failed: id=${podcast.id}", e)
                 _uiState.value = _uiState.value.copy(
                     podcastProgramsLoading = false,
                     podcastProgramsError = app.getString(
                         R.string.explore_podcast_load_failed,
-                        e.message ?: app.getString(R.string.github_sync_failed_message)
+                        neteaseSearchFailureReason(e) { resId, args -> app.getString(resId, *args) }
                     )
                 )
             }
@@ -1532,6 +1570,8 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun dismissNeteasePodcast() {
+        ++podcastProgramsRequest
+        if (_uiState.value.selectedPodcast == null) return
         podcastProgramsJob?.cancel()
         podcastProgramsJob = null
         _uiState.value = _uiState.value.copy(

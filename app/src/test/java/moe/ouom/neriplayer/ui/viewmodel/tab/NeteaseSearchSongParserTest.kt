@@ -104,7 +104,7 @@ class NeteaseSearchSongParserTest {
     }
 
     @Test
-    fun `podcast and voice search parsers extract radio and playable episodes`() {
+    fun `podcast and voice search parsers extract radio and episode metadata without granting playback`() {
         val podcastRaw = """
             {
               "code": 200,
@@ -151,12 +151,60 @@ class NeteaseSearchSongParserTest {
         """.trimIndent()
         val episodes = parseNeteaseDjRadioPrograms(programsRaw)
         val ep = episodes.single()
-        assertEquals(777888L, ep.id)
-        assertEquals("netease", ep.channelId)
-        assertEquals("777888", ep.audioId)
-        assertEquals("program:333", ep.subAudioId)
-        assertEquals("Classical Talk", ep.album)
-        assertEquals("Host A", ep.artist)
+        assertEquals(333L, ep.id)
+        assertEquals("https://music.163.com/#/program?id=333", ep.officialUrl)
+        assertEquals("Classical Talk", ep.showName)
+        assertEquals("Host A", ep.creator)
+    }
+
+    @Test
+    fun `missing result and malformed records are not empty results`() {
+        listOf(
+            """{}""",
+            """{"code":200,"result":[]}""",
+            """{"code":200,"result":{"songs":{}}}""",
+            """{"code":200,"result":{"songs":[{"name":"missing ID"}]}}"""
+        ).forEach { raw ->
+            assertThrows(NeteaseUnexpectedSearchResponse::class.java) {
+                parseNeteaseSearchResults(raw, NeteaseExploreSearchType.SONG)
+            }
+        }
+        assertTrue(parseNeteaseSearchResults(
+            """{"code":200,"result":{"songs":[]}}""", NeteaseExploreSearchType.SONG
+        ).items.isEmpty())
+        assertTrue(parseNeteaseSearchResults(
+            """{"code":200,"result":{"songCount":0}}""", NeteaseExploreSearchType.SONG
+        ).items.isEmpty())
+    }
+
+    @Test
+    fun `voice results page by received records and keep distinct episode ids`() {
+        val page = parseNeteaseSearchResults(
+            """{"code":200,"result":{"resources":[
+                  {"baseInfo":{"id":5,"name":"Movement I","mainTrackId":9}},
+                  {"baseInfo":{"id":6,"name":"Movement II","mainTrackId":9}},
+                  {"baseInfo":{"id":5,"name":"Duplicate","mainTrackId":9}}
+               ]}}""",
+            NeteaseExploreSearchType.VOICE
+        )
+        assertEquals(listOf("netease|episode|5", "netease|episode|6"), page.items.map { it.stableKey })
+        assertEquals(3, page.receivedCount)
+        assertTrue(hasMoreNeteaseSearchResults(page, offset = 0, pageSize = 3))
+        assertTrue(!hasMoreNeteaseSearchResults(page.copy(totalCount = 3), offset = 0, pageSize = 3))
+        assertTrue(!hasMoreNeteaseSearchResults(page.copy(receivedCount = 0, totalCount = 100), offset = 3, pageSize = 3))
+    }
+
+    @Test
+    fun `episode metadata may be present without a song id but requires its own id`() {
+        val raw = """{"code":200,"programs":[
+            {"id":3,"name":"A talk"},
+            {"id":3,"name":"Duplicate"},
+            {"name":"No episode ID","mainTrackId":7}
+        ]}"""
+        assertEquals(listOf(3L), parseNeteaseDjRadioPrograms(raw).map { it.id })
+        assertThrows(NeteaseUnexpectedSearchResponse::class.java) {
+            parseNeteaseDjRadioPrograms("""{"code":200,"programs":{}}""")
+        }
     }
 
     @Test

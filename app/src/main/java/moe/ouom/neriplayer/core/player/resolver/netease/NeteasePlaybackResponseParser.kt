@@ -2,6 +2,7 @@ package moe.ouom.neriplayer.core.player.resolver.netease
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URI
 
 /**
  * 统一解析网易云播放响应，避免把 JSONObject.NULL 误当成字符串 "null"
@@ -48,7 +49,7 @@ internal object NeteasePlaybackResponseParser {
             200 -> {
                 val data = extractDataObject(root)
                     ?: return PlaybackResult.Failure(FailureReason.NO_PLAY_URL)
-                val url = data.optCleanString("url")
+                val url = data.optMediaUrl()
                     ?: return PlaybackResult.Failure(classifyFailure(data))
                 val notice = if (isPreviewClip(data, originalDurationMs)) {
                     Notice.PREVIEW_CLIP
@@ -74,7 +75,7 @@ internal object NeteasePlaybackResponseParser {
         if (root.optInt("code", -1) != 200) return null
 
         val data = extractDataObject(root) ?: return null
-        val url = data.optCleanString("url") ?: return null
+        val url = data.optMediaUrl() ?: return null
         return DownloadInfo(
             url = url,
             type = data.optCleanString("type")
@@ -112,6 +113,13 @@ internal object NeteasePlaybackResponseParser {
             } else {
                 null
             }
+    }
+
+    private fun JSONObject.optMediaUrl(): String? {
+        val address = (opt("url") as? String)?.trim() ?: return null
+        val uri = runCatching { URI(address) }.getOrNull() ?: return null
+        if (!uri.scheme.equals("https", ignoreCase = true) && !uri.scheme.equals("http", ignoreCase = true)) return null
+        return address.takeIf { !uri.host.isNullOrBlank() && uri.rawUserInfo == null }
     }
 
     private fun JSONObject.optCleanString(key: String): String? {

@@ -21,7 +21,7 @@
     <string name="error_parse">Parse/unknown error: %s</string>
     <string name="error_bilibili_search">Bilibili search failed: %s</string>
     <string name="error_netease_search">Netease search failed: %s</string>
-    <string name="error_netease_risk_control">NetEase requires a security check (%1$d). This is usually triggered by a proxy, VPN, overseas, or data-center network. Adjust proxy/X-Real-IP in Network settings or sign in and try again</string>
+    <string name="error_netease_risk_control">NetEase requires a security check (%1$d). Open NetEase Cloud Music to check your account.</string>
     <string name="error_netease_throttled">Too many requests (%1$d). Please try again later</string>
     <string name="error_netease_api_code">The server returned error code %1$d</string>
     <string name="error_youtube_search">YouTube search failed: %s</string>
@@ -40,4 +40,7 @@
     <string name="exception_logged">Detailed error logged to file.</string>
     <string name="exception_contact">If problem persists, please restart app or contact developer.</string>
     <string name="exception_test">This is a test exception to verify exception handler</string>
+    <string name="error_netease_response_format">NetEase returned an unreadable result.</string>
+    <string name="error_netease_connection">Could not connect to NetEase Cloud Music.</string>
+    <string name="error_netease_request_failed">NetEase Cloud Music could not complete the request.</string>
 </resources>

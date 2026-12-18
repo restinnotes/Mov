@@ -8,19 +8,19 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import moe.ouom.neriplayer.R
 import androidx.compose.ui.unit.dp
 import moe.ouom.neriplayer.data.search.ClassicalDefaultSearchMode
 
-/**
- * Classical 搜索来源三选一：B站 / 聚合 / YouTube。
- * 点选即时生效并持久化为默认来源；同一时刻只存在一套搜索界面
- * （聚合开时整块替换单源 pager，不再有独立的聚合开关）。
- */
+/** Classical uses a single source selector. Link mode is a temporary tool, not a startup preference. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ClassicalSearchModeRow(
     defaultMode: ClassicalDefaultSearchMode,
+    linkSelected: Boolean,
     onDefaultModeChange: (ClassicalDefaultSearchMode) -> Unit,
+    onLinkClick: () -> Unit,
     youtubeAvailable: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -30,26 +30,31 @@ fun ClassicalSearchModeRow(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         FilterChip(
-            selected = defaultMode == ClassicalDefaultSearchMode.BILIBILI,
+            selected = !linkSelected && defaultMode == ClassicalDefaultSearchMode.BILIBILI,
             onClick = { onDefaultModeChange(ClassicalDefaultSearchMode.BILIBILI) },
-            label = { Text("B站") },
+            label = { Text(stringResource(R.string.platform_bilibili)) },
         )
         FilterChip(
-            selected = defaultMode == ClassicalDefaultSearchMode.NETEASE,
+            selected = !linkSelected && defaultMode == ClassicalDefaultSearchMode.NETEASE,
             onClick = { onDefaultModeChange(ClassicalDefaultSearchMode.NETEASE) },
-            label = { Text("网易云") },
+            label = { Text(stringResource(R.string.platform_netease_short)) },
         )
         FilterChip(
-            selected = defaultMode == ClassicalDefaultSearchMode.AGGREGATE,
+            selected = !linkSelected && defaultMode == ClassicalDefaultSearchMode.AGGREGATE,
             onClick = { onDefaultModeChange(ClassicalDefaultSearchMode.AGGREGATE) },
-            label = { Text("聚合") },
+            label = { Text(stringResource(R.string.explore_classical_aggregate)) },
         )
         if (youtubeAvailable) {
             FilterChip(
-                selected = defaultMode == ClassicalDefaultSearchMode.YOUTUBE,
+                selected = !linkSelected && defaultMode == ClassicalDefaultSearchMode.YOUTUBE,
                 onClick = { onDefaultModeChange(ClassicalDefaultSearchMode.YOUTUBE) },
-                label = { Text("YouTube") },
+                label = { Text(stringResource(R.string.explore_tab_youtube)) },
             )
         }
+        FilterChip(
+            selected = linkSelected,
+            onClick = onLinkClick,
+            label = { Text(stringResource(R.string.explore_tab_links)) }
+        )
     }
 }

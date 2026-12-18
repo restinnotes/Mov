@@ -29,7 +29,7 @@
     <string name="explore_search_type_voice">Episodes</string>
     <string name="explore_podcast_episodes_count">%1$d episodes</string>
     <string name="explore_podcast_loading">Loading podcast episodes...</string>
-    <string name="explore_podcast_empty">No playable episodes found</string>
+    <string name="explore_podcast_empty">No episodes returned</string>
     <string name="explore_podcast_load_failed">Failed to load podcast episodes: %s</string>
     <string name="explore_search_type_video">Videos</string>
     <string name="explore_search_type_creator">Creators</string>
@@ -60,4 +60,8 @@
     <string name="youtube_creator_choose_title">Choose YouTube creator</string>
     <string name="youtube_creator_not_available">No YouTube creator information is available for this song</string>
     <string name="youtube_creator_open_failed">Failed to open YouTube creator page: %s</string>
+    <string name="explore_classical_aggregate">Combined</string>
+    <string name="explore_podcast_catalog_note">Recently listed episodes. Check playback and download access in NetEase Cloud Music.</string>
+    <string name="explore_episode_open_netease">Open in NetEase Cloud Music</string>
+    <string name="explore_episode_link_failed">Could not open the NetEase Cloud Music link.</string>
 </resources>
