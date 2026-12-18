@@ -152,12 +152,16 @@ class CloudMusicSearchApi(private val neteaseClient: NeteaseClient) : SearchApi 
         val cookies = neteaseClient.getCookies()
         val cookieString = cookies.map { "${it.key}=${it.value}" }.joinToString("; ")
 
-        val request = Request.Builder()
+        val requestBuilder = Request.Builder()
             .url(url)
             .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.0.0 Safari/537.36")
             .header("Referer", "https://music.163.com/")
             .header("Cookie", cookieString)
-            .build()
+        neteaseClient.currentRealIpOrNull()?.let { realIp ->
+            requestBuilder.header("X-Real-IP", realIp)
+            requestBuilder.header("X-Forwarded-For", realIp)
+        }
+        val request = requestBuilder.build()
 
         return client.newCall(request).awaitResponse { response ->
             if (!response.isSuccessful) throw IOException("请求失败: ${response.code} for url: $url")

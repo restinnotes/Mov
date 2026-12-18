@@ -28,7 +28,8 @@ private val Context.classicalSearchDataStore by preferencesDataStore(
 enum class ClassicalDefaultSearchMode {
     BILIBILI,
     AGGREGATE,
-    YOUTUBE;
+    YOUTUBE,
+    NETEASE;
 
     internal fun storageName(): String = name
 

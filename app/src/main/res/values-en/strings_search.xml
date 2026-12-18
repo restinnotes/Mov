@@ -25,6 +25,12 @@
     <string name="explore_search_type_song">Songs</string>
     <string name="explore_search_type_playlist">Playlists</string>
     <string name="explore_search_type_artist">Artists</string>
+    <string name="explore_search_type_podcast">Podcasts</string>
+    <string name="explore_search_type_voice">Episodes</string>
+    <string name="explore_podcast_episodes_count">%1$d episodes</string>
+    <string name="explore_podcast_loading">Loading podcast episodes...</string>
+    <string name="explore_podcast_empty">No playable episodes found</string>
+    <string name="explore_podcast_load_failed">Failed to load podcast episodes: %s</string>
     <string name="explore_search_type_video">Videos</string>
     <string name="explore_search_type_creator">Creators</string>
     <string name="explore_tag_link_recognition">Link Recognition</string>

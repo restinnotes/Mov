@@ -29,6 +29,8 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import moe.ouom.neriplayer.core.api.netease.NeteaseRealIpMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
@@ -60,6 +62,10 @@ private val NOW_PLAYING_CONTROL_SIZE =
     intPreferencesKey("nowplaying_control_size")
 private val LYRICS_CONTROL_SIZE =
     intPreferencesKey("lyrics_control_size")
+private val NETEASE_REAL_IP_MODE =
+    stringPreferencesKey("netease_real_ip_mode")
+private val NETEASE_CUSTOM_REAL_IP =
+    stringPreferencesKey("netease_custom_real_ip")
 
 class SettingsRepository(private val context: Context) {
     private val autoSettingsRepository = AutoSettingsRepository(context)
@@ -360,6 +366,12 @@ class SettingsRepository(private val context: Context) {
 
     val bypassProxyFlow: Flow<Boolean> =
         dataStoreSettingFlow { it[SettingsKeys.BYPASS_PROXY] ?: true }
+
+    val neteaseRealIpModeFlow: Flow<NeteaseRealIpMode> =
+        dataStoreSettingFlow { NeteaseRealIpMode.fromStorage(it[NETEASE_REAL_IP_MODE]) }
+
+    val neteaseCustomRealIpFlow: Flow<String> =
+        dataStoreSettingFlow { it[NETEASE_CUSTOM_REAL_IP].orEmpty() }
 
     val backgroundImageUriFlow: Flow<String?> =
         dataStoreSettingFlow { it[SettingsKeys.BACKGROUND_IMAGE_URI] }
@@ -972,6 +984,21 @@ class SettingsRepository(private val context: Context) {
     suspend fun setBypassProxy(enabled: Boolean) {
         context.dataStore.edit { it[SettingsKeys.BYPASS_PROXY] = enabled }
         updateBootstrapSettingsSnapshot(context) { it.copy(bypassProxy = enabled) }
+    }
+
+    suspend fun setNeteaseRealIpMode(mode: NeteaseRealIpMode) {
+        context.dataStore.edit { it[NETEASE_REAL_IP_MODE] = mode.storageName() }
+    }
+
+    suspend fun setNeteaseCustomRealIp(ip: String) {
+        val trimmed = ip.trim()
+        context.dataStore.edit {
+            if (trimmed.isEmpty()) {
+                it.remove(NETEASE_CUSTOM_REAL_IP)
+            } else {
+                it[NETEASE_CUSTOM_REAL_IP] = trimmed
+            }
+        }
     }
 
     suspend fun setHapticFeedbackEnabled(enabled: Boolean) {

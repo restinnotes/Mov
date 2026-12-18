@@ -112,7 +112,9 @@ enum class SearchSource {
 enum class NeteaseExploreSearchType(val apiType: Int) {
     SONG(apiType = 1),
     PLAYLIST(apiType = 1000),
-    ARTIST(apiType = 100)
+    ARTIST(apiType = 100),
+    PODCAST(apiType = 1009),
+    VOICE(apiType = 2000)
 }
 
 enum class YouTubeExploreSearchType(
@@ -161,6 +163,10 @@ sealed class ExploreSearchResult {
         override val stableKey: String = "netease|artist|${result.artist.id}"
     }
 
+    data class NeteasePodcast(val podcast: NeteasePodcastSummary) : ExploreSearchResult() {
+        override val stableKey: String = "netease|podcast|${podcast.id}"
+    }
+
     data class YouTubeCreator(val creator: YouTubeMusicCreatorSummary) : ExploreSearchResult() {
         override val stableKey: String = "youtubeMusic|creator|${creator.browseId}"
     }
@@ -201,11 +207,17 @@ data class ExploreUiState(
      */
     val aggregateEnabled: Boolean = false,
     val aggregate: AggregateSearchState = AggregateSearchState(),
-    val defaultSearchMode: ClassicalDefaultSearchMode = ClassicalDefaultSearchMode.BILIBILI
+    val defaultSearchMode: ClassicalDefaultSearchMode = ClassicalDefaultSearchMode.BILIBILI,
+    val selectedPodcast: NeteasePodcastSummary? = null,
+    val podcastProgramsLoading: Boolean = false,
+    val podcastProgramsError: String? = null,
+    val podcastPrograms: List<SongItem> = emptyList()
 )
 
-internal fun isNeteaseExploreSearchAvailable(authState: SavedCookieAuthState): Boolean {
-    return authState != SavedCookieAuthState.Missing
+internal fun isNeteaseExploreSearchAvailable(
+    @Suppress("UNUSED_PARAMETER") authState: SavedCookieAuthState
+): Boolean {
+    return true
 }
 
 internal fun ExploreUiState.withNeteaseAuthRequired(error: String): ExploreUiState = copy(
@@ -1011,10 +1023,7 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
                 updateSearchStateIfCurrent(requestVersion, SearchSource.NETEASE) {
                     it.copy(
                         searching = false,
-                        searchError = app.getString(
-                            R.string.error_netease_search,
-                            e.message ?: app.getString(R.string.github_sync_failed_message)
-                        ),
+                        searchError = searchErrorMessage(SearchSource.NETEASE, e),
                         searchResults = emptyList(),
                         searchItems = emptyList(),
                         searchHasMore = false,
@@ -1454,7 +1463,7 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
     ): ExploreSearchFetchResult {
         val offset = (page - 1).coerceAtLeast(0) * NETEASE_SEARCH_PAGE_SIZE
         val raw = withContext(Dispatchers.IO) {
-            neteaseClient.searchSongs(
+            neteaseClient.searchSongsCancellable(
                 keyword = keyword,
                 limit = NETEASE_SEARCH_PAGE_SIZE,
                 offset = offset,
@@ -1463,7 +1472,7 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
             )
         }
         val parsed = parseNeteaseSearchResults(raw, type)
-        val items = if (type == NeteaseExploreSearchType.SONG) {
+        val items = if (type == NeteaseExploreSearchType.SONG || type == NeteaseExploreSearchType.VOICE) {
             rankExploreSongSearchResults(matchQuery, parsed.items.mapNotNull {
                 (it as? ExploreSearchResult.Song)?.song
             }).map { ExploreSearchResult.Song(it) }
@@ -1479,6 +1488,57 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
                 pageItemCount = parsed.items.size,
                 pageSize = NETEASE_SEARCH_PAGE_SIZE
             )
+        )
+    }
+
+    private var podcastProgramsJob: Job? = null
+
+    fun openNeteasePodcast(podcast: NeteasePodcastSummary) {
+        podcastProgramsJob?.cancel()
+        _uiState.value = _uiState.value.copy(
+            selectedPodcast = podcast,
+            podcastProgramsLoading = true,
+            podcastProgramsError = null,
+            podcastPrograms = emptyList()
+        )
+        podcastProgramsJob = viewModelScope.launch {
+            try {
+                val raw = withContext(Dispatchers.IO) {
+                    neteaseClient.getDjRadioPrograms(radioId = podcast.id, limit = 50, offset = 0)
+                }
+                val programs = parseNeteaseDjRadioPrograms(raw)
+                _uiState.value = _uiState.value.copy(
+                    podcastProgramsLoading = false,
+                    podcastProgramsError = null,
+                    podcastPrograms = programs
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                NPLogger.e(TAG, "load Netease podcast programs failed: id=${podcast.id}", e)
+                _uiState.value = _uiState.value.copy(
+                    podcastProgramsLoading = false,
+                    podcastProgramsError = app.getString(
+                        R.string.explore_podcast_load_failed,
+                        e.message ?: app.getString(R.string.github_sync_failed_message)
+                    )
+                )
+            }
+        }
+    }
+
+    fun retryNeteasePodcast() {
+        _uiState.value.selectedPodcast?.let(::openNeteasePodcast)
+    }
+
+    fun dismissNeteasePodcast() {
+        podcastProgramsJob?.cancel()
+        podcastProgramsJob = null
+        _uiState.value = _uiState.value.copy(
+            selectedPodcast = null,
+            podcastProgramsLoading = false,
+            podcastProgramsError = null,
+            podcastPrograms = emptyList()
         )
     }
 
@@ -1645,7 +1705,10 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
     private fun searchErrorMessage(source: SearchSource, error: Exception): String {
         val fallback = error.message ?: app.getString(R.string.github_sync_failed_message)
         return when (source) {
-            SearchSource.NETEASE -> app.getString(R.string.error_netease_search, fallback)
+            SearchSource.NETEASE -> app.getString(
+                R.string.error_netease_search,
+                neteaseSearchFailureReason(error) { resId, args -> app.getString(resId, *args) }
+            )
             SearchSource.BILIBILI -> app.getString(R.string.error_bilibili_search, fallback)
             SearchSource.YOUTUBE_MUSIC -> app.getString(R.string.error_youtube_search, fallback)
             SearchSource.LINK_RECOGNITION -> app.getString(R.string.error_link_recognition, fallback)

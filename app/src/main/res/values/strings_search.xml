@@ -25,6 +25,12 @@
     <string name="explore_search_type_song">歌曲</string>
     <string name="explore_search_type_playlist">歌单</string>
     <string name="explore_search_type_artist">歌手</string>
+    <string name="explore_search_type_podcast">播客</string>
+    <string name="explore_search_type_voice">声音</string>
+    <string name="explore_podcast_episodes_count">%1$d 期节目</string>
+    <string name="explore_podcast_loading">正在加载播客节目...</string>
+    <string name="explore_podcast_empty">暂无可播放节目</string>
+    <string name="explore_podcast_load_failed">加载播客节目失败：%s</string>
     <string name="explore_search_type_video">视频</string>
     <string name="explore_search_type_creator">创作者</string>
     <string name="explore_tag_link_recognition">链接识别</string>

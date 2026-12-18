@@ -27,6 +27,7 @@ import android.app.Application
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
@@ -557,6 +558,16 @@ object AppContainer {
                 sharedOkHttpClient.connectionPool.evictAll()
                 neteaseClient.evictConnections()
                 AudioDownloadManager.notifyRecoveryOpportunity("proxy_changed")
+            }
+            .launchIn(scope)
+
+        combine(
+            settingsRepo.neteaseRealIpModeFlow,
+            settingsRepo.neteaseCustomRealIpFlow
+        ) { mode, customIp -> mode to customIp }
+            .onEach { (mode, customIp) ->
+                neteaseClient.updateRealIpConfig(mode, customIp)
+                neteaseClient.evictConnections()
             }
             .launchIn(scope)
 

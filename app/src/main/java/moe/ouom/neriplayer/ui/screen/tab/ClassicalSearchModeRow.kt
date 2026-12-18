@@ -35,6 +35,11 @@ fun ClassicalSearchModeRow(
             label = { Text("B站") },
         )
         FilterChip(
+            selected = defaultMode == ClassicalDefaultSearchMode.NETEASE,
+            onClick = { onDefaultModeChange(ClassicalDefaultSearchMode.NETEASE) },
+            label = { Text("网易云") },
+        )
+        FilterChip(
             selected = defaultMode == ClassicalDefaultSearchMode.AGGREGATE,
             onClick = { onDefaultModeChange(ClassicalDefaultSearchMode.AGGREGATE) },
             label = { Text("聚合") },

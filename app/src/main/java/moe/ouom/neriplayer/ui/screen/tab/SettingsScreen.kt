@@ -41,6 +41,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -75,9 +77,13 @@ import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material.icons.outlined.ZoomInMap
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -124,6 +130,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import moe.ouom.neriplayer.R
+import moe.ouom.neriplayer.core.api.netease.NeteaseRealIpMode
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.core.download.GlobalDownloadManager
 import moe.ouom.neriplayer.core.download.ManagedDownloadStorage
@@ -1712,6 +1719,9 @@ fun SettingsScreen(
                             onHighlightFinished = onSettingsHighlightFinished,
                             onClick = { onBypassProxyChange(!bypassProxy) }
                         )
+                    }
+                    miuixSettingsSectionCardItem("${selectedPage.name}:netease_real_ip") {
+                        NeteaseRealIpNetworkCard(scope = scope)
                     }
                 }
 
@@ -4323,5 +4333,96 @@ private fun SettingsLoginExpandedContent(
             modifier = Modifier.settingsItemClickable { },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent)
         )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NeteaseRealIpNetworkCard(scope: kotlinx.coroutines.CoroutineScope) {
+    val realIpMode by AppContainer.settingsRepo.neteaseRealIpModeFlow
+        .collectAsState(initial = NeteaseRealIpMode.AUTO_CN)
+    val savedCustomIp by AppContainer.settingsRepo.neteaseCustomRealIpFlow
+        .collectAsState(initial = "")
+    var customIpInput by remember(savedCustomIp) { mutableStateOf(savedCustomIp) }
+    val currentIp = remember(realIpMode, savedCustomIp) {
+        AppContainer.neteaseClient.currentRealIpOrNull().orEmpty()
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = "网易云海外兼容 (X-Real-IP)",
+            style = MaterialTheme.typography.titleMedium
+        )
+        Text(
+            text = "为网易云请求附带 X-Real-IP / X-Forwarded-For，用于改善海外网络兼容。当前会话 IP: ${currentIp.ifBlank { "未启用" }}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            FilterChip(
+                selected = realIpMode == NeteaseRealIpMode.AUTO_CN,
+                onClick = {
+                    scope.launch {
+                        AppContainer.settingsRepo.setNeteaseRealIpMode(NeteaseRealIpMode.AUTO_CN)
+                    }
+                },
+                label = { Text("自动国内 IP") }
+            )
+            FilterChip(
+                selected = realIpMode == NeteaseRealIpMode.CUSTOM,
+                onClick = {
+                    scope.launch {
+                        AppContainer.settingsRepo.setNeteaseRealIpMode(NeteaseRealIpMode.CUSTOM)
+                    }
+                },
+                label = { Text("自定义 IP") }
+            )
+            FilterChip(
+                selected = realIpMode == NeteaseRealIpMode.DISABLED,
+                onClick = {
+                    scope.launch {
+                        AppContainer.settingsRepo.setNeteaseRealIpMode(NeteaseRealIpMode.DISABLED)
+                    }
+                },
+                label = { Text("关闭") }
+            )
+        }
+        if (realIpMode == NeteaseRealIpMode.AUTO_CN) {
+            OutlinedButton(
+                onClick = {
+                    AppContainer.neteaseClient.rotateRealIpSession()
+                    AppContainer.neteaseClient.evictConnections()
+                }
+            ) {
+                Text("刷新会话 IP")
+            }
+        }
+        if (realIpMode == NeteaseRealIpMode.CUSTOM) {
+            OutlinedTextField(
+                value = customIpInput,
+                onValueChange = { customIpInput = it },
+                label = { Text("自定义国内 IPv4 / IPv6") },
+                placeholder = { Text("例如 114.80.166.240") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Button(
+                onClick = {
+                    scope.launch {
+                        AppContainer.settingsRepo.setNeteaseCustomRealIp(customIpInput)
+                    }
+                }
+            ) {
+                Text("保存 IP")
+            }
+        }
     }
 }

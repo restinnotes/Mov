@@ -108,7 +108,22 @@ internal fun buildNeteaseRadarPlaylistMetadataParams(playlistId: Long): Map<Stri
     )
 }
 
+internal fun buildNeteaseSearchParams(
+    keyword: String,
+    limit: Int,
+    offset: Int,
+    type: Int
+): Map<String, Any> = linkedMapOf(
+    "s" to keyword,
+    "type" to type.toString(),
+    "limit" to limit.toString(),
+    "offset" to offset.toString(),
+    "total" to "true"
+)
+
 private const val NETEASE_MAIN_HOST = "music.163.com"
+private const val NETEASE_SEARCH_URL = "https://$NETEASE_MAIN_HOST/weapi/cloudsearch/get/web"
+private const val NETEASE_PC_SEARCH_URL = "https://interface.music.163.com/eapi/cloudsearch/pc"
 private const val NETEASE_REQUEST_OS = "pc"
 private const val NETEASE_REQUEST_APP_VERSION = "8.10.35"
 
@@ -375,7 +390,20 @@ class NeteaseClient {
     }
 
     private val sessionStore = NeteaseRequestSessionStore()
+    private val realIpResolver = NeteaseRealIpResolver()
     private val neteaseMainUrl = "https://$NETEASE_MAIN_HOST/".toHttpUrl()
+
+    fun updateRealIpConfig(mode: NeteaseRealIpMode, customIp: String = "") {
+        realIpResolver.updateConfig(mode, customIp)
+    }
+
+    fun currentRealIpConfig(): NeteaseRealIpConfig = realIpResolver.currentConfig()
+
+    fun currentRealIpOrNull(): String? = realIpResolver.resolveHeaderIpOrNull()
+
+    fun rotateRealIpSession(): String? = realIpResolver.rotateSessionIp()
+
+    internal fun sessionStoreForTest(): NeteaseRequestSessionStore = sessionStore
 
     fun evictConnections() {
         sessionStore.currentSession().okHttpClient.connectionPool.evictAll()
@@ -574,6 +602,11 @@ class NeteaseClient {
             .header("Host", requestUrl.host)
             .header("User-Agent", "Mozilla/5.0 (Linux; Android 10; Mov) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
 
+        realIpResolver.resolveHeaderIpOrNull()?.let { realIp ->
+            builder.header("X-Real-IP", realIp)
+            builder.header("X-Forwarded-For", realIp)
+        }
+
         // WEAPI 的 csrf_token 优先用持久化 Cookie, 再回退本地 CookieJar
         if (mode == CryptoMode.WEAPI) {
             val csrf = if (usePersistedCookies) {
@@ -768,6 +801,7 @@ class NeteaseClient {
         return callWeApi("/playlist/list", params, usePersistedCookies = usePersistedCookies)
     }
 
+    /** 海外出口返回的加密结果会在这里解开，调用方拿到的始终是明文结构；网页搜索要求登录时改走 PC 端搜索 */
     @Throws(IOException::class)
     fun searchSongs(
         keyword: String,
@@ -776,17 +810,18 @@ class NeteaseClient {
         type: Int = 1,
         usePersistedCookies: Boolean = true
     ): String {
-        val url = "https://music.163.com/weapi/cloudsearch/get/web"
-        val params = mutableMapOf<String, Any>(
-            "s" to keyword,
-            "type" to type.toString(),
-            "limit" to limit.toString(),
-            "offset" to offset.toString(),
-            "total" to "true"
+        val params = buildNeteaseSearchParams(keyword, limit, offset, type)
+        val web = decodeNeteaseAbroadSearchResponse(
+            request(NETEASE_SEARCH_URL, params, CryptoMode.WEAPI, "POST", usePersistedCookies = usePersistedCookies)
         )
-        return request(url, params, CryptoMode.WEAPI, "POST", usePersistedCookies = usePersistedCookies)
+        if (!isNeteaseWebSearchLoginRequired(web)) return web
+        return decodeNeteaseAbroadSearchResponse(
+            request(NETEASE_PC_SEARCH_URL, params, CryptoMode.EAPI, "POST", usePersistedCookies = usePersistedCookies)
+        )
     }
 
+    /** 业务码非 200 时抛出 [NeteaseApiException]，避免风控、限流被当成“没有结果” */
+    @Throws(IOException::class)
     suspend fun searchSongsCancellable(
         keyword: String,
         limit: Int = 30,
@@ -794,21 +829,38 @@ class NeteaseClient {
         type: Int = 1,
         usePersistedCookies: Boolean = true
     ): String {
-        val url = "https://music.163.com/weapi/cloudsearch/get/web"
-        val params = mutableMapOf<String, Any>(
-            "s" to keyword,
-            "type" to type.toString(),
-            "limit" to limit.toString(),
-            "offset" to offset.toString(),
-            "total" to "true"
+        val params = buildNeteaseSearchParams(keyword, limit, offset, type)
+        val web = decodeNeteaseAbroadSearchResponse(
+            requestCancellable(
+                url = NETEASE_SEARCH_URL,
+                params = params,
+                mode = CryptoMode.WEAPI,
+                method = "POST",
+                usePersistedCookies = usePersistedCookies
+            )
         )
-        return requestCancellable(
-            url = url,
-            params = params,
-            mode = CryptoMode.WEAPI,
-            method = "POST",
-            usePersistedCookies = usePersistedCookies
-        )
+        val decoded = if (!isNeteaseWebSearchLoginRequired(web)) {
+            web
+        } else {
+            decodeNeteaseAbroadSearchResponse(
+                requestCancellable(
+                    url = NETEASE_PC_SEARCH_URL,
+                    params = params,
+                    mode = CryptoMode.EAPI,
+                    method = "POST",
+                    usePersistedCookies = usePersistedCookies
+                )
+            )
+        }
+        neteaseApiFailureOrNull(JSONObject(decoded))?.let { failure ->
+            if ((failure is NeteaseRiskControlException || failure is NeteaseThrottledException) &&
+                realIpResolver.currentConfig().mode == NeteaseRealIpMode.AUTO_CN
+            ) {
+                realIpResolver.rotateSessionIp()
+            }
+            throw failure
+        }
+        return decoded
     }
 
     /**
@@ -1036,14 +1088,37 @@ class NeteaseClient {
     }
 
     @Throws(IOException::class)
-    fun getDjRadioDetail(radioId: Long, n: Int = 100000, s: Int = 8): String {
-        val url = "https://music.163.com/api/v6/playlist/detail"
-        val params = mutableMapOf<String, Any>(
-            "id" to radioId.toString(),
-            "n" to n.toString(),
-            "s" to s.toString()
+    fun getDjRadioDetail(radioId: Long): String {
+        require(radioId > 0L) { "radioId must be positive" }
+        val url = "https://music.163.com/weapi/djradio/v2/get"
+        val params = mapOf("id" to radioId.toString())
+        return request(url, params, CryptoMode.WEAPI, "POST", usePersistedCookies = true)
+    }
+
+    @Throws(IOException::class)
+    fun getDjRadioPrograms(
+        radioId: Long,
+        limit: Int = 30,
+        offset: Int = 0,
+        asc: Boolean = false
+    ): String {
+        require(radioId > 0L) { "radioId must be positive" }
+        val url = "https://music.163.com/weapi/dj/program/byradio"
+        val params = mapOf(
+            "radioId" to radioId.toString(),
+            "limit" to limit.toString(),
+            "offset" to offset.toString(),
+            "asc" to asc.toString()
         )
-        return request(url, params, CryptoMode.API, "POST", usePersistedCookies = true)
+        return request(url, params, CryptoMode.WEAPI, "POST", usePersistedCookies = true)
+    }
+
+    @Throws(IOException::class)
+    fun getDjProgramDetail(programId: Long): String {
+        require(programId > 0L) { "programId must be positive" }
+        val url = "https://music.163.com/weapi/dj/program/detail"
+        val params = mapOf("id" to programId.toString())
+        return request(url, params, CryptoMode.WEAPI, "POST", usePersistedCookies = true)
     }
 
     @Throws(IOException::class)

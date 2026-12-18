@@ -113,6 +113,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarState
@@ -200,6 +201,7 @@ import moe.ouom.neriplayer.ui.viewmodel.tab.ExploreUiState
 import moe.ouom.neriplayer.ui.viewmodel.tab.ExploreViewModel
 import moe.ouom.neriplayer.ui.viewmodel.tab.BiliPlaylist
 import moe.ouom.neriplayer.ui.viewmodel.tab.NeteaseExploreSearchType
+import moe.ouom.neriplayer.ui.viewmodel.tab.NeteasePodcastSummary
 import moe.ouom.neriplayer.ui.viewmodel.tab.NeteaseSearchArtistResult
 import moe.ouom.neriplayer.ui.viewmodel.tab.PlaylistSummary
 import moe.ouom.neriplayer.ui.viewmodel.tab.SearchSource
@@ -230,16 +232,21 @@ internal fun exploreSearchSourceDisplayOrder(
     youtubeEnabled: Boolean,
     classical: Boolean = false
 ): List<SearchSource> {
-    // Classical：Bilibili 默认首位；聚合是独立模式，不占 provider 位。
+    // Classical：Bilibili 默认首位，支持网易云与 YouTube；聚合是独立模式，不占 provider 位。
     if (classical) {
         return if (youtubeEnabled) {
             listOf(
                 SearchSource.BILIBILI,
+                SearchSource.NETEASE,
                 SearchSource.YOUTUBE_MUSIC,
                 SearchSource.LINK_RECOGNITION
             )
         } else {
-            listOf(SearchSource.BILIBILI, SearchSource.LINK_RECOGNITION)
+            listOf(
+                SearchSource.BILIBILI,
+                SearchSource.NETEASE,
+                SearchSource.LINK_RECOGNITION
+            )
         }
     }
     return if (!youtubeEnabled) {
@@ -323,6 +330,8 @@ private fun neteaseSearchTypeLabel(type: NeteaseExploreSearchType): String {
         NeteaseExploreSearchType.SONG -> stringResource(R.string.explore_search_type_song)
         NeteaseExploreSearchType.PLAYLIST -> stringResource(R.string.explore_search_type_playlist)
         NeteaseExploreSearchType.ARTIST -> stringResource(R.string.explore_search_type_artist)
+        NeteaseExploreSearchType.PODCAST -> stringResource(R.string.explore_search_type_podcast)
+        NeteaseExploreSearchType.VOICE -> stringResource(R.string.explore_search_type_voice)
     }
 }
 
@@ -331,6 +340,8 @@ private fun neteaseSearchTypeIcon(type: NeteaseExploreSearchType): ImageVector {
         NeteaseExploreSearchType.SONG -> Icons.Outlined.MusicNote
         NeteaseExploreSearchType.PLAYLIST -> Icons.AutoMirrored.Outlined.QueueMusic
         NeteaseExploreSearchType.ARTIST -> Icons.Filled.AccountCircle
+        NeteaseExploreSearchType.PODCAST -> Icons.AutoMirrored.Outlined.QueueMusic
+        NeteaseExploreSearchType.VOICE -> Icons.Filled.PlayCircle
     }
 }
 
@@ -789,13 +800,8 @@ fun ExploreScreen(
                             )
                         },
                         placeholder = {
-                            when {
-                                ui.selectedSearchSource == SearchSource.LINK_RECOGNITION -> {
-                                    Text(stringResource(R.string.explore_link_input_placeholder))
-                                }
-                                ui.selectedSearchSource == SearchSource.NETEASE && !ui.isNeteaseLoggedIn -> {
-                                    Text(stringResource(R.string.netease_login_required_search_placeholder))
-                                }
+                            if (ui.selectedSearchSource == SearchSource.LINK_RECOGNITION) {
+                                Text(stringResource(R.string.explore_link_input_placeholder))
                             }
                         },
                         leadingIcon = { Icon(Icons.Default.Search, "Search") },
@@ -828,14 +834,6 @@ fun ExploreScreen(
                             }
                         }
                     )
-                    if (ui.selectedSearchSource == SearchSource.NETEASE && !ui.isNeteaseLoggedIn) {
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = stringResource(R.string.netease_login_required_search),
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
                     if (ui.selectedSearchSource == SearchSource.LINK_RECOGNITION) {
                         Spacer(Modifier.height(6.dp))
                         Text(
@@ -888,7 +886,11 @@ fun ExploreScreen(
                             }
                         }
                     }
-                    if (!ClassicalLowPower.enabled && !ui.aggregateEnabled) {
+                    if (!ui.aggregateEnabled && (
+                            !ClassicalLowPower.enabled ||
+                                ui.selectedSearchSource == SearchSource.NETEASE
+                            )
+                    ) {
                         ExploreSearchTypeBar(
                             source = searchTypeBarSource,
                             selectedNeteaseSearchType = ui.selectedNeteaseSearchType,
@@ -1077,6 +1079,13 @@ fun ExploreScreen(
                                                 result = item.result,
                                                 offlineMode = offlineMode,
                                                 onClick = { onNeteaseArtistClick(item.result.artist) }
+                                            )
+                                        }
+                                        is ExploreSearchResult.NeteasePodcast -> {
+                                            NeteasePodcastSearchRow(
+                                                podcast = item.podcast,
+                                                offlineMode = offlineMode,
+                                                onClick = { vm.openNeteasePodcast(item.podcast) }
                                             )
                                         }
                                         is ExploreSearchResult.YouTubeCreator -> {
@@ -1300,6 +1309,130 @@ fun ExploreScreen(
                                 style = MaterialTheme.typography.bodyLarge,
                                 modifier = Modifier.weight(1f)
                             )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val selectedPodcast = ui.selectedPodcast
+    if (selectedPodcast != null) {
+        val podcastSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = vm::dismissNeteasePodcast,
+            sheetState = podcastSheetState
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .bottomSheetScrollGuard()
+                    .padding(bottom = 16.dp)
+            ) {
+                Text(
+                    text = selectedPodcast.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (selectedPodcast.djName.isNotBlank()) {
+                    Text(
+                        text = selectedPodcast.djName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp)
+                    )
+                }
+                HorizontalDivider(modifier = Modifier.padding(top = 8.dp))
+                when {
+                    ui.podcastProgramsLoading -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(32.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator()
+                        }
+                    }
+                    ui.podcastProgramsError != null -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = ui.podcastProgramsError!!,
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            TextButton(onClick = vm::retryNeteasePodcast) {
+                                Text(stringResource(R.string.action_retry))
+                            }
+                        }
+                    }
+                    ui.podcastPrograms.isEmpty() -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(32.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(stringResource(R.string.explore_podcast_empty))
+                        }
+                    }
+                    else -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(vertical = 8.dp)
+                        ) {
+                            itemsIndexed(
+                                items = ui.podcastPrograms,
+                                key = { _, episode -> episode.stableKey() }
+                            ) { idx, episode ->
+                                val isFavoriteEpisode = favoriteSongKeys.contains(episode.stableKey())
+                                SongRow(
+                                    index = idx + 1,
+                                    song = episode,
+                                    isFavorite = isFavoriteEpisode,
+                                    favoriteActionEnabled = localPlaylistsReady,
+                                    offlineMode = offlineMode,
+                                    snackbarHostState = snackbarHostState,
+                                    onClick = {
+                                        onSongClick(ui.podcastPrograms, idx)
+                                        vm.dismissNeteasePodcast()
+                                    },
+                                    onPlayNow = {
+                                        onSongPlayPreservingQueue(episode)
+                                        vm.dismissNeteasePodcast()
+                                    },
+                                    onPlayNext = { onSongPlayNext(episode) },
+                                    onAddToQueueEnd = { onSongAddToQueueEnd(episode) },
+                                    onDownload = {
+                                        GlobalDownloadManager.startDownload(context, episode)
+                                    },
+                                    onToggleFavorite = {
+                                        if (localPlaylistsReady) {
+                                            scope.launchLocalPlaylistMutation(
+                                                "togglePodcastFavoriteFromExplore"
+                                            ) {
+                                                val isFav = FavoritesPlaylist
+                                                    .firstOrNull(repo.playlists.value, context)
+                                                    ?.songs
+                                                    ?.any { it.sameIdentityAs(episode) } == true
+                                                if (isFav) {
+                                                    repo.removeFromFavorites(episode)
+                                                } else {
+                                                    repo.addToFavorites(episode)
+                                                }
+                                            }
+                                        }
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -2078,6 +2211,34 @@ private fun NeteaseArtistSearchRow(
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(34.dp)
+            )
+        },
+        onClick = onClick
+    )
+}
+
+@Composable
+private fun NeteasePodcastSearchRow(
+    podcast: NeteasePodcastSummary,
+    offlineMode: Boolean,
+    onClick: () -> Unit
+) {
+    val episodeCountText = stringResource(R.string.explore_podcast_episodes_count, podcast.programCount)
+    val subtitle = listOfNotNull(
+        podcast.djName.takeIf { it.isNotBlank() },
+        episodeCountText.takeIf { podcast.programCount > 0 }
+    ).joinToString(" · ")
+    LinkedCollectionRow(
+        title = podcast.name,
+        subtitle = subtitle,
+        coverUrl = podcast.picUrl,
+        offlineMode = offlineMode,
+        fallbackIcon = {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(30.dp)
             )
         },
         onClick = onClick
