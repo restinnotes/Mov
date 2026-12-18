@@ -1,6 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Library -->
+    <string name="library_legacy_files_hint">View older files with unconfirmed download origin</string>
+    <string name="library_offline">Offline</string>
+    <string name="library_saved_collections">Saved collections</string>
+    <string name="library_saved_collections_hint">Saved playlists, albums and followed artists</string>
+    <string name="library_my_files">My files</string>
+    <string name="library_my_files_hint">Audio you imported from your device or folders, such as FLAC or MP3.</string>
+    <string name="library_downloads_hint">Music you explicitly downloaded in Mov.</string>
+    <string name="library_available_offline">Available offline</string>
+    <string name="library_offline_file_unavailable">Offline unverified</string>
     <string name="library_favorite_tab_playlists">Playlists</string>
     <string name="library_favorite_tab_artists">Artists</string>
     <string name="library_favorite_tab_hot">Hot</string>

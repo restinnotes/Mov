@@ -26,7 +26,12 @@ package moe.ouom.neriplayer.ui.viewmodel
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import moe.ouom.neriplayer.core.download.DownloadedSong
+import moe.ouom.neriplayer.core.download.DownloadedSongDeleteResult
 import moe.ouom.neriplayer.core.download.GlobalDownloadManager
 
 class DownloadManagerViewModel(application: Application) : AndroidViewModel(application) {
@@ -39,14 +44,12 @@ class DownloadManagerViewModel(application: Application) : AndroidViewModel(appl
         GlobalDownloadManager.refreshDownloadedSongsForManager(appContext)
     }
 
-    fun deleteDownloadedSong(song: DownloadedSong) {
+    fun deleteDownloadedSongs(songs: List<DownloadedSong>, onResult: (DownloadedSongDeleteResult) -> Unit) {
         val appContext = getApplication<Application>()
-        GlobalDownloadManager.deleteDownloadedSong(appContext, song)
-    }
-
-    fun deleteDownloadedSongs(songs: List<DownloadedSong>) {
-        val appContext = getApplication<Application>()
-        GlobalDownloadManager.deleteDownloadedSongs(appContext, songs)
+        viewModelScope.launch {
+            val result = withContext(NonCancellable) { GlobalDownloadManager.deleteDownloadedSongsWithResult(appContext, songs) }
+            onResult(result)
+        }
     }
 
     fun playDownloadedSong(song: DownloadedSong) {

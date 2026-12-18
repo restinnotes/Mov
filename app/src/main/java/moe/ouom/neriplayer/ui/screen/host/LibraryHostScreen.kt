@@ -65,6 +65,8 @@ import moe.ouom.neriplayer.ui.screen.playlist.NeteaseAlbumDetailScreen
 import moe.ouom.neriplayer.ui.screen.playlist.NeteasePlaylistDetailScreen
 import moe.ouom.neriplayer.ui.screen.playlist.BiliPlaylistDetailScreen
 import moe.ouom.neriplayer.ui.screen.playlist.YouTubeMusicPlaylistDetailScreen
+import moe.ouom.neriplayer.data.local.playlist.system.LocalFilesPlaylist
+import moe.ouom.neriplayer.ui.screen.tab.LibraryOfflineFolder
 import moe.ouom.neriplayer.ui.screen.tab.LibraryTab
 import moe.ouom.neriplayer.ui.screen.tab.LibraryScreen
 import moe.ouom.neriplayer.data.model.NeteaseArtistSummary
@@ -99,6 +101,8 @@ import moe.ouom.neriplayer.util.media.CoverArtColorCache
 
 @Parcelize
 sealed class LibrarySelectedItem : Parcelable {
+    @Parcelize
+    data class Offline(val folder: LibraryOfflineFolder) : LibrarySelectedItem()
     @Parcelize
     data class Local(val playlistId: Long) : LibrarySelectedItem()
     @Parcelize
@@ -164,6 +168,8 @@ fun LibraryHostScreen(
     neteaseAlbumSourceRoute: (AlbumSummary) -> String? = { null },
     biliPlaylistSourceRoute: (BiliPlaylist) -> String? = { null },
     localPlaylistSourceRoute: (Long) -> String? = { null },
+    downloadedSourceRoute: String? = null,
+    onBrowseLegacyDownloads: (() -> Unit)? = null,
     onOpenRecent: () -> Unit,
     onOpenStats: () -> Unit = {},
     offlineMode: Boolean = false,
@@ -190,7 +196,7 @@ fun LibraryHostScreen(
     var pendingTopAppBarHeightOffset by rememberSaveable { mutableFloatStateOf(Float.NaN) }
     var pendingTopAppBarContentOffset by rememberSaveable { mutableFloatStateOf(Float.NaN) }
     // 保存当前选中的标签页类型，避免国际化切换后索引错位
-    var selectedTab by rememberSaveable { mutableStateOf(LibraryTab.LOCAL) }
+    var selectedTab by rememberSaveable { mutableStateOf(if (ClassicalLowPower.enabled) LibraryTab.COLLECTION else LibraryTab.LOCAL) }
     val libraryStateHolder = rememberSaveableStateHolder()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -325,7 +331,7 @@ fun LibraryHostScreen(
 
     fun sourceForFavoriteAwareDestination(
         regularSource: LibraryScrollSource
-    ): LibraryScrollSource = if (selectedTab == LibraryTab.FAVORITE) {
+    ): LibraryScrollSource = if (selectedTab == LibraryTab.FAVORITE || selectedTab == LibraryTab.COLLECTION) {
         LibraryScrollSource.Favorite
     } else {
         regularSource
@@ -435,6 +441,11 @@ fun LibraryHostScreen(
                             qqMusicListState = qqMusicListState,
                             topAppBarState = topAppBarState,
                             offlineMode = offlineMode,
+                            onOfflineSongClick = { songs, index -> onSongClickWithSourceRoute(songs, index, null) },
+                            onOpenOfflineFolder = { folder ->
+                                skipDetailCloseAnimation = false
+                                openLibrarySelectedItem(LibrarySelectedItem.Offline(folder))
+                            },
                             onLocalPlaylistClick = { playlist ->
                                 skipDetailCloseAnimation = false
                                 captureLibraryScrollPosition(LibraryScrollSource.Local)
@@ -561,6 +572,22 @@ fun LibraryHostScreen(
                         }
                     } else {
                         when (current) {
+                        is LibrarySelectedItem.Offline -> {
+                            LocalPlaylistDetailScreen(
+                                playlistId = LocalFilesPlaylist.SYSTEM_ID,
+                                offlineFolder = current.folder,
+                                startImport = current.folder == LibraryOfflineFolder.MY_FILES,
+                                onBrowseLegacyDownloads = onBrowseLegacyDownloads,
+                                onBack = { closeSelectedDetail() },
+                                onSongClick = { songs, index ->
+                                    val route = if (current.folder == LibraryOfflineFolder.DOWNLOADS) {
+                                        downloadedSourceRoute
+                                    } else localPlaylistSourceRoute(LocalFilesPlaylist.SYSTEM_ID)
+                                    onSongClickWithSourceRoute(songs, index, route)
+                                },
+                                offlineMode = offlineMode
+                            )
+                        }
                         is LibrarySelectedItem.Local -> {
                             LocalPlaylistDetailScreen(
                                 playlistId = current.playlistId,
@@ -706,6 +733,7 @@ private val librarySelectedItemSaver = mapSaver<LibrarySelectedItem?>(
     save = { item ->
         when (item) {
             null -> emptyMap()
+            is LibrarySelectedItem.Offline -> hashMapOf("type" to "offlineFolder", "folder" to item.folder.name)
             is LibrarySelectedItem.Local -> hashMapOf(
                 "type" to "local",
                 "playlistId" to item.playlistId
@@ -750,6 +778,8 @@ private val librarySelectedItemSaver = mapSaver<LibrarySelectedItem?>(
     restore = { saved ->
         when (saved["type"] as? String) {
             null -> null
+            "offlineFolder" -> LibraryOfflineFolder.entries.firstOrNull { it.name == saved["folder"] }
+                ?.let { LibrarySelectedItem.Offline(it) }
             "local" -> (saved["playlistId"] as? Number)?.toLong()?.let { LibrarySelectedItem.Local(it) }
             "localArtist" -> restoredLocalArtistName(
                 savedName = saved["artistName"],

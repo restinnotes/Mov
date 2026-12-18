@@ -1,0 +1,12 @@
+<resources>
+    <string name="mov_recent_browsing">最近浏览</string>
+    <string name="mov_library_all">全部</string>
+    <string name="mov_bili">B站</string>
+    <string name="mov_empty_library">暂无内容</string>
+    <string name="mov_import_audio">导入音频</string>
+    <string name="mov_manage_copy">管理下载</string>
+    <string name="mov_file">文件</string>
+    <string name="mov_library_search">搜索媒体库</string>
+    <string name="mov_netease_logged_out">登录后可查看网易云歌单</string>
+    <string name="mov_bili_part">分P</string>
+</resources>

@@ -1,6 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Library -->
+    <string name="library_legacy_files_hint">查看来源待确认的旧目录文件</string>
+    <string name="library_offline">离线</string>
+    <string name="library_saved_collections">收藏夹</string>
+    <string name="library_saved_collections_hint">已收藏的平台歌单、专辑和关注的歌手</string>
+    <string name="library_my_files">我的文件</string>
+    <string name="library_my_files_hint">你从设备或文件夹导入的音频，例如 FLAC、MP3。</string>
+    <string name="library_downloads_hint">你在 Mov 中点过下载并已保存的音乐。</string>
+    <string name="library_available_offline">可离线</string>
+    <string name="library_offline_file_unavailable">未确认可离线</string>
     <string name="library_favorite_tab_playlists">歌单</string>
     <string name="library_favorite_tab_artists">歌手</string>
     <string name="library_favorite_tab_hot">热点</string>

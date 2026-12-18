@@ -25,7 +25,8 @@ internal fun SongDownloadSubtitle(
     downloaded: Boolean,
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    contentDescription: String? = null
+    contentDescription: String? = null,
+    statusLabel: String? = null
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -39,7 +40,10 @@ internal fun SongDownloadSubtitle(
             color = color,
             modifier = Modifier.weight(1f, fill = false)
         )
-        if (downloaded) {
+        if (statusLabel != null) {
+            Spacer(Modifier.width(6.dp))
+            Text(text = statusLabel, style = MaterialTheme.typography.labelSmall, color = color, maxLines = 1)
+        } else if (downloaded) {
             Spacer(Modifier.width(6.dp))
             Icon(
                 imageVector = Icons.Outlined.DownloadDone,

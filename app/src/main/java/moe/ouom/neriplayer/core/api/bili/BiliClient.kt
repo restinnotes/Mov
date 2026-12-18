@@ -57,7 +57,8 @@ import moe.ouom.neriplayer.core.logging.NPLogger
  */
 class BiliClient(
     private val cookieRepo: BiliCookieRepository = AppContainer.biliCookieRepo,
-    client: OkHttpClient? = null
+    client: OkHttpClient? = null,
+    private val onOfficialPages: ((String, List<VideoPage>) -> Unit)? = null
 ) : moe.ouom.neriplayer.core.classical.source.BiliSourceApi {
 
     companion object {
@@ -641,6 +642,8 @@ class BiliClient(
             )
 
             val pages = parseBiliVideoPages(data.optJSONArray("pages"))
+            // Presentation cache is not part of network success or playback identity.
+            if (pages.isNotEmpty()) try { onOfficialPages?.invoke(bvid, pages) } catch (_: RuntimeException) { }
             val ugcSeason = data.optJSONObject("ugc_season")?.let { parseBiliUgcSeason(it, includeEpisodes) }
 
             VideoBasicInfo(

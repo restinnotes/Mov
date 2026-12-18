@@ -88,6 +88,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.outlined.FolderOpen
+import moe.ouom.neriplayer.core.classical.expandedBrowseCount
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -251,6 +254,7 @@ fun HomeScreen(
     onSongClick: (List<SongItem>, Int) -> Unit = { _, _ -> },
     onSongPlayPreservingQueue: (SongItem) -> Unit = { onSongClick(listOf(it), 0) },
     onOpenHistory: () -> Unit = {},
+    onOpenStats: () -> Unit = {},
     onOpenLibrary: () -> Unit = {},
     onOpenLocalPlaylist: (Long) -> Unit = {}
 ) {
@@ -310,6 +314,15 @@ fun HomeScreen(
     val visibleUsageEntries = remember(usageEntries, showLocalArtists) {
         visibleLibraryUsageEntries(usageEntries, showLocalArtists)
     }
+    var browsedParent by remember { mutableStateOf<UsageEntry?>(null) }
+    browsedParent?.let { entry ->
+        entry.browseId?.let { bv ->
+            moe.ouom.neriplayer.ui.component.classical.BiliVideoPartsSheet(
+                bv, entry.name, entry.picUrl, null, { browsedParent = null },
+                { song -> browsedParent = null; onSongPlayPreservingQueue(song) })
+        }
+    }
+    var browseLimit by rememberSaveable { mutableStateOf(3) }
     val hasLocalUsage = remember(visibleUsageEntries) {
         visibleUsageEntries.any {
             it.source == PlaylistUsageRepository.SOURCE_LOCAL ||
@@ -435,15 +448,10 @@ fun HomeScreen(
         ) {
             if (classical) {
                 TopAppBar(
-                    title = { Text(appBarTitle) },
+                    title = { Text(stringResource(R.string.app_name)) },
                     actions = {
-                        HapticIconButton(
-                            enabled = !offlineMode,
-                            onClick = {
-                                if (isInternational) vm.refreshYtMusicHome() else vm.refreshNeteaseHome()
-                            }
-                        ) {
-                            Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.recommend_refresh))
+                        HapticIconButton(onClick = onOpenStats) {
+                            Icon(Icons.Filled.BarChart, contentDescription = stringResource(R.string.stats_title))
                         }
                     },
                     windowInsets = WindowInsets(0),
@@ -532,16 +540,42 @@ fun HomeScreen(
                             key = registerGridItemKey(HomeScrollKeyContinueHeader),
                             span = { GridItemSpan(maxLineSpan) }
                         ) {
-                            SectionHeader(
-                                icon = Icons.Outlined.History,
-                                title = stringResource(R.string.player_continue)
-                            )
+                            if (classical) Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Outlined.FolderOpen, null, modifier = Modifier.padding(horizontal = 8.dp))
+                                Text(stringResource(R.string.mov_recent_browsing), modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.titleMedium)
+                                if (browseLimit > 3) HapticTextButton(onClick = { browseLimit = 3 }) {
+                                    Text(stringResource(R.string.action_collapse))
+                                }
+                                if (browseLimit < visibleUsageEntries.size) HapticTextButton(onClick = {
+                                    browseLimit = expandedBrowseCount(browseLimit, visibleUsageEntries.size)
+                                }) { Text(stringResource(R.string.action_expand)) }
+                            } else SectionHeader(icon = Icons.Outlined.History, title = stringResource(R.string.player_continue))
                         }
                         item(
                             key = registerGridItemKey(HomeScrollKeyContinueContent),
                             span = { GridItemSpan(maxLineSpan) }
                         ) {
-                            if (usageLoaded) {
+                            if (classical && usageLoaded) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    visibleUsageEntries.take(browseLimit).chunked(3).forEach { row ->
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            row.forEach { entry ->
+                                                androidx.compose.runtime.key(entry.source, entry.id, entry.subtype) {
+                                                    ContinueCard(entry, localPlaylistUsageLookup[entry.id].takeIf { entry.source == PlaylistUsageRepository.SOURCE_LOCAL },
+                                                        downloadedPlaybackCoverCandidates, {
+                                                            if (entry.source == PlaylistUsageRepository.SOURCE_BILI_VIDEO && !entry.browseId.isNullOrBlank())
+                                                                browsedParent = entry else onOpenRecent(entry)
+                                                        },
+                                                        { AppContainer.launchBackgroundIo { AppContainer.playlistUsageRepo.removeEntry(entry.id, entry.source, entry.subtype) } },
+                                                        offlineMode, Modifier.weight(1f))
+                                                }
+                                            }
+                                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                                        }
+                                    }
+                                }
+                            } else if (usageLoaded) {
                                 ContinueSection(
                                     items = visibleUsageEntries.take(12),
                                     localPlaylistLookup = localPlaylistUsageLookup,

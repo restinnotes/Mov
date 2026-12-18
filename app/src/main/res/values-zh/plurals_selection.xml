@@ -20,6 +20,6 @@
         <item quantity="other">已选 %d 首</item>
     </plurals>
     <plurals name="download_delete_selected_confirm">
-        <item quantity="other">确定要删除选中的 %d 首歌曲吗？此操作不可撤销。</item>
+        <item quantity="other">移除选中的 %d 首下载副本？收藏、歌单、播放记录和导入的原文件会保留。</item>
     </plurals>
 </resources>

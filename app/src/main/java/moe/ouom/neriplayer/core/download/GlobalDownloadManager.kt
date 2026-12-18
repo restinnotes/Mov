@@ -62,6 +62,11 @@ import moe.ouom.neriplayer.core.startup.LegacyJsonCleanupScheduler
 import moe.ouom.neriplayer.core.player.download.AudioDownloadManager
 import moe.ouom.neriplayer.core.player.PlayerManager
 import moe.ouom.neriplayer.data.local.media.LocalMediaSupport
+import moe.ouom.neriplayer.data.library.LibraryDownloadEvidence
+import moe.ouom.neriplayer.data.library.LibraryAudioReferences
+import moe.ouom.neriplayer.data.library.localReferences
+import moe.ouom.neriplayer.data.local.playlist.LocalPlaylistRepository
+import moe.ouom.neriplayer.data.local.playlist.system.LocalFilesPlaylist
 import moe.ouom.neriplayer.data.local.media.LocalSongSupport
 import moe.ouom.neriplayer.data.model.identity
 import moe.ouom.neriplayer.data.model.remoteSourceIdentityOrNull
@@ -1869,9 +1874,26 @@ object GlobalDownloadManager {
                 context = appContext,
                 songs = targetSongs
             )
-            val requestedReferences = mergeManagedRequestedReferences(
-                deletePlans.map(ManagedDownloadSongDeletePlan::requestedReferences)
+            // If someone imported the *same physical file*, there is no separate copy to
+            // free. Fail closed on a cold start / unreadable DB rather than unlink an original.
+            val playlists = LocalPlaylistRepository.getInstance(appContext)
+            playlists.requireInitialized()
+            val importedReferences = playlists.playlists.value.asSequence().flatMap { playlist ->
+                val isImportList = LocalFilesPlaylist.isSystemPlaylist(playlist, appContext)
+                playlist.songs.asSequence()
+                    .filter { isImportList || it.sourceStableKey.isNullOrBlank() }
+                    .flatMap { it.localReferences().asSequence() }
+            }.distinct()
+            val audio = LibraryAudioReferences(appContext)
+            val evidence = LibraryDownloadEvidence(appContext)
+            val (unverifiedPlans, confirmedPlans) = deletePlans.partition { !evidence.confirmed(it.song) }
+            val (sharedPlans, safePlans) = partitionImportedDownloadDeletes(
+                confirmedPlans, importedReferences, audio::physicalKeys
             )
+            val protectedPlans = unverifiedPlans + sharedPlans
+            val requestedReferences = mergeManagedRequestedReferences(
+                safePlans.map(ManagedDownloadSongDeletePlan::requestedReferences)
+            ) - protectedPlans.flatMap { it.requestedReferences }.toSet()
             NPLogger.d(
                 TAG,
                 "批量删除下载开始: songs=${targetSongs.size}, references=${requestedReferences.size}, optimisticRemoved=${previousSongs.size - optimisticSongs.size}"
@@ -1881,10 +1903,8 @@ object GlobalDownloadManager {
             } else {
                 emptySet()
             }
-            val deletionResult = resolveDownloadedSongDeleteResult(
-                deletePlans = deletePlans,
-                deletedReferences = deletedReferences
-            )
+            val attempted = resolveDownloadedSongDeleteResult(safePlans, deletedReferences)
+            val deletionResult = attempted.copy(failedSongs = attempted.failedSongs + protectedPlans.map { it.song })
             val currentSongs = _downloadedSongs.value
             val finalSongs = mergeDownloadedSongsAfterDelete(
                 currentSongs = currentSongs,

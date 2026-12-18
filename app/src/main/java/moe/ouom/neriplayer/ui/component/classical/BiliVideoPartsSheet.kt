@@ -32,6 +32,14 @@ import moe.ouom.neriplayer.data.model.displayName
 @Composable
 internal fun BiliVideoPartsSheet(song: SongItem, onDismiss: () -> Unit, onPlay: (SongItem) -> Unit) {
     val bvid = song.biliBvidOrNull() ?: return
+    BiliVideoPartsSheet(bvid, song.displayName(), song.coverUrl, song.biliCidOrNull(), onDismiss, onPlay)
+}
+
+/** A browse entry is a BV, not a fake playable track. It never changes the queue. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun BiliVideoPartsSheet(bvid: String, fallbackTitle: String, cover: String?, preferredCid: Long?,
+                                onDismiss: () -> Unit, onPlay: (SongItem) -> Unit) {
     var info by remember(bvid) { mutableStateOf<BiliClient.VideoBasicInfo?>(null) }
     var failed by remember(bvid) { mutableStateOf(false) }
     var attempt by remember(bvid) { mutableIntStateOf(0) }
@@ -50,7 +58,17 @@ internal fun BiliVideoPartsSheet(song: SongItem, onDismiss: () -> Unit, onPlay: 
             throw cancel
         } catch (_: Exception) { failed = true }
     }
-    val parts = remember(info, song.coverUrl) { info?.let { buildBiliVideoPartSongs(it, song.coverUrl.orEmpty()) }.orEmpty() }
+    LaunchedEffect(info?.bvid) {
+        val parent = info ?: return@LaunchedEffect
+        withContext(Dispatchers.IO) {
+            moe.ouom.neriplayer.core.di.AppContainer.playlistUsageRepo.recordOpen(
+                id = parent.aid, name = parent.title, picUrl = cover ?: parent.coverUrl,
+                trackCount = parent.pages.size, source = moe.ouom.neriplayer.data.playlist.usage.PlaylistUsageRepository.SOURCE_BILI_VIDEO,
+                browseId = parent.bvid
+            )
+        }
+    }
+    val parts = remember(info, cover) { info?.let { buildBiliVideoPartSongs(it, cover.orEmpty()) }.orEmpty() }
     val visibleParts = remember(parts, query) {
         parts.mapIndexed { index, part -> index to part }.filter { (index, part) ->
             query.isBlank() || part.displayName().contains(query, ignoreCase = true) ||
@@ -59,7 +77,7 @@ internal fun BiliVideoPartsSheet(song: SongItem, onDismiss: () -> Unit, onPlay: 
     }
     LaunchedEffect(info, locateRequest) {
         if (info != null && query.isBlank()) {
-            val index = parts.indexOfFirst { it.biliCidOrNull() == (currentCid ?: song.biliCidOrNull()) }
+            val index = parts.indexOfFirst { it.biliCidOrNull() == (currentCid ?: preferredCid) }
             if (index >= 0) listState.scrollToItem(index)
         }
     }
@@ -67,7 +85,7 @@ internal fun BiliVideoPartsSheet(song: SongItem, onDismiss: () -> Unit, onPlay: 
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp)) {
             Text(stringResource(R.string.classical_all_parts), style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(horizontal = 20.dp))
-            Text(info?.title ?: song.displayName(), style = MaterialTheme.typography.bodyMedium,
+            Text(info?.title ?: fallbackTitle, style = MaterialTheme.typography.bodyMedium,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
             if (info != null) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
