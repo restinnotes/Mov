@@ -69,16 +69,13 @@
     <string name="explore_classical_results">Results</string>
     <string name="explore_classical_sources">Sources</string>
     <string name="explore_classical_aggregate_sources">Sources to include</string>
-    <string name="explore_classical_aggregate_hint">Keep at least one source. Results are shown separately.</string>
+    <string name="explore_classical_aggregate_hint">No sign-in needed. Select at least one source.</string>
     <string name="explore_classical_netease_type">NetEase content</string>
-    <string name="explore_classical_netease_login">Sign in to NetEase to include it</string>
     <string name="explore_classical_open_link">Open a share link</string>
     <string name="explore_classical_back_to_search">Back to search</string>
-    <string name="explore_classical_search_hint">Work, opus number or performer</string>
     <string name="explore_classical_uploader">Uploader: %1$s</string>
     <string name="explore_classical_platform_credit">Platform credit: %1$s</string>
     <string name="explore_classical_load_more">Load more</string>
-    <string name="explore_classical_search_idle">Try Schubert D. 899</string>
     <string name="explore_classical_play_result">Play</string>
     <plurals name="explore_classical_source_count">
         <item quantity="one">%d source</item>

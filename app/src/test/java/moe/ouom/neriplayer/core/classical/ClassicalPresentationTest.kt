@@ -7,6 +7,8 @@ import moe.ouom.neriplayer.data.model.stableKey
 import moe.ouom.neriplayer.core.api.bili.buildBiliSongAlbum
 import moe.ouom.neriplayer.data.model.SongItem
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 class ClassicalPresentationTest {
@@ -24,15 +26,42 @@ class ClassicalPresentationTest {
     )
 
     @Test
-    fun `recent works preserve latest part and recency without merging other songs`() {
-        val latest = song(1, "BV1first", 3)
-        val other = song(2, "BV1second", 4)
-        val localA = song(3)
-        val localB = song(4)
-        assertEquals(
-            listOf(latest, other, localA, song(1, "BV1first", 1), localB),
-            classicalRecentWorks(listOf(latest, other, localA, song(1, "BV1first", 1), localB, localA))
+    fun `recent works keep exactly one card per manuscript and replay the last CID`() {
+        val latest = song(1, "BV1first", 3).copy(
+            album = buildBiliSongAlbum(3, "BV1first", "One manuscript"), name = "Finale"
         )
+        val earlier = song(1, "BV1first", 1).copy(name = "First movement")
+        val single = song(2, "BV1second", 4).copy(name = "One movement")
+        val shown = classicalRecentWorks(listOf(latest, single, earlier, latest))
+        assertEquals(listOf("One manuscript", "One movement"), shown.map { it.title })
+        assertEquals("Finale", shown.first().lastPartTitle)
+        assertNull(shown.last().lastPartTitle)
+        assertSame(latest, shown.first().song)
+        assertEquals("3", shown.first().song.subAudioId)
+        assertSame(single, shown.last().song)
+    }
+
+    @Test
+    fun `same title across uploads and sources never hides a recording`() {
+        val b1 = song(1, "BV1one", 10).copy(name = "Sonata")
+        val b2 = song(2, "BV1two", 10).copy(name = "Sonata")
+        val y = song(1).copy(name = "Sonata", channelId = "youtubeMusic", audioId = "officialVideo")
+        val n = song(1).copy(name = "Sonata", channelId = "netease", audioId = "1")
+        assertEquals(listOf(b1, b2, y, n), classicalRecentWorks(listOf(b1, b2, y, n)).map { it.song })
+        assertEquals(listOf(MovRecordingSource.BILIBILI, MovRecordingSource.BILIBILI,
+            MovRecordingSource.YOUTUBE, MovRecordingSource.NETEASE),
+            classicalRecentWorks(listOf(b1, b2, y, n)).map { it.source })
+    }
+
+    @Test
+    fun `legacy AV uses official parent map without replacing the stored played object`() {
+        val older = song(12, "BV1explicit", 7).copy(album = buildBiliSongAlbum(7, "BV1explicit", "Album"))
+        val newest = older.copy(album = buildBiliSongAlbum(8), subAudioId = "8", name = "Latest movement")
+        val shown = classicalRecentWorks(listOf(newest, older))
+        assertEquals(1, shown.size)
+        assertEquals("Album", shown.single().title)
+        assertEquals("bili:bv:BV1explicit", shown.single().key)
+        assertSame(newest, shown.single().song)
     }
 
     @Test

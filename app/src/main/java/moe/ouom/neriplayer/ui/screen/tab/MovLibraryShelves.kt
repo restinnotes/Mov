@@ -10,23 +10,19 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import moe.ouom.neriplayer.R
@@ -39,9 +35,10 @@ import moe.ouom.neriplayer.data.local.playlist.system.SystemLocalPlaylists
 import moe.ouom.neriplayer.data.model.*
 import moe.ouom.neriplayer.data.playlist.favorite.FavoritePlaylistRepository
 import moe.ouom.neriplayer.ui.LocalMiniPlayerHeight
+import moe.ouom.neriplayer.ui.component.classical.MovItemTitle
+import moe.ouom.neriplayer.ui.component.classical.MovSquareCover
 import moe.ouom.neriplayer.ui.screen.playlist.rememberOfflinePlaybackCopies
 import moe.ouom.neriplayer.ui.viewmodel.tab.*
-import moe.ouom.neriplayer.util.media.fastScrollableImageRequest
 
 @Composable
 internal fun MovLibrarySourceRow(tabs: List<LibraryTab>, selected: Int, onSelect: (Int) -> Unit,
@@ -72,20 +69,14 @@ private data class ShelfRow(val key: String, val title: String, val cover: Strin
 
 @Composable
 private fun CollectionRow(title: String, subtitle: String, cover: String?, offline: Boolean, onClick: () -> Unit) {
-    val context = LocalContext.current
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 56.dp)
         .padding(horizontal = 14.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(42.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh),
-            contentAlignment = Alignment.Center) {
-            Icon(Icons.Outlined.MusicNote, null, Modifier.size(18.dp))
-            if (!cover.isNullOrBlank()) AsyncImage(fastScrollableImageRequest(context, cover, sizePx = 136, offlineMode = offline),
-                null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        }
+        MovSquareCover(cover, offline, Modifier.size(44.dp), sizePx = 136)
         Column(Modifier.weight(1f)) {
-            Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+            MovItemTitle(title, maxLines = 2)
             if (subtitle.isNotBlank()) Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

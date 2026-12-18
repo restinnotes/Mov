@@ -1,6 +1,10 @@
 package moe.ouom.neriplayer.ui.viewmodel.tab
 
+import kotlinx.coroutines.test.runTest
 import moe.ouom.neriplayer.data.model.SongItem
+import moe.ouom.neriplayer.data.search.classicalAggregateAvailableSources
+import moe.ouom.neriplayer.data.search.defaultClassicalAggregateSources
+import moe.ouom.neriplayer.data.search.resolveClassicalAggregateSources
 import moe.ouom.neriplayer.data.search.ClassicalAggregateSource
 import moe.ouom.neriplayer.data.search.ClassicalDefaultSearchMode
 import moe.ouom.neriplayer.data.search.normalizeDefaultSearchMode
@@ -126,6 +130,33 @@ class ExploreAggregateSearchTest {
         val next = initial.acceptPage(2, listOf(first, differentRecording), hasMore = false)
         assertEquals(listOf(first, differentRecording), next.items)
         assertNull(next.nextRequestPage())
+    }
+
+    @Test
+    fun anonymousNeteaseDispatchesBothPagesAndKeepsItsOwnResults() = runTest {
+        val selected = resolveClassicalAggregateSources(
+            defaultClassicalAggregateSources, classicalAggregateAvailableSources(youtubeAvailable = false)
+        )
+        assertEquals(setOf(ClassicalAggregateSource.BILIBILI, ClassicalAggregateSource.NETEASE), selected)
+        val requests = mutableListOf<Int>()
+        suspend fun fetch(page: Int): List<ExploreSearchResult> = dispatchClassicalAggregatePage(
+            source = ClassicalAggregateSource.NETEASE,
+            page = page,
+            fetchBilibili = { error("different provider") },
+            fetchYouTube = { error("disabled provider") },
+            fetchNetease = {
+                requests += it
+                listOf(ExploreSearchResult.Song(biliSong(it.toLong(), "fixture").copy(
+                    channelId = "netease", audioId = it.toString(), album = "Netease"
+                )))
+            }
+        )
+        val first = AggregateProviderState().acceptPage(1, fetch(1), hasMore = true)
+        val secondPage = requireNotNull(first.nextRequestPage())
+        val second = first.acceptPage(secondPage, fetch(secondPage), hasMore = false)
+        assertEquals(listOf(1, 2), requests)
+        assertEquals(2, second.items.size)
+        assertNull(second.nextRequestPage())
     }
 
     private fun biliSong(aid: Long, bvid: String): SongItem {

@@ -203,7 +203,6 @@ data class ExploreUiState(
     val aggregate: AggregateSearchState = AggregateSearchState(),
     val aggregatePreferredSources: Set<ClassicalAggregateSource> = defaultClassicalAggregateSources,
     val aggregateSources: Set<ClassicalAggregateSource> = defaultClassicalAggregateSources,
-    val neteaseAggregateAvailable: Boolean = false,
     val defaultSearchMode: ClassicalDefaultSearchMode = ClassicalDefaultSearchMode.BILIBILI,
     val selectedPodcast: NeteasePodcastSummary? = null,
     val podcastProgramsLoading: Boolean = false,
@@ -379,7 +378,7 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
             selectedSearchSource = if (ClassicalLowPower.enabled) SearchSource.BILIBILI else SearchSource.NETEASE,
             aggregateSources = resolveClassicalAggregateSources(
                 defaultClassicalAggregateSources,
-                classicalAggregateAvailableSources(youtubeEnabled, neteaseAvailable = false)
+                classicalAggregateAvailableSources(youtubeEnabled)
             )
         )
     )
@@ -398,14 +397,9 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
                     clearNeteaseSearchForAuthRequired()
                 }
                 if (!isLoggedIn && currentState.selectedPodcast != null) dismissNeteasePodcast()
-                _uiState.value = updateAggregateAvailability(
-                    _uiState.value.copy(
-                        isNeteaseLoggedIn = isLoggedIn,
-                        // Single-source search has its own guest policy. Aggregate NetEase is opt-in
-                        // and requires a saved login cookie; server-side expiry still surfaces as an error.
-                        neteaseAggregateAvailable = health.state == SavedCookieAuthState.Valid
-                    )
-                )
+                // Search availability is independent of cookie health, so a login change
+                // does not cancel or reset an in-flight aggregate search.
+                _uiState.value = _uiState.value.copy(isNeteaseLoggedIn = isLoggedIn)
             }
         }
         viewModelScope.launch {
@@ -447,7 +441,7 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
     private fun aggregateSourcesFor(state: ExploreUiState): Set<ClassicalAggregateSource> =
         resolveClassicalAggregateSources(
             preferred = state.aggregatePreferredSources,
-            available = classicalAggregateAvailableSources(youtubeEnabled, state.neteaseAggregateAvailable)
+            available = classicalAggregateAvailableSources(youtubeEnabled)
         )
 
     private fun updateAggregateAvailability(state: ExploreUiState): ExploreUiState {
@@ -526,11 +520,9 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
         )
         val before = _uiState.value
         applyClassicalScope(stored, neteaseType)
-        if (!classicalPreferencesLoaded ||
-            before.defaultSearchMode != stored.mode ||
-            before.aggregatePreferredSources != stored.aggregateSources
-        ) {
-            viewModelScope.launch { classicalSearchPref.setScope(stored) }
+        val sourceSelectionChanged = before.aggregatePreferredSources != stored.aggregateSources
+        if (!classicalPreferencesLoaded || before.defaultSearchMode != stored.mode || sourceSelectionChanged) {
+            viewModelScope.launch { classicalSearchPref.setScope(stored, updateSources = sourceSelectionChanged) }
         }
     }
 
@@ -867,20 +859,20 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
         requestVersion: Long
     ) {
         try {
-            val result = when (source) {
-                ClassicalAggregateSource.BILIBILI -> fetchBilibiliSearchPage(keyword, matchQuery, page)
-                ClassicalAggregateSource.YOUTUBE -> ExploreSearchFetchResult(
-                    items = fetchYouTubeSearchItems(keyword, matchQuery),
-                    page = page,
-                    hasMore = false
-                )
-                ClassicalAggregateSource.NETEASE -> {
-                    if (neteaseRepo.getAuthHealthOnce().state != SavedCookieAuthState.Valid) {
-                        throw NeteaseApiException(301, null)
-                    }
-                    fetchNeteaseSearchPage(keyword, matchQuery, page, NeteaseExploreSearchType.SONG)
-                }
-            }
+            val result = dispatchClassicalAggregatePage(
+                source = source,
+                page = page,
+                fetchBilibili = { fetchBilibiliSearchPage(keyword, matchQuery, it) },
+                fetchYouTube = {
+                    ExploreSearchFetchResult(
+                        items = fetchYouTubeSearchItems(keyword, matchQuery),
+                        page = it,
+                        hasMore = false
+                    )
+                },
+                // Same anonymous-capable search and real provider errors as the single-source tab.
+                fetchNetease = { fetchNeteaseSearchPage(keyword, matchQuery, it, NeteaseExploreSearchType.SONG) }
+            )
             updateAggregateProvider(requestVersion, source) {
                 it.acceptPage(page, result.items, result.hasMore)
             }

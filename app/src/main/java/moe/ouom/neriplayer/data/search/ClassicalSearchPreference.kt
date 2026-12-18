@@ -35,10 +35,14 @@ internal class ClassicalSearchPreference(context: Context) {
             )
         }
 
-    suspend fun setScope(settings: ClassicalSearchSettings) {
+    suspend fun setScope(settings: ClassicalSearchSettings, updateSources: Boolean) {
         appContext.classicalSearchDataStore.edit { prefs ->
             prefs[DefaultModeKey] = settings.mode.storageName()
-            prefs[AggregateSourcesKey] = settings.aggregateSources.mapTo(mutableSetOf()) { it.name }
+            if (updateSources) {
+                // A mode-only change must not freeze the default selection or overwrite a saved subset.
+                if (settings.aggregateSources == defaultClassicalAggregateSources) prefs.remove(AggregateSourcesKey)
+                else prefs[AggregateSourcesKey] = settings.aggregateSources.mapTo(mutableSetOf()) { it.name }
+            }
         }
     }
 }

@@ -69,16 +69,13 @@
     <string name="explore_classical_results">搜索结果</string>
     <string name="explore_classical_sources">音源</string>
     <string name="explore_classical_aggregate_sources">聚合来源</string>
-    <string name="explore_classical_aggregate_hint">至少保留一个音源。各音源结果分开显示。</string>
+    <string name="explore_classical_aggregate_hint">无需登录即可搜索。至少勾选一个来源。</string>
     <string name="explore_classical_netease_type">网易云内容</string>
-    <string name="explore_classical_netease_login">登录网易云后可勾选</string>
     <string name="explore_classical_open_link">打开分享链接</string>
     <string name="explore_classical_back_to_search">返回搜索</string>
-    <string name="explore_classical_search_hint">曲名、作品编号或演奏者</string>
     <string name="explore_classical_uploader">UP 主：%1$s</string>
     <string name="explore_classical_platform_credit">平台标注：%1$s</string>
     <string name="explore_classical_load_more">加载更多</string>
-    <string name="explore_classical_search_idle">例如：舒伯特 D. 899</string>
     <string name="explore_classical_play_result">播放</string>
     <plurals name="explore_classical_source_count">
         <item quantity="other">%d 个音源</item>

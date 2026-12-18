@@ -2,14 +2,14 @@
 <resources>
     <!-- Playback Stats -->
     <string name="stats_title">Playback Stats</string>
-    <string name="stats_empty">No playback data yet\nStart listening to see your stats here</string>
+    <string name="stats_empty">No playback data yet.</string>
     <string name="stats_period_empty">No playback stats in this period yet</string>
-    <string name="stats_period_missing_breakdown">This older sync data only has total stats, not daily buckets\nUpdate the old device and sync again</string>
+    <string name="stats_period_missing_breakdown">These older records have no daily breakdown. See All for their totals.</string>
     <string name="stats_period_compat_notice">This period is shown in legacy compatibility mode and only includes stats that can be restored exactly</string>
     <string name="stats_total_plays">Plays</string>
     <string name="stats_total_time">Listen Time</string>
     <string name="stats_track_count">Tracks</string>
-    <string name="stats_top_tracks">Most Played</string>
+    <string name="stats_top_tracks">Top recordings</string>
     <string name="stats_period_day">Day</string>
     <string name="stats_period_week">Week</string>
     <string name="stats_period_month">Month</string>
@@ -25,4 +25,22 @@
     <string name="stats_song_total_listen">Total listened</string>
     <string name="stats_song_play_count_label">Play count</string>
     <string name="stats_song_no_record">No playback record yet</string>
+    <string name="stats_mov_today">Today</string>
+    <string name="stats_mov_recent_week">7 days</string>
+    <string name="stats_mov_recent_month">30 days</string>
+    <string name="stats_mov_recent_year">1 year</string>
+    <string name="stats_mov_all">All</string>
+    <string name="stats_mov_duration">Listen time</string>
+    <string name="stats_mov_date_range">%1$s to %2$s</string>
+    <string name="stats_mov_effective_plays">%1$d qualified plays</string>
+    <string name="stats_mov_track_total">%1$d tracks</string>
+    <string name="stats_mov_trend_day">Daily listening</string>
+    <string name="stats_mov_trend_month">Monthly listening</string>
+    <string name="stats_mov_trend_unit">Minutes</string>
+    <string name="stats_mov_recorded_dates_only">The chart only includes dates with daily records.</string>
+    <string name="stats_mov_hours_minutes">%1$d h %2$d min</string>
+    <string name="stats_mov_minutes">%1$d min</string>
+    <string name="stats_mov_seconds">%1$d s</string>
+    <string name="stats_about_title">About the stats</string>
+    <string name="stats_about_body">Listen time excludes skipped audio. A play counts after 30 seconds of actual listening. Older totals without daily records are available under All.</string>
 </resources>

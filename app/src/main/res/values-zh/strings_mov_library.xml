@@ -8,5 +8,8 @@
     <string name="mov_file">文件</string>
     <string name="mov_library_search">搜索媒体库</string>
     <string name="mov_netease_logged_out">登录后可查看网易云歌单</string>
-    <string name="mov_bili_part">分P</string>
+    <string name="mov_history_all">全部历史</string>
+    <string name="mov_play_last_recording">播放上次听的曲目</string>
+    <string name="mov_select_all_sources">全选</string>
+    <string name="mov_search_prompt">搜索</string>
 </resources>

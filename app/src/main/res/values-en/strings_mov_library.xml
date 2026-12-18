@@ -8,5 +8,8 @@
     <string name="mov_file">File</string>
     <string name="mov_library_search">Search library</string>
     <string name="mov_netease_logged_out">Sign in to see your NetEase playlists.</string>
-    <string name="mov_bili_part">Part</string>
+    <string name="mov_history_all">All history</string>
+    <string name="mov_play_last_recording">Play the last recording</string>
+    <string name="mov_select_all_sources">Select all</string>
+    <string name="mov_search_prompt">Search</string>
 </resources>
