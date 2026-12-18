@@ -159,12 +159,14 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -199,7 +201,7 @@ import moe.ouom.neriplayer.data.model.stableKey
 import moe.ouom.neriplayer.data.model.NeteaseArtistSummary
 import moe.ouom.neriplayer.data.playlist.favorite.FavoritePlaylistRepository
 import moe.ouom.neriplayer.ui.LocalMiniPlayerHeight
-import moe.ouom.neriplayer.ui.component.classical.MovPageTitle
+import moe.ouom.neriplayer.ui.component.classical.MovSourceMark
 import moe.ouom.neriplayer.ui.component.playlist.PlaylistExportSheet
 import moe.ouom.neriplayer.ui.component.playlist.showPlaylistBatchExportAddedResult
 import moe.ouom.neriplayer.ui.component.playlist.showPlaylistBatchExportCreatedResult
@@ -803,21 +805,20 @@ fun ExploreScreen(
             )
         },
         topBar = {
-            if (classical) {
-                androidx.compose.material3.TopAppBar(
-                    title = { MovPageTitle(stringResource(R.string.nav_explore)) },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
+            LargeTopAppBar(
+                title = {
+                    if (classical) {
+                        Text(stringResource(R.string.nav_explore), fontFamily = FontFamily.Serif)
+                    } else {
+                        Text(stringResource(R.string.nav_explore))
+                    }
+                },
+                scrollBehavior = scrollBehavior,
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.Transparent,
+                    scrolledContainerColor = Color.Transparent
                 )
-            } else {
-                LargeTopAppBar(
-                    title = { Text(stringResource(R.string.nav_explore)) },
-                    scrollBehavior = scrollBehavior,
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color.Transparent,
-                        scrolledContainerColor = Color.Transparent
-                    )
-                )
-            }
+            )
         }
     ) { innerPadding ->
         Column(
@@ -1009,7 +1010,7 @@ fun ExploreScreen(
                 }
 
             if (classical && ui.aggregateEnabled) {
-                val listModifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = searchResultHorizontalPadding)
+                val listModifier = Modifier.weight(1f).fillMaxWidth()
                 if (activeQuery.isBlank()) {
                     Spacer(listModifier)
                 } else {
@@ -1688,13 +1689,11 @@ internal fun ClassicalSearchField(
         placeholder = {
             Text(
                 stringResource(if (linkMode) R.string.explore_link_input_placeholder else R.string.mov_search_prompt),
-                style = MaterialTheme.typography.bodyMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         },
         shape = ExploreSearchFieldShape,
-        textStyle = MaterialTheme.typography.bodyMedium,
         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
         trailingIcon = if (query.isNotEmpty()) {
             {
@@ -2515,7 +2514,7 @@ private fun NeteaseEpisodeRow(
         coverUrl = episode.coverUrl,
         offlineMode = offlineMode,
         source = MovRecordingSource.NETEASE,
-        external = true,
+        clickLabel = if (ClassicalLowPower.enabled) stringResource(R.string.explore_episode_open_netease) else null,
         fallbackIcon = {
             Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null)
         },
@@ -2524,7 +2523,7 @@ private fun NeteaseEpisodeRow(
 }
 
 @Composable
-private fun YouTubeCreatorSearchRow(
+internal fun YouTubeCreatorSearchRow(
     creator: YouTubeMusicCreatorSummary,
     offlineMode: Boolean,
     onClick: () -> Unit
@@ -2556,19 +2555,15 @@ private fun LinkedCollectionRow(
     coverUrl: String?,
     offlineMode: Boolean,
     source: MovRecordingSource,
-    external: Boolean = false,
+    clickLabel: String? = null,
     fallbackIcon: @Composable () -> Unit,
     onClick: () -> Unit
 ) {
-    if (ClassicalLowPower.enabled) {
-        ClassicalSearchCollectionRow(title, subtitle, coverUrl, source, offlineMode, external, onClick)
-        return
-    }
     val context = LocalContext.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable {
+            .clickable(onClickLabel = clickLabel) {
                 context.performHapticFeedback()
                 onClick()
             }
@@ -2577,10 +2572,13 @@ private fun LinkedCollectionRow(
     ) {
         Box(
             modifier = Modifier
-                .size(52.dp)
+                .size(52.dp).testTag("mov-artwork")
                 .clip(RoundedCornerShape(12.dp)),
             contentAlignment = Alignment.Center
         ) {
+            if (ClassicalLowPower.enabled || coverUrl.isNullOrBlank()) {
+                Box(Modifier.testTag("search-collection-fallback")) { fallbackIcon() }
+            }
             if (!coverUrl.isNullOrBlank()) {
                 AsyncImage(
                     model = fastScrollableImageRequest(
@@ -2593,20 +2591,21 @@ private fun LinkedCollectionRow(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
-            } else {
-                fallbackIcon()
             }
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             SearchResultTitle(text = title)
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                if (ClassicalLowPower.enabled) MovSourceMark(source)
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -2672,7 +2671,10 @@ private fun SearchLoadMoreErrorRow(
 internal fun SearchResultTitle(text: String) {
     Text(
         text = text,
-        style = MaterialTheme.typography.titleSmall,
+        style = MaterialTheme.typography.titleMedium.copy(
+            fontSize = 15.sp,
+            lineHeight = 20.sp
+        ),
         softWrap = true,
         maxLines = Int.MAX_VALUE
     )

@@ -125,7 +125,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.ouom.neriplayer.R
-import moe.ouom.neriplayer.ui.component.classical.MovPageTitle
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.core.classical.ClassicalLowPower
 import moe.ouom.neriplayer.util.format.formatTotalDuration
@@ -445,7 +444,7 @@ fun LibraryScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         if (classical) androidx.compose.material3.TopAppBar(
-            title = { MovPageTitle(stringResource(R.string.library_title)) },
+            title = { Text(stringResource(R.string.library_title)) },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
             actions = {
                 if (orderedTabs.getOrNull(pagerState.currentPage) != LibraryTab.LOCAL) {

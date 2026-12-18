@@ -7,7 +7,8 @@ import java.time.ZoneId
 internal data class PlaybackTrendPoint(
     val date: LocalDate,
     // Null means there is no record for this bar; it is not a fabricated zero.
-    val listenMs: Long?
+    val listenMs: Long?,
+    val playCount: Long?
 )
 
 internal data class PlaybackStatsPanel(
@@ -40,17 +41,20 @@ internal fun playbackStatsPanel(
     val displayStart = range.startInclusive?.let(::date)
     val byMonth = period == PlaybackStatsPeriod.YEAR || period == PlaybackStatsPeriod.ALL
     fun bin(day: LocalDate) = if (byMonth) day.withDayOfMonth(1) else day
-    val durationByBin = selectedBuckets.groupingBy { bin(date(it.dayStartAt)) }
-        .fold(0L) { total, bucket -> total + bucket.totalListenMs.coerceAtLeast(0L) }
+    val recordedBins = selectedBuckets.groupBy { bin(date(it.dayStartAt)) }.mapValues { (day, entries) ->
+        PlaybackTrendPoint(day,
+            listenMs = entries.sumOf { it.totalListenMs.coerceAtLeast(0L) },
+            playCount = entries.sumOf { it.playCount.coerceAtLeast(0).toLong() })
+    }
     val availableStart = selectedBuckets.minOfOrNull { date(it.dayStartAt) }
     val trendStart = if (byMonth && !ranged) {
         // All totals include older imported history; the chart only shows retained daily detail.
         availableStart?.let { maxOf(it, today.minusDays(400)) }
     } else displayStart
-    val trend = if (trendStart != null && durationByBin.values.any { it > 0L }) {
+    val trend = if (trendStart != null && recordedBins.isNotEmpty()) {
         generateSequence(bin(trendStart)) { if (byMonth) it.plusMonths(1) else it.plusDays(1) }
             .takeWhile { it <= bin(today) }
-            .map { PlaybackTrendPoint(it, durationByBin[it]) }.toList()
+            .map { recordedBins[it] ?: PlaybackTrendPoint(it, listenMs = null, playCount = null) }.toList()
     } else emptyList()
     val exact = if (!ranged && stats.isNotEmpty()) stats else aggregatePlaybackStatBuckets(selectedBuckets, range)
     return PlaybackStatsPanel(

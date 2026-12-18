@@ -15,7 +15,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.time.LocalDate
 import java.time.ZoneId
 import moe.ouom.neriplayer.R
-import moe.ouom.neriplayer.core.classical.MovRecordingSource
+import moe.ouom.neriplayer.core.api.youtube.YouTubeMusicCreatorSummary
 import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.data.stats.PlaybackStatBucket
 import moe.ouom.neriplayer.testutil.assumeComposeHostAvailable
@@ -40,13 +40,16 @@ class MovPolishedSurfacesTest {
             MaterialTheme {
                 Column {
                     ClassicalSearchSongRow(song, offlineMode = true, onClick = { played++ }) { Text("More actions") }
-                    ClassicalSearchCollectionRow(
-                        title = "Fixture broadcast", subtitle = "Three episodes", cover = null,
-                        source = MovRecordingSource.YOUTUBE, offlineMode = true, onClick = { opened++ }
+                    YouTubeCreatorSearchRow(
+                        YouTubeMusicCreatorSummary("fixture", "Fixture broadcast", "Three episodes", ""),
+                        offlineMode = true, onClick = { opened++ }
                     )
                 }
             }
         }
+        compose.onNodeWithTag("search-song-play-badge", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("search-song-fallback", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("search-collection-fallback", useUnmergedTree = true).assertExists()
         val art = compose.onAllNodesWithTag("mov-artwork", useUnmergedTree = true).fetchSemanticsNodes()
         assertEquals(2, art.size)
         assertEquals(art[0].boundsInRoot.size, art[1].boundsInRoot.size)

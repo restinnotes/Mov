@@ -81,9 +81,6 @@ import moe.ouom.neriplayer.ui.viewmodel.album.neteaseAlbumDisplayName
 import moe.ouom.neriplayer.ui.viewmodel.album.resolveNeteaseAlbum
 import moe.ouom.neriplayer.ui.viewmodel.tab.AlbumSummary
 import moe.ouom.neriplayer.util.media.buildRemoteSongShareUrl
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
@@ -477,20 +474,7 @@ internal fun PlaybackStatsAction(song: SongItem) {
     )
     if (!showDialog) return
 
-    val dateFormat = remember { SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()) }
-    val firstPlayedText = remember(resolvedTrackStat.firstPlayedAt) {
-        dateFormat.format(Date(resolvedTrackStat.firstPlayedAt))
-    }
-    val totalListenText = remember(resolvedTrackStat.totalListenMs) {
-        val totalSeconds = resolvedTrackStat.totalListenMs / 1000
-        val hours = totalSeconds / 3600
-        val minutes = (totalSeconds % 3600) / 60
-        when {
-            hours > 0 -> "${hours}h ${minutes}m"
-            minutes > 0 -> "${minutes}m"
-            else -> "${totalSeconds}s"
-        }
-    }
+    val totalListenText = statsListenDuration(resolvedTrackStat.totalListenMs)
     AlertDialog(
         onDismissRequest = { showDialog = false },
         icon = { Icon(Icons.Outlined.BarChart, null) },
@@ -498,7 +482,6 @@ internal fun PlaybackStatsAction(song: SongItem) {
         shape = RoundedCornerShape(28.dp),
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatsCard(R.string.stats_song_first_played, firstPlayedText)
                 StatsCard(R.string.stats_song_total_listen, totalListenText)
                 StatsCard(
                     labelRes = R.string.stats_song_play_count_label,

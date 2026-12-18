@@ -62,8 +62,8 @@ import moe.ouom.neriplayer.data.search.normalizeDefaultSearchMode
 import moe.ouom.neriplayer.data.search.resolveClassicalAggregateSources
 import moe.ouom.neriplayer.data.search.toggleClassicalAggregateSource
 import moe.ouom.neriplayer.ui.component.overlay.DensityScaledModalBottomSheet
-import moe.ouom.neriplayer.ui.component.classical.MovPageTitle
-import moe.ouom.neriplayer.ui.component.classical.MovSectionTitle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import moe.ouom.neriplayer.ui.haptic.HapticTextButton
 import moe.ouom.neriplayer.ui.haptic.performHapticFeedback
 import moe.ouom.neriplayer.ui.viewmodel.tab.NeteaseExploreSearchType
@@ -127,7 +127,14 @@ internal fun ClassicalSearchScopeLine(
         verticalArrangement = Arrangement.Center,
         itemVerticalAlignment = Alignment.CenterVertically
     ) {
-        MovSectionTitle(sectionTitle, Modifier.padding(vertical = 8.dp))
+        Text(
+            text = sectionTitle,
+            modifier = Modifier
+                .semantics { heading() }
+                .padding(vertical = 8.dp),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold
+        )
         HapticTextButton(
             onClick = onClick,
             modifier = Modifier
@@ -180,7 +187,11 @@ internal fun ClassicalSearchScopeSheet(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(Modifier.weight(1f).semantics { heading() }) { MovPageTitle(title) }
+                Text(
+                    text = title,
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                    style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Serif)
+                )
                 HapticTextButton(
                     onClick = { onApply(shownMode, draftType, draftSources) },
                     modifier = Modifier.heightIn(min = 48.dp).testTag(CLASSICAL_SCOPE_DONE)
@@ -212,7 +223,7 @@ internal fun ClassicalSearchScopeSheet(
                             Text(
                                 text = classicalModeLabel(option),
                                 modifier = Modifier.weight(1f),
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodyLarge,
                                 color = if (selected) MaterialTheme.colorScheme.primary
                                     else MaterialTheme.colorScheme.onSurface
                             )
@@ -266,7 +277,7 @@ internal fun ClassicalSearchScopeSheet(
                                     Text(
                                         classicalAggregateSourceLabel(source),
                                         modifier = Modifier.weight(1f),
-                                        style = MaterialTheme.typography.bodyMedium
+                                        style = MaterialTheme.typography.bodyLarge
                                     )
                                     // Row owns the checkbox role and hit target, not the visual mark.
                                     Checkbox(checked = checked, onCheckedChange = null, enabled = canToggle)
@@ -334,7 +345,7 @@ internal fun ClassicalSearchScopeSheet(
                     Text(
                         stringResource(R.string.explore_classical_open_link),
                         modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodyMedium
+                        style = MaterialTheme.typography.bodyLarge
                     )
                     Icon(
                         Icons.AutoMirrored.Outlined.KeyboardArrowRight,
@@ -354,6 +365,6 @@ private fun ScopeSectionTitle(text: String) {
         text = text,
         modifier = Modifier.semantics { heading() }.padding(top = 12.dp, bottom = 6.dp),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.labelLarge
+        style = MaterialTheme.typography.labelMedium
     )
 }

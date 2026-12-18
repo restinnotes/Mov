@@ -59,6 +59,33 @@ class PlaybackStatsPanelTest {
         assertEquals(130_000L, panel.trend.last().listenMs)
     }
 
+
+    @Test
+    fun `counts use the same recorded date and month bins as duration including measured zero`() {
+        val yesterday = today.minusDays(1)
+        val facts = listOf(bucket(today, 62_345L, 2), bucket(today, 5_000L, 1).copy(identityKey = "track-2"),
+            bucket(yesterday, 12_000L, 0))
+        val week = playbackStatsPanel(emptyList(), facts, PlaybackStatsPeriod.WEEK, now)
+        assertEquals(67_345L, week.trend.last().listenMs)
+        assertEquals(3L, week.trend.last().playCount)
+        assertEquals(0L, week.trend[5].playCount)
+        assertNull(week.trend[4].playCount)
+        val year = playbackStatsPanel(emptyList(), facts, PlaybackStatsPeriod.YEAR, now)
+        assertEquals(3L, year.trend.last().playCount)
+        assertEquals(79_345L, year.trend.last().listenMs)
+    }
+
+    @Test
+    fun `plays without a duration still have a real count bar and are never read from lifetime totals`() {
+        val onlyPlays = bucket(today, 0L, 3)
+        val all = aggregatePlaybackStatBucketsForPeriod(listOf(bucket(today, 0L, 999)), PlaybackStatsPeriod.ALL, now)
+        val year = playbackStatsPanel(all, listOf(onlyPlays), PlaybackStatsPeriod.YEAR, now)
+        assertEquals(3L, year.trend.last().playCount)
+        assertEquals(0L, year.trend.last().listenMs)
+        assertNull(year.trend.first().playCount)
+        assertEquals(3, year.tracks.single().playCount)
+    }
+
     private fun bucket(date: LocalDate, ms: Long, count: Int): PlaybackStatBucket = PlaybackStatBucket(
         dayStartAt = dayStart(date),
         id = 1L,

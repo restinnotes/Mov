@@ -8,7 +8,7 @@
     <string name="stats_period_compat_notice">当前时间范围使用旧数据兼容模式，只展示能被精确还原的部分统计</string>
     <string name="stats_total_plays">播放次数</string>
     <string name="stats_total_time">累计时长</string>
-    <string name="stats_track_count">曲目数</string>
+    <string name="stats_track_count">听过的曲目</string>
     <string name="stats_top_tracks">常听录音</string>
     <string name="stats_period_day">日</string>
     <string name="stats_period_week">周</string>
@@ -17,11 +17,8 @@
     <string name="stats_period_all">总</string>
     <string name="stats_sort_play_count">按播放次数</string>
     <string name="stats_sort_listen_time">按时长</string>
-    <string name="stats_sort_recent">按最近播放</string>
-    <string name="stats_sort_first_played">按首次播放</string>
     <string name="stats_clear_title">清空统计数据</string>
     <string name="stats_clear_message">确定要清空所有播放统计数据吗？此操作不可撤销。</string>
-    <string name="stats_song_first_played">首次播放</string>
     <string name="stats_song_total_listen">累计收听</string>
     <string name="stats_song_play_count_label">播放次数</string>
     <string name="stats_song_no_record">暂无播放记录</string>
@@ -30,10 +27,7 @@
     <string name="stats_mov_recent_month">近 30 天</string>
     <string name="stats_mov_recent_year">近一年</string>
     <string name="stats_mov_all">全部</string>
-    <string name="stats_mov_duration">播放时长</string>
     <string name="stats_mov_date_range">%1$s 至 %2$s</string>
-    <string name="stats_mov_effective_plays">%1$d 次有效播放</string>
-    <string name="stats_mov_track_total">%1$d 个音轨</string>
     <string name="stats_mov_trend_day">每日播放</string>
     <string name="stats_mov_trend_month">每月播放</string>
     <string name="stats_mov_trend_unit">分钟</string>
@@ -41,6 +35,12 @@
     <string name="stats_mov_hours_minutes">%1$d 小时 %2$d 分</string>
     <string name="stats_mov_minutes">%1$d 分</string>
     <string name="stats_mov_seconds">%1$d 秒</string>
+    <string name="stats_trend_no_record">没有记录</string>
+    <string name="stats_trend_plays_unit">次</string>
+    <string name="stats_exact_hours">%1$d 小时 %2$d 分 %3$s 秒</string>
+    <string name="stats_exact_minutes">%1$d 分 %2$s 秒</string>
+    <string name="stats_exact_seconds">%1$s 秒</string>
+    <string name="stats_trend_readout">%1$s：%2$s</string>
     <string name="stats_about_title">统计说明</string>
-    <string name="stats_about_body">播放时长不计跳过的部分。一轮实际听满 30 秒记一次有效播放；没有逐日明细的旧记录只能在「全部」查看。</string>
+    <string name="stats_about_body">播放时长不计跳过的部分。每次实际听满 30 秒，播放次数加一；没有逐日明细的旧记录只能在「全部」查看。</string>
 </resources>

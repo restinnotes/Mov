@@ -21,10 +21,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import moe.ouom.neriplayer.R
-import moe.ouom.neriplayer.core.classical.MovRecordingSource
-import moe.ouom.neriplayer.ui.component.classical.MovSectionTitle
 import moe.ouom.neriplayer.core.api.youtube.YouTubeMusicCreatorSummary
 import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.data.model.stableKey
@@ -56,8 +56,13 @@ internal fun ClassicalAggregateSearchResults(
         for (source in ClassicalAggregateSource.entries) {
             val provider = aggregate.providers[source] ?: continue
             item(key = "aggregate-header:${source.name}") {
-                MovSectionTitle(classicalAggregateSourceLabel(source),
-                    Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp))
+                Text(
+                    text = classicalAggregateSourceLabel(source),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 5.dp)
+                        .semantics { heading() }
+                )
             }
             aggregateProviderRows(
                 key = source.name,
@@ -103,14 +108,7 @@ private fun LazyListScope.aggregateProviderRows(
                 }
             }
             is ExploreSearchResult.YouTubeCreator -> {
-                ClassicalSearchCollectionRow(
-                    title = item.creator.title,
-                    subtitle = item.creator.subtitle.ifBlank { stringResource(R.string.explore_search_type_creator) },
-                    cover = item.creator.coverUrl,
-                    source = MovRecordingSource.YOUTUBE,
-                    offlineMode = false,
-                    onClick = { onYouTubeCreatorClick(item.creator) }
-                )
+                YouTubeCreatorSearchRow(item.creator, offlineMode = false) { onYouTubeCreatorClick(item.creator) }
             }
             else -> Unit
         }
@@ -126,7 +124,7 @@ private fun LazyListScope.aggregateProviderRows(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text(text = state.error, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                Text(text = state.error, color = MaterialTheme.colorScheme.error)
                 HapticTextButton(onClick = onRequestPage) { Text(stringResource(R.string.action_retry)) }
             }
         }
