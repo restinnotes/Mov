@@ -46,13 +46,16 @@ class BiliPlaybackRepository(
     private val source: BiliAudioDataSource,
     private val settings: SettingsRepository
 ) {
+    internal suspend fun getAudioStreams(bvid: String, cid: Long): List<BiliAudioStreamInfo> =
+        source.fetchAudioStreams(bvid, cid)
+
     suspend fun getBestPlayableAudio(
         bvid: String,
         cid: Long,
         preferredKeyOverride: String? = null
     ): BiliAudioStreamInfo? {
         val prefKey = preferredKeyOverride ?: settings.biliAudioQualityFlow.first()
-        val streams = source.fetchAudioStreams(bvid, cid)
+        val streams = getAudioStreams(bvid, cid)
         return selectStreamByPreference(streams, prefKey)
     }
 
@@ -62,7 +65,7 @@ class BiliPlaybackRepository(
         preferredKeyOverride: String? = null
     ): Pair<List<BiliAudioStreamInfo>, BiliAudioStreamInfo?> {
         val prefKey = preferredKeyOverride ?: settings.biliAudioQualityFlow.first()
-        val streams = source.fetchAudioStreams(bvid, cid)
+        val streams = getAudioStreams(bvid, cid)
         val chosen = selectStreamByPreference(streams, prefKey)
         return streams to chosen
     }

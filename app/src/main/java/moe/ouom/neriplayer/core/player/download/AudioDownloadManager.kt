@@ -1235,7 +1235,9 @@ object AudioDownloadManager {
                                 // 显式整档头会命中 hasExplicitRangeHeader 反而退回 DIRECT, 故此处不再设置
                             }
 
-                            val request = reqBuilder.build()
+                            val request = reqBuilder.build().let { request ->
+                                if (isBili) request.withBiliDownloadInitialRange() else request
+                            }
                             val transportKind = resolveDownloadTransportKind(
                                 streamType = resolved.streamType,
                                 request = request
@@ -3315,6 +3317,7 @@ object AudioDownloadManager {
             }
             if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
 
+            val biliRangeTotal = request.biliDownloadRangeTotalOrNull(resp, resumedBytes)
             val appending = resumedBytes > 0L && resp.code == 206
             if (resumedBytes > 0L && !appending) {
                 NPLogger.w(TAG, "服务端未接受续传，回退整文件重下: ${destFile.name}, code=${resp.code}")
@@ -3331,7 +3334,7 @@ object AudioDownloadManager {
             if (!appending && resumedBytes > 0L) {
                 deleteWorkingFile(destFile)
             }
-            val total = resolveResponseExpectedBytes(
+            val total = biliRangeTotal ?: resolveResponseExpectedBytes(
                 requestUrl = request.url.toString(),
                 headers = responseHeaders,
                 bodyLength = resp.body.contentLength(),

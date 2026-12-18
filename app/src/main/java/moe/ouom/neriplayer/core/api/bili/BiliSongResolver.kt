@@ -148,6 +148,14 @@ suspend fun resolveBiliSong(song: SongItem, client: BiliClient): ResolvedBiliSon
     return legacy ?: direct
 }
 
+/** The same saved IDs [resolveBiliSong] uses for its first view request. */
+internal fun SongItem.storedBiliPlaybackIdsOrNull(): BiliPlaybackIds? {
+    val source = toBiliResolutionSongOrNull() ?: return null
+    val bvid = source.biliBvidOrNull() ?: return null
+    val cid = source.biliCidOrNull() ?: return null
+    return BiliPlaybackIds(bvid, cid)
+}
+
 internal fun SongItem.toBiliResolutionSongOrNull(): SongItem? {
     if (album.startsWith(PlayerManager.BILI_SOURCE_TAG)) {
         return this

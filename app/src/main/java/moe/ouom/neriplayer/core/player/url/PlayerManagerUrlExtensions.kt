@@ -13,11 +13,17 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.ouom.neriplayer.R
+import moe.ouom.neriplayer.core.api.bili.BiliPlaybackIds
 import moe.ouom.neriplayer.core.api.bili.BiliSponsorBlockTarget
+import moe.ouom.neriplayer.core.api.bili.ResolvedBiliSong
+import moe.ouom.neriplayer.core.api.bili.resolveBiliAudioStreams
 import moe.ouom.neriplayer.core.api.bili.resolveBiliSong
+import moe.ouom.neriplayer.core.api.bili.storedBiliPlaybackIdsOrNull
 import moe.ouom.neriplayer.core.download.GlobalDownloadManager
 import moe.ouom.neriplayer.core.player.PlayerManager
 import moe.ouom.neriplayer.core.player.download.AudioDownloadManager
@@ -59,6 +65,7 @@ import moe.ouom.neriplayer.data.model.recoverNeteaseRemoteSourceFromStaleLocalCo
 import moe.ouom.neriplayer.data.model.sameIdentityAs
 import moe.ouom.neriplayer.data.platform.bili.BiliAudioStreamInfo
 import moe.ouom.neriplayer.data.platform.bili.BiliVideoSkipTarget
+import moe.ouom.neriplayer.data.platform.bili.selectStreamByPreference
 import moe.ouom.neriplayer.data.platform.youtube.extractYouTubeMusicVideoId
 import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.core.logging.NPLogger
@@ -1672,8 +1679,20 @@ private suspend fun PlayerManager.getBiliAudioUrl(
     playbackRequestTokenOverride: Long? = null
 ): SongUrlResult = withContext(Dispatchers.IO) {
     try {
-        val resolved = resolveBiliSong(song, biliClient)
-        if (resolved == null || resolved.cid == 0L) {
+        val availableStreams = resolveBiliAudioStreams(
+            storedIds = song.storedBiliPlaybackIdsOrNull(),
+            speculationScope = ioScope,
+            resolveConfirmedIds = {
+                val resolved = resolveBiliSong(song, biliClient)
+                    ?.takeIf { it.cid > 0L && it.videoInfo.bvid.isNotBlank() }
+                    ?: return@resolveBiliAudioStreams null
+                currentCoroutineContext().ensureActive()
+                onBiliPlaybackPartResolved(song, resolved, playbackRequestTokenOverride)
+                BiliPlaybackIds(resolved.videoInfo.bvid, resolved.cid)
+            },
+            fetchStreams = { ids -> biliRepo.getAudioStreams(ids.bvid, ids.cid) }
+        )
+        if (availableStreams == null) {
             if (!suppressError) {
                 sideEffects.emitError {
                     postPlayerEvent(
@@ -1686,38 +1705,7 @@ private suspend fun PlayerManager.getBiliAudioUrl(
             return@withContext SongUrlResult.Failure
         }
 
-        if (!isListenTogetherActive() && _currentSongFlow.value?.sameIdentityAs(song) == true) {
-            val requestToken = playbackRequestTokenOverride ?: playbackRequestToken
-            BiliSponsorBlockPlaybackController.onBiliTrackResolved(
-                song = song,
-                target = BiliSponsorBlockTarget(
-                    bvid = resolved.videoInfo.bvid,
-                    cid = resolved.cid,
-                    durationMs = resolved.pageInfo
-                        ?.durationSec
-                        ?.toLong()
-                        ?.times(1_000L)
-                        ?.takeIf { it > 0L }
-                        ?: song.durationMs
-                ),
-                requestToken = requestToken,
-                scope = ioScope
-            )
-            BiliVideoSkipPlaybackController.onBiliTrackResolved(
-                song = song,
-                target = BiliVideoSkipTarget(
-                    bvid = resolved.videoInfo.bvid,
-                    cid = resolved.cid
-                ),
-                requestToken = requestToken
-            )
-        }
-
-        val (availableStreams, audioStream) = biliRepo.getAudioWithDecision(
-            resolved.videoInfo.bvid,
-            resolved.cid,
-            preferredKeyOverride = effectiveBiliQuality()
-        )
+        val audioStream = selectStreamByPreference(availableStreams, effectiveBiliQuality())
 
         if (audioStream?.url != null) {
             NPLogger.d("NERI-PlayerManager-BiliAudioUrl", audioStream.url)
@@ -1746,6 +1734,39 @@ private suspend fun PlayerManager.getBiliAudioUrl(
             }
         }
         SongUrlResult.Failure
+    }
+}
+
+private fun PlayerManager.onBiliPlaybackPartResolved(
+    song: SongItem,
+    resolved: ResolvedBiliSong,
+    playbackRequestTokenOverride: Long?
+) {
+    if (!isListenTogetherActive() && _currentSongFlow.value?.sameIdentityAs(song) == true) {
+        val requestToken = playbackRequestTokenOverride ?: playbackRequestToken
+        BiliSponsorBlockPlaybackController.onBiliTrackResolved(
+            song = song,
+            target = BiliSponsorBlockTarget(
+                bvid = resolved.videoInfo.bvid,
+                cid = resolved.cid,
+                durationMs = resolved.pageInfo
+                    ?.durationSec
+                    ?.toLong()
+                    ?.times(1_000L)
+                    ?.takeIf { it > 0L }
+                    ?: song.durationMs
+            ),
+            requestToken = requestToken,
+            scope = ioScope
+        )
+        BiliVideoSkipPlaybackController.onBiliTrackResolved(
+            song = song,
+            target = BiliVideoSkipTarget(
+                bvid = resolved.videoInfo.bvid,
+                cid = resolved.cid
+            ),
+            requestToken = requestToken
+        )
     }
 }
 
