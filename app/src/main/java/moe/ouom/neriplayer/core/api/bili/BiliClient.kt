@@ -669,6 +669,15 @@ class BiliClient(
             )
         }
 
+    internal suspend fun getPartChapters(aid: Long, cid: Long, knownPage: Int? = null): BiliPartChapters =
+        withContext(Dispatchers.IO) {
+            val data = getJson(
+                "https://api.bilibili.com/x/player/v2",
+                mapOf("aid" to aid.toString(), "cid" to cid.toString())
+            ).requireSuccessfulData("player/v2")
+            parseBiliPartChapters(data, aid, cid, knownPage)
+        }
+
     suspend fun getVideoStatsByBvid(bvid: String): VideoStats =
         getVideoBasicInfoByBvid(bvid).stats
 
