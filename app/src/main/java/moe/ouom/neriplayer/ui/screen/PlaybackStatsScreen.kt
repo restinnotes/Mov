@@ -17,7 +17,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.filled.ClearAll
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -203,7 +203,7 @@ internal fun PlaybackStatsContent(
                         }
                     }
                     HapticIconButton(onClick = { showClear = true }, enabled = activePanel.hasAnyStats) {
-                        Icon(Icons.Filled.ClearAll, stringResource(R.string.stats_clear_title))
+                        Icon(Icons.Outlined.DeleteOutline, stringResource(R.string.stats_clear_title))
                     }
                 }
             )
@@ -281,12 +281,10 @@ internal fun PlaybackStatsContent(
                                 ListeningTrend(panel.trend, panel.trendByMonth, pagePeriod, sortMode)
                                 Spacer(Modifier.height(16.dp))
                             }
-                        }
-                        if (panel.missingClockHours) {
+                        } else if (panel.missingClockHours) {
                             item("hour-detail-notice") {
                                 Text(
-                                    stringResource(if (panel.trend.isEmpty()) R.string.stats_trend_hour_unavailable
-                                        else R.string.stats_trend_hour_partial),
+                                    stringResource(R.string.stats_trend_hour_unavailable),
                                     Modifier.padding(start = 8.dp, end = 8.dp, bottom = 16.dp),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
