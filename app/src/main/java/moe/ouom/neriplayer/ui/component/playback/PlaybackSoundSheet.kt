@@ -36,6 +36,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,6 +46,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import moe.ouom.neriplayer.R
+import moe.ouom.neriplayer.core.classical.ClassicalLowPower
 import moe.ouom.neriplayer.core.player.model.MAX_PLAYBACK_LOUDNESS_GAIN_MB
 import moe.ouom.neriplayer.core.player.model.MAX_PLAYBACK_PITCH
 import moe.ouom.neriplayer.core.player.model.MAX_PLAYBACK_SPEED
@@ -59,6 +61,8 @@ import moe.ouom.neriplayer.core.player.model.formatPlaybackGainLabel
 import moe.ouom.neriplayer.core.player.model.normalizePlaybackPitch
 import moe.ouom.neriplayer.core.player.model.normalizePlaybackLoudnessGainMb
 import moe.ouom.neriplayer.core.player.model.normalizePlaybackSpeed
+import moe.ouom.neriplayer.core.player.model.isMovEqualizerPresetSelected
+import moe.ouom.neriplayer.core.player.model.movEqualizerPresetIds
 import moe.ouom.neriplayer.ui.component.sheet.bottomSheetScrollGuard
 import moe.ouom.neriplayer.ui.haptic.HapticOutlinedButton
 import moe.ouom.neriplayer.ui.haptic.HapticTextButton
@@ -87,12 +91,26 @@ fun PlaybackSoundSheet(
     onDismiss: () -> Unit
 ) {
     val scrollState = rememberScrollState()
+    val movMode = ClassicalLowPower.enabled
+    var customExpanded by rememberSaveable { mutableStateOf(false) }
+    var advancedExpanded by rememberSaveable { mutableStateOf(false) }
 
     val presets = buildList {
-        if (state.presetId == PlaybackEqualizerPresetId.CUSTOM) {
-            add(PlaybackChipData(PlaybackEqualizerPresetId.CUSTOM, "Custom"))
+        if (movMode) {
+            movEqualizerPresetIds.forEach { id ->
+                val label = when (id) {
+                    PlaybackEqualizerPresetId.FLAT -> R.string.mov_sound_original
+                    PlaybackEqualizerPresetId.SOFT_TREBLE -> R.string.mov_sound_soft_treble
+                    else -> R.string.mov_sound_less_bass
+                }
+                add(PlaybackChipData(id, stringResource(label)))
+            }
+        } else {
+            if (state.presetId == PlaybackEqualizerPresetId.CUSTOM) {
+                add(PlaybackChipData(PlaybackEqualizerPresetId.CUSTOM, "Custom"))
+            }
+            addAll(PlaybackEqualizerPresets.map { PlaybackChipData(it.id, it.label) })
         }
-        addAll(PlaybackEqualizerPresets.map { PlaybackChipData(it.id, it.label) })
     }
 
     Column(
@@ -106,143 +124,12 @@ fun PlaybackSoundSheet(
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         Text(
-            text = androidx.compose.ui.res.stringResource(R.string.nowplaying_audio_effects_title),
+            text = stringResource(if (movMode) R.string.mov_sound_title else R.string.nowplaying_audio_effects_title),
             style = MaterialTheme.typography.titleMedium
         )
-        Text(
-            text = androidx.compose.ui.res.stringResource(R.string.nowplaying_audio_effects_hint),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        PlaybackControlCard(
-            title = androidx.compose.ui.res.stringResource(R.string.nowplaying_playback_speed),
-            valueLabel = formatMultiplier(state.speed),
-            quickPresets = SPEED_QUICK_PRESETS,
-            currentValue = state.speed,
-            range = MIN_PLAYBACK_SPEED..MAX_PLAYBACK_SPEED,
-            steps = PLAYBACK_RATIO_SLIDER_STEPS,
-            normalize = ::normalizePlaybackSpeed,
-            onValueChange = onSpeedChange
-        )
-
-        PlaybackControlCard(
-            title = androidx.compose.ui.res.stringResource(R.string.nowplaying_playback_pitch),
-            valueLabel = formatMultiplier(state.pitch),
-            quickPresets = PITCH_QUICK_PRESETS,
-            currentValue = state.pitch,
-            range = MIN_PLAYBACK_PITCH..MAX_PLAYBACK_PITCH,
-            steps = PLAYBACK_RATIO_SLIDER_STEPS,
-            normalize = ::normalizePlaybackPitch,
-            onValueChange = onPitchChange
-        )
-
-        Card(
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
-            )
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                var loudnessSliderValue by remember(state.loudnessGainMb) {
-                    mutableIntStateOf(state.loudnessGainMb)
-                }
-                var showLoudnessInputDialog by remember { mutableStateOf(false) }
-                if (showLoudnessInputDialog) {
-                    PlaybackDecimalValueInputDialog(
-                        title = androidx.compose.ui.res.stringResource(R.string.nowplaying_loudness_enhancer),
-                        initialText = formatInputDecimal(loudnessSliderValue / 100f, fractionDigits = 1),
-                        rangeStartText = formatPlaybackGainLabel(MIN_PLAYBACK_LOUDNESS_GAIN_MB),
-                        rangeEndText = formatPlaybackGainLabel(MAX_PLAYBACK_LOUDNESS_GAIN_MB),
-                        parseValue = ::parseDbInput,
-                        isValueInRange = { value ->
-                            val gainMb = (value * 100f).roundToInt()
-                            gainMb in MIN_PLAYBACK_LOUDNESS_GAIN_MB..MAX_PLAYBACK_LOUDNESS_GAIN_MB
-                        },
-                        onValueCommit = { value ->
-                            loudnessSliderValue = normalizePlaybackLoudnessGainMb((value * 100f).roundToInt())
-                            onLoudnessGainChange(loudnessSliderValue, true)
-                        },
-                        onDismiss = { showLoudnessInputDialog = false }
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = androidx.compose.ui.res.stringResource(R.string.nowplaying_loudness_enhancer),
-                            style = MaterialTheme.typography.titleSmall
-                        )
-                        Text(
-                            text = if (state.audioSessionId == null) {
-                                androidx.compose.ui.res.stringResource(R.string.nowplaying_equalizer_wait_for_session)
-                            } else if (!state.loudnessEnhancerAvailable) {
-                                androidx.compose.ui.res.stringResource(R.string.nowplaying_loudness_unsupported)
-                            } else {
-                                androidx.compose.ui.res.stringResource(R.string.nowplaying_loudness_desc)
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Text(
-                        text = formatPlaybackGainLabel(state.loudnessGainMb),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { showLoudnessInputDialog = true }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-                Slider(
-                    value = loudnessSliderValue.toFloat(),
-                    onValueChange = { raw ->
-                        val normalized = ((raw / LOUDNESS_SLIDER_STEP_MB).roundToInt() * LOUDNESS_SLIDER_STEP_MB)
-                            .coerceIn(
-                                minimumValue = MIN_PLAYBACK_LOUDNESS_GAIN_MB,
-                                maximumValue = MAX_PLAYBACK_LOUDNESS_GAIN_MB
-                            )
-                        loudnessSliderValue = normalizePlaybackLoudnessGainMb(normalized)
-                        onLoudnessGainChange(loudnessSliderValue, false)
-                    },
-                    onValueChangeFinished = {
-                        onLoudnessGainChange(loudnessSliderValue, true)
-                    },
-                    valueRange = MIN_PLAYBACK_LOUDNESS_GAIN_MB.toFloat()..MAX_PLAYBACK_LOUDNESS_GAIN_MB.toFloat(),
-                    steps = buildDiscreteSliderSteps(
-                        range = MIN_PLAYBACK_LOUDNESS_GAIN_MB..MAX_PLAYBACK_LOUDNESS_GAIN_MB,
-                        stepSize = LOUDNESS_SLIDER_STEP_MB
-                    )
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    LOUDNESS_QUICK_PRESETS.forEach { preset ->
-                        FilterChip(
-                            selected = loudnessSliderValue == preset,
-                            onClick = {
-                                loudnessSliderValue = preset
-                                onLoudnessGainChange(loudnessSliderValue, true)
-                            },
-                            label = { Text(formatPlaybackGainLabel(preset)) }
-                        )
-                    }
-                }
-            }
+        if (!movMode) {
+            PlaybackTimingAndGainControls(state, movMode, onSpeedChange, onPitchChange, onLoudnessGainChange)
         }
-
         Card(
             colors = CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
@@ -267,16 +154,20 @@ fun PlaybackSoundSheet(
                             text = androidx.compose.ui.res.stringResource(R.string.nowplaying_equalizer),
                             style = MaterialTheme.typography.titleSmall
                         )
-                        Text(
-                            text = androidx.compose.ui.res.stringResource(R.string.nowplaying_equalizer_presets),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        if (!movMode) {
+                            Text(
+                                text = stringResource(R.string.nowplaying_equalizer_presets),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    if (!movMode) {
+                        Switch(
+                            checked = state.equalizerEnabled,
+                            onCheckedChange = onEqualizerEnabledChange
                         )
                     }
-                    Switch(
-                        checked = state.equalizerEnabled,
-                        onCheckedChange = onEqualizerEnabledChange
-                    )
                 }
 
                 val infoText = when {
@@ -284,14 +175,20 @@ fun PlaybackSoundSheet(
                         androidx.compose.ui.res.stringResource(R.string.nowplaying_equalizer_wait_for_session)
                     state.equalizerEnabled && !state.equalizerAvailable ->
                         androidx.compose.ui.res.stringResource(R.string.nowplaying_equalizer_unsupported)
-                    else ->
-                        androidx.compose.ui.res.stringResource(R.string.nowplaying_audio_effects_desc)
+                    !movMode -> stringResource(R.string.nowplaying_audio_effects_desc)
+                    state.equalizerEnabled && state.presetId == PlaybackEqualizerPresetId.CUSTOM ->
+                        stringResource(R.string.mov_sound_custom_active)
+                    state.equalizerEnabled && state.presetId !in movEqualizerPresetIds.drop(1) ->
+                        stringResource(R.string.mov_sound_legacy_active)
+                    else -> null
                 }
-                Text(
-                    text = infoText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                if (infoText != null) {
+                    Text(
+                        text = infoText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
 
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -299,62 +196,104 @@ fun PlaybackSoundSheet(
                 ) {
                     presets.forEach { preset ->
                         FilterChip(
-                            selected = state.presetId == preset.id,
-                            onClick = { onPresetSelected(preset.id) },
+                            selected = if (movMode) state.isMovEqualizerPresetSelected(preset.id)
+                                else state.presetId == preset.id,
+                            onClick = {
+                                if (movMode && preset.id == PlaybackEqualizerPresetId.FLAT) {
+                                    onEqualizerEnabledChange(false)
+                                } else {
+                                    onPresetSelected(preset.id)
+                                }
+                            },
                             label = { Text(preset.label) }
                         )
                     }
                 }
 
-                HorizontalDivider()
-
-                Text(
-                    text = androidx.compose.ui.res.stringResource(R.string.nowplaying_equalizer_manual_bands),
-                    style = MaterialTheme.typography.titleSmall
-                )
-
-                state.bands.forEach { band ->
-                    var bandSliderValue by remember(band.index, band.levelMb) {
-                        mutableIntStateOf(band.levelMb)
+                if (movMode) {
+                    HapticTextButton(onClick = { customExpanded = !customExpanded }) {
+                        Text(stringResource(if (customExpanded) R.string.mov_sound_hide_custom else R.string.mov_sound_custom))
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = formatEqualizerFrequencyLabel(band.centerFreqHz),
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            Text(
-                                text = formatBandLevelDb(band.levelMb),
-                                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
+                }
+                if (!movMode || customExpanded) {
+                    if (movMode && !state.equalizerEnabled &&
+                        state.presetId !in movEqualizerPresetIds &&
+                        state.presetId != PlaybackEqualizerPresetId.CUSTOM
+                    ) {
+                        HapticTextButton(onClick = { onEqualizerEnabledChange(true) }) {
+                            Text(stringResource(R.string.mov_sound_restore_previous))
+                        }
+                    }
+                    if (movMode && state.hasSavedCustomEqualizer &&
+                        (!state.equalizerEnabled || state.presetId != PlaybackEqualizerPresetId.CUSTOM)
+                    ) {
+                        HapticTextButton(onClick = { onPresetSelected(PlaybackEqualizerPresetId.CUSTOM) }) {
+                            Text(stringResource(R.string.mov_sound_restore_custom))
+                        }
+                    }
+                    HorizontalDivider()
+
+                    if (!movMode) {
+                        Text(
+                            text = stringResource(R.string.nowplaying_equalizer_manual_bands),
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                    }
+
+                    state.bands.forEach { band ->
+                        var bandSliderValue by remember(band.index, band.levelMb) {
+                            mutableIntStateOf(band.levelMb)
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = formatEqualizerFrequencyLabel(band.centerFreqHz),
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                Text(
+                                    text = formatBandLevelDb(band.levelMb),
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
+                                )
+                            }
+                            Slider(
+                                value = bandSliderValue.toFloat(),
+                                onValueChange = { raw ->
+                                    val normalized = ((raw / EQUALIZER_SLIDER_STEP_MB).roundToInt() * EQUALIZER_SLIDER_STEP_MB)
+                                        .coerceIn(
+                                            minimumValue = state.bandLevelRangeMb.first,
+                                            maximumValue = state.bandLevelRangeMb.last
+                                        )
+                                    bandSliderValue = normalized
+                                    onBandLevelChange(band.index, bandSliderValue, false)
+                                },
+                                onValueChangeFinished = {
+                                    onBandLevelChange(band.index, bandSliderValue, true)
+                                },
+                                valueRange = state.bandLevelRangeMb.first.toFloat()..state.bandLevelRangeMb.last.toFloat(),
+                                steps = buildDiscreteSliderSteps(
+                                    range = state.bandLevelRangeMb,
+                                    stepSize = EQUALIZER_SLIDER_STEP_MB
+                                )
                             )
                         }
-                        Slider(
-                            value = bandSliderValue.toFloat(),
-                            onValueChange = { raw ->
-                                val normalized = ((raw / EQUALIZER_SLIDER_STEP_MB).roundToInt() * EQUALIZER_SLIDER_STEP_MB)
-                                    .coerceIn(
-                                        minimumValue = state.bandLevelRangeMb.first,
-                                        maximumValue = state.bandLevelRangeMb.last
-                                    )
-                                bandSliderValue = normalized
-                                onBandLevelChange(band.index, bandSliderValue, false)
-                            },
-                            onValueChangeFinished = {
-                                onBandLevelChange(band.index, bandSliderValue, true)
-                            },
-                            valueRange = state.bandLevelRangeMb.first.toFloat()..state.bandLevelRangeMb.last.toFloat(),
-                            steps = buildDiscreteSliderSteps(
-                                range = state.bandLevelRangeMb,
-                                stepSize = EQUALIZER_SLIDER_STEP_MB
-                            )
-                        )
                     }
                 }
             }
+        }
+
+        if (movMode) {
+            HapticTextButton(onClick = { advancedExpanded = !advancedExpanded }) {
+                Text(
+                    stringResource(if (advancedExpanded) R.string.mov_sound_hide_advanced else R.string.mov_sound_advanced)
+                )
+            }
+        }
+        if (movMode && advancedExpanded) {
+            PlaybackTimingAndGainControls(state, movMode, onSpeedChange, onPitchChange, onLoudnessGainChange)
         }
 
         HapticOutlinedButton(
@@ -371,6 +310,150 @@ fun PlaybackSoundSheet(
             modifier = Modifier.align(Alignment.End)
         ) {
             Text(stringResource(R.string.action_done))
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PlaybackTimingAndGainControls(
+    state: PlaybackSoundState,
+    movMode: Boolean,
+    onSpeedChange: (Float, Boolean) -> Unit,
+    onPitchChange: (Float, Boolean) -> Unit,
+    onLoudnessGainChange: (Int, Boolean) -> Unit
+) {
+    Text(
+        text = androidx.compose.ui.res.stringResource(R.string.nowplaying_audio_effects_hint),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+
+    PlaybackControlCard(
+        title = androidx.compose.ui.res.stringResource(R.string.nowplaying_playback_speed),
+        valueLabel = formatMultiplier(state.speed),
+        quickPresets = if (movMode) listOf(0.75f, 0.85f, 1f, 1.25f) else SPEED_QUICK_PRESETS,
+        currentValue = state.speed,
+        range = MIN_PLAYBACK_SPEED..MAX_PLAYBACK_SPEED,
+        steps = PLAYBACK_RATIO_SLIDER_STEPS,
+        normalize = ::normalizePlaybackSpeed,
+        onValueChange = onSpeedChange
+    )
+
+    PlaybackControlCard(
+        title = androidx.compose.ui.res.stringResource(R.string.nowplaying_playback_pitch),
+        valueLabel = formatMultiplier(state.pitch),
+        quickPresets = if (movMode) listOf(1f) else PITCH_QUICK_PRESETS,
+        currentValue = state.pitch,
+        range = MIN_PLAYBACK_PITCH..MAX_PLAYBACK_PITCH,
+        steps = PLAYBACK_RATIO_SLIDER_STEPS,
+        normalize = ::normalizePlaybackPitch,
+        onValueChange = onPitchChange
+    )
+
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            var loudnessSliderValue by remember(state.loudnessGainMb) {
+                mutableIntStateOf(state.loudnessGainMb)
+            }
+            var showLoudnessInputDialog by remember { mutableStateOf(false) }
+            if (showLoudnessInputDialog) {
+                PlaybackDecimalValueInputDialog(
+                    title = androidx.compose.ui.res.stringResource(R.string.nowplaying_loudness_enhancer),
+                    initialText = formatInputDecimal(loudnessSliderValue / 100f, fractionDigits = 1),
+                    rangeStartText = formatPlaybackGainLabel(MIN_PLAYBACK_LOUDNESS_GAIN_MB),
+                    rangeEndText = formatPlaybackGainLabel(MAX_PLAYBACK_LOUDNESS_GAIN_MB),
+                    parseValue = ::parseDbInput,
+                    isValueInRange = { value ->
+                        val gainMb = (value * 100f).roundToInt()
+                        gainMb in MIN_PLAYBACK_LOUDNESS_GAIN_MB..MAX_PLAYBACK_LOUDNESS_GAIN_MB
+                    },
+                    onValueCommit = { value ->
+                        loudnessSliderValue = normalizePlaybackLoudnessGainMb((value * 100f).roundToInt())
+                        onLoudnessGainChange(loudnessSliderValue, true)
+                    },
+                    onDismiss = { showLoudnessInputDialog = false }
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = androidx.compose.ui.res.stringResource(R.string.nowplaying_loudness_enhancer),
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        text = if (state.audioSessionId == null) {
+                            androidx.compose.ui.res.stringResource(R.string.nowplaying_equalizer_wait_for_session)
+                        } else if (!state.loudnessEnhancerAvailable) {
+                            androidx.compose.ui.res.stringResource(R.string.nowplaying_loudness_unsupported)
+                        } else {
+                            androidx.compose.ui.res.stringResource(R.string.nowplaying_loudness_desc)
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    text = formatPlaybackGainLabel(state.loudnessGainMb),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { showLoudnessInputDialog = true }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Slider(
+                value = loudnessSliderValue.toFloat(),
+                onValueChange = { raw ->
+                    val normalized = ((raw / LOUDNESS_SLIDER_STEP_MB).roundToInt() * LOUDNESS_SLIDER_STEP_MB)
+                        .coerceIn(
+                            minimumValue = MIN_PLAYBACK_LOUDNESS_GAIN_MB,
+                            maximumValue = MAX_PLAYBACK_LOUDNESS_GAIN_MB
+                        )
+                    loudnessSliderValue = normalizePlaybackLoudnessGainMb(normalized)
+                    onLoudnessGainChange(loudnessSliderValue, false)
+                },
+                onValueChangeFinished = {
+                    onLoudnessGainChange(loudnessSliderValue, true)
+                },
+                valueRange = MIN_PLAYBACK_LOUDNESS_GAIN_MB.toFloat()..MAX_PLAYBACK_LOUDNESS_GAIN_MB.toFloat(),
+                steps = buildDiscreteSliderSteps(
+                    range = MIN_PLAYBACK_LOUDNESS_GAIN_MB..MAX_PLAYBACK_LOUDNESS_GAIN_MB,
+                    stepSize = LOUDNESS_SLIDER_STEP_MB
+                )
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                LOUDNESS_QUICK_PRESETS.forEach { preset ->
+                    FilterChip(
+                        selected = loudnessSliderValue == preset,
+                        onClick = {
+                            loudnessSliderValue = preset
+                            onLoudnessGainChange(loudnessSliderValue, true)
+                        },
+                        label = { Text(formatPlaybackGainLabel(preset)) }
+                    )
+                }
+            }
         }
     }
 }

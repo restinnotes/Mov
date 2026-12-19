@@ -58,6 +58,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.ui.feedback.showNeriSnackbar
+import moe.ouom.neriplayer.core.classical.ClassicalLowPower
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.core.download.DownloadStatus
 import moe.ouom.neriplayer.core.download.DownloadTask
@@ -121,10 +122,11 @@ internal fun MoreOptionsMainContent(
             isDismissing = isDismissing,
             onOpenSearch = onOpenSearch,
             onOpenEditInfo = onOpenEditInfo,
-            onOpenPlaybackSound = onOpenPlaybackSound,
-            onOpenNoiseMasking = onOpenNoiseMasking,
             onShowQualitySwitch = onShowQualitySwitch
         )
+        if (!ClassicalLowPower.enabled) {
+            PlaybackSoundActions(onOpenPlaybackSound, onOpenNoiseMasking)
+        }
         if (onShowClassicalSource != null) {
             ListItem(
                 headlineContent = { Text(stringResource(R.string.classical_source_page_action)) },
@@ -132,7 +134,7 @@ internal fun MoreOptionsMainContent(
                 modifier = Modifier.clickable(onClick = onShowClassicalSource)
             )
         }
-        if (PlayerManager.isBiliTrack(originalSong) && !isLocalSong) {
+        if (!ClassicalLowPower.enabled && PlayerManager.isBiliTrack(originalSong) && !isLocalSong) {
             ListItem(
                 headlineContent = { Text(stringResource(R.string.classical_song_details)) },
                 leadingContent = { Icon(Icons.Outlined.Info, null) },
@@ -175,6 +177,9 @@ internal fun MoreOptionsMainContent(
             leadingContent = { Icon(Icons.Outlined.Headphones, null) },
             modifier = Modifier.clickable(onClick = onOpenListenTogether)
         )
+        if (ClassicalLowPower.enabled) {
+            PlaybackSoundActions(onOpenPlaybackSound, onOpenNoiseMasking)
+        }
     }
 }
 
@@ -184,18 +189,18 @@ private fun MetadataAndPlaybackActions(
     isDismissing: Boolean,
     onOpenSearch: () -> Unit,
     onOpenEditInfo: () -> Unit,
-    onOpenPlaybackSound: () -> Unit,
-    onOpenNoiseMasking: () -> Unit,
     onShowQualitySwitch: () -> Unit
 ) {
-    ListItem(
-        headlineContent = { Text(stringResource(R.string.player_match_metadata)) },
-        leadingContent = { Icon(Icons.Outlined.Info, null) },
-        modifier = Modifier.clickable(
-            enabled = !isDismissing,
-            onClick = onOpenSearch
+    if (!ClassicalLowPower.enabled) {
+        ListItem(
+            headlineContent = { Text(stringResource(R.string.player_match_metadata)) },
+            leadingContent = { Icon(Icons.Outlined.Info, null) },
+            modifier = Modifier.clickable(
+                enabled = !isDismissing,
+                onClick = onOpenSearch
+            )
         )
-    )
+    }
     ListItem(
         headlineContent = { Text(stringResource(R.string.player_edit_metadata)) },
         leadingContent = { Icon(Icons.Outlined.Edit, null) },
@@ -211,10 +216,18 @@ private fun MetadataAndPlaybackActions(
             modifier = Modifier.clickable(onClick = onShowQualitySwitch)
         )
     }
+}
+
+@Composable
+private fun PlaybackSoundActions(
+    onOpenPlaybackSound: () -> Unit,
+    onOpenNoiseMasking: () -> Unit
+) {
     ListItem(
-        headlineContent = { Text(stringResource(R.string.nowplaying_audio_effects_title)) },
+        headlineContent = {
+            Text(stringResource(if (ClassicalLowPower.enabled) R.string.mov_sound_title else R.string.nowplaying_audio_effects_title))
+        },
         leadingContent = { Icon(Icons.Outlined.Tune, null) },
-        supportingContent = { Text(stringResource(R.string.nowplaying_audio_effects_desc)) },
         modifier = Modifier.clickable(onClick = onOpenPlaybackSound)
     )
     val noiseMasking by PlayerManager.backgroundSoundState.collectAsStateWithLifecycle()

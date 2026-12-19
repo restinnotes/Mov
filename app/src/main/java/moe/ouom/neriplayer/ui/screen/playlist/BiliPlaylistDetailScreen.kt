@@ -86,6 +86,7 @@ import moe.ouom.neriplayer.core.api.bili.BiliClient
 import moe.ouom.neriplayer.core.api.bili.buildBiliThumbnailUrl
 import moe.ouom.neriplayer.core.api.bili.resolveBiliVideoSkipTargetOptions
 import moe.ouom.neriplayer.core.api.bili.buildBiliSongAlbum
+import moe.ouom.neriplayer.core.classical.ClassicalLowPower
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.data.playlist.favorite.FavoritePlaylistRepository
 import moe.ouom.neriplayer.data.local.playlist.system.FavoritesPlaylist
@@ -105,6 +106,8 @@ import moe.ouom.neriplayer.ui.feedback.NeriOverlaySnackbarHost
 import moe.ouom.neriplayer.ui.feedback.showNeriSnackbar
 import moe.ouom.neriplayer.ui.viewmodel.tab.BiliPlaylist
 import moe.ouom.neriplayer.ui.viewmodel.tab.BiliPlaylistKind
+import moe.ouom.neriplayer.ui.viewmodel.tab.BiliCollectionLibraryStatus
+import moe.ouom.neriplayer.ui.viewmodel.tab.resolveBiliCollectionLibraryStatus
 import moe.ouom.neriplayer.ui.viewmodel.tab.toFavoriteBrowseId
 import moe.ouom.neriplayer.ui.viewmodel.playlist.BiliPlaylistDetailViewModel
 import moe.ouom.neriplayer.ui.viewmodel.playlist.BiliVideoItem
@@ -193,8 +196,36 @@ fun BiliPlaylistDetailScreen(
     val favoriteSongs = remember(allLocalPlaylists, context) {
         FavoritesPlaylist.firstOrNull(allLocalPlaylists, context)?.songs.orEmpty()
     }
+    val movMode = ClassicalLowPower.enabled
     val playlistSource = "bili"
-    val playlistId = ui.header?.mediaId ?: playlist.mediaId
+    val currentHeader = ui.header?.takeIf {
+        it.mediaId == playlist.mediaId && it.kind == playlist.kind
+    } ?: playlist
+    val playlistId = currentHeader.mediaId
+    var accountCheckRevision by remember(playlistId, playlist.kind) { mutableIntStateOf(0) }
+    val canSaveCollection = if (movMode) {
+        val cookies by AppContainer.biliCookieRepo.cookieFlow.collectAsState()
+        val signedIn = !cookies["SESSDATA"].isNullOrBlank()
+        val accountMid = cookies["DedeUserID"]?.toLongOrNull()?.takeIf { it > 0 }
+        var foundInAccount by remember(
+            playlistId, currentHeader.kind, currentHeader.mid, cookies, offlineMode, accountCheckRevision
+        ) {
+            mutableStateOf<Boolean?>(null)
+        }
+        val status = resolveBiliCollectionLibraryStatus(signedIn, accountMid, currentHeader, foundInAccount)
+        LaunchedEffect(
+            playlistId, currentHeader.kind, currentHeader.mid, cookies, offlineMode, accountCheckRevision
+        ) {
+            if (signedIn && accountMid != null && !offlineMode &&
+                status == BiliCollectionLibraryStatus.UNKNOWN
+            ) {
+                foundInAccount = vm.isCollectedByAccount(currentHeader, accountMid)
+            }
+        }
+        !ui.loading && status == BiliCollectionLibraryStatus.EXTERNAL
+    } else {
+        true
+    }
     val favoriteRepo = remember(context) { FavoritePlaylistRepository.getInstance(context) }
     val favorites by favoriteRepo.favorites.collectAsState()
     val isFavorite = remember(favorites, playlistId) {
@@ -219,6 +250,24 @@ fun BiliPlaylistDetailScreen(
     var showExportSheet by remember { mutableStateOf(false) }
     var showExportAllSheet by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    fun toggleSavedCollection() {
+        scope.launch {
+            if (favoriteRepo.isFavorite(playlistId, playlistSource)) {
+                favoriteRepo.removeFavorite(playlistId, playlistSource)
+            } else {
+                favoriteRepo.addFavorite(
+                    id = playlistId,
+                    name = currentHeader.title,
+                    coverUrl = currentHeader.coverUrl,
+                    trackCount = currentHeader.count,
+                    source = playlistSource,
+                    browseId = currentHeader.toFavoriteBrowseId(),
+                    subtitle = currentHeader.subtitle,
+                    songs = ui.videos.map { it.toSongItem() }
+                )
+            }
+        }
+    }
     val favoriteAddedText = stringResource(R.string.favorite_added)
     val favoriteRemovedText = stringResource(R.string.favorite_removed)
     fun toggleSongFavorite(song: SongItem, isFavoriteSong: Boolean) {
@@ -468,42 +517,32 @@ fun BiliPlaylistDetailScreen(
                                 }
                             }) { Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.search_video)) }
 
-                            HapticIconButton(onClick = { vm.refresh() }) {
-                                Icon(
-                                    Icons.Filled.Refresh,
-                                    contentDescription = stringResource(R.string.action_refresh)
-                                )
-                            }
-
-                            // 收藏按钮
-                            HapticIconButton(onClick = {
-                                scope.launch {
-                                    val header = ui.header ?: playlist
-                                    if (isFavorite) {
-                                        favoriteRepo.removeFavorite(playlistId, playlistSource)
-                                    } else {
-                                        favoriteRepo.addFavorite(
-                                            id = playlistId,
-                                            name = header.title,
-                                            coverUrl = header.coverUrl,
-                                            trackCount = header.count,
-                                            source = playlistSource,
-                                            browseId = header.toFavoriteBrowseId(),
-                                            subtitle = header.subtitle,
-                                            songs = ui.videos.map { it.toSongItem() }
-                                        )
+                            if (movMode) {
+                                BiliCollectionOverflow(
+                                    canSave = canSaveCollection,
+                                    isSaved = isFavorite,
+                                    canCopy = !ui.loading && ui.videos.isNotEmpty(),
+                                    hasMore = ui.hasMore,
+                                    onSaveToggle = ::toggleSavedCollection,
+                                    onCopy = { showExportAllSheet = true },
+                                    onRefresh = {
+                                        accountCheckRevision++
+                                        vm.refresh()
                                     }
-                                }
-                            }) {
-                                Icon(
-                                    imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                                    contentDescription = if (isFavorite) {
-                                        stringResource(R.string.action_unfavorite)
-                                    } else {
-                                        stringResource(R.string.action_favorite_playlist)
-                                    },
-                                    tint = playlistTopBarContentColor
                                 )
+                            } else {
+                                HapticIconButton(onClick = { vm.refresh() }) {
+                                    Icon(Icons.Filled.Refresh, stringResource(R.string.action_refresh))
+                                }
+                                HapticIconButton(onClick = ::toggleSavedCollection) {
+                                    Icon(
+                                        imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                                        contentDescription = stringResource(
+                                            if (isFavorite) R.string.action_unfavorite else R.string.action_favorite_playlist
+                                        ),
+                                        tint = playlistTopBarContentColor
+                                    )
+                                }
                             }
 
                             if (hasDownloadManagerEntry) {
@@ -671,6 +710,7 @@ fun BiliPlaylistDetailScreen(
                                         songCount = ui.videos.size,
                                         shuffleEnabled = shuffleEnabled,
                                         repeatMode = repeatMode,
+                                        showExportControl = !movMode,
                                         onPlayInOrder = { playBiliPlaylist(shuffle = false) },
                                         onShufflePlay = { playBiliPlaylist(shuffle = true) },
                                         onToggleShuffle = {
@@ -927,7 +967,11 @@ fun BiliPlaylistDetailScreen(
 
             if (showExportAllSheet) {
                 PlaylistExportSheet(
-                    title = stringResource(R.string.playlist_export_to_local),
+                    title = stringResource(when {
+                        !movMode -> R.string.playlist_export_to_local
+                        ui.hasMore -> R.string.mov_bili_copy_loaded_playlist
+                        else -> R.string.mov_bili_copy_playlist
+                    }),
                     playlists = allLocalPlaylists.filterNot {
                         LocalFilesPlaylist.isSystemPlaylist(it, context)
                     },

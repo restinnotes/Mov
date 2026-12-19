@@ -1134,9 +1134,9 @@ class BiliClient(
         }
 
     /** 获取用户收藏/订阅的他人收藏夹, platform=web 时 B 站也会混入已收藏的视频合集 */
-    suspend fun getUserCollectedFavFolders(upMid: Long): List<FavFolder> =
+    suspend fun getUserCollectedFavFolders(upMid: Long, requireComplete: Boolean = false): List<FavFolder> =
         withContext(Dispatchers.IO) {
-            fetchCollectedFavFoldersByPage(upMid)
+            fetchCollectedFavFoldersByPage(upMid, requireComplete)
         }
 
     /** 获取收藏夹元信息 */
@@ -1378,7 +1378,10 @@ class BiliClient(
         }.flatten()
     }
 
-    private suspend fun fetchCollectedFavFoldersByPage(upMid: Long): List<FavFolder> {
+    private suspend fun fetchCollectedFavFoldersByPage(
+        upMid: Long,
+        requireComplete: Boolean
+    ): List<FavFolder> {
         val out = ArrayList<FavFolder>()
         var page = 1
         var expectedCount = Int.MAX_VALUE
@@ -1393,7 +1396,17 @@ class BiliClient(
                     "platform" to "web"
                 )
             )
-            val result = parseFavFolderListResult(jo.optJSONObject("data") ?: JSONObject())
+            val data = if (requireComplete) {
+                jo.requireSuccessfulData("collected favorite folders").also {
+                    val count = it.optInt("count", -1)
+                    if (count < 0 || (count > 0 && it.optJSONArray("list") == null)) {
+                        throw IOException("Bili collected favorite folders returned no complete list")
+                    }
+                }
+            } else {
+                jo.optJSONObject("data") ?: JSONObject()
+            }
+            val result = parseFavFolderListResult(data)
             expectedCount = result.count.takeIf { it > 0 } ?: out.size + result.folders.size
             if (result.folders.isEmpty()) break
 
@@ -1401,7 +1414,11 @@ class BiliClient(
             page += 1
         }
 
-        return out.distinctBy { "${it.itemType}:${it.mediaId}" }
+        val unique = out.distinctBy { "${it.itemType}:${it.mediaId}" }
+        if (requireComplete && (unique.size < expectedCount || unique.any { it.mediaId <= 0 })) {
+            throw IOException("Bili collected favorite folder list is incomplete")
+        }
+        return unique
     }
 
     private fun parseFavFolderListResult(data: JSONObject): FavFolderListResult {
@@ -1801,7 +1818,7 @@ class BiliClient(
         return ensureAnonCookies()
     }
 
-    suspend fun validateLoginSession(): Boolean? = withContext(Dispatchers.IO) {
+    suspend fun validateLoginSession(expectedMid: Long? = null): Boolean? = withContext(Dispatchers.IO) {
         val stored = cookieRepo.getCookiesOnce()
         if (stored["SESSDATA"].isNullOrBlank()) {
             return@withContext false
@@ -1819,9 +1836,11 @@ class BiliClient(
             val text = http.newCall(req).executeOrThrow().use { it.body.string() }
             val jo = JSONObject(text)
             val data = jo.optJSONObject("data") ?: JSONObject()
+            val sessionMid = data.optLong("mid", 0L)
             jo.optInt("code", -1) == 0 &&
                 data.optBoolean("isLogin", false) &&
-                data.optLong("mid", 0L) > 0L
+                sessionMid > 0L &&
+                (expectedMid == null || sessionMid == expectedMid)
         }.getOrNull()
     }
 

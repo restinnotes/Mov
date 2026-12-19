@@ -45,6 +45,7 @@ import moe.ouom.neriplayer.data.platform.bili.CachedBiliArchiveVideo
 import moe.ouom.neriplayer.data.platform.bili.CachedBiliFavoriteVideo
 import moe.ouom.neriplayer.ui.viewmodel.tab.BiliPlaylistKind
 import moe.ouom.neriplayer.ui.viewmodel.tab.BiliPlaylist
+import moe.ouom.neriplayer.ui.viewmodel.tab.matchesBiliAccountCollection
 import moe.ouom.neriplayer.core.logging.NPLogger
 import java.io.IOException
 
@@ -152,6 +153,31 @@ class BiliPlaylistDetailViewModel(application: Application) : AndroidViewModel(a
 
     fun refresh() {
         (uiState.value.header ?: currentPlaylist)?.let { start(it, forceRefresh = true) }
+    }
+
+    internal suspend fun isCollectedByAccount(playlist: BiliPlaylist, accountMid: Long): Boolean? {
+        return try {
+            if (client.validateLoginSession(expectedMid = accountMid) != true) return null
+            if (playlist.kind == BiliPlaylistKind.CREATED_FAVORITE && playlist.mid <= 0L) {
+                // Older local references sometimes omit the owner. Membership in the
+                // collected list alone cannot rule out a folder the account created.
+                val folder = client.getFavFolderInfo(playlist.mediaId)
+                if (folder.mediaId != playlist.mediaId || folder.mid <= 0L) return null
+                if (folder.mid == accountMid) return true
+            }
+            client.getUserCollectedFavFolders(accountMid, requireComplete = true).any { folder ->
+                folder.state == 0 && matchesBiliAccountCollection(
+                    collection = playlist,
+                    mediaId = folder.mediaId,
+                    isVideoCollection = folder.itemType == BILI_RESOURCE_TYPE_COLLECTION
+                )
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            NPLogger.w(TAG, "Cannot verify account collection membership", error)
+            null
+        }
     }
 
     fun loadMoreVideos() {
