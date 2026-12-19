@@ -28,6 +28,11 @@
     <string name="stats_mov_recent_year">1 year</string>
     <string name="stats_mov_all">All</string>
     <string name="stats_mov_date_range">%1$s to %2$s</string>
+    <string name="stats_trend_hour">Hourly listening</string>
+    <string name="stats_trend_hour_tick">%1$02d:00</string>
+    <string name="stats_trend_hour_range">%1$02d:00–%2$02d:00</string>
+    <string name="stats_trend_hour_unavailable">Today’s records only have daily totals. New playback on this device will be recorded by hour.</string>
+    <string name="stats_trend_hour_partial">The chart shows playback with hourly detail. The totals above also include older or synced records without it.</string>
     <string name="stats_mov_trend_day">Daily listening</string>
     <string name="stats_mov_trend_month">Monthly listening</string>
     <string name="stats_mov_trend_unit">Minutes</string>
@@ -41,6 +46,7 @@
     <string name="stats_exact_minutes">%1$d min %2$s s</string>
     <string name="stats_exact_seconds">%1$s s</string>
     <string name="stats_trend_readout">%1$s: %2$s</string>
+    <string name="stats_hour_about">Hours use the local clock at playback. Listening time is split at hour boundaries, and each play appears in the hour it is counted. If the clock goes back, both occurrences of the hour are combined.</string>
     <string name="stats_about_title">About the stats</string>
     <string name="stats_about_body">Listen time excludes skipped audio. A play counts after 30 seconds of actual listening. Older totals without daily records are available under All.</string>
 </resources>

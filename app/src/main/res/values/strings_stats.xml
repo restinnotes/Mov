@@ -28,6 +28,11 @@
     <string name="stats_mov_recent_year">近一年</string>
     <string name="stats_mov_all">全部</string>
     <string name="stats_mov_date_range">%1$s 至 %2$s</string>
+    <string name="stats_trend_hour">分时播放</string>
+    <string name="stats_trend_hour_tick">%1$02d:00</string>
+    <string name="stats_trend_hour_range">%1$02d:00–%2$02d:00</string>
+    <string name="stats_trend_hour_unavailable">今天的记录只有按日合计，无法还原到各小时。此设备上的新播放会按小时记录。</string>
+    <string name="stats_trend_hour_partial">图中只显示有时段明细的播放；上方合计也包含没有时段的旧记录或同步记录。</string>
     <string name="stats_mov_trend_day">每日播放</string>
     <string name="stats_mov_trend_month">每月播放</string>
     <string name="stats_mov_trend_unit">分钟</string>
@@ -41,6 +46,7 @@
     <string name="stats_exact_minutes">%1$d 分 %2$s 秒</string>
     <string name="stats_exact_seconds">%1$s 秒</string>
     <string name="stats_trend_readout">%1$s：%2$s</string>
+    <string name="stats_hour_about">按播放时的当地时间分档。跨整点的时长分开计算，播放次数记在计数发生的小时。时钟回拨时，重复的小时合并显示。</string>
     <string name="stats_about_title">统计说明</string>
     <string name="stats_about_body">播放时长不计跳过的部分。每次实际听满 30 秒，播放次数加一；没有逐日明细的旧记录只能在「全部」查看。</string>
 </resources>

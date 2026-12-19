@@ -26,7 +26,8 @@ internal fun shouldStartNewStatsEpoch(
 
 internal fun mergeDailyBucket(
     local: PlaybackStatBucket,
-    remote: SyncPlaybackStatBucket
+    remote: SyncPlaybackStatBucket,
+    newClearBarrier: Long? = null
 ): PlaybackStatBucket {
     val remoteBucket = remote.toPlaybackStatBucket()
     val useRemoteMetadata = remote.lastPlayedAt > local.lastPlayedAt
@@ -38,6 +39,12 @@ internal fun mergeDailyBucket(
         albumId = if (useRemoteMetadata) remoteBucket.albumId else local.albumId,
         coverUrl = if (useRemoteMetadata) remoteBucket.coverUrl else local.coverUrl,
         durationMs = if (useRemoteMetadata) remoteBucket.durationMs else local.durationMs,
+        // The sync format only carries day totals. Keep known local hours, not remote guesses.
+        // A clear inside this day can invalidate part of a bin; discard rather than resurrect it.
+        clockHours = local.clockHours?.takeIf {
+            (newClearBarrier == null || newClearBarrier <= local.dayStartAt) &&
+                remoteBucket.totalListenMs >= local.totalListenMs && remoteBucket.playCount >= local.playCount
+        },
         totalListenMs = remoteBucket.totalListenMs,
         playCount = remoteBucket.playCount,
         lastPlayedAt = remoteBucket.lastPlayedAt,

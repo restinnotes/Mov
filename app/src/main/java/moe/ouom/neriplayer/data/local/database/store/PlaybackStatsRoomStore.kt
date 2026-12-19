@@ -343,7 +343,8 @@ private fun PlaybackStatBucketEntity.toDomain(): PlaybackStatBucket {
         customName = customName,
         customArtist = customArtist,
         customCoverUrl = customCoverUrl,
-        identityKey = identityKey
+        identityKey = identityKey,
+        clockHours = clockHours
     )
 }
 

@@ -1,12 +1,14 @@
 package moe.ouom.neriplayer.core.player.playback
 
 import android.os.SystemClock
+import java.time.ZoneId
 import moe.ouom.neriplayer.data.model.stableKey
 import moe.ouom.neriplayer.data.model.SongItem
 
 internal const val PLAYBACK_STATS_PERIODIC_FLUSH_MS = 15_000L
 private const val PLAYBACK_STATS_MIN_LISTEN_MS_FOR_PLAY_COUNT = 30_000L
-private const val NO_ACTIVE_SEGMENT_START_MS = -1L
+// Allow the two clock reads to straddle a scheduling tick, but not a clock adjustment.
+private const val CLOCK_SKEW_TOLERANCE_MS = 1_000L
 private const val PLAYBACK_POSITION_WRAP_TOLERANCE_MS = 3_000L
 
 internal data class PlaybackStatsSnapshot(
@@ -14,17 +16,27 @@ internal data class PlaybackStatsSnapshot(
     val listenedMs: Long,
     val playCountIncrement: Int,
     val scheduleSync: Boolean,
-    val localPlaylistId: Long? = null
+    val localPlaylistId: Long? = null,
+    val measuredAt: Long,
+    val zone: ZoneId,
+    val clockContinuous: Boolean
 )
 
 internal class PlaybackStatsTracker(
     private val periodicFlushMs: Long = PLAYBACK_STATS_PERIODIC_FLUSH_MS,
-    private val nowElapsedMs: () -> Long = SystemClock::elapsedRealtime
+    private val nowElapsedMs: () -> Long = SystemClock::elapsedRealtime,
+    private val nowWallMs: () -> Long = System::currentTimeMillis,
+    private val nowZone: () -> ZoneId = ZoneId::systemDefault
 ) {
+    private data class ClockAnchor(val elapsed: Long, val wall: Long, val zone: ZoneId)
+    private fun captureClock() = ClockAnchor(nowElapsedMs(), nowWallMs(), nowZone())
+
     private var trackingSong: SongItem? = null
     private var trackingSongKey: String? = null
     private var trackingLocalPlaylistId: Long? = null
-    private var segmentStartElapsedMs = NO_ACTIVE_SEGMENT_START_MS
+    private var segmentStart: ClockAnchor? = null
+    private var measuredEnd: ClockAnchor? = null
+    private var clockContinuous = true
     private var accumulatedMs = 0L
     private var currentPlayListenedMs = 0L
     private var isPlaying = false
@@ -54,7 +66,7 @@ internal class PlaybackStatsTracker(
         hasCountedCurrentPlay = false
         lastPlaybackPositionMs = null
         suppressNextPositionWrap = false
-        segmentStartElapsedMs = NO_ACTIVE_SEGMENT_START_MS
+        segmentStart = null
         return snapshot
     }
 
@@ -74,7 +86,7 @@ internal class PlaybackStatsTracker(
 
         collectActiveSegmentLocked()
         isPlaying = false
-        segmentStartElapsedMs = NO_ACTIVE_SEGMENT_START_MS
+        segmentStart = null
         return flushLocked(countPlay = shouldCountCurrentPlay(), scheduleSync = true)
     }
 
@@ -114,7 +126,7 @@ internal class PlaybackStatsTracker(
         currentPlayListenedMs = 0L
         lastPlaybackPositionMs = null
         if (trackingSong != null && isPlaying) {
-            segmentStartElapsedMs = nowElapsedMs()
+            segmentStart = captureClock()
         }
         return snapshot
     }
@@ -136,24 +148,22 @@ internal class PlaybackStatsTracker(
     }
 
     private fun collectActiveSegmentLocked() {
-        if (!isPlaying || segmentStartElapsedMs == NO_ACTIVE_SEGMENT_START_MS) return
-        val now = nowElapsedMs()
-        if (now > segmentStartElapsedMs) {
-            val deltaMs = now - segmentStartElapsedMs
-            accumulatedMs += deltaMs
-            currentPlayListenedMs += deltaMs
+        val end = captureClock()
+        measuredEnd = end
+        val start = segmentStart ?: return
+        if (!isPlaying) return
+        val delta = end.elapsed - start.elapsed
+        if (delta > 0L) {
+            accumulatedMs += delta
+            currentPlayListenedMs += delta
+            val skew = (end.wall - start.wall) - delta
+            clockContinuous = start.zone == end.zone && skew in -CLOCK_SKEW_TOLERANCE_MS..CLOCK_SKEW_TOLERANCE_MS
         }
-        segmentStartElapsedMs = if (trackingSong != null) {
-            now
-        } else {
-            NO_ACTIVE_SEGMENT_START_MS
-        }
+        segmentStart = if (trackingSong != null) end else null
     }
 
     private fun startActiveSegmentIfNeeded() {
-        if (trackingSong != null && segmentStartElapsedMs == NO_ACTIVE_SEGMENT_START_MS) {
-            segmentStartElapsedMs = nowElapsedMs()
-        }
+        if (trackingSong != null && segmentStart == null) segmentStart = captureClock()
     }
 
     private fun flushLocked(
@@ -163,6 +173,10 @@ internal class PlaybackStatsTracker(
         val song = trackingSong ?: return null
         val listenedMs = accumulatedMs.coerceAtLeast(0L)
         val playCountIncrement = if (countPlay && !hasCountedCurrentPlay) 1 else 0
+        val end = measuredEnd ?: captureClock()
+        val continuous = clockContinuous
+        measuredEnd = null
+        clockContinuous = true
         if (listenedMs <= 0L && playCountIncrement <= 0) return null
 
         accumulatedMs = 0L
@@ -174,13 +188,16 @@ internal class PlaybackStatsTracker(
             listenedMs = listenedMs,
             playCountIncrement = playCountIncrement,
             scheduleSync = scheduleSync,
-            localPlaylistId = trackingLocalPlaylistId
+            localPlaylistId = trackingLocalPlaylistId,
+            measuredAt = end.wall,
+            zone = end.zone,
+            clockContinuous = continuous
         )
     }
 
     private fun activeSegmentElapsedMs(): Long {
-        if (segmentStartElapsedMs == NO_ACTIVE_SEGMENT_START_MS) return 0L
-        return (nowElapsedMs() - segmentStartElapsedMs).coerceAtLeast(0L)
+        val start = segmentStart ?: return 0L
+        return (nowElapsedMs() - start.elapsed).coerceAtLeast(0L)
     }
 
     private fun shouldCountCurrentPlay(): Boolean {

@@ -5,6 +5,9 @@ import moe.ouom.neriplayer.data.model.SongItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import java.time.ZoneId
 import org.junit.Test
 
 class PlaybackStatsTrackerTest {
@@ -197,6 +200,46 @@ class PlaybackStatsTrackerTest {
         val snapshot = tracker.onPlaybackProgress(500L)
 
         assertNull(snapshot)
+    }
+
+    @Test
+    fun `queued snapshots keep the capture time and exclude a long pause`() {
+        var elapsed = 0L
+        val wallStart = 1_800_000_000_000L
+        val tracker = PlaybackStatsTracker(nowElapsedMs = { elapsed }, nowWallMs = { wallStart + elapsed })
+        tracker.onSongChanged(testSong(42, "Finale"))
+        tracker.onPlayingChanged(true)
+        elapsed = 10_000
+        val beforePause = checkNotNull(tracker.onPlayingChanged(false))
+        elapsed += 3_600_000
+        tracker.onPlayingChanged(true)
+        elapsed += 25_000
+        val resumed = checkNotNull(tracker.flushPeriodic())
+        assertEquals(wallStart + 10_000, beforePause.measuredAt)
+        assertEquals(10_000L, beforePause.listenedMs)
+        assertEquals(0, beforePause.playCountIncrement)
+        assertEquals(wallStart + elapsed, resumed.measuredAt)
+        assertEquals(25_000L, resumed.listenedMs)
+        assertEquals(1, resumed.playCountIncrement)
+    }
+
+    @Test
+    fun `wall clock and time zone jumps invalidate only the affected sample`() {
+        var elapsed = 0L
+        var wall = 1_800_000_000_000L
+        var zone = ZoneId.of("America/New_York")
+        val tracker = PlaybackStatsTracker(nowElapsedMs = { elapsed }, nowWallMs = { wall }, nowZone = { zone })
+        tracker.onSongChanged(testSong(42, "Finale"))
+        tracker.onPlayingChanged(true)
+        elapsed += 30_000; wall += 3_630_000
+        val jumped = checkNotNull(tracker.flushPeriodic())
+        assertFalse(jumped.clockContinuous)
+        assertEquals(30_000L, jumped.listenedMs)
+        assertEquals(1, jumped.playCountIncrement)
+        elapsed += 15_000; wall += 15_000
+        assertTrue(checkNotNull(tracker.flushPeriodic()).clockContinuous)
+        elapsed += 15_000; wall += 15_000; zone = ZoneId.of("Asia/Singapore")
+        assertFalse(checkNotNull(tracker.flushPeriodic()).clockContinuous)
     }
 
     private fun testSong(

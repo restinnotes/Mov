@@ -144,6 +144,10 @@ internal fun PlaybackStatsContent(
                         Spacer(Modifier.height(8.dp))
                     }
                     Text(stringResource(R.string.stats_about_body))
+                    if (period == PlaybackStatsPeriod.DAY) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(stringResource(R.string.stats_hour_about))
+                    }
                 }
             },
             confirmButton = {
@@ -276,6 +280,17 @@ internal fun PlaybackStatsContent(
                             item("trend") {
                                 ListeningTrend(panel.trend, panel.trendByMonth, pagePeriod, sortMode)
                                 Spacer(Modifier.height(16.dp))
+                            }
+                        }
+                        if (panel.missingClockHours) {
+                            item("hour-detail-notice") {
+                                Text(
+                                    stringResource(if (panel.trend.isEmpty()) R.string.stats_trend_hour_unavailable
+                                        else R.string.stats_trend_hour_partial),
+                                    Modifier.padding(start = 8.dp, end = 8.dp, bottom = 16.dp),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
                         item("list-heading") {

@@ -2311,7 +2311,10 @@ object PlayerManager {
             song = snapshot.song,
             listenedMs = snapshot.listenedMs,
             playCountIncrement = snapshot.playCountIncrement,
-            scheduleSync = snapshot.scheduleSync
+            scheduleSync = snapshot.scheduleSync,
+            measuredAt = snapshot.measuredAt,
+            zone = snapshot.zone,
+            clockContinuous = snapshot.clockContinuous
         )
         if (snapshot.playCountIncrement > 0) {
             snapshot.localPlaylistId?.let { playlistId ->

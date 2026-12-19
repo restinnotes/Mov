@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
 import moe.ouom.neriplayer.data.local.database.NeriUserDataDatabase
+import moe.ouom.neriplayer.data.stats.PlaybackClockHour
 import moe.ouom.neriplayer.data.stats.PlaybackStatBucket
 import moe.ouom.neriplayer.data.stats.PlaybackStatsSyncCounterSnapshot
 import moe.ouom.neriplayer.data.stats.TrackStat
@@ -79,6 +80,22 @@ class PlaybackStatsRoomStoreTest {
             assertEquals(listOf(bucket), snapshot?.dailyStats)
             assertEquals(counters, snapshot?.counterSnapshot)
             assertEquals(5L, snapshot?.clearedAt)
+
+            val withDetail = bucket.copy(clockHours = listOf(
+                PlaybackClockHour(7, 12_000L, 0),
+                PlaybackClockHour(8, 18_000L, 1)
+            ))
+            store.writeIncremental(
+                previousStats = listOf(stat),
+                nextStats = listOf(stat),
+                previousDailyStats = listOf(bucket),
+                nextDailyStats = listOf(withDetail),
+                previousCounterSnapshot = counters,
+                counterSnapshot = counters,
+                counterEpochStartedAt = 10L,
+                clearedAt = 5L
+            )
+            assertEquals(listOf(withDetail), store.readIfRoomPrimary()?.dailyStats)
         } finally {
             database.close()
         }

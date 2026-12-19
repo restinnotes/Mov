@@ -94,7 +94,7 @@ import moe.ouom.neriplayer.data.local.database.entity.PlatformPlaylistCacheTrack
         PlatformPlaylistCacheTrackEntity::class,
         PlatformPlaylistCacheTrackArtistEntity::class
     ],
-    version = 19,
+    version = 20,
     exportSchema = true
 )
 internal abstract class NeriUserDataDatabase : RoomDatabase() {
@@ -166,7 +166,8 @@ internal abstract class NeriUserDataDatabase : RoomDatabase() {
                 MIGRATION_15_19,
                 MIGRATION_16_19,
                 MIGRATION_17_19,
-                MIGRATION_18_19
+                MIGRATION_18_19,
+                MIGRATION_19_20
             ).build()
         }
 
@@ -1051,6 +1052,13 @@ internal abstract class NeriUserDataDatabase : RoomDatabase() {
         val MIGRATION_18_19: Migration = object : Migration(18, 19) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 dropClassicalExperimentTables(db)
+            }
+        }
+
+        val MIGRATION_19_20: Migration = object : Migration(19, 20) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Existing day totals have no intraday detail; never seed bars from them.
+                db.execSQL("ALTER TABLE `playback_stat_bucket` ADD COLUMN `clock_hours` TEXT")
             }
         }
 
