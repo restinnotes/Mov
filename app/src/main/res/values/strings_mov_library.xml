@@ -1,6 +1,7 @@
 <resources>
     <string name="mov_recent_browsing">最近浏览</string>
     <string name="mov_library_all">全部</string>
+    <string name="mov_library_local_playlists">Mov. 本地歌单</string>
     <string name="mov_bili">B站</string>
     <string name="mov_empty_library">暂无内容</string>
     <string name="mov_import_audio">导入音频</string>

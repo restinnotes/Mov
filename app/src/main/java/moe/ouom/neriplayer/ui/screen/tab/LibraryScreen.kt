@@ -437,6 +437,19 @@ fun LibraryScreen(
         )
     }
 
+    val currentTab = orderedTabs.getOrNull(pagerState.currentPage)
+    val refreshCurrentSource: () -> Unit = {
+        when (currentTab) {
+            LibraryTab.BILI -> vm.refreshBilibili()
+            LibraryTab.YTMUSIC -> vm.refreshYouTubeMusicPlaylists()
+            LibraryTab.NETEASE -> {
+                vm.refreshNeteasePlaylists()
+                vm.refreshNeteaseAlbums()
+            }
+            else -> Unit
+        }
+    }
+
     Column(
         Modifier
             .fillMaxSize()
@@ -447,7 +460,12 @@ fun LibraryScreen(
             title = { Text(stringResource(R.string.library_title)) },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
             actions = {
-                if (orderedTabs.getOrNull(pagerState.currentPage) != LibraryTab.LOCAL) {
+                if (currentTab.isRefreshable()) {
+                    HapticIconButton(onClick = refreshCurrentSource) {
+                        Icon(Icons.Filled.Refresh, stringResource(R.string.action_refresh))
+                    }
+                }
+                if (currentTab != LibraryTab.LOCAL) {
                     HapticIconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) shelfQuery = "" }) {
                         Icon(Icons.Outlined.Search, stringResource(R.string.mov_library_search))
                     }
@@ -489,28 +507,21 @@ fun LibraryScreen(
                 .weight(1f)
         ) {
             Column(Modifier.fillMaxSize()) {
-                val currentTab = orderedTabs.getOrNull(pagerState.currentPage)
-                LibraryMainTabs(
-                    tabs = orderedTabs,
-                    selectedTabIndex = safePageIndex(pagerState.currentPage, orderedTabs.size),
-                    refreshEnabled = currentTab.isRefreshable(),
-                    onTabSelected = { index ->
-                        scope.launch {
-                            pagerState.animateScrollToPage(index)
-                        }
-                    },
-                    onRefresh = {
-                        when (currentTab) {
-                            LibraryTab.BILI -> vm.refreshBilibili()
-                            LibraryTab.YTMUSIC -> vm.refreshYouTubeMusicPlaylists()
-                            LibraryTab.NETEASE -> {
-                                vm.refreshNeteasePlaylists()
-                                vm.refreshNeteaseAlbums()
-                            }
-                            else -> Unit
-                        }
-                    }
-                )
+                val selectedIndex = safePageIndex(pagerState.currentPage, orderedTabs.size)
+                val selectTab: (Int) -> Unit = { index ->
+                    scope.launch { pagerState.animateScrollToPage(index) }
+                }
+                if (classical) {
+                    MovLibrarySourceTabs(orderedTabs, selectedIndex, selectTab)
+                } else {
+                    LibraryMainTabs(
+                        tabs = orderedTabs,
+                        selectedTabIndex = selectedIndex,
+                        refreshEnabled = currentTab.isRefreshable(),
+                        onTabSelected = selectTab,
+                        onRefresh = refreshCurrentSource
+                    )
+                }
 
                 if (classical && searchOpen && currentTab != LibraryTab.LOCAL) {
                     OutlinedTextField(
@@ -606,34 +617,9 @@ private fun LibraryMainTabs(
                 .weight(1f)
                 .clip(LibraryPrimaryTabShape),
             shape = LibraryPrimaryTabShape,
-            fallbackColor = if (ClassicalLowPower.enabled) MaterialTheme.colorScheme.surfaceContainer
-                else Color.Transparent
+            fallbackColor = Color.Transparent
         ) {
-            if (ClassicalLowPower.enabled && tabs.size <= 4) {
-                PrimaryTabRow(
-                    selectedTabIndex = selectedTabIndex,
-                    containerColor = Color.Transparent,
-                    contentColor = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    tabs.forEachIndexed { index, tab ->
-                        Tab(
-                            selected = selectedTabIndex == index,
-                            onClick = { onTabSelected(index) },
-                            selectedContentColor = MaterialTheme.colorScheme.primary,
-                            unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                        ) {
-                            Text(
-                                stringResource(if (tab == LibraryTab.BILI) R.string.mov_bili else tab.labelResId),
-                                style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(vertical = 14.dp)
-                            )
-                        }
-                    }
-                }
-            } else PrimaryScrollableTabRow(
+            PrimaryScrollableTabRow(
                 selectedTabIndex = selectedTabIndex,
                 edgePadding = 8.dp,
                 containerColor = Color.Transparent,
@@ -647,12 +633,7 @@ private fun LibraryMainTabs(
                         selectedContentColor = MaterialTheme.colorScheme.primary,
                         unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         text = {
-                            Text(
-                                stringResource(
-                                    if (ClassicalLowPower.enabled && tab == LibraryTab.BILI) R.string.mov_bili
-                                    else tab.labelResId
-                                )
-                            )
+                            Text(stringResource(tab.labelResId))
                         }
                     )
                 }
