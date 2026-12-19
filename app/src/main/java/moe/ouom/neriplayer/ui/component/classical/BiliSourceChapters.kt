@@ -1,15 +1,10 @@
 package moe.ouom.neriplayer.ui.component.classical
 
-import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -20,7 +15,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -97,20 +91,9 @@ internal fun LazyListScope.biliChapterItems(
         )
     }
     items(part.chapters, key = { "chapter:${part.cid}:${it.startSeconds}" }) { chapter ->
-        val context = LocalContext.current
-        val url = part.shareUrl(chapter)
         ListItem(
             headlineContent = { Text(chapter.label) },
             leadingContent = { Text(formatClassicalDuration(chapter.startMs)) },
-            trailingContent = if (url == null) null else ({
-                IconButton(onClick = {
-                    val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-                        .putExtra(Intent.EXTRA_TEXT, "${chapter.label}\n$url")
-                    context.startActivity(Intent.createChooser(send, null))
-                }) {
-                    Icon(Icons.Outlined.Share, stringResource(R.string.classical_chapter_share, chapter.label))
-                }
-            }),
             modifier = Modifier.fillMaxWidth().clickable(enabled = seekEnabled, role = Role.Button) {
                 onSeek(chapter.startMs)
             }

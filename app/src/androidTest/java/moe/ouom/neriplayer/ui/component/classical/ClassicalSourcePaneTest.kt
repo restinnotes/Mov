@@ -74,8 +74,12 @@ class ClassicalSourcePaneTest {
         compose.onNodeWithText(heading).assertDoesNotExist()
         compose.runOnIdle { assertEquals(emptyList<String?>(), requested); active.value = true }
         compose.onNodeWithText("Opening").performClick()
-        compose.onNodeWithText("Allegro").performClick()
-        compose.onNodeWithContentDescription(context.getString(R.string.classical_chapter_share, "Allegro")).assertHasClickAction()
+        compose.onNodeWithText("Allegro").assertHasClickAction().performClick()
+        compose.onAllNodes(
+            hasContentDescription("分享", substring = true) or
+                hasContentDescription("share", substring = true, ignoreCase = true),
+            useUnmergedTree = true
+        ).assertCountEquals(0)
         compose.runOnIdle {
             assertEquals(listOf(0L, 415_000L), seeks)
             song.value = first.copy(album = "Bilibili|11|BV1", subAudioId = "11")

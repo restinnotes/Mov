@@ -177,7 +177,6 @@
     <string name="classical_queue_group_summary_format">%1$s · %2$s</string>
     <string name="classical_queue_summary_format">%1$s · %2$s · %3$s total</string>
     <string name="classical_chapters">Chapters</string>
-    <string name="classical_chapter_share">Share chapter: %1$s</string>
     <string name="classical_all_parts">All parts</string>
     <string name="classical_parts_short">Parts</string>
     <string name="classical_parts_search">Search title or part number</string>
