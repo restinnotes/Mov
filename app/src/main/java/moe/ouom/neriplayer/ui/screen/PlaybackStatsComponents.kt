@@ -200,12 +200,13 @@ internal fun StatTrackRow(
                     )
                     val coverUrl = stat.customCoverUrl ?: stat.coverUrl
                     Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.MusicNote, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (!coverUrl.isNullOrBlank()) {
                             AsyncImage(
                                 model = offlineCachedImageRequest(context = context, data = coverUrl, offlineMode = offlineMode),
                                 contentDescription = null, modifier = Modifier.matchParentSize(), contentScale = ContentScale.Crop
                             )
+                        } else {
+                            Icon(Icons.Filled.MusicNote, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }

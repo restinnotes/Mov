@@ -1,6 +1,7 @@
 package moe.ouom.neriplayer.ui.screen.tab
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -19,18 +20,23 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -40,6 +46,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -48,6 +56,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import moe.ouom.neriplayer.R
@@ -62,8 +72,9 @@ import moe.ouom.neriplayer.data.search.normalizeDefaultSearchMode
 import moe.ouom.neriplayer.data.search.resolveClassicalAggregateSources
 import moe.ouom.neriplayer.data.search.toggleClassicalAggregateSource
 import moe.ouom.neriplayer.ui.component.overlay.DensityScaledModalBottomSheet
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
+import moe.ouom.neriplayer.ui.effect.glass.AdvancedGlassRole
+import moe.ouom.neriplayer.ui.effect.glass.AdvancedGlassSurface
+import moe.ouom.neriplayer.ui.haptic.HapticIconButton
 import moe.ouom.neriplayer.ui.haptic.HapticTextButton
 import moe.ouom.neriplayer.ui.haptic.performHapticFeedback
 import moe.ouom.neriplayer.ui.viewmodel.tab.NeteaseExploreSearchType
@@ -75,11 +86,14 @@ internal const val CLASSICAL_SCOPE_SHEET = "classical_scope_sheet"
 internal const val CLASSICAL_SCOPE_DONE = "classical_scope_done"
 internal const val CLASSICAL_SCOPE_LINK = "classical_scope_link"
 
+private val ClassicalSourceTabsShape = RoundedCornerShape(20.dp)
+private val ClassicalSubTypePillShape = RoundedCornerShape(16.dp)
+
 @Composable
 private fun classicalModeLabel(mode: ClassicalDefaultSearchMode): String = stringResource(
     when (mode) {
         ClassicalDefaultSearchMode.AGGREGATE -> R.string.explore_classical_aggregate
-        ClassicalDefaultSearchMode.BILIBILI -> R.string.platform_bilibili
+        ClassicalDefaultSearchMode.BILIBILI -> R.string.mov_bili
         ClassicalDefaultSearchMode.NETEASE -> R.string.platform_netease_short
         ClassicalDefaultSearchMode.YOUTUBE -> R.string.explore_tab_youtube
     }
@@ -88,11 +102,125 @@ private fun classicalModeLabel(mode: ClassicalDefaultSearchMode): String = strin
 @Composable
 internal fun classicalAggregateSourceLabel(source: ClassicalAggregateSource): String = stringResource(
     when (source) {
-        ClassicalAggregateSource.BILIBILI -> R.string.platform_bilibili
+        ClassicalAggregateSource.BILIBILI -> R.string.mov_bili
         ClassicalAggregateSource.YOUTUBE -> R.string.explore_tab_youtube
         ClassicalAggregateSource.NETEASE -> R.string.platform_netease_short
     }
 )
+
+@Composable
+internal fun ClassicalSearchSourceBar(
+    mode: ClassicalDefaultSearchMode,
+    neteaseType: NeteaseExploreSearchType,
+    youtubeAvailable: Boolean,
+    onSelectMode: (ClassicalDefaultSearchMode) -> Unit,
+    onSelectNeteaseType: (NeteaseExploreSearchType) -> Unit,
+    onOpenAggregateFilter: () -> Unit
+) {
+    val context = LocalContext.current
+    val options = classicalSearchModeOptions(youtubeAvailable)
+    val selectedIndex = options.indexOf(mode).coerceAtLeast(0)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            AdvancedGlassSurface(
+                role = AdvancedGlassRole.ScreenTopTab,
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(ClassicalSourceTabsShape),
+                shape = ClassicalSourceTabsShape,
+                fallbackColor = MaterialTheme.colorScheme.surfaceContainer
+            ) {
+                PrimaryTabRow(
+                    selectedTabIndex = selectedIndex,
+                    containerColor = Color.Transparent,
+                    contentColor = MaterialTheme.colorScheme.primary,
+                    divider = {},
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    options.forEachIndexed { index, option ->
+                        val selected = index == selectedIndex
+                        Tab(
+                            selected = selected,
+                            onClick = {
+                                context.performHapticFeedback()
+                                onSelectMode(option)
+                            },
+                            selectedContentColor = MaterialTheme.colorScheme.primary,
+                            unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("classical_source_tab_${option.name}")
+                        ) {
+                            Text(
+                                text = classicalModeLabel(option),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(vertical = 12.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            if (mode == ClassicalDefaultSearchMode.AGGREGATE) {
+                HapticIconButton(
+                    onClick = onOpenAggregateFilter,
+                    modifier = Modifier.testTag(CLASSICAL_SCOPE_TRIGGER)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Tune,
+                        contentDescription = stringResource(R.string.explore_classical_aggregate_sources),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+        if (mode == ClassicalDefaultSearchMode.NETEASE) {
+            val activeType = neteaseType.forClassical()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                classicalNeteaseSearchTypes.forEach { option ->
+                    val selected = activeType == option
+                    Surface(
+                        shape = ClassicalSubTypePillShape,
+                        color = if (selected) MaterialTheme.colorScheme.secondaryContainer
+                        else MaterialTheme.colorScheme.surfaceContainerLow,
+                        contentColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .clip(ClassicalSubTypePillShape)
+                            .selectable(selected = selected, role = Role.Tab) {
+                                context.performHapticFeedback()
+                                onSelectNeteaseType(option)
+                            }
+                            .testTag("classical_netease_type_${option.name}")
+                    ) {
+                        Text(
+                            text = neteaseSearchTypeLabel(option),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
@@ -190,7 +318,8 @@ internal fun ClassicalSearchScopeSheet(
                 Text(
                     text = title,
                     modifier = Modifier.weight(1f).semantics { heading() },
-                    style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Serif)
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold
                 )
                 HapticTextButton(
                     onClick = { onApply(shownMode, draftType, draftSources) },
@@ -225,7 +354,7 @@ internal fun ClassicalSearchScopeSheet(
                                 modifier = Modifier.weight(1f),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = if (selected) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.onSurface
+                                else MaterialTheme.colorScheme.onSurface
                             )
                             if (selected) {
                                 Icon(
@@ -279,7 +408,6 @@ internal fun ClassicalSearchScopeSheet(
                                         modifier = Modifier.weight(1f),
                                         style = MaterialTheme.typography.bodyLarge
                                     )
-                                    // Row owns the checkbox role and hit target, not the visual mark.
                                     Checkbox(checked = checked, onCheckedChange = null, enabled = canToggle)
                                 }
                             }
@@ -309,7 +437,7 @@ internal fun ClassicalSearchScopeSheet(
                                         text = neteaseSearchTypeLabel(option),
                                         style = MaterialTheme.typography.labelLarge,
                                         color = if (selected) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.onSurfaceVariant
+                                        else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Spacer(Modifier.height(5.dp))
                                     if (selected) {

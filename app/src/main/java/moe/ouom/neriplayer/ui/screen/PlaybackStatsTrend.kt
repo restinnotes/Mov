@@ -32,13 +32,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import java.text.NumberFormat
 import java.time.format.DateTimeFormatter
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.data.stats.PlaybackStatsPeriod
@@ -71,25 +69,13 @@ internal fun ListeningTrend(
     val ticks = remember(locale, byMonth) {
         DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, if (byMonth) "MMM" else "Md"), locale)
     }
-    val secondsFormat = remember(locale) {
-        NumberFormat.getNumberInstance(locale).apply { isGroupingUsed = false; maximumFractionDigits = 3 }
-    }
     val labels = points.map { point ->
         val v = point.value(mode)
         val text = when {
             v == null -> stringResource(R.string.stats_trend_no_record)
             mode == StatsSortMode.PLAY_COUNT ->
                 pluralStringResource(R.plurals.stats_play_count_value, v.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), v)
-            else -> {
-                val hours = v / 3_600_000L
-                val minutes = v / 60_000L % 60L
-                val seconds = secondsFormat.format(v % 60_000L / 1000.0)
-                when {
-                    hours > 0 -> stringResource(R.string.stats_exact_hours, hours, minutes, seconds)
-                    minutes > 0 -> stringResource(R.string.stats_exact_minutes, minutes, seconds)
-                    else -> stringResource(R.string.stats_exact_seconds, seconds)
-                }
-            }
+            else -> statsListenDuration(v)
         }
         stringResource(R.string.stats_trend_readout, dates.format(point.date), text)
     }
@@ -103,12 +89,17 @@ internal fun ListeningTrend(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(selected?.let { labels[it] } ?: stringResource(if (byMonth) R.string.stats_mov_trend_month else R.string.stats_mov_trend_day),
+            Text(
+                selected?.let { labels[it] } ?: stringResource(if (byMonth) R.string.stats_mov_trend_month else R.string.stats_mov_trend_day),
                 Modifier.weight(1f).testTag("stats-trend-readout"),
                 style = if (selected == null) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold)
-            Text(stringResource(if (mode == StatsSortMode.LISTEN_TIME) R.string.stats_mov_trend_unit else R.string.stats_trend_plays_unit),
-                style = MaterialTheme.typography.labelSmall, color = secondary)
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                stringResource(if (mode == StatsSortMode.LISTEN_TIME) R.string.stats_mov_trend_unit else R.string.stats_trend_plays_unit),
+                style = MaterialTheme.typography.labelSmall,
+                color = secondary
+            )
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Column(Modifier.height(94.dp), verticalArrangement = Arrangement.SpaceBetween) {
@@ -116,43 +107,67 @@ internal fun ListeningTrend(
                 Text("0", style = MaterialTheme.typography.labelSmall, color = secondary)
             }
             Column(Modifier.weight(1f)) {
-                Row(Modifier.fillMaxWidth().height(94.dp).testTag("stats-listening-trend")
-                    .drawBehind {
-                        for (line in 0..2) {
-                            val y = size.height * line / 2
-                            drawLine(grid, Offset(0f, y), Offset(size.width, y))
-                        }
-                    }
-                    .pointerInput(points, period, mode, rtl) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull()
-                                if (event.type == PointerEventType.Exit) {
-                                    if (change?.type != PointerType.Touch) selected = null
-                                } else if (change != null && (event.type == PointerEventType.Press ||
-                                        event.type == PointerEventType.Enter || event.type == PointerEventType.Move)) {
-                                    selected = if (change.position.y in 0f..size.height.toFloat()) {
-                                        trendBinAt(change.position.x, size.width, points.size, rtl)
-                                    } else null
-                                }
-                                // Do not consume: a vertical finger drag must still scroll the page.
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(94.dp)
+                        .testTag("stats-listening-trend")
+                        .drawBehind {
+                            for (line in 0..2) {
+                                val y = size.height * line / 2
+                                drawLine(grid, Offset(0f, y), Offset(size.width, y))
                             }
                         }
-                    }) {
+                        .pointerInput(points, period, mode, rtl) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull()
+                                    when (event.type) {
+                                        PointerEventType.Release, PointerEventType.Exit -> {
+                                            selected = null
+                                        }
+                                        PointerEventType.Press, PointerEventType.Enter -> {
+                                            selected = if (change != null && change.position.y in 0f..size.height.toFloat()) {
+                                                trendBinAt(change.position.x, size.width, points.size, rtl)
+                                            } else null
+                                        }
+                                        PointerEventType.Move -> {
+                                            val active = change != null &&
+                                                (change.type != PointerType.Touch || change.pressed)
+                                            selected = if (active && change.position.y in 0f..size.height.toFloat()) {
+                                                trendBinAt(change.position.x, size.width, points.size, rtl)
+                                            } else null
+                                        }
+                                        else -> {
+                                            if (event.changes.none { it.pressed }) selected = null
+                                        }
+                                    }
+                                    // Do not consume: a vertical finger drag must still scroll the page.
+                                }
+                            }
+                        }
+                ) {
                     points.forEachIndexed { i, point ->
                         val value = point.value(mode) ?: 0L
                         val fraction = (value / (ceiling.toDouble() * msPerUnit)).toFloat().coerceIn(0f, 1f)
                         val label = labels[i]
-                        Box(Modifier.weight(1f).fillMaxHeight()
-                            .then(if (selected == i) Modifier.background(primary.copy(alpha = 0.10f)) else Modifier)
-                            .semantics {
-                                contentDescription = label
-                                onClick { selected = i; true }
-                            }, contentAlignment = Alignment.BottomCenter) {
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .then(if (selected == i) Modifier.background(primary.copy(alpha = 0.10f)) else Modifier)
+                                .semantics { contentDescription = label },
+                            contentAlignment = Alignment.BottomCenter
+                        ) {
                             if (value > 0L) {
-                                Spacer(Modifier.fillMaxWidth(0.55f).heightIn(min = 1.dp).fillMaxHeight(fraction)
-                                    .background(primary.copy(alpha = if (selected == i || i == points.lastIndex) 1f else 0.62f)))
+                                Spacer(
+                                    Modifier
+                                        .fillMaxWidth(0.55f)
+                                        .heightIn(min = 1.dp)
+                                        .fillMaxHeight(fraction)
+                                        .background(primary.copy(alpha = if (selected == i || i == points.lastIndex) 1f else 0.62f))
+                                )
                             }
                         }
                     }
@@ -167,8 +182,13 @@ internal fun ListeningTrend(
                             else -> Alignment.Center
                         }
                         Box(Modifier.weight(1f), contentAlignment = alignment) {
-                            Text(ticks.format(point.date), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.labelSmall, color = secondary)
+                            Text(
+                                ticks.format(point.date),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = secondary
+                            )
                         }
                     }
                 }

@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -540,26 +541,55 @@ fun HomeScreen(
                             key = registerGridItemKey(HomeScrollKeyContinueHeader),
                             span = { GridItemSpan(maxLineSpan) }
                         ) {
-                            if (classical) Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Outlined.FolderOpen, null, modifier = Modifier.padding(horizontal = 8.dp))
-                                Text(stringResource(R.string.mov_recent_browsing), modifier = Modifier.weight(1f),
-                                    style = MaterialTheme.typography.titleMedium)
-                                if (browseLimit > 3) HapticTextButton(onClick = { browseLimit = 3 }) {
-                                    Text(stringResource(R.string.action_collapse))
-                                }
-                                if (browseLimit < visibleUsageEntries.size) HapticTextButton(onClick = {
-                                    browseLimit = expandedBrowseCount(browseLimit, visibleUsageEntries.size)
-                                }) { Text(stringResource(R.string.action_expand)) }
-                            } else SectionHeader(icon = Icons.Outlined.History, title = stringResource(R.string.player_continue))
+                            if (classical) {
+                                SectionHeader(
+                                    icon = Icons.Outlined.FolderOpen,
+                                    title = stringResource(R.string.mov_recent_browsing),
+                                    trailingContent = {
+                                        if (browseLimit > 3) {
+                                            HapticTextButton(
+                                                onClick = { browseLimit = 3 },
+                                                modifier = Modifier.height(36.dp)
+                                            ) {
+                                                Text(stringResource(R.string.action_collapse))
+                                            }
+                                        }
+                                        if (browseLimit < visibleUsageEntries.size) {
+                                            HapticTextButton(
+                                                onClick = {
+                                                    browseLimit = expandedBrowseCount(
+                                                        browseLimit,
+                                                        visibleUsageEntries.size
+                                                    )
+                                                },
+                                                modifier = Modifier.height(36.dp)
+                                            ) {
+                                                Text(stringResource(R.string.action_expand))
+                                            }
+                                        }
+                                    }
+                                )
+                            } else {
+                                SectionHeader(
+                                    icon = Icons.Outlined.History,
+                                    title = stringResource(R.string.player_continue)
+                                )
+                            }
                         }
                         item(
                             key = registerGridItemKey(HomeScrollKeyContinueContent),
                             span = { GridItemSpan(maxLineSpan) }
                         ) {
                             if (classical && usageLoaded) {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
                                     visibleUsageEntries.take(browseLimit).chunked(3).forEach { row ->
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Row(
+                                            Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
                                             row.forEach { entry ->
                                                 androidx.compose.runtime.key(entry.source, entry.id, entry.subtype) {
                                                     ContinueCard(entry, localPlaylistUsageLookup[entry.id].takeIf { entry.source == PlaylistUsageRepository.SOURCE_LOCAL },
@@ -1136,7 +1166,12 @@ private fun neteaseSongSectionIcon(source: NeteaseHomeSongSource): ImageVector {
 }
 
 @Composable
-private fun SectionHeader(icon: ImageVector, title: String, onSeeAll: (() -> Unit)? = null) {
+private fun SectionHeader(
+    icon: ImageVector,
+    title: String,
+    onSeeAll: (() -> Unit)? = null,
+    trailingContent: (@Composable RowScope.() -> Unit)? = null
+) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp)
@@ -1153,7 +1188,9 @@ private fun SectionHeader(icon: ImageVector, title: String, onSeeAll: (() -> Uni
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(start = 8.dp).weight(1f)
         )
-        if (onSeeAll != null) {
+        if (trailingContent != null) {
+            trailingContent()
+        } else if (onSeeAll != null) {
             HapticTextButton(onClick = onSeeAll, modifier = Modifier.height(36.dp)) {
                 Text(stringResource(R.string.common_all))
             }

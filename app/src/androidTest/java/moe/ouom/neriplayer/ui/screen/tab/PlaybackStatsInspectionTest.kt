@@ -46,8 +46,7 @@ class PlaybackStatsInspectionTest {
         val trailing = compose.onNodeWithTag("stats-value:long", useUnmergedTree = true)
         val count = ctx.resources.getQuantityString(R.plurals.stats_play_count_value, 1, 1)
         val duration = ctx.getString(R.string.stats_mov_minutes, 2)
-        val decimal = java.text.NumberFormat.getInstance(ctx.resources.configuration.locales[0]).format(5.345)
-        val exact = ctx.getString(R.string.stats_exact_minutes, 2, decimal)
+        val defaultHeading = ctx.getString(R.string.stats_mov_trend_day)
         fun assertRankedAbove(first: String, second: String) {
             val top = compose.onNodeWithText(first).fetchSemanticsNode().boundsInRoot.top
             val next = compose.onNodeWithText(second).fetchSemanticsNode().boundsInRoot.top
@@ -64,14 +63,16 @@ class PlaybackStatsInspectionTest {
         assertTrailing(duration)
         list.performScrollToKey("trend")
         chart.performTouchInput { down(Offset(width * 6.5f / 7, centerY)) }
-        readout.assertTextContains(exact, substring = true) // on contact, before release
-        chart.performTouchInput { moveTo(Offset(width * 0.5f / 7, centerY)); up() }
+        readout.assertTextContains(duration, substring = true) // minute precision while held
+        chart.performTouchInput { moveTo(Offset(width * 0.5f / 7, centerY)) }
         readout.assertTextContains(ctx.getString(R.string.stats_trend_no_record), substring = true)
+        chart.performTouchInput { up() }
+        readout.assertTextEquals(defaultHeading) // cleared once finger lifts
 
         compose.onNodeWithTag("stats-sort").performClick()
         compose.onAllNodes(hasTestTag("stats-sort-LISTEN_TIME") or hasTestTag("stats-sort-PLAY_COUNT")).assertCountEquals(2)
         compose.onNodeWithTag("stats-sort-PLAY_COUNT").performClick()
-        readout.assertTextEquals(ctx.getString(R.string.stats_mov_trend_day)) // stale time is gone
+        readout.assertTextEquals(defaultHeading)
         assertTrailing(count)
         assertRankedAbove("often", "long")
         list.performScrollToKey("trend")
@@ -80,11 +81,13 @@ class PlaybackStatsInspectionTest {
         chart.performMouseInput { moveTo(Offset(width * 6.5f / 7, centerY)) }
         readout.assertTextContains(count, substring = true)
         chart.performMouseInput { moveTo(Offset(width + 8f, centerY)); exit(Offset(width + 9f, centerY)) }
-        readout.assertTextEquals(ctx.getString(R.string.stats_mov_trend_day))
+        readout.assertTextEquals(defaultHeading)
         list.performScrollToKey("period")
         compose.onNodeWithTag("stats-period-DAY").performClick()
         list.performScrollToKey("trend")
-        chart.performTouchInput { click(center) }
+        chart.performTouchInput { down(center) }
         readout.assertTextContains(count, substring = true)
+        chart.performTouchInput { up() }
+        readout.assertTextEquals(defaultHeading)
     }
 }

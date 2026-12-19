@@ -40,6 +40,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.indication
@@ -78,6 +79,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
@@ -95,6 +97,7 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -116,8 +119,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarState
@@ -159,7 +160,6 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -796,7 +796,7 @@ fun ExploreScreen(
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
+            .then(if (classical) Modifier else Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)),
         containerColor = Color.Transparent,
         snackbarHost = {
             NeriSnackbarHost(
@@ -805,20 +805,58 @@ fun ExploreScreen(
             )
         },
         topBar = {
-            LargeTopAppBar(
-                title = {
-                    if (classical) {
-                        Text(stringResource(R.string.nav_explore), fontFamily = FontFamily.Serif)
-                    } else {
-                        Text(stringResource(R.string.nav_explore))
-                    }
-                },
-                scrollBehavior = scrollBehavior,
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent,
-                    scrolledContainerColor = Color.Transparent
+            if (classical) {
+                TopAppBar(
+                    title = {
+                        Text(
+                            stringResource(
+                                if (classicalLinkMode) R.string.explore_tag_link_recognition
+                                else R.string.nav_explore
+                            )
+                        )
+                    },
+                    navigationIcon = {
+                        if (classicalLinkMode) {
+                            HapticIconButton(onClick = ::leaveClassicalLink) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = stringResource(R.string.action_back)
+                                )
+                            }
+                        }
+                    },
+                    actions = {
+                        if (!classicalLinkMode) {
+                            HapticIconButton(
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    linkQuery = ""
+                                    vm.selectClassicalLinkRecognition()
+                                },
+                                modifier = Modifier.testTag(CLASSICAL_SCOPE_LINK)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Link,
+                                    contentDescription = stringResource(R.string.explore_classical_open_link)
+                                )
+                            }
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = Color.Transparent
+                    )
                 )
-            )
+            } else {
+                LargeTopAppBar(
+                    title = { Text(stringResource(R.string.nav_explore)) },
+                    scrollBehavior = scrollBehavior,
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = Color.Transparent
+                    )
+                )
+            }
         }
     ) { innerPadding ->
         Column(
@@ -845,27 +883,36 @@ fun ExploreScreen(
                         onSubmit = { submitExploreSearch() },
                         modifier = if (classicalLinkMode) Modifier.focusRequester(linkFocusRequester) else Modifier
                     )
-                    ClassicalSearchScopeLine(
-                        mode = ui.defaultSearchMode,
-                        neteaseType = ui.selectedNeteaseSearchType,
-                        aggregateSourceCount = ui.aggregateSources.size,
-                        hasQuery = activeQuery.isNotBlank(),
-                        linkMode = classicalLinkMode,
-                        onClick = {
-                            if (classicalLinkMode) {
-                                leaveClassicalLink()
-                            } else {
-                                focusManager.clearFocus()
-                                showClassicalScope = true
-                            }
-                        }
-                    )
                     if (classicalLinkMode) {
                         Text(
                             text = stringResource(R.string.explore_link_input_hint),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(top = 8.dp)
+                        )
+                    } else {
+                        ClassicalSearchSourceBar(
+                            mode = ui.defaultSearchMode,
+                            neteaseType = ui.selectedNeteaseSearchType,
+                            youtubeAvailable = youtubeEnabled,
+                            onSelectMode = { mode ->
+                                vm.setClassicalSearchScope(
+                                    mode = mode,
+                                    neteaseType = ui.selectedNeteaseSearchType,
+                                    aggregateSources = ui.aggregatePreferredSources
+                                )
+                            },
+                            onSelectNeteaseType = { type ->
+                                vm.setClassicalSearchScope(
+                                    mode = ui.defaultSearchMode,
+                                    neteaseType = type,
+                                    aggregateSources = ui.aggregatePreferredSources
+                                )
+                            },
+                            onOpenAggregateFilter = {
+                                focusManager.clearFocus()
+                                showClassicalScope = true
+                            }
                         )
                     }
                 } else {
@@ -1669,7 +1716,6 @@ fun ExploreScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ClassicalSearchField(
     query: String,
@@ -1680,10 +1726,11 @@ internal fun ClassicalSearchField(
     modifier: Modifier = Modifier
 ) {
     val label = stringResource(if (linkMode) R.string.explore_link_input_label else R.string.search_keyword)
-    TextField(
+    OutlinedTextField(
         value = query,
         onValueChange = onValueChange,
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier
+            .fillMaxWidth()
             .semantics { contentDescription = label }
             .testTag("classical_query"),
         placeholder = {
@@ -1702,12 +1749,6 @@ internal fun ClassicalSearchField(
                 }
             }
         } else null,
-        colors = TextFieldDefaults.colors(
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-            focusedIndicatorColor = MaterialTheme.colorScheme.primary,
-            unfocusedIndicatorColor = Color.Transparent
-        ),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
         singleLine = true
@@ -2572,13 +2613,12 @@ private fun LinkedCollectionRow(
     ) {
         Box(
             modifier = Modifier
-                .size(52.dp).testTag("mov-artwork")
-                .clip(RoundedCornerShape(12.dp)),
+                .size(48.dp)
+                .testTag("mov-artwork")
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
             contentAlignment = Alignment.Center
         ) {
-            if (ClassicalLowPower.enabled || coverUrl.isNullOrBlank()) {
-                Box(Modifier.testTag("search-collection-fallback")) { fallbackIcon() }
-            }
             if (!coverUrl.isNullOrBlank()) {
                 AsyncImage(
                     model = fastScrollableImageRequest(
@@ -2591,10 +2631,12 @@ private fun LinkedCollectionRow(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
+            } else {
+                Box(Modifier.testTag("search-collection-fallback")) { fallbackIcon() }
             }
         }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             SearchResultTitle(text = title)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (ClassicalLowPower.enabled) MovSourceMark(source)

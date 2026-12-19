@@ -47,7 +47,7 @@ class MovPolishedSurfacesTest {
                 }
             }
         }
-        compose.onNodeWithTag("search-song-play-badge", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("search-song-play-badge", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("search-song-fallback", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("search-collection-fallback", useUnmergedTree = true).assertExists()
         val art = compose.onAllNodesWithTag("mov-artwork", useUnmergedTree = true).fetchSemanticsNodes()

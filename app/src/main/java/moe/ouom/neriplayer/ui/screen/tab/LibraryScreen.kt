@@ -440,7 +440,7 @@ fun LibraryScreen(
     Column(
         Modifier
             .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
+            .then(if (classical) Modifier else Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         if (classical) androidx.compose.material3.TopAppBar(
@@ -513,9 +513,16 @@ fun LibraryScreen(
                 )
 
                 if (classical && searchOpen && currentTab != LibraryTab.LOCAL) {
-                    androidx.compose.material3.OutlinedTextField(shelfQuery, { shelfQuery = it },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                        singleLine = true, placeholder = { Text(stringResource(R.string.mov_library_search)) })
+                    OutlinedTextField(
+                        value = shelfQuery,
+                        onValueChange = { shelfQuery = it },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        singleLine = true,
+                        shape = LibrarySearchFieldShape,
+                        placeholder = { Text(stringResource(R.string.mov_library_search)) }
+                    )
                 }
                 HorizontalPager(
                     state = pagerState,
@@ -587,10 +594,6 @@ private fun LibraryMainTabs(
     onTabSelected: (Int) -> Unit,
     onRefresh: () -> Unit
 ) {
-    if (ClassicalLowPower.enabled) {
-        MovLibrarySourceRow(tabs, selectedTabIndex, onTabSelected, refreshEnabled, onRefresh)
-        return
-    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -621,7 +624,7 @@ private fun LibraryMainTabs(
                             unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant
                         ) {
                             Text(
-                                stringResource(tab.labelResId),
+                                stringResource(if (tab == LibraryTab.BILI) R.string.mov_bili else tab.labelResId),
                                 style = MaterialTheme.typography.bodyMedium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -643,7 +646,14 @@ private fun LibraryMainTabs(
                         onClick = { onTabSelected(index) },
                         selectedContentColor = MaterialTheme.colorScheme.primary,
                         unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        text = { Text(stringResource(tab.labelResId)) }
+                        text = {
+                            Text(
+                                stringResource(
+                                    if (ClassicalLowPower.enabled && tab == LibraryTab.BILI) R.string.mov_bili
+                                    else tab.labelResId
+                                )
+                            )
+                        }
                     )
                 }
             }

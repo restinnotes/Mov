@@ -8,11 +8,9 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,8 +35,8 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.classical.ClassicalRecentPlayback
@@ -50,6 +48,11 @@ import moe.ouom.neriplayer.ui.util.rememberPlaylistDisplayCoverUrl
 import moe.ouom.neriplayer.ui.util.rememberSongDisplayCoverUrl
 import moe.ouom.neriplayer.util.media.fastScrollableImageRequest
 
+private fun resolveClassicalShelfCardWidth(maxWidth: Dp): Dp {
+    // Match HomeScreen's 3-column browse grid: 8dp horizontal padding + two 12dp gaps.
+    return ((maxWidth - 40.dp) / 3).coerceIn(96.dp, 144.dp)
+}
+
 @Composable
 internal fun ClassicalRecentShelf(
     recordings: List<ClassicalRecentPlayback>,
@@ -58,9 +61,11 @@ internal fun ClassicalRecentShelf(
 ) {
     val resumeLabel = stringResource(R.string.mov_play_last_recording)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val cardWidth = ((maxWidth - 32.dp) / 3).coerceIn(72.dp, 144.dp)
-        LazyRow(contentPadding = PaddingValues(horizontal = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val cardWidth = resolveClassicalShelfCardWidth(maxWidth)
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             items(recordings.take(12), key = { it.key }) { recording ->
                 ClassicalShelfCard(
                     title = recording.title,
@@ -84,22 +89,26 @@ internal fun ClassicalPlaylistShelf(
     onOpen: (Long) -> Unit
 ) {
     val context = LocalContext.current
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        items(playlists.take(12), key = { it.id }) { playlist ->
-            val name = remember(playlist.id, playlist.name, context) {
-                SystemLocalPlaylists.resolve(playlist.id, playlist.name, context)?.currentName ?: playlist.name
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val cardWidth = resolveClassicalShelfCardWidth(maxWidth)
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            items(playlists.take(12), key = { it.id }) { playlist ->
+                val name = remember(playlist.id, playlist.name, context) {
+                    SystemLocalPlaylists.resolve(playlist.id, playlist.name, context)?.currentName ?: playlist.name
+                }
+                ClassicalShelfCard(
+                    title = name,
+                    subtitle = pluralStringResource(R.plurals.home_song_count_format, playlist.songs.size, playlist.songs.size),
+                    coverUrl = rememberPlaylistDisplayCoverUrl(playlist),
+                    offlineMode = offlineMode,
+                    modifier = Modifier.width(cardWidth),
+                    playlist = true,
+                    onClick = { onOpen(playlist.id) }
+                )
             }
-            ClassicalShelfCard(
-                title = name,
-                subtitle = pluralStringResource(R.plurals.home_song_count_format, playlist.songs.size, playlist.songs.size),
-                coverUrl = rememberPlaylistDisplayCoverUrl(playlist),
-                offlineMode = offlineMode,
-                playlist = true,
-                onClick = { onOpen(playlist.id) }
-            )
         }
     }
 }
@@ -110,7 +119,7 @@ private fun ClassicalShelfCard(
     subtitle: String?,
     coverUrl: String?,
     offlineMode: Boolean,
-    modifier: Modifier = Modifier.width(111.dp),
+    modifier: Modifier = Modifier,
     source: MovRecordingSource? = null,
     clickLabel: String? = null,
     playlist: Boolean = false,
@@ -118,40 +127,59 @@ private fun ClassicalShelfCard(
 ) {
     val context = LocalContext.current
     Column(
-        modifier = modifier.clip(RoundedCornerShape(8.dp))
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
             .clickable(onClickLabel = clickLabel, role = Role.Button, onClick = onClick)
     ) {
         Box(
-            modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp))
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(8.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = if (playlist) Icons.AutoMirrored.Outlined.PlaylistPlay else Icons.Outlined.MusicNote,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(32.dp)
-            )
             if (!coverUrl.isNullOrBlank()) {
                 AsyncImage(
                     model = fastScrollableImageRequest(context, coverUrl, sizePx = 384, offlineMode = offlineMode),
-                    contentDescription = null,
+                    contentDescription = title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
+            } else {
+                Icon(
+                    imageVector = if (playlist) Icons.AutoMirrored.Outlined.PlaylistPlay else Icons.Outlined.MusicNote,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(32.dp)
+                )
             }
         }
-        Spacer(Modifier.height(6.dp))
-        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (source != null) MovSourceMark(source)
-            Text(title, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 18.sp),
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        if (!subtitle.isNullOrBlank()) {
-            Text(subtitle, style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 6.dp))
+        Column(modifier = Modifier.padding(6.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (source != null || !subtitle.isNullOrBlank()) {
+                Row(
+                    modifier = Modifier.padding(top = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (source != null) MovSourceMark(source)
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
         }
     }
 }
