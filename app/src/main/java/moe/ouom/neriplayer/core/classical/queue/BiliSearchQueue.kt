@@ -12,6 +12,8 @@ import moe.ouom.neriplayer.core.api.bili.BiliClient
 import moe.ouom.neriplayer.core.api.bili.BiliClient.SeasonEpisode
 import moe.ouom.neriplayer.core.api.bili.biliBvidOrNull
 import moe.ouom.neriplayer.core.api.bili.biliCidOrNull
+import moe.ouom.neriplayer.core.api.bili.biliPlaybackCidOrNull
+import moe.ouom.neriplayer.core.api.bili.biliVideoTitleOrNull
 import moe.ouom.neriplayer.core.api.bili.buildBiliPartSong
 import moe.ouom.neriplayer.core.api.bili.buildBiliSongAlbum
 import moe.ouom.neriplayer.core.api.bili.selectBiliPlaybackPage
@@ -106,7 +108,7 @@ internal fun mergeBiliSearchWorks(
             }
             val knownCids = pages.mapTo(hashSetOf()) { it.cid }
             val byCid = old.groupBy { row ->
-                row.value.biliCidOrNull() ?: selectBiliPlaybackPage(pages, row.value.name)?.cid
+                row.value.biliPlaybackCidOrNull() ?: selectBiliPlaybackPage(pages, row.value.name)?.cid
             }
             for (page in pages) {
                 val matches = byCid[page.cid].orEmpty()
@@ -114,11 +116,11 @@ internal fun mergeBiliSearchWorks(
                 val part = buildBiliPartSong(page, work.aid, work.bvid, work.title, work.ownerName, work.coverUrl)
                 if (active != null) {
                     selected = size
-                    add(tapped.copy(durationMs = part.durationMs, album = buildBiliSongAlbum(
-                        cid = tapped.biliCidOrNull(), bvid = work.bvid, videoTitle = work.title)))
+                    add(tapped.withBiliPageMetadata(part, isMultiPart = pages.size > 1))
                 } else {
                     val saved = matches.firstOrNull { it.value.biliCidOrNull() == page.cid }?.value
-                    add(saved?.copy(album = part.album) ?: part)
+                    add(saved?.let { it.withBiliPageMetadata(part, isMultiPart = pages.size > 1)
+                        .copy(durationMs = it.durationMs) } ?: part)
                 }
             }
             // An explicit, now-unlisted CID still belongs to the work. Never silently select a substitute.
@@ -132,6 +134,26 @@ internal fun mergeBiliSearchWorks(
     val merged = queue.take(anchor) + block + queue.drop(anchor).filterNot { it.biliBvidOrNull() in ids }
     val index = anchor + selected
     return if (merged == queue && index == currentIndex) null else BiliPartsMergeResult(merged, index)
+}
+
+internal fun SongItem.withBiliPageMetadata(part: SongItem, isMultiPart: Boolean): SongItem {
+    val archiveTitle = part.biliVideoTitleOrNull()
+    val cid = biliCidOrNull()
+    val matchesArchiveTitle = name.replace('|', ' ').trim() == archiveTitle || name == biliVideoTitleOrNull()
+    val usePartTitle = isMultiPart && customName.isNullOrBlank() && part.name.isNotBlank() &&
+        (cid == null || matchesArchiveTitle)
+    val albumWithPage = if (cid == null) {
+        buildBiliSongAlbum(
+            bvid = part.biliBvidOrNull(),
+            videoTitle = archiveTitle,
+            resolvedRootCid = part.biliCidOrNull()?.takeIf { usePartTitle || biliPlaybackCidOrNull() != null }
+        )
+    } else part.album
+    return copy(
+        name = if (usePartTitle) part.name else name,
+        durationMs = part.durationMs.takeIf { it > 0L } ?: durationMs,
+        album = albumWithPage
+    )
 }
 
 internal suspend fun PlayerManager.expandBiliSearchQueue(tapped: SongItem, client: BiliClient) {

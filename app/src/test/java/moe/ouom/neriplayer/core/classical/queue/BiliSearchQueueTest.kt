@@ -43,11 +43,42 @@ class BiliSearchQueueTest {
             assertEquals(ordered.map { it.bvid }, groups.map { it.bvid })
             assertEquals(listOf(65,41,53,40,6), groups.map { it.count })
             assertEquals(1 + 65 + (page ?: 1) - 1, result.currentIndex)
-            assertEquals(selected.stableKey(), result.queue[result.currentIndex].stableKey())
+            val active = result.queue[result.currentIndex]
+            assertEquals(selected.stableKey(), active.stableKey())
+            assertEquals("Schumann P${page ?: 1}", active.name)
+            assertEquals("Schumann", groups[1].title)
+            assertEquals(hit.pages[(page ?: 1) - 1].cid, active.biliPlaybackCidOrNull())
             assertEquals("Chopin P65", result.queue[65].name)
             assertEquals("German P1", result.queue[107].name)
             assertNull(mergeBiliSearchWorks(result.queue, result.currentIndex, selected.stableKey(), works))
         }
+    }
+
+    @Test fun cleanedPartTitleCannotChangeThePageOnReplay() {
+        val laterPage = hit.pages[1].copy(part = "2. Adagio - Pianist")
+        val work = hit.copy(pages = listOf(hit.pages[0].copy(part = "Adagio"), laterPage))
+        val selected = song(work).copy(name = laterPage.part)
+        val result = mergeBiliSearchWorks(listOf(selected), 0, selected.stableKey(), listOf(work))!!
+        val active = result.queue[result.currentIndex]
+
+        assertEquals(1, result.currentIndex)
+        assertEquals("Adagio", active.name)
+        assertEquals(laterPage.cid, active.biliPlaybackCidOrNull())
+        assertNull(active.biliCidOrNull())
+        assertEquals(selected.stableKey(), active.stableKey())
+        assertNull(mergeBiliSearchWorks(result.queue, result.currentIndex, active.stableKey(), listOf(work)))
+    }
+
+    @Test fun singlePartAndUserTitleKeepTheirCurrentLabels() {
+        val standalone = work(7, "Single video", 1)
+        val single = song(standalone)
+        val one = mergeBiliSearchWorks(listOf(single), 0, single.stableKey(), listOf(standalone))!!
+        assertEquals("Single video", one.queue.single().name)
+
+        val selected = song(hit, 2).copy(customName = "My title")
+        val many = mergeBiliSearchWorks(listOf(selected), 0, selected.stableKey(), listOf(hit))!!
+        assertEquals(hit.title, many.queue[many.currentIndex].name)
+        assertEquals("My title", many.queue[many.currentIndex].customName)
     }
 
     @Test fun existingOverlappingWorksAreNotDuplicatedAndUnrelatedSongsKeepTheirOrder() {
