@@ -89,8 +89,12 @@ internal fun parseNeteaseSearchResults(
     raw: String,
     type: NeteaseExploreSearchType
 ): ParsedNeteaseSearchResult {
-    val result = requireNeteaseSearchEnvelope(raw).optJSONObject("result")
-        ?: throw NeteaseUnexpectedSearchResponse()
+    val envelope = requireNeteaseSearchEnvelope(raw)
+    val result = if (type == NeteaseExploreSearchType.VOICE) {
+        envelope.optJSONObject("data") ?: envelope.optJSONObject("result")
+    } else {
+        envelope.optJSONObject("result")
+    } ?: throw NeteaseUnexpectedSearchResponse()
     val keys = when (type) {
         NeteaseExploreSearchType.SONG -> listOf("songs")
         NeteaseExploreSearchType.PLAYLIST -> listOf("playlists")

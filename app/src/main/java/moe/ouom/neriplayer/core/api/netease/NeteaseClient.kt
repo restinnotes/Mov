@@ -121,9 +121,22 @@ internal fun buildNeteaseSearchParams(
     "total" to "true"
 )
 
+internal fun buildNeteaseVoiceSearchParams(
+    keyword: String,
+    limit: Int,
+    offset: Int
+): Map<String, Any> = linkedMapOf(
+    "keyword" to keyword,
+    "scene" to "normal",
+    "limit" to limit.toString(),
+    "offset" to offset.toString()
+)
+
 private const val NETEASE_MAIN_HOST = "music.163.com"
 private const val NETEASE_SEARCH_URL = "https://$NETEASE_MAIN_HOST/weapi/cloudsearch/get/web"
 private const val NETEASE_PC_SEARCH_URL = "https://interface.music.163.com/eapi/cloudsearch/pc"
+private const val NETEASE_VOICE_SEARCH_URL = "https://interface.music.163.com/api/search/voice/get"
+private const val NETEASE_VOICE_SEARCH_TYPE = 2000
 private const val NETEASE_REQUEST_OS = "pc"
 private const val NETEASE_REQUEST_APP_VERSION = "8.10.35"
 
@@ -810,6 +823,17 @@ class NeteaseClient {
         type: Int = 1,
         usePersistedCookies: Boolean = true
     ): String {
+        if (type == NETEASE_VOICE_SEARCH_TYPE) {
+            return decodeNeteaseAbroadSearchResponse(
+                request(
+                    NETEASE_VOICE_SEARCH_URL,
+                    buildNeteaseVoiceSearchParams(keyword, limit, offset),
+                    CryptoMode.API,
+                    "POST",
+                    usePersistedCookies = usePersistedCookies
+                )
+            )
+        }
         val params = buildNeteaseSearchParams(keyword, limit, offset, type)
         val web = decodeNeteaseAbroadSearchResponse(
             request(NETEASE_SEARCH_URL, params, CryptoMode.WEAPI, "POST", usePersistedCookies = usePersistedCookies)
@@ -829,28 +853,40 @@ class NeteaseClient {
         type: Int = 1,
         usePersistedCookies: Boolean = true
     ): String {
-        val params = buildNeteaseSearchParams(keyword, limit, offset, type)
-        val web = decodeNeteaseAbroadSearchResponse(
-            requestCancellable(
-                url = NETEASE_SEARCH_URL,
-                params = params,
-                mode = CryptoMode.WEAPI,
-                method = "POST",
-                usePersistedCookies = usePersistedCookies
-            )
-        )
-        val decoded = if (!isNeteaseWebSearchLoginRequired(web)) {
-            web
-        } else {
+        val decoded = if (type == NETEASE_VOICE_SEARCH_TYPE) {
             decodeNeteaseAbroadSearchResponse(
                 requestCancellable(
-                    url = NETEASE_PC_SEARCH_URL,
-                    params = params,
-                    mode = CryptoMode.EAPI,
+                    url = NETEASE_VOICE_SEARCH_URL,
+                    params = buildNeteaseVoiceSearchParams(keyword, limit, offset),
+                    mode = CryptoMode.API,
                     method = "POST",
                     usePersistedCookies = usePersistedCookies
                 )
             )
+        } else {
+            val params = buildNeteaseSearchParams(keyword, limit, offset, type)
+            val web = decodeNeteaseAbroadSearchResponse(
+                requestCancellable(
+                    url = NETEASE_SEARCH_URL,
+                    params = params,
+                    mode = CryptoMode.WEAPI,
+                    method = "POST",
+                    usePersistedCookies = usePersistedCookies
+                )
+            )
+            if (!isNeteaseWebSearchLoginRequired(web)) {
+                web
+            } else {
+                decodeNeteaseAbroadSearchResponse(
+                    requestCancellable(
+                        url = NETEASE_PC_SEARCH_URL,
+                        params = params,
+                        mode = CryptoMode.EAPI,
+                        method = "POST",
+                        usePersistedCookies = usePersistedCookies
+                    )
+                )
+            }
         }
         neteaseApiFailureOrNull(JSONObject(decoded))?.let { failure ->
             if ((failure is NeteaseRiskControlException || failure is NeteaseThrottledException) &&

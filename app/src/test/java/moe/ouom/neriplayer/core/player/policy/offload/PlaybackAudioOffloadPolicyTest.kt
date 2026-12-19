@@ -41,6 +41,22 @@ class PlaybackAudioOffloadPolicyTest {
     }
 
     @Test
+    fun `local files require pcm even when classical offload is preferred`() {
+        assertTrue(
+            resolveRequiresPcmAudioProcessing(
+                audioSource = PlaybackAudioSource.LOCAL,
+                preferClassicalOffload = false
+            )
+        )
+        assertTrue(
+            resolveRequiresPcmAudioProcessing(
+                audioSource = PlaybackAudioSource.LOCAL,
+                preferClassicalOffload = true
+            )
+        )
+    }
+
+    @Test
     fun `bili fallback streams require pcm so task removal cannot leave queued offload audio`() {
         assertTrue(
             resolveRequiresPcmAudioProcessing(
