@@ -384,16 +384,13 @@ class MainActivity : ComponentActivity() {
                 .collectAsStateWithLifecycle(initialValue = null)
             val startupOnboardingCompleted by settingsRepository.startupOnboardingCompletedFlow
                 .collectAsStateWithLifecycle(initialValue = null)
-            // Classical 开屏零确认：首次启动即持久化 disclaimer + onboarding，直接进 Main。
-            // official 原样走 Disclaimer → Onboarding 链路。
+            // Mov opens Home without a blocking wizard. Home owns the one-time listening tip;
+            // keep the legacy wizard and its stored completion state for non-Classical builds.
             val classicalSkipOnboarding =
                 moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled
-            LaunchedEffect(classicalSkipOnboarding) {
-                if (classicalSkipOnboarding &&
-                    (disclaimerAccepted != true || startupOnboardingCompleted != true)
-                ) {
+            LaunchedEffect(classicalSkipOnboarding, disclaimerAccepted) {
+                if (classicalSkipOnboarding && disclaimerAccepted == false) {
                     runCatching { settingsRepository.setDisclaimerAccepted(true) }
-                    runCatching { settingsRepository.setStartupOnboardingCompleted(true) }
                 }
             }
             var pendingDisclaimerAccepted by rememberSaveable {

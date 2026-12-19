@@ -667,6 +667,8 @@ class SettingsRepository(private val context: Context) {
         context.dataStore.edit { it[SettingsKeys.DISCLAIMER_ACCEPTED_V2] = accepted }
     }
 
+    internal suspend fun claimMovGuideInvitation(): Boolean = context.dataStore.claimMovGuideInvitation()
+
     suspend fun setStartupOnboardingCompleted(completed: Boolean) {
         context.dataStore.edit { it[SettingsKeys.STARTUP_ONBOARDING_COMPLETED] = completed }
     }

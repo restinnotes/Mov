@@ -2777,6 +2777,7 @@ private fun NeriAppContent(
                         onOpenHistory = { navController.navigate(Destinations.Recent.route) },
                         onOpenStats = { navController.navigate(Destinations.PlaybackStats.route) },
                         onOpenLibrary = { navigateToMainTab(Destinations.Library.route) },
+                        onOpenExplore = { navigateToMainTab(Destinations.Explore.route) },
                         offlineMode = offlineMode,
                         runtimeState = homeHostRuntimeState,
                         onSongClick = ::playSongsAndOpenNowPlaying,

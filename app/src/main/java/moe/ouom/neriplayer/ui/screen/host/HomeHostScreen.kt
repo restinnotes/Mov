@@ -143,6 +143,7 @@ fun HomeHostScreen(
     onOpenHistory: () -> Unit = {},
     onOpenStats: () -> Unit = {},
     onOpenLibrary: () -> Unit = {},
+    onOpenExplore: () -> Unit = {},
     runtimeState: HomeHostRuntimeState = rememberHomeHostRuntimeState(),
     onSongClick: (List<SongItem>, Int) -> Unit = { _, _ -> },
     onSongPlayPreservingQueue: (SongItem) -> Unit = { onSongClick(listOf(it), 0) },
@@ -457,6 +458,7 @@ fun HomeHostScreen(
                                 onOpenHistory = onOpenHistory,
                                 onOpenStats = onOpenStats,
                                 onOpenLibrary = onOpenLibrary,
+                                onOpenExplore = onOpenExplore,
                                 onOpenLocalPlaylist = { playlistId ->
                                     skipDetailCloseAnimation = false
                                     captureHomeScrollPosition()

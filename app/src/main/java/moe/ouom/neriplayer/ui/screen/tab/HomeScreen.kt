@@ -126,6 +126,8 @@ import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.core.classical.ClassicalLowPower
 import moe.ouom.neriplayer.core.classical.classicalRecentWorks
+import moe.ouom.neriplayer.ui.onboarding.MovListeningGuideCard
+import moe.ouom.neriplayer.ui.onboarding.rememberMovGuideOffer
 import moe.ouom.neriplayer.data.history.toSongItem
 import moe.ouom.neriplayer.ui.component.classical.ClassicalPlaylistShelf
 import moe.ouom.neriplayer.ui.component.classical.ClassicalRecentShelf
@@ -257,6 +259,7 @@ fun HomeScreen(
     onOpenHistory: () -> Unit = {},
     onOpenStats: () -> Unit = {},
     onOpenLibrary: () -> Unit = {},
+    onOpenExplore: () -> Unit = {},
     onOpenLocalPlaylist: (Long) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -271,6 +274,7 @@ fun HomeScreen(
     )
     val ui by vm.uiState.collectAsStateWithLifecycle()
     val classical = ClassicalLowPower.enabled
+    var guideOffered by rememberMovGuideOffer(classical, AppContainer.settingsRepo::claimMovGuideInvitation)
     val history by AppContainer.playHistoryRepo.historyFlow.collectAsStateWithLifecycle()
     val recentWorks = remember(history, classical) {
         if (classical) classicalRecentWorks(history.map { it.toSongItem() }) else emptyList()
@@ -535,6 +539,18 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(gridSpacing),
                     modifier = Modifier.fillMaxSize()
                 ) {
+                    if (classical && guideOffered) {
+                        item(
+                            key = registerGridItemKey("home:classical:listening_guide"),
+                            span = { GridItemSpan(maxLineSpan) }
+                        ) {
+                            MovListeningGuideCard(
+                                onDismiss = { guideOffered = false },
+                                onOpenExplore = if (offlineMode) null else onOpenExplore,
+                                onOpenLibrary = onOpenLibrary
+                            )
+                        }
+                    }
                     if (showContinue) {
                         item(
                             key = registerGridItemKey(HomeScrollKeyContinueHeader),

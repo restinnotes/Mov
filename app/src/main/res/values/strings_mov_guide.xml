@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Only the Chinese guide is shipped. Existing tab names are resolved in the active UI language. -->
+    <string translatable="false" name="mov_guide_name">新手指南</string>
+    <string translatable="false" name="mov_guide_step">%1$s · %2$d/%3$d</string>
+    <string translatable="false" name="mov_guide_close">关闭新手指南</string>
+    <string translatable="false" name="mov_guide_find_title">找一个想听的版本</string>
+    <string translatable="false" name="mov_guide_find_body">在「%1$s」试着搜「肖邦 第一叙事曲 科尔托」。选「%2$s」可以一起搜多个来源，也可以只看一个平台。</string>
+    <string translatable="false" name="mov_guide_return_title">接着听，还是换一段？</string>
+    <string translatable="false" name="mov_guide_return_body">点首页「%1$s」里的封面，可以回到上次听的那一段。想换一段，从「%2$s」重新打开看过的 B 站多 P 投稿。</string>
+    <string translatable="false" name="mov_guide_offline_title">收藏不等于下载</string>
+    <string translatable="false" name="mov_guide_offline_body">把录音加进歌单不会自动下载。「%1$s」的「%2$s」里能找到已下载的录音和自己导入的音频。</string>
+    <string translatable="false" name="mov_guide_explore">去探索</string>
+    <string translatable="false" name="mov_guide_library">打开媒体库</string>
+    <string translatable="false" name="mov_guide_previous">上一条</string>
+    <string translatable="false" name="mov_guide_next">下一条</string>
+</resources>

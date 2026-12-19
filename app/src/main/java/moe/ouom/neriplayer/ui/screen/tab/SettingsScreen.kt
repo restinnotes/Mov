@@ -178,6 +178,8 @@ import moe.ouom.neriplayer.ui.effect.glass.AdvancedGlassScene
 import moe.ouom.neriplayer.ui.effect.glass.AdvancedGlassSurface
 import moe.ouom.neriplayer.ui.effect.glass.LocalAdvancedGlassController
 import moe.ouom.neriplayer.ui.effect.glass.isolatedAdvancedGlassHorizontalTransition
+import moe.ouom.neriplayer.core.classical.ClassicalLowPower
+import moe.ouom.neriplayer.ui.onboarding.MovGuideSettingsEntry
 import moe.ouom.neriplayer.ui.screen.tab.settings.about.SettingsAboutContent
 import moe.ouom.neriplayer.ui.screen.tab.settings.auth.LoginSuccessDialog
 import moe.ouom.neriplayer.ui.screen.tab.settings.auth.SettingsBiliAuthDialogs
@@ -1286,6 +1288,9 @@ fun SettingsScreen(
                     onResultClick = onSettingsSearchResultClick
                 )
             }
+        }
+        if (ClassicalLowPower.enabled && settingsSearchQuery.isBlank()) {
+            miuixSettingsSectionCardItem("mov_listening_guide") { MovGuideSettingsEntry() }
         }
         resolveSettingsHomePageGroups().forEachIndexed { groupIndex, pages ->
             item(key = "settings_group_$groupIndex") {
