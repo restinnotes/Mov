@@ -31,6 +31,7 @@ import moe.ouom.neriplayer.core.logging.NPLogger
 import moe.ouom.neriplayer.core.startup.LegacyJsonCleanupScheduler
 import moe.ouom.neriplayer.util.io.writeTextAtomically
 import java.io.File
+import java.time.ZoneId
 
 data class TrackStat(
     val id: Long,
@@ -474,14 +475,20 @@ class PlaybackStatsRepository private constructor(private val app: Context) {
         song: SongItem,
         listenedMs: Long,
         playCountIncrement: Int,
-        scheduleSync: Boolean = true
+        scheduleSync: Boolean = true,
+        measuredAt: Long? = null,
+        zone: ZoneId = ZoneId.systemDefault(),
+        clockContinuous: Boolean = true
     ) {
         if (listenedMs <= 0 && playCountIncrement <= 0) return
         recordSessionInternal(
             song = song,
             listenedMs = listenedMs,
             playCountIncrement = playCountIncrement.coerceAtLeast(0),
-            scheduleSync = scheduleSync
+            scheduleSync = scheduleSync,
+            measuredAt = measuredAt,
+            zone = zone,
+            clockContinuous = clockContinuous
         )
     }
 
@@ -489,10 +496,15 @@ class PlaybackStatsRepository private constructor(private val app: Context) {
         song: SongItem,
         listenedMs: Long,
         playCountIncrement: Int?,
-        scheduleSync: Boolean
+        scheduleSync: Boolean,
+        measuredAt: Long? = null,
+        zone: ZoneId = ZoneId.systemDefault(),
+        clockContinuous: Boolean = true
     ) {
         mutex.withLock {
-            val now = System.currentTimeMillis()
+            val now = measuredAt ?: System.currentTimeMillis()
+            val clearBarrier = _statsClearedAt.value
+            if (measuredAt != null && now < clearBarrier) return@withLock
             val key = song.stableKey()
             val current = _stats.value
             val existingIndex = current.indexOfFirst { it.identityKey == key }
@@ -501,7 +513,13 @@ class PlaybackStatsRepository private constructor(private val app: Context) {
                 shouldStartNewStatsEpoch(it, _statsClearedAt.value)
             } == true
 
-            val safeListenedMs = listenedMs.coerceAtLeast(0L)
+            val safeListenedMs = if (measuredAt == null) {
+                listenedMs.coerceAtLeast(0L)
+            } else {
+                listenedMs.coerceIn(0L, now - clearBarrier.coerceAtLeast(0L))
+            }
+            if (safeListenedMs == 0L && (playCountIncrement ?: 0) == 0) return@withLock
+            val firstAt = if (measuredAt == null || !clockContinuous) now else now - safeListenedMs
             val sessionCountIncrement: Int
             val sessionStat: TrackStat
 
@@ -510,7 +528,7 @@ class PlaybackStatsRepository private constructor(private val app: Context) {
                 val countIncrement = playCountIncrement ?: calculatePlayCountIncrement(
                     existing = existing,
                     song = song,
-                    listenedMs = listenedMs,
+                    listenedMs = safeListenedMs,
                     newTotalMs = newTotalMs
                 )
                 sessionCountIncrement = countIncrement
@@ -522,7 +540,8 @@ class PlaybackStatsRepository private constructor(private val app: Context) {
                     durationMs = song.durationMs.takeIf { it > 0 } ?: existing.durationMs,
                     totalListenMs = newTotalMs,
                     playCount = existing.playCount + countIncrement,
-                    lastPlayedAt = now,
+                    firstPlayedAt = minOf(existing.firstPlayedAt.takeIf { it > 0 } ?: firstAt, firstAt),
+                    lastPlayedAt = maxOf(existing.lastPlayedAt, now),
                     mediaUri = song.mediaUri,
                     localFilePath = song.localFilePath,
                     localFileName = song.localFileName,
@@ -537,9 +556,10 @@ class PlaybackStatsRepository private constructor(private val app: Context) {
             } else {
                 val freshStat = createTrackStat(
                     song = song,
-                    listenedMs = listenedMs,
+                    listenedMs = safeListenedMs,
                     playCountIncrement = playCountIncrement,
                     now = now,
+                    firstAt = firstAt,
                     key = key
                 )
                 sessionCountIncrement = freshStat.playCount
@@ -554,22 +574,23 @@ class PlaybackStatsRepository private constructor(private val app: Context) {
             }
 
             _stats.value = updated
-            val dailyStats = trimPlaybackStatBuckets(recordPlaybackStatBucket(
-                current = _dailyStats.value,
-                stat = sessionStat,
-                listenedMs = safeListenedMs,
-                playCountIncrement = sessionCountIncrement,
-                playedAt = now
-            ))
-            _dailyStats.value = dailyStats
-            counterStore.recordLocalDelta(
-                identityKey = key,
-                dayStartAt = playbackStatsDayStartAt(now),
-                listenedMs = safeListenedMs,
-                playCountIncrement = sessionCountIncrement,
-                playedAt = now,
-                epochStartedAt = _statsClearedAt.value.coerceAtLeast(0L)
-            )
+            var daily = _dailyStats.value
+            fun recordDay(day: Long, hour: Int?, at: Long, ms: Long, count: Int) {
+                daily = recordPlaybackStatBucket(daily, sessionStat, ms, count, at, day, hour)
+                counterStore.recordLocalDelta(
+                    identityKey = key, dayStartAt = day, listenedMs = ms, playCountIncrement = count,
+                    playedAt = at, epochStartedAt = clearBarrier.coerceAtLeast(0L)
+                )
+            }
+            if (measuredAt != null) {
+                for (part in playbackClockDeltas(measuredAt, safeListenedMs, sessionCountIncrement, zone, clockContinuous)) {
+                    recordDay(part.dayStartAt, part.hour, part.playedAt, part.listenMs, part.playCount)
+                }
+            } else {
+                // A bulk session supplies no measured wall-clock interval.
+                recordDay(playbackStatsDayStartAt(now), null, now, safeListenedMs, sessionCountIncrement)
+            }
+            _dailyStats.value = trimPlaybackStatBuckets(daily)
             schedulePersistenceLocked()
             if (scheduleSync) {
                 triggerSync()
@@ -582,6 +603,7 @@ class PlaybackStatsRepository private constructor(private val app: Context) {
         listenedMs: Long,
         playCountIncrement: Int?,
         now: Long,
+        firstAt: Long,
         key: String
     ): TrackStat {
         val countIncrement = playCountIncrement
@@ -597,7 +619,7 @@ class PlaybackStatsRepository private constructor(private val app: Context) {
             totalListenMs = listenedMs.coerceAtLeast(0L),
             playCount = countIncrement,
             lastPlayedAt = now,
-            firstPlayedAt = now,
+            firstPlayedAt = firstAt,
             mediaUri = song.mediaUri,
             localFilePath = song.localFilePath,
             localFileName = song.localFileName,
@@ -719,7 +741,7 @@ class PlaybackStatsRepository private constructor(private val app: Context) {
             } else {
                 finalized.buckets.map { remote ->
                     currentDailyStats[remote.dayStartAt to remote.identityKey]?.let { local ->
-                        mergeDailyBucket(local, remote)
+                        mergeDailyBucket(local, remote, effectiveClearedAt.takeIf { it != _statsClearedAt.value })
                     } ?: remote.toPlaybackStatBucket()
                 }
             }

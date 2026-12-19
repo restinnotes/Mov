@@ -4,6 +4,11 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
+import androidx.room.TypeConverter
+import androidx.room.TypeConverters
+import com.google.gson.Gson
+import com.google.gson.JsonParseException
+import moe.ouom.neriplayer.data.stats.PlaybackClockHour
 import moe.ouom.neriplayer.data.stats.PlaybackStatBucket
 import moe.ouom.neriplayer.data.stats.TrackStat
 
@@ -108,7 +113,10 @@ internal data class PlaybackStatBucketEntity(
     @ColumnInfo(name = "custom_artist")
     val customArtist: String?,
     @ColumnInfo(name = "custom_cover_url")
-    val customCoverUrl: String?
+    val customCoverUrl: String?,
+    @ColumnInfo(name = "clock_hours")
+    @field:TypeConverters(PlaybackClockHoursConverter::class)
+    val clockHours: List<PlaybackClockHour>? = null
 )
 
 @Entity(
@@ -180,6 +188,17 @@ internal data class PlaybackStatDailyCounterShardEntity(
     val lastPlayedAt: Long
 )
 
+internal class PlaybackClockHoursConverter {
+    private val gson = Gson()
+    @TypeConverter fun encode(hours: List<PlaybackClockHour>?): String? = hours?.let(gson::toJson)
+    @TypeConverter fun decode(json: String?): List<PlaybackClockHour>? = try {
+        json?.let { gson.fromJson(it, Array<PlaybackClockHour>::class.java)?.toList() }
+    } catch (_: JsonParseException) {
+        // An unreadable optional projection must not discard the entire Room stats snapshot.
+        null
+    }
+}
+
 internal fun TrackStat.toEntity(): PlaybackStatEntity {
     return PlaybackStatEntity(
         identityKey = identityKey,
@@ -223,6 +242,7 @@ internal fun PlaybackStatBucket.toEntity(): PlaybackStatBucketEntity {
         localFileName = localFileName,
         customName = customName,
         customArtist = customArtist,
-        customCoverUrl = customCoverUrl
+        customCoverUrl = customCoverUrl,
+        clockHours = clockHours
     )
 }

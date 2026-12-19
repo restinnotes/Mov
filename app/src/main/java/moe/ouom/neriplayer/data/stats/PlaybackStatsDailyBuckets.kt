@@ -28,9 +28,10 @@ internal fun recordPlaybackStatBucket(
     stat: TrackStat,
     listenedMs: Long,
     playCountIncrement: Int,
-    playedAt: Long
+    playedAt: Long,
+    dayStartAt: Long = playbackStatsDayStartAt(playedAt),
+    clockHour: Int? = null
 ): List<PlaybackStatBucket> {
-    val dayStartAt = playbackStatsDayStartAt(playedAt)
     val existingIndex = current.indexOfFirst {
         it.dayStartAt == dayStartAt && it.identityKey == stat.identityKey
     }
@@ -40,7 +41,8 @@ internal fun recordPlaybackStatBucket(
             totalListenMs = listenedMs,
             playCount = playCountIncrement,
             firstPlayedAt = playedAt,
-            lastPlayedAt = playedAt
+            lastPlayedAt = playedAt,
+            clockHours = clockHour?.let { listOf(PlaybackClockHour(it, listenedMs, playCountIncrement)) }
         )
     }
 
@@ -50,7 +52,9 @@ internal fun recordPlaybackStatBucket(
         totalListenMs = existing.totalListenMs + listenedMs,
         playCount = existing.playCount + playCountIncrement,
         firstPlayedAt = minPositiveTimestamp(existing.firstPlayedAt, playedAt),
-        lastPlayedAt = maxOf(existing.lastPlayedAt, playedAt)
+        lastPlayedAt = maxOf(existing.lastPlayedAt, playedAt),
+        clockHours = clockHour?.let { existing.clockHours.withClockDelta(it, listenedMs, playCountIncrement) }
+            ?: existing.clockHours
     )
     return current.toMutableList().apply {
         this[existingIndex] = updatedBucket
@@ -79,7 +83,8 @@ private fun TrackStat.toPlaybackStatBucket(
     totalListenMs: Long = this.totalListenMs,
     playCount: Int = this.playCount,
     firstPlayedAt: Long = this.firstPlayedAt,
-    lastPlayedAt: Long = this.lastPlayedAt
+    lastPlayedAt: Long = this.lastPlayedAt,
+    clockHours: List<PlaybackClockHour>? = null
 ): PlaybackStatBucket {
     return PlaybackStatBucket(
         dayStartAt = dayStartAt,
@@ -100,7 +105,8 @@ private fun TrackStat.toPlaybackStatBucket(
         customName = customName,
         customArtist = customArtist,
         customCoverUrl = customCoverUrl,
-        identityKey = identityKey
+        identityKey = identityKey,
+        clockHours = clockHours
     )
 }
 

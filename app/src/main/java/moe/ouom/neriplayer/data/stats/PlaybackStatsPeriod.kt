@@ -1,6 +1,7 @@
 package moe.ouom.neriplayer.data.stats
 
-import java.util.Calendar
+import java.time.Instant
+import java.time.ZoneId
 
 private const val HOT_PLAYLIST_MINUTE_MS = 60_000L
 private const val WEEKLY_HOT_PLAYLIST_MIN_LISTEN_MS = 10 * HOT_PLAYLIST_MINUTE_MS
@@ -38,7 +39,8 @@ data class PlaybackStatBucket(
     val customName: String?,
     val customArtist: String?,
     val customCoverUrl: String?,
-    val identityKey: String
+    val identityKey: String,
+    val clockHours: List<PlaybackClockHour>? = null
 )
 
 data class PlaybackStatsHotPlaylist(
@@ -50,7 +52,8 @@ data class PlaybackStatsHotPlaylist(
 )
 
 fun PlaybackStatsPeriod.resolvePlaybackStatsTimeRange(
-    nowMillis: Long = System.currentTimeMillis()
+    nowMillis: Long = System.currentTimeMillis(),
+    zone: ZoneId = ZoneId.systemDefault()
 ): PlaybackStatsTimeRange {
     if (this == PlaybackStatsPeriod.ALL) {
         return PlaybackStatsTimeRange(
@@ -59,11 +62,7 @@ fun PlaybackStatsPeriod.resolvePlaybackStatsTimeRange(
         )
     }
 
-    val end = Calendar.getInstance().apply {
-        timeInMillis = nowMillis
-        moveToDayStart()
-        add(Calendar.DAY_OF_YEAR, 1)
-    }
+    val tomorrow = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate().plusDays(1)
     val days = when (this) {
         PlaybackStatsPeriod.DAY -> 1
         PlaybackStatsPeriod.WEEK -> 7
@@ -71,20 +70,15 @@ fun PlaybackStatsPeriod.resolvePlaybackStatsTimeRange(
         PlaybackStatsPeriod.YEAR -> 365
         PlaybackStatsPeriod.ALL -> 0
     }
-    val start = (end.clone() as Calendar).apply {
-        add(Calendar.DAY_OF_YEAR, -days)
-    }
     return PlaybackStatsTimeRange(
-        startInclusive = start.timeInMillis,
-        endExclusive = end.timeInMillis
+        startInclusive = tomorrow.minusDays(days.toLong()).atStartOfDay(zone).toInstant().toEpochMilli(),
+        endExclusive = tomorrow.atStartOfDay(zone).toInstant().toEpochMilli()
     )
 }
 
 fun playbackStatsDayStartAt(millis: Long): Long {
-    return Calendar.getInstance().apply {
-        timeInMillis = millis
-        moveToDayStart()
-    }.timeInMillis
+    val zone = ZoneId.systemDefault()
+    return Instant.ofEpochMilli(millis).atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
 }
 
 fun aggregatePlaybackStatBuckets(
@@ -177,13 +171,6 @@ internal fun buildPlaybackStatsHotPlaylist(
 private fun PlaybackStatsPeriod.hotPlaylistMinimumListenMs(): Long = when (this) {
     PlaybackStatsPeriod.MONTH -> MONTHLY_HOT_PLAYLIST_MIN_LISTEN_MS
     else -> WEEKLY_HOT_PLAYLIST_MIN_LISTEN_MS
-}
-
-private fun Calendar.moveToDayStart() {
-    set(Calendar.HOUR_OF_DAY, 0)
-    set(Calendar.MINUTE, 0)
-    set(Calendar.SECOND, 0)
-    set(Calendar.MILLISECOND, 0)
 }
 
 private fun TrackStat.mergeWith(bucket: PlaybackStatBucket): TrackStat {

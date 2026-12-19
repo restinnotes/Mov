@@ -21,6 +21,36 @@ class NeriUserDataDatabaseMigrationTest {
     )
 
     @Test
+    fun migrateFromVersion19KeepsDailyTotalsWithoutInventingHours() {
+        val name = "neri-user-data-migration-v19-test"
+        helper.createDatabase(name, 19).apply {
+            val fields = "identity_key, id, name, artist, album, album_id, duration_ms, " +
+                "total_listen_ms, play_count, last_played_at, first_played_at"
+            execSQL(
+                "INSERT INTO playback_stat ($fields) " +
+                    "VALUES ('old-track', 7, 'Song', 'Artist', 'Album', 0, 60000, 30000, 1, 101, 100)"
+            )
+            execSQL(
+                "INSERT INTO playback_stat_bucket (day_start_at, $fields) " +
+                    "SELECT 1, $fields FROM playback_stat"
+            )
+            close()
+        }
+
+        helper.runMigrationsAndValidate(name, 20, true, NeriUserDataDatabase.MIGRATION_19_20)
+            .use { migrated ->
+                migrated.query(
+                    "SELECT total_listen_ms, play_count, clock_hours FROM playback_stat_bucket"
+                ).use { cursor ->
+                    check(cursor.moveToFirst())
+                    assertEquals(30_000L, cursor.getLong(0))
+                    assertEquals(1, cursor.getInt(1))
+                    check(cursor.isNull(2))
+                }
+            }
+    }
+
+    @Test
     fun migrateFromVersion1ToVersion15() {
         helper.createDatabase(TEST_DATABASE_NAME, 1).close()
 
