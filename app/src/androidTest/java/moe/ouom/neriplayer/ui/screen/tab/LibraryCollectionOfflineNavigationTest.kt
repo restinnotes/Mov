@@ -2,6 +2,7 @@ package moe.ouom.neriplayer.ui.screen.tab
 
 import android.content.Context
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -28,20 +29,24 @@ class LibraryCollectionOfflineNavigationTest {
         assumeTrue(ClassicalLowPower.enabled)
         val context = ApplicationProvider.getApplicationContext<Context>()
         fun label(id: Int) = context.getString(id)
-        fun clickText(id: Int) = compose.onNode(hasText(label(id)) and hasClickAction()).performClick()
-        fun visible(id: Int) = compose.onAllNodes(hasText(label(id))).fetchSemanticsNodes().isNotEmpty()
+        fun tab(id: Int) = compose.onNode(hasContentDescription(label(id)) and hasClickAction())
+        fun exists(id: Int) = compose.onAllNodes(hasContentDescription(label(id))).fetchSemanticsNodes().isNotEmpty()
         compose.setContent { MaterialTheme { LibraryHostScreen(onOpenRecent = {}, offlineMode = true) } }
-        compose.waitUntil(10_000) { visible(R.string.mov_library_all) }
-        clickText(R.string.library_offline)
+        compose.waitUntil(10_000) { exists(R.string.mov_library_all) }
+        tab(R.string.mov_bili).performClick().assertIsSelected()
+        compose.onNodeWithContentDescription(label(R.string.action_refresh)).assertExists()
+        compose.onNodeWithContentDescription(label(R.string.mov_library_search)).assertExists()
+        tab(R.string.library_offline).performClick().assertIsSelected()
+        compose.onNodeWithContentDescription(label(R.string.action_refresh)).assertDoesNotExist()
         compose.waitUntil(10_000) {
-            compose.onAllNodes(hasContentDescription(label(R.string.mov_import_audio))).fetchSemanticsNodes().isNotEmpty()
+            exists(R.string.mov_import_audio)
         }
         compose.onNode(hasText(label(R.string.library_my_files_hint))).assertDoesNotExist()
         compose.onNode(hasText(label(R.string.library_downloads_hint))).assertDoesNotExist()
         compose.onNode(hasText(label(R.string.library_my_files))).assertDoesNotExist()
-        clickText(R.string.library_tab_local)
+        tab(R.string.mov_library_local_playlists).performClick().assertIsSelected()
         compose.waitUntil(10_000) {
-            compose.onAllNodes(hasContentDescription(label(R.string.mov_import_audio))).fetchSemanticsNodes().isEmpty()
+            !exists(R.string.mov_import_audio)
         }
     }
 }

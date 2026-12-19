@@ -1,6 +1,7 @@
 <resources>
     <string name="mov_recent_browsing">Recently browsed</string>
     <string name="mov_library_all">All</string>
+    <string name="mov_library_local_playlists">Mov. local playlists</string>
     <string name="mov_bili">Bilibili</string>
     <string name="mov_empty_library">Nothing here yet</string>
     <string name="mov_import_audio">Import audio</string>
