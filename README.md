@@ -1,33 +1,27 @@
 # Mov.
 
-**Mov. 是为古典乐迷做的一站式流媒体播放器，运行在 Android 上。** 在同一个应用里找不同平台上的录音，按原来的顺序听一套合集，再回到上次听的那一轨。
+Mov. 是为古典乐迷做的一站式 Android 流媒体播放器。
 
-[下载](https://github.com/restinnotes/Mov/releases) · [安装与升级](docs/guide/install.md) · [使用指南](docs/guide/listening.md) · [文档](docs/README.md) · [English](README_EN.md)
+**[下载 APK](https://github.com/restinnotes/Mov/releases/download/NeriClassical-c6075fa7.09221307/NeriClassical-c6075fa7.09221307-classical.apk)** · [发布说明](https://github.com/restinnotes/Mov/releases/tag/NeriClassical-c6075fa7.09221307) · [安装与升级](docs/guide/install.md)
 
-> **安装前先看版本。** 本页介绍 `classical-clean` 开发分支。截至 2026-12-19，最新公开 APK 仍是 [9 月 22 日的 NeriClassical](https://github.com/restinnotes/Mov/releases/tag/NeriClassical-c6075fa7.09221307)；它不含下文所有界面和功能。
+当前公开版仍以 NeriClassical 名称发布（2026 年 9 月 22 日），需要 Android 9 或更新版本。下方介绍 `classical-clean` 开发版，部分功能尚未进入这版 APK。
 
-页面中的编号图位目前均为「实机截图待补」，详见[拍摄清单](docs/screenshots/README.md)。
+**打开就听。** 播放页专注于录音；竖屏可以滑到队列或原站作品资料。
 
-<img src="docs/screenshots/01-player-portrait.png" alt="Mov. 竖屏播放页：封面下方是当前录音的标题、进度和播放控制。" width="340">
+<!-- MOV-SCREENSHOT 01
+<img src="docs/screenshots/01-player-portrait.png" alt="竖屏播放页：录音封面、标题、进度和播放控制。" width="340">
+-->
 
-### 找同一部作品的不同录音
+**跨平台找录音。** 不必先决定去哪搜；不同来源的结果分开看。
 
-可以跨平台搜索，结果仍保留来源。同样的作品名可能对应不同的演奏或转录，不会被合成一条。
+<!-- MOV-SCREENSHOT 02
+<img src="docs/screenshots/02-search-results.png" alt="聚合搜索结果：不同平台的录音分开展示。" width="340">
+-->
 
-### 从一轨开始，保留整套的顺序
+**从中间开始，仍按原顺序听。** B 站能提供合集顺序时，点中哪一项就先听哪项，前后曲目仍留在原来的位置。
 
-搜索时点中哪一轨，就从哪一轨听。B 站给出合集顺序时，前后曲目仍留在发布者编排的位置，不必自己重新排一遍。
+<!-- MOV-SCREENSHOT 03
+<img src="docs/screenshots/03-collection-queue.png" alt="B 站合集队列：当前项和前后相邻项按原顺序排列。" width="340">
+-->
 
-<img src="docs/screenshots/03-collection-queue.png" alt="B 站合集队列：当前播放项保留在发布者编排的位置，前后还有其他曲目。" width="340">
-
-### 留下喜欢的录音，下次接着听
-
-首页分开记录浏览和播放，B 站多 P 投稿能从最近播放回到上次听的分 P。媒体库也能整理已下载的录音和自己导入的文件。
-
-已经装好？第一次进首页可以直接开始用，也可以点右上角的「快速上手」；以后从设置随时重看。遇到分 P、章节或离线的问题，再查[完整使用指南](docs/guide/listening.md)。
-
-Mov. 不自建曲库。能搜到不等于能完整播放或下载，具体取决于来源、账号、地区和作品授权。[各来源与离线说明](docs/guide/library-and-sources.md)
-
-### 关于 Mov.
-
-Mov. 取自 *movement*（乐章）。项目从 [NeriPlayer](https://github.com/cwuom/NeriPlayer) 演进而来，现独立维护，保留原作者版权声明及 [GPL-3.0 许可证](LICENSE)。见[来源与致谢](docs/provenance.md)；开发与构建请看[贡献指南](CONTRIBUTING.md)。
+[使用指南](docs/guide/listening.md) · [来源与许可](docs/provenance.md) · [开发与构建](docs/maintainers/build-and-release.md) · [English](README_EN.md)

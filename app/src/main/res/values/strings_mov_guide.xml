@@ -3,12 +3,12 @@
     <!-- The short guide is authored in Chinese; existing tabs still use their live resource labels. -->
     <string translatable="false" name="mov_guide_name">快速上手</string>
     <string translatable="false" name="mov_guide_close">关闭快速上手</string>
-    <string translatable="false" name="mov_guide_find_title">找想听的版本</string>
-    <string translatable="false" name="mov_guide_find_body">到「%1$s」搜作品名、作品号或演奏者。搜索框下方可切换音源，或用「%2$s」一起搜。</string>
-    <string translatable="false" name="mov_guide_collection_title">按合集顺序听</string>
-    <string translatable="false" name="mov_guide_collection_body">从 B 站合集里选一项开听。竖屏播放页向左滑看队列，能读取合集时，前后曲目仍按原顺序排。</string>
-    <string translatable="false" name="mov_guide_return_title">续听和离线</string>
-    <string translatable="false" name="mov_guide_return_body">B 站多 P 投稿可从首页「%1$s」回到上次听的分 P。「%2$s」的「%3$s」能找到下载和导入的音频。</string>
+    <string translatable="false" name="mov_guide_find_title">找录音</string>
+    <string translatable="false" name="mov_guide_find_body">在「%1$s」搜作品名、作品号或演奏者。搜索框下方可切换音源，或选「%2$s」一起搜。</string>
+    <string translatable="false" name="mov_guide_listen_title">听一套</string>
+    <string translatable="false" name="mov_guide_listen_body">在竖屏播放页，向左滑看「%1$s」，向右滑看「%2$s」。能读取 B 站合集时，队列保留原顺序。</string>
+    <string translatable="false" name="mov_guide_save_title">留下喜欢的录音</string>
+    <string translatable="false" name="mov_guide_save_body">竖屏播放页点心形，加入或移出「%1$s」。长按打开「%2$s」，再选歌单或「%3$s」。</string>
     <string translatable="false" name="mov_guide_explore">去探索</string>
     <string translatable="false" name="mov_guide_library">打开媒体库</string>
 </resources>

@@ -121,16 +121,20 @@ private fun MovListeningGuide(
                     )
                 )
                 ListeningGuideStep(
-                    title = stringResource(R.string.mov_guide_collection_title),
-                    detail = stringResource(R.string.mov_guide_collection_body)
+                    title = stringResource(R.string.mov_guide_listen_title),
+                    detail = stringResource(
+                        R.string.mov_guide_listen_body,
+                        stringResource(R.string.classical_page_queue),
+                        stringResource(R.string.classical_page_source)
+                    )
                 )
                 ListeningGuideStep(
-                    title = stringResource(R.string.mov_guide_return_title),
+                    title = stringResource(R.string.mov_guide_save_title),
                     detail = stringResource(
-                        R.string.mov_guide_return_body,
-                        stringResource(R.string.library_recent_played),
-                        stringResource(R.string.nav_library),
-                        stringResource(R.string.library_offline)
+                        R.string.mov_guide_save_body,
+                        stringResource(R.string.favorite_my_music),
+                        stringResource(R.string.classical_collect_to),
+                        stringResource(R.string.classical_create_collection)
                     )
                 )
             }

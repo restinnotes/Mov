@@ -47,7 +47,13 @@ class MovGuideNavigationTest {
         val guide = button(R.string.mov_guide_name)
         val close = hasContentDescription(text(R.string.mov_guide_close))
         val settings = tab(R.string.nav_settings)
-        val collectionTip = text(R.string.mov_guide_collection_title)
+        val listenTip = text(R.string.mov_guide_listen_title)
+        val saveTip = strings.getString(
+            R.string.mov_guide_save_body,
+            text(R.string.favorite_my_music),
+            text(R.string.classical_collect_to),
+            text(R.string.classical_create_collection)
+        )
         try {
             runBlocking {
                 repo.setDefaultStartDestination("home")
@@ -59,8 +65,9 @@ class MovGuideNavigationTest {
                 rule.onNode(settings).assertIsDisplayed()
                 rule.onNode(guide).performClick()
                 waitFor(close)
-                rule.onNodeWithText(collectionTip).assertIsDisplayed()
-                rule.onNode(close).performClick()
+                rule.onNodeWithText(listenTip).performScrollTo().assertIsDisplayed()
+                rule.onNodeWithText(saveTip).performScrollTo().assertIsDisplayed()
+                rule.onNode(close).performScrollTo().performClick()
                 rule.onNode(close).assertDoesNotExist()
                 rule.onNode(guide).assertDoesNotExist()
             }
@@ -72,8 +79,9 @@ class MovGuideNavigationTest {
                 waitFor(guide)
                 rule.onNode(guide).performClick()
                 waitFor(close)
-                rule.onNodeWithText(collectionTip).assertIsDisplayed()
-                rule.onNode(close).performClick()
+                rule.onNodeWithText(listenTip).performScrollTo().assertIsDisplayed()
+                rule.onNodeWithText(saveTip).performScrollTo().assertIsDisplayed()
+                rule.onNode(close).performScrollTo().performClick()
                 rule.onNode(guide).performClick()
                 waitFor(close)
                 rule.onNode(button(R.string.mov_guide_library)).performScrollTo().performClick()

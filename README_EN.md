@@ -1,39 +1,27 @@
 # Mov.
 
-**Mov. is a one-stop streaming player for classical music listeners on Android.** Search for a recording across services, listen to a collection in its original order, and find the part you last played.
+Mov. is a one-stop Android streaming player for classical music listeners.
 
-[Download](https://github.com/restinnotes/Mov/releases) · [Installation (中文)](docs/guide/install.md) · [Documentation (中文)](docs/README.md) · [中文首页](README.md)
+**[Download APK](https://github.com/restinnotes/Mov/releases/download/NeriClassical-c6075fa7.09221307/NeriClassical-c6075fa7.09221307-classical.apk)** · [Release notes](https://github.com/restinnotes/Mov/releases/tag/NeriClassical-c6075fa7.09221307) · [Installation and upgrades (中文)](docs/guide/install.md)
 
-> **Which version is this?** This page describes the `classical-clean` development branch. As of December 19, 2026, the latest public APK is the [September 22 NeriClassical release](https://github.com/restinnotes/Mov/releases/tag/NeriClassical-c6075fa7.09221307). It does not include all the screens or features below.
+The public APK is still branded NeriClassical (September 22, 2026) and requires Android 9 or later. The features below describe the `classical-clean` development branch; some are not in this APK yet.
 
-The numbered images are [placeholders for real device screenshots](docs/screenshots/README.md), not product mockups.
+**Start listening.** The portrait player keeps the recording in view; swipe to see the queue or source details.
 
-<img src="docs/screenshots/01-player-portrait.png" alt="The portrait player shows the recording title, progress and playback controls below the cover." width="340">
+<!-- MOV-SCREENSHOT 01
+<img src="docs/screenshots/01-player-portrait.png" alt="Portrait player with the recording cover, title, progress and playback controls." width="340">
+-->
 
-### Find different recordings of the same work
+**Find a recording across platforms.** Search without choosing a service first; results stay grouped by source.
 
-Search across platforms without losing sight of where each result came from. Recordings with the same title may be different performances or transfers.
+<!-- MOV-SCREENSHOT 02
+<img src="docs/screenshots/02-search-results.png" alt="Combined search results grouped by their original platforms." width="340">
+-->
 
-### Start with one track, keep the collection in order
+**Start in the middle without rearranging the collection.** When Bilibili supplies the collection order, playback starts at your selection and the surrounding tracks stay in place.
 
-Playback starts with the item you picked. When Bilibili supplies the collection order, the tracks before and after it stay where the publisher put them.
+<!-- MOV-SCREENSHOT 03
+<img src="docs/screenshots/03-collection-queue.png" alt="Bilibili queue showing the selected item with the preceding and following items in their original order." width="340">
+-->
 
-<img src="docs/screenshots/03-collection-queue.png" alt="The selected recording stays in its original position in the Bilibili collection queue." width="340">
-
-### Come back to a recording
-
-Home separates items you browsed from recordings you played. For a multi-part Bilibili video, it can take you back to the part you last heard. The library also keeps readable imports and confirmed downloads together.
-
-The optional quick guide (「快速上手」) is in the Home header on first launch and can be reopened in Settings. [The full listening guide](docs/guide/listening.md) explains parts, chapters and other details in Chinese.
-
-Mov. does not host a catalogue. Finding an item does not guarantee full playback or a download; the service, account, region and rights for that item still apply. [Sources and offline files (Chinese)](docs/guide/library-and-sources.md)
-
-### Before you install
-
-Download the APK from the release’s Assets section, not the source ZIP. The current development branch requires Android 9 or later. An in-place update needs the same package ID, a compatible signing certificate, and an equal or higher version code. If Android rejects the update, keep your existing app and check the two builds rather than uninstalling first.
-
-Public NetEase song search does not require sign-in. An account may still be needed to view your platform library or play a particular recording. Optional GitHub/WebDAV sync in Settings copies supported playlist and listening records, not imported audio or downloaded copies.
-
-### About
-
-Mov. is short for *movement*. It began as a fork of [NeriPlayer](https://github.com/cwuom/NeriPlayer) and is maintained independently. It retains the original copyright notices and the [GNU GPL v3](LICENSE). See [credits and file-specific licences](docs/provenance.md) and [the contributor guide](CONTRIBUTING_EN.md).
+[Listening guide (中文)](docs/guide/listening.md) · [Credits and licences (中文)](docs/provenance.md) · [Build and release (中文)](docs/maintainers/build-and-release.md) · [中文首页](README.md)
