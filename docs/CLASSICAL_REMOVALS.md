@@ -34,7 +34,9 @@ Verify: hide UI **and** no network/parse/feed/tick (position flow never enters l
 
 - `YouTubeMusicUiGatewayInitializer.initialize()` skipped.
 - `YouTubeAuthRotationWorker` periodic rotation not scheduled.
-- `YouTubeFeatureGate` forced `false`; bootstrap cache cleared on transition.
+- `YouTubeFeatureGate` follows the user's `youtube_enabled` setting so explicit search/playback works.
+- `handleYouTubeAuthStateChanged()` clears stale caches/connections when enabled, but skips background warm bootstrap when `youTubePrewarmDisabled` is `true`.
+- `YouTubeAuthRotationWorker.schedulePeriodicRotation()` is also skipped when enabling YouTube under `youTubePrewarmDisabled`.
 - `warmYouTubePlaybackOnAppStart()` early-returns.
 - User explicitly enabling YouTube in settings still works (gate is "no *background* prewarm",
   not "no YouTube ever") — search setting respects explicit choice.
@@ -43,7 +45,7 @@ Verify: hide UI **and** no network/parse/feed/tick (position flow never enters l
 
 - Upstream forces BILIBILI → PCM (`requiresPcmAudioProcessing`).
 - Classical keeps the PCM default, but when `preferClassicalOffload` (classical flavor) **and**
-  1.0x speed, no EQ/loudness/PCM effects, source == BILIBILI (NETEASE still PCM), allows
+  1.0x speed, no EQ/loudness/PCM effects, source == BILIBILI (NETEASE and LOCAL still PCM), allows
   hardware offload/DSP path. Backed by `PlaybackAudioOffloadPolicyTest`.
 
 ## 6. Cache — 2GB default for fresh installs

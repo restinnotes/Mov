@@ -165,4 +165,21 @@ class AppContainerBootstrapTest {
 
         assertTrue(steps.isEmpty())
     }
+
+    @Test
+    fun `handleYouTubeAuthStateChanged clears caches without warming when prewarm is disabled`() {
+        val steps = mutableListOf<String>()
+
+        handleYouTubeAuthStateChanged(
+            bundle = YouTubeAuthBundle(cookies = mapOf("SAPISID" to "cookie")),
+            clearBootstrapCache = { steps += "client" },
+            clearPlaybackAuthBoundCaches = { steps += "playback" },
+            evictConnections = { steps += "connections" },
+            youtubeEnabled = true,
+            prewarmEnabled = false,
+            warmBootstrapAsync = { steps += "warm" }
+        )
+
+        assertEquals(listOf("client", "playback", "connections"), steps)
+    }
 }

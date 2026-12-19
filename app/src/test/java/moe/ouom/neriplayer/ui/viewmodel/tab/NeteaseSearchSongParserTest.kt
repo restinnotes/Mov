@@ -197,6 +197,29 @@ class NeteaseSearchSongParserTest {
     }
 
     @Test
+    fun `voice results also accept data envelope from search voice get endpoint`() {
+        val page = parseNeteaseSearchResults(
+            """{"code":200,"data":{"resources":[
+                  {"baseInfo":{"id":101,"name":"Episode A","mainTrackId":201,"duration":12345,
+                    "dj":{"nickname":"Host"},"radio":{"id":301,"name":"Show"}}}
+               ],"totalCount":14,"hasMore":true}}""",
+            NeteaseExploreSearchType.VOICE
+        )
+        assertEquals(listOf("netease|episode|101"), page.items.map { it.stableKey })
+        assertEquals(14, page.totalCount)
+        assertEquals(1, page.receivedCount)
+        assertTrue(hasMoreNeteaseSearchResults(page, offset = 0, pageSize = 30))
+
+        val empty = parseNeteaseSearchResults(
+            """{"code":200,"data":{"resources":null,"totalCount":0,"hasMore":false}}""",
+            NeteaseExploreSearchType.VOICE
+        )
+        assertTrue(empty.items.isEmpty())
+        assertEquals(0, empty.totalCount)
+        assertTrue(!hasMoreNeteaseSearchResults(empty, offset = 0, pageSize = 30))
+    }
+
+    @Test
     fun `episode metadata may be present without a song id but requires its own id`() {
         val raw = """{"code":200,"programs":[
             {"id":3,"name":"A talk"},

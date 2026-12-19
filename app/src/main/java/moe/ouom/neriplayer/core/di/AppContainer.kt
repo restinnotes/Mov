@@ -164,6 +164,7 @@ internal fun handleYouTubeAuthStateChanged(
     clearPlaybackAuthBoundCaches: (Boolean) -> Unit,
     evictConnections: () -> Unit,
     youtubeEnabled: Boolean = true,
+    prewarmEnabled: Boolean = true,
     warmBootstrapAsync: () -> Unit
 ) {
     if (!youtubeEnabled) {
@@ -173,10 +174,12 @@ internal fun handleYouTubeAuthStateChanged(
     // 只移除旧请求引用, 避免 auth 恢复成功时把当前播放请求自己取消掉
     clearPlaybackAuthBoundCaches(false)
     evictConnections()
-    warmYouTubePlaybackIfEnabled(
-        youtubeEnabled = youtubeEnabled,
-        warmBootstrapAsync = warmBootstrapAsync
-    )
+    if (prewarmEnabled) {
+        warmYouTubePlaybackIfEnabled(
+            youtubeEnabled = youtubeEnabled,
+            warmBootstrapAsync = warmBootstrapAsync
+        )
+    }
 }
 
 /**
@@ -492,12 +495,7 @@ object AppContainer {
     private fun primeProxySetting() {
         val initialBootstrapSettings = readBootstrapSettingsSnapshotSync(application)
         DynamicProxySelector.bypassProxy = initialBootstrapSettings.bypassProxy
-        val youtubeEnabled = if (moe.ouom.neriplayer.core.classical.ClassicalLowPower.youTubePrewarmDisabled) {
-            false
-        } else {
-            initialBootstrapSettings.youtubeEnabled
-        }
-        YouTubeFeatureGate.update(youtubeEnabled)
+        YouTubeFeatureGate.update(initialBootstrapSettings.youtubeEnabled)
         ManagedDownloadStorage.primeSettings(
             directoryUri = initialBootstrapSettings.downloadDirectoryUri,
             directoryLabel = initialBootstrapSettings.downloadDirectoryLabel,
@@ -532,6 +530,7 @@ object AppContainer {
                     },
                     evictConnections = sharedOkHttpClient.connectionPool::evictAll,
                     youtubeEnabled = YouTubeFeatureGate.isEnabled(),
+                    prewarmEnabled = !moe.ouom.neriplayer.core.classical.ClassicalLowPower.youTubePrewarmDisabled,
                     warmBootstrapAsync = youtubeMusicPlaybackRepository::warmBootstrapAsync
                 )
             }
@@ -591,14 +590,9 @@ object AppContainer {
 
         settingsRepo.youtubeEnabledFlow
             .onEach { enabled ->
-                val resolvedEnabled = if (moe.ouom.neriplayer.core.classical.ClassicalLowPower.youTubePrewarmDisabled) {
-                    false
-                } else {
-                    enabled
-                }
                 val wasEnabled = YouTubeFeatureGate.isEnabled()
-                YouTubeFeatureGate.update(resolvedEnabled)
-                if (wasEnabled && !resolvedEnabled) {
+                YouTubeFeatureGate.update(enabled)
+                if (wasEnabled && !enabled) {
                     YouTubeAuthRotationWorker.cancelPeriodicRotation(application)
                     if (youtubeMusicClientDelegate.isInitialized()) {
                         youtubeMusicClientDelegate.value.clearBootstrapCache()
@@ -611,8 +605,10 @@ object AppContainer {
                     }
                     AudioDownloadManager.cancelActiveYouTubeDownloads()
                     cancelYouTubeCalls()
-                } else if (!wasEnabled && resolvedEnabled) {
-                    YouTubeAuthRotationWorker.schedulePeriodicRotation(application)
+                } else if (!wasEnabled && enabled) {
+                    if (!moe.ouom.neriplayer.core.classical.ClassicalLowPower.youTubePrewarmDisabled) {
+                        YouTubeAuthRotationWorker.schedulePeriodicRotation(application)
+                    }
                     warmYouTubePlaybackOnAppStart()
                 }
             }
