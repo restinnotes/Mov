@@ -31,8 +31,7 @@
     <string name="stats_trend_hour">分时播放</string>
     <string name="stats_trend_hour_tick">%1$02d:00</string>
     <string name="stats_trend_hour_range">%1$02d:00–%2$02d:00</string>
-    <string name="stats_trend_hour_unavailable">今天的记录只有按日合计，无法还原到各小时。此设备上的新播放会按小时记录。</string>
-    <string name="stats_trend_hour_partial">图中只显示有时段明细的播放；上方合计也包含没有时段的旧记录或同步记录。</string>
+    <string name="stats_trend_hour_unavailable">暂无分时记录</string>
     <string name="stats_mov_trend_day">每日播放</string>
     <string name="stats_mov_trend_month">每月播放</string>
     <string name="stats_mov_trend_unit">分钟</string>

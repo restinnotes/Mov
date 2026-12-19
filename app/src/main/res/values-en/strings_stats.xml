@@ -31,8 +31,7 @@
     <string name="stats_trend_hour">Hourly listening</string>
     <string name="stats_trend_hour_tick">%1$02d:00</string>
     <string name="stats_trend_hour_range">%1$02d:00–%2$02d:00</string>
-    <string name="stats_trend_hour_unavailable">Today’s records only have daily totals. New playback on this device will be recorded by hour.</string>
-    <string name="stats_trend_hour_partial">The chart shows playback with hourly detail. The totals above also include older or synced records without it.</string>
+    <string name="stats_trend_hour_unavailable">No hourly records</string>
     <string name="stats_mov_trend_day">Daily listening</string>
     <string name="stats_mov_trend_month">Monthly listening</string>
     <string name="stats_mov_trend_unit">Minutes</string>
