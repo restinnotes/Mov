@@ -1,6 +1,8 @@
 package moe.ouom.neriplayer.ui.component
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -9,12 +11,14 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import moe.ouom.neriplayer.R
+import moe.ouom.neriplayer.core.classical.ClassicalLowPower
 import moe.ouom.neriplayer.core.player.model.PlaybackEqualizerPresetId
 import moe.ouom.neriplayer.core.player.model.PlaybackSoundState
 import moe.ouom.neriplayer.core.player.model.defaultPlaybackEqualizerBands
 import moe.ouom.neriplayer.core.player.model.formatPlaybackGainLabel
 import moe.ouom.neriplayer.testutil.assumeComposeHostAvailable
 import org.junit.Assert.assertEquals
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -33,6 +37,7 @@ class PlaybackSoundSheetTest {
 
     @Test
     fun quickActions_dispatchExpectedCallbacks() {
+        assumeTrue(!ClassicalLowPower.enabled)
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val speedEvents = mutableListOf<Pair<Float, Boolean>>()
         val loudnessEvents = mutableListOf<Pair<Int, Boolean>>()
@@ -89,4 +94,44 @@ class PlaybackSoundSheetTest {
             assertEquals(1, dismissCount)
         }
     }
+    @Test
+    fun movSoundSheetStartsWithOriginalAndMovesSpeedIntoAdvancedSettings() {
+        assumeTrue(ClassicalLowPower.enabled)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val state = mutableStateOf(PlaybackSoundState(audioSessionId = 7, equalizerAvailable = true))
+        val speedEvents = mutableListOf<Pair<Float, Boolean>>()
+
+        composeRule.setContent {
+            MaterialTheme {
+                PlaybackSoundSheet(
+                    state = state.value,
+                    onSpeedChange = { speed, persist -> speedEvents += speed to persist },
+                    onPitchChange = { _, _ -> },
+                    onLoudnessGainChange = { _, _ -> },
+                    onEqualizerEnabledChange = { state.value = state.value.copy(equalizerEnabled = it) },
+                    onPresetSelected = { id ->
+                        state.value = state.value.copy(equalizerEnabled = true, presetId = id)
+                    },
+                    onBandLevelChange = { _, _, _ -> },
+                    onReset = { },
+                    onDismiss = { }
+                )
+            }
+        }
+        val original = context.getString(R.string.mov_sound_original)
+        val soften = context.getString(R.string.mov_sound_soft_treble)
+        composeRule.onNodeWithText(original).assertIsSelected()
+        composeRule.onNodeWithText(context.getString(R.string.nowplaying_playback_speed)).assertDoesNotExist()
+        composeRule.onNodeWithText("Classical").assertDoesNotExist()
+        composeRule.onNodeWithText(soften).performScrollTo().performClick().assertIsSelected()
+        composeRule.onNodeWithText(original).performScrollTo().performClick().assertIsSelected()
+        composeRule.onNodeWithText(context.getString(R.string.mov_sound_advanced)).performScrollTo().performClick()
+        composeRule.onNodeWithText("0.85x").performScrollTo().performClick()
+        composeRule.runOnIdle {
+            assertEquals(listOf(0.85f to true), speedEvents)
+            assertEquals(PlaybackEqualizerPresetId.SOFT_TREBLE, state.value.presetId)
+            assertEquals(false, state.value.equalizerEnabled)
+        }
+    }
+
 }

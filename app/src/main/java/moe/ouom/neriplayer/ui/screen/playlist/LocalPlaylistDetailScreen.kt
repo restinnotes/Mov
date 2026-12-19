@@ -486,6 +486,7 @@ fun LocalPlaylistDetailScreen(
             val isFavorites = FavoritesPlaylist.isSystemPlaylist(playlist, context)
             val isLocalFilesPlaylist = LocalFilesPlaylist.isSystemPlaylist(playlist, context)
             val isSystemPlaylist = isFavorites || isLocalFilesPlaylist
+            val compactPlaylistControls = ClassicalLowPower.enabled && !isLocalFilesPlaylist
             // The legacy local-files ID still points to imports; no data or names are migrated.
             val fixedFolder = if (isLocalFilesPlaylist && ClassicalLowPower.enabled) {
                 offlineFolder ?: LibraryOfflineFolder.MY_FILES
@@ -1225,7 +1226,7 @@ fun LocalPlaylistDetailScreen(
                 val startIndex = resolvePlaylistPlaybackStartIndex(
                     songCount = tabSongs.size,
                     shuffleEnabled = shuffle,
-                    randomIndex = if (tabSongs.isEmpty()) 0 else Random.nextInt(tabSongs.size)
+                    randomIndex = if (!shuffle || tabSongs.isEmpty()) 0 else Random.nextInt(tabSongs.size)
                 )
                 if (startIndex < 0) return
                 PlayerManager.setShuffle(shuffle)
@@ -1775,18 +1776,20 @@ fun LocalPlaylistDetailScreen(
                                         )
                                     )
                                 }
-                                HapticIconButton(
-                                    onClick = {
-                                        if (selectedKeysState.value.isNotEmpty()) {
-                                            showExportSheet = true
-                                        }
-                                    },
-                                    enabled = selectedKeysState.value.isNotEmpty()
-                                ) {
-                                    Icon(
-                                        Icons.AutoMirrored.Outlined.PlaylistAdd,
-                                        contentDescription = stringResource(R.string.cd_export_playlist)
-                                    )
+                                if (!compactPlaylistControls) {
+                                    HapticIconButton(
+                                        onClick = {
+                                            if (selectedKeysState.value.isNotEmpty()) {
+                                                showExportSheet = true
+                                            }
+                                        },
+                                        enabled = selectedKeysState.value.isNotEmpty()
+                                    ) {
+                                        Icon(
+                                            Icons.AutoMirrored.Outlined.PlaylistAdd,
+                                            contentDescription = stringResource(R.string.cd_export_playlist)
+                                        )
+                                    }
                                 }
                                 HapticIconButton(
                                     onClick = {
@@ -1981,6 +1984,7 @@ fun LocalPlaylistDetailScreen(
                                                 songCount = tabSongs.size,
                                                 shuffleEnabled = shuffleEnabled,
                                                 repeatMode = repeatMode,
+                                                compact = compactPlaylistControls,
                                                 onPlayInOrder = { playPlaylist(shuffle = false) },
                                                 onShufflePlay = { playPlaylist(shuffle = true) },
                                                 onToggleShuffle = {

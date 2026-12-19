@@ -338,7 +338,8 @@ class PlaybackEffectsController {
             bandLevelRangeMb = lastKnownBandLevelRangeMb,
             audioSessionId = currentAudioSessionId,
             equalizerAvailable = lastEqualizerAvailable && currentAudioSessionId != null,
-            loudnessEnhancerAvailable = lastLoudnessEnhancerAvailable && currentAudioSessionId != null
+            loudnessEnhancerAvailable = lastLoudnessEnhancerAvailable && currentAudioSessionId != null,
+            hasSavedCustomEqualizer = config.customBandLevelsMb.isNotEmpty()
         )
     }
 }

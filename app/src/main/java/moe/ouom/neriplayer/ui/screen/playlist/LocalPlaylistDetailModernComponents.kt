@@ -1404,6 +1404,8 @@ internal fun PlaylistModernPlaybackActions(
     repeatMode: Int,
     modifier: Modifier = Modifier,
     exportEnabled: Boolean = shouldEnableLocalPlaylistQuickExport(songCount),
+    showModeControls: Boolean = true,
+    showExportControl: Boolean = true,
     onPlayInOrder: () -> Unit,
     onShufflePlay: () -> Unit,
     onToggleShuffle: () -> Unit,
@@ -1416,7 +1418,8 @@ internal fun PlaylistModernPlaybackActions(
     val onAccentColor = resolvePlaylistContentColor(accentColor)
     val controlContentColor = visualColors?.controlContent
         ?: MaterialTheme.colorScheme.onSurface
-    val playLabel = if (shuffleEnabled) {
+    val playShuffled = showModeControls && shuffleEnabled
+    val playLabel = if (playShuffled) {
         stringResource(R.string.player_shuffle_play)
     } else {
         stringResource(R.string.player_play_all)
@@ -1431,7 +1434,7 @@ internal fun PlaylistModernPlaybackActions(
     ) {
         HapticFilledIconButton(
             onClick = {
-                if (shuffleEnabled) {
+                if (playShuffled) {
                     onShufflePlay()
                 } else {
                     onPlayInOrder()
@@ -1465,33 +1468,37 @@ internal fun PlaylistModernPlaybackActions(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            PlaylistCompactIconButton(
-                imageVector = Icons.Outlined.Shuffle,
-                contentDescription = if (shuffleEnabled) {
-                    stringResource(R.string.playlist_mode_shuffle)
-                } else {
-                    stringResource(R.string.playlist_mode_order)
-                },
-                enabled = canUseSongs,
-                active = shuffleEnabled,
-                onClick = onToggleShuffle
-            )
-            PlaylistCompactIconButton(
-                imageVector = if (repeatMode == Player.REPEAT_MODE_ONE) {
-                    Icons.Filled.RepeatOne
-                } else {
-                    Icons.Outlined.Repeat
-                },
-                contentDescription = stringResource(playlistRepeatModeLabelRes(repeatMode)),
-                active = repeatMode != Player.REPEAT_MODE_OFF,
-                onClick = onCycleRepeatMode
-            )
-            PlaylistCompactIconButton(
-                imageVector = Icons.AutoMirrored.Outlined.PlaylistAdd,
-                contentDescription = stringResource(R.string.playlist_export_to_local),
-                enabled = canUseSongs && exportEnabled,
-                onClick = onExportToLocalPlaylist,
-            )
+            if (showModeControls) {
+                PlaylistCompactIconButton(
+                    imageVector = Icons.Outlined.Shuffle,
+                    contentDescription = if (shuffleEnabled) {
+                        stringResource(R.string.playlist_mode_shuffle)
+                    } else {
+                        stringResource(R.string.playlist_mode_order)
+                    },
+                    enabled = canUseSongs,
+                    active = shuffleEnabled,
+                    onClick = onToggleShuffle
+                )
+                PlaylistCompactIconButton(
+                    imageVector = if (repeatMode == Player.REPEAT_MODE_ONE) {
+                        Icons.Filled.RepeatOne
+                    } else {
+                        Icons.Outlined.Repeat
+                    },
+                    contentDescription = stringResource(playlistRepeatModeLabelRes(repeatMode)),
+                    active = repeatMode != Player.REPEAT_MODE_OFF,
+                    onClick = onCycleRepeatMode
+                )
+            }
+            if (showExportControl) {
+                PlaylistCompactIconButton(
+                    imageVector = Icons.AutoMirrored.Outlined.PlaylistAdd,
+                    contentDescription = stringResource(R.string.playlist_export_to_local),
+                    enabled = canUseSongs && exportEnabled,
+                    onClick = onExportToLocalPlaylist,
+                )
+            }
         }
     }
 }
@@ -1550,6 +1557,7 @@ internal fun LocalPlaylistPlaybackActions(
     shuffleEnabled: Boolean,
     repeatMode: Int,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
     onPlayInOrder: () -> Unit,
     onShufflePlay: () -> Unit,
     onToggleShuffle: () -> Unit,
@@ -1561,6 +1569,8 @@ internal fun LocalPlaylistPlaybackActions(
         shuffleEnabled = shuffleEnabled,
         repeatMode = repeatMode,
         modifier = modifier,
+        showModeControls = !compact,
+        showExportControl = !compact,
         onPlayInOrder = onPlayInOrder,
         onShufflePlay = onShufflePlay,
         onToggleShuffle = onToggleShuffle,

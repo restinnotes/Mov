@@ -21,6 +21,8 @@ val DEFAULT_EQUALIZER_BAND_LEVEL_RANGE_MB = -1500..1500
 
 object PlaybackEqualizerPresetId {
     const val CUSTOM = "custom"
+    const val SOFT_TREBLE = "soft_treble"
+    const val LESS_BASS = "less_bass"
     const val FLAT = "flat"
     const val ACOUSTIC = "acoustic"
     const val BASS_BOOST = "bass_boost"
@@ -81,7 +83,8 @@ data class PlaybackSoundState(
     val bandLevelRangeMb: IntRange = DEFAULT_EQUALIZER_BAND_LEVEL_RANGE_MB,
     val audioSessionId: Int? = null,
     val equalizerAvailable: Boolean = false,
-    val loudnessEnhancerAvailable: Boolean = false
+    val loudnessEnhancerAvailable: Boolean = false,
+    val hasSavedCustomEqualizer: Boolean = false
 )
 
 data class PlaybackEqualizerPreset(
@@ -154,6 +157,24 @@ val PlaybackEqualizerPresets = listOf(
     PlaybackEqualizerPreset(PlaybackEqualizerPresetId.VOCAL_BOOST, "Vocal Booster", listOf(-2f, 1f, 5f, 5f, 1f))
 )
 
+// Distinct IDs keep the sound of any older saved preset unchanged after upgrading.
+private val movEqualizerPresets = listOf(
+    PlaybackEqualizerPreset(PlaybackEqualizerPresetId.SOFT_TREBLE, "Soft Treble", listOf(0f, 0f, 0f, -1.5f, -3f)),
+    PlaybackEqualizerPreset(PlaybackEqualizerPresetId.LESS_BASS, "Less Bass", listOf(-3f, -1.5f, 0f, 0f, 0f))
+)
+
+internal val movEqualizerPresetIds = listOf(
+    PlaybackEqualizerPresetId.FLAT,
+    PlaybackEqualizerPresetId.SOFT_TREBLE,
+    PlaybackEqualizerPresetId.LESS_BASS
+)
+
+/** In Mov, the first chip means bypass, not a separate, enabled flat EQ curve. */
+internal fun PlaybackSoundState.isMovEqualizerPresetSelected(id: String): Boolean = when {
+    id == PlaybackEqualizerPresetId.FLAT -> !equalizerEnabled
+    else -> equalizerEnabled && presetId == id
+}
+
 fun defaultPlaybackEqualizerBands(): List<PlaybackEqualizerBand> {
     return DEFAULT_EQUALIZER_CENTER_FREQUENCIES_HZ.mapIndexed { index, centerFreqHz ->
         PlaybackEqualizerBand(
@@ -199,6 +220,7 @@ fun normalizePlaybackVolumeBalance(value: Float): Float {
 
 fun findPlaybackEqualizerPreset(id: String): PlaybackEqualizerPreset? {
     return PlaybackEqualizerPresets.firstOrNull { it.id == id }
+        ?: movEqualizerPresets.firstOrNull { it.id == id }
 }
 
 fun resolvePlaybackEqualizerBandLevelsMb(
