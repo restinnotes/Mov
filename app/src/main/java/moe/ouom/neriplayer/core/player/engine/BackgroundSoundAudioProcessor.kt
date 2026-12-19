@@ -82,6 +82,11 @@ internal class BackgroundSoundAudioProcessor(
     private var channels = 2
     private var rate = 44100
 
+    internal fun isBypassed(): Boolean {
+        val config = configProvider().sanitized()
+        return !config.requiresProcessing && musicGain == 1f && noiseGain == 0f
+    }
+
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
         if (inputAudioFormat.channelCount <= 0 || inputAudioFormat.sampleRate <= 0) return AudioFormat.NOT_SET
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&

@@ -152,7 +152,6 @@ import moe.ouom.neriplayer.core.api.youtube.YouTubeMusicCreatorSummary
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.core.download.GlobalDownloadManager
 import moe.ouom.neriplayer.core.download.ManagedDownloadStorage
-import moe.ouom.neriplayer.core.player.effects.AudioReactive
 import moe.ouom.neriplayer.core.player.PlayerManager
 import moe.ouom.neriplayer.core.player.metadata.PlayerLyricsProvider
 import moe.ouom.neriplayer.core.player.lifecycle.recoverUsbExclusivePlaybackOnForeground
@@ -244,7 +243,6 @@ import moe.ouom.neriplayer.ui.screen.playlist.YouTubeMusicPlaylistDetailScreen
 import moe.ouom.neriplayer.ui.theme.NeriTheme
 import moe.ouom.neriplayer.ui.theme.rememberActualSystemDarkTheme
 import moe.ouom.neriplayer.ui.util.rememberSongDisplayCoverUrl
-import moe.ouom.neriplayer.ui.view.HyperBackground
 import moe.ouom.neriplayer.ui.viewmodel.debug.LogViewerScreen
 import moe.ouom.neriplayer.data.model.NeteaseArtistSummary
 import moe.ouom.neriplayer.data.model.BiliUploaderSummary
@@ -1469,16 +1467,12 @@ private fun NeriAppContent(
     val themeColorSpec = remember(themeColorSpecValue) {
         ColorSpec.SpecVersion.valueOf(ThemeDefaults.normalizeColorSpec(themeColorSpecValue))
     }
-    val lyricBlurEnabled by repo.lyricBlurEnabledFlow.collectAsStateWithLifecycle(initialValue = true)
-    val lyricBlurAmount by repo.lyricBlurAmountFlow.collectAsStateWithLifecycle(initialValue = 1.5f)
-    val cloudMusicLyricDefaultOffsetMs by repo.cloudMusicLyricDefaultOffsetMsFlow
-        .collectAsStateWithLifecycle(initialValue = startupPlaybackPreferences.cloudMusicLyricDefaultOffsetMs)
-    val qqMusicLyricDefaultOffsetMs by repo.qqMusicLyricDefaultOffsetMsFlow
-        .collectAsStateWithLifecycle(initialValue = startupPlaybackPreferences.qqMusicLyricDefaultOffsetMs)
-    val floatingLyricsPreferences by repo.floatingLyricsPreferencesFlow.collectAsStateWithLifecycle(
-        initialValue = FloatingLyricsPreferences()
-    )
-    val advancedLyricsEnabled by repo.advancedLyricsEnabledFlow.collectAsStateWithLifecycle(initialValue = true)
+    val lyricBlurEnabled = false
+    val lyricBlurAmount = 1.5f
+    val cloudMusicLyricDefaultOffsetMs = startupPlaybackPreferences.cloudMusicLyricDefaultOffsetMs
+    val qqMusicLyricDefaultOffsetMs = startupPlaybackPreferences.qqMusicLyricDefaultOffsetMs
+    val floatingLyricsPreferences = remember { FloatingLyricsPreferences() }
+    val advancedLyricsEnabled = false
     val coherentFeedbackEnabled by repo.coherentFeedbackEnabledFlow
         .collectAsStateWithLifecycle(initialValue = false)
     val advancedBlurEnabled by repo.advancedBlurEnabledFlow.collectAsStateWithLifecycle(initialValue = true)
@@ -1496,19 +1490,19 @@ private fun NeriAppContent(
     )
     val advancedBlurAvailable = isAdvancedGlassBackendSupported(Build.VERSION.SDK_INT)
     val effectiveAdvancedBlurEnabled = advancedBlurAvailable && advancedBlurEnabled
-    val nowPlayingAudioReactiveEnabled by repo.nowPlayingAudioReactiveEnabledFlow.collectAsStateWithLifecycle(initialValue = true)
-    val nowPlayingDynamicBackgroundEnabled by repo.nowPlayingDynamicBackgroundEnabledFlow.collectAsStateWithLifecycle(initialValue = true)
+    val nowPlayingAudioReactiveEnabled = false
+    val nowPlayingDynamicBackgroundEnabled = false
     val nowPlayingCoverBlurBackgroundEnabled by repo.nowPlayingCoverBlurBackgroundEnabledFlow.collectAsStateWithLifecycle(initialValue = false)
     val nowPlayingCoverBlurAmount by repo.nowPlayingCoverBlurAmountFlow.collectAsStateWithLifecycle(initialValue = 1.5f)
     val nowPlayingCoverBlurDarken by repo.nowPlayingCoverBlurDarkenFlow.collectAsStateWithLifecycle(initialValue = 0.2f)
-    val lyricFontScales by repo.lyricFontScalesFlow.collectAsStateWithLifecycle(
-        initialValue = LyricFontScales(
+    val lyricFontScales = remember {
+        LyricFontScales(
             coverLyric = 1.0f,
             coverTranslation = 1.0f,
             lyricsPageLyric = 1.0f,
             lyricsPageTranslation = 1.0f
         )
-    )
+    }
     val uiDensityScale by repo.uiDensityScaleFlow.collectAsStateWithLifecycle(initialValue = 1.0f)
     val bypassProxy by repo.bypassProxyFlow.collectAsStateWithLifecycle(initialValue = true)
     val backgroundImageUri by repo.backgroundImageUriFlow.collectAsStateWithLifecycle(initialValue = null)
@@ -1520,7 +1514,7 @@ private fun NeriAppContent(
     val showCoverSourceBadge by repo.showCoverSourceBadgeFlow.collectAsStateWithLifecycle(initialValue = true)
     val nowPlayingKeepScreenOn by repo.nowPlayingKeepScreenOnFlow.collectAsStateWithLifecycle(initialValue = true)
     val showNowPlayingTitle by repo.nowPlayingShowTitleFlow.collectAsStateWithLifecycle(initialValue = true)
-    val showLyricTranslation by repo.showLyricTranslationFlow.collectAsStateWithLifecycle(initialValue = true)
+    val showLyricTranslation = false
     val defaultStartDestination: String? by repo.defaultStartDestinationFlow
         .collectAsStateWithLifecycle(initialValue = null)
     val alwaysUseNewTabStyle by repo.alwaysUseNewTabStyleFlow
@@ -3326,18 +3320,6 @@ private fun NeriAppContent(
                 }
             }
 
-            val effectiveDynamicBackgroundEnabled =
-                !moe.ouom.neriplayer.core.classical.ClassicalLowPower.dynamicBackgroundDisabled &&
-                    nowPlayingDynamicBackgroundEnabled && !nowPlayingCoverBlurBackgroundEnabled
-            val effectiveAudioReactiveEnabled =
-                !moe.ouom.neriplayer.core.classical.ClassicalLowPower.audioReactiveDisabled &&
-                    nowPlayingAudioReactiveEnabled && effectiveDynamicBackgroundEnabled
-
-            DisposableEffect(showNowPlaying, effectiveAudioReactiveEnabled, lifecycleResumed) {
-                AudioReactive.enabled = showNowPlaying && effectiveAudioReactiveEnabled && lifecycleResumed
-                onDispose { AudioReactive.enabled = false }
-            }
-
             DisposableEffect(showNowPlaying, lifecycleResumed) {
                 PlayerManager.updateInteractiveNowPlayingVisible(showNowPlaying && lifecycleResumed)
                 onDispose { PlayerManager.updateInteractiveNowPlayingVisible(false) }
@@ -4551,16 +4533,6 @@ private fun NeriAppContent(
                                             .background(Color.Black.copy(alpha = nowPlayingCoverBlurDarken.coerceIn(0f, 0.8f)))
                                     )
                                 }
-                            } else if (effectiveDynamicBackgroundEnabled) {
-                                HyperBackground(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .graphicsLayer { alpha = 0.80f },
-                                    isDark = true,
-                                    coverUrl = nowPlayingCoverUrl,
-                                    refreshKey = coverArtRefreshToken,
-                                    offlineMode = offlineMode
-                                )
                             }
 
                             CompositionLocalProvider(LocalMiniPlayerHeight provides 0.dp) {

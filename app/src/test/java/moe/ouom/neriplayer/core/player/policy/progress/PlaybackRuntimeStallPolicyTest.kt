@@ -188,6 +188,55 @@ class PlaybackRuntimeStallPolicyTest {
             )
         )
     }
+
+    @Test
+    fun nextPollDelaySleepsToStateDeadlineAndClampsToMinimumPollFloor() {
+        assertEquals(
+            PLAYBACK_RUNTIME_STALL_TIMEOUT_MS,
+            PlaybackRuntimeStallPolicy.resolveNextPollDelayMs(
+                playbackState = Player.STATE_READY,
+                isPlaying = true,
+                bufferedDurationMs = 10_000L,
+                elapsedSinceProgressMs = 0L
+            )
+        )
+        assertEquals(
+            PLAYBACK_RUNTIME_EMPTY_BUFFER_TIMEOUT_MS,
+            PlaybackRuntimeStallPolicy.resolveNextPollDelayMs(
+                playbackState = Player.STATE_BUFFERING,
+                isPlaying = false,
+                bufferedDurationMs = 0L,
+                elapsedSinceProgressMs = 0L
+            )
+        )
+        assertEquals(
+            PLAYBACK_RUNTIME_READY_NOT_PLAYING_TIMEOUT_MS,
+            PlaybackRuntimeStallPolicy.resolveNextPollDelayMs(
+                playbackState = Player.STATE_READY,
+                isPlaying = false,
+                bufferedDurationMs = 5_000L,
+                elapsedSinceProgressMs = 0L
+            )
+        )
+        assertEquals(
+            3_000L,
+            PlaybackRuntimeStallPolicy.resolveNextPollDelayMs(
+                playbackState = Player.STATE_READY,
+                isPlaying = true,
+                bufferedDurationMs = 5_000L,
+                elapsedSinceProgressMs = 9_000L
+            )
+        )
+        assertEquals(
+            PLAYBACK_RUNTIME_STALL_POLL_INTERVAL_MS,
+            PlaybackRuntimeStallPolicy.resolveNextPollDelayMs(
+                playbackState = Player.STATE_READY,
+                isPlaying = true,
+                bufferedDurationMs = 5_000L,
+                elapsedSinceProgressMs = 11_500L
+            )
+        )
+    }
 }
 
 private fun evaluateRuntimeStall(

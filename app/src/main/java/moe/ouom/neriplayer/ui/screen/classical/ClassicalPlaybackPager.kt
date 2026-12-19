@@ -6,31 +6,57 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+private const val SIDE_PAGE_WARMUP_DELAY_MS = 320L
 
 @Composable
 internal fun ClassicalPlaybackPager(
     visible: Boolean,
-    source: @Composable (returnToPlayer: () -> Unit) -> Unit,
-    queue: @Composable (returnToPlayer: () -> Unit) -> Unit,
+    source: @Composable (isActivePage: Boolean, returnToPlayer: () -> Unit) -> Unit,
+    queue: @Composable (isActivePage: Boolean, returnToPlayer: () -> Unit) -> Unit,
     player: @Composable () -> Unit
 ) {
     val pager = rememberPagerState(initialPage = 1, pageCount = { 3 })
     val scope = rememberCoroutineScope()
-    val returnToPlayer = { scope.launch { pager.animateScrollToPage(1) }; Unit }
+    val returnToPlayer = remember(scope, pager) {
+        {
+            scope.launch { pager.animateScrollToPage(1) }
+            Unit
+        }
+    }
+    var warmSidePages by remember { mutableStateOf(false) }
+
     // The overlay can reopen before its exit animation disposes this composition.
-    LaunchedEffect(visible) { if (visible) pager.scrollToPage(1) }
+    LaunchedEffect(visible) {
+        if (visible) {
+            warmSidePages = false
+            pager.scrollToPage(1)
+            // Defer side-page precomposition until the NowPlaying enter transition finishes.
+            delay(SIDE_PAGE_WARMUP_DELAY_MS)
+            warmSidePages = true
+        } else {
+            warmSidePages = false
+        }
+    }
     BackHandler(enabled = visible && pager.currentPage != 1) { returnToPlayer() }
-    HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()
-        .windowInsetsPadding(WindowInsets.statusBars)
-        .windowInsetsPadding(WindowInsets.navigationBars), key = { it }) { page ->
-        // Inactive side pages must not register competing BackHandlers.
-        if (page == pager.currentPage || pager.isScrollInProgress) {
-            when (page) {
-                0 -> source(returnToPlayer)
-                1 -> player()
-                2 -> queue(returnToPlayer)
-            }
+    HorizontalPager(
+        state = pager,
+        beyondViewportPageCount = if (warmSidePages) 1 else 0,
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .windowInsetsPadding(WindowInsets.navigationBars),
+        key = { it }
+    ) { page ->
+        val isActivePage by remember(page, visible) {
+            derivedStateOf { visible && pager.currentPage == page }
+        }
+        when (page) {
+            0 -> source(isActivePage, returnToPlayer)
+            1 -> player()
+            2 -> queue(isActivePage, returnToPlayer)
         }
     }
 }

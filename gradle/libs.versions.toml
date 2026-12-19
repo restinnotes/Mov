@@ -39,14 +39,12 @@ reorderable = "0.9.6"
 room = "2.8.4"
 foundationLayout = "1.11.4"
 securityCrypto = "1.1.0"
-superlyricapi = "3.4"
 taglib = "1.0.6"
 tinyPinyin = "2.0.3.RELEASE"
 uiGraphics = "1.11.4"
 workRuntimeKtx = "2.11.2"
 javascriptengine = "1.1.0"
 webkit = "1.16.0"
-lyriconProvider = "0.1.70"
 zxingCore = "3.5.4"
 
 [libraries]
@@ -69,7 +67,6 @@ androidx-room-ktx = { module = "androidx.room:room-ktx", version.ref = "room" }
 androidx-room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
 androidx-room-testing = { module = "androidx.room:room-testing", version.ref = "room" }
 androidx-security-crypto = { module = "androidx.security:security-crypto", version.ref = "securityCrypto" }
-superlyricapi = { module = "com.github.HChenX:SuperLyricApi", version.ref = "superlyricapi" }
 taglib = { module = "io.github.kyant0:taglib", version.ref = "taglib" }
 tiny-pinyin = { module = "io.github.biezhi:TinyPinyin", version.ref = "tinyPinyin" }
 androidx-ui-graphics = { module = "androidx.compose.ui:ui-graphics", version.ref = "uiGraphics" }
@@ -110,7 +107,6 @@ material-kolor = { module = "com.materialkolor:material-kolor", version.ref = "m
 mockito-core = { module = "org.mockito:mockito-core", version.ref = "mockito" }
 newpipe-extractor = { module = "com.github.TeamNewPipe:NewPipeExtractor", version.ref = "newpipeExtractor" }
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
-lyricon-provider = { module = "io.github.proify.lyricon:provider", version.ref = "lyriconProvider" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxingCore" }
 eclipse-jgit = { module = "org.eclipse.jgit:org.eclipse.jgit", version = "6.9.0.202403050737-r" }
 reorderable = { module = "org.burnoutcrew.composereorderable:reorderable", version.ref = "reorderable" }

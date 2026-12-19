@@ -28,6 +28,8 @@ internal class StereoBalanceAudioProcessor(
 
     private var encoding = C.ENCODING_PCM_16BIT
 
+    internal fun isBypassed(): Boolean = stereoBalanceGains(balanceProvider()).isCentered
+
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
         if (inputAudioFormat.channelCount != STEREO_CHANNEL_COUNT) {
             return AudioFormat.NOT_SET

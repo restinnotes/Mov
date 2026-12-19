@@ -21,23 +21,23 @@
 
 ## 安装与覆盖更新
 
-主要构建仍使用 `classical` flavor，APK 名称为 `Mov-<version>-classical.apk`。
+Mov. 现已作为独立构建版本维护，不再拆分多 flavor，APK 名称为 `Mov-<version>.apk`。
 
-更名后保留安装 ID `moe.ouom.neriplayer.classical`、原有签名、数据目录、设置键、同步格式和深链。使用同一签名的新版可以直接覆盖安装，无需卸载，已有账号、歌单和设置会保留；平台登录自身到期时仍需认证。
+保留安装 ID `moe.ouom.neriplayer.classical`、原有签名、数据目录、设置键、同步格式和深链。使用同一签名的新版可以直接覆盖安装，无需卸载，已有账号、歌单和设置会保留；平台登录自身到期时仍需认证。
 
 应用内标志跟随明暗主题；桌面图标由 Android/启动器的主题和图标缓存管理。
 
 ## 构建
 
-需要 JDK 21 与 Android SDK；具体版本由仓库配置决定。
+需要 JDK 17 与 Android SDK；具体版本由仓库配置决定。
 
 ```powershell
 git clone --recursive https://github.com/restinnotes/Mov.git
 cd Mov
-.\gradlew.bat :app:assembleClassicalDebug
+.\gradlew.bat :app:assembleDebug
 ```
 
-发布构建需配置签名后运行 `.\gradlew.bat :app:assembleClassicalRelease`。输出位于 `app/build/outputs/apk/classical/`。私钥和凭据不应提交到仓库。
+发布构建需配置签名后运行 `.\gradlew.bat :app:assembleRelease`。输出位于 `app/build/outputs/apk/release/`。私钥和凭据不应提交到仓库。
 
 ## 品牌资源
 
@@ -47,7 +47,7 @@ cd Mov
 
 ## 来源与许可
 
-Mov. 是 [NeriPlayer](https://github.com/cwuom/NeriPlayer) 的定制 fork，保留上游版权声明与 GPL-3.0 许可。第三方依赖及子模块保留各自名称与许可。
+Mov. 最初基于 [NeriPlayer](https://github.com/cwuom/NeriPlayer) 演进，现已独立维护，保留原有版权声明与 GPL-3.0 许可。第三方依赖保留各自名称与许可。
 
 - [项目仓库](https://github.com/restinnotes/Mov)。
 - [定制范围与维护记录](CUSTOM_CLASSICAL.md)。

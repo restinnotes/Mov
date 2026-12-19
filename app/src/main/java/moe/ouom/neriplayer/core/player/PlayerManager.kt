@@ -73,9 +73,7 @@ import moe.ouom.neriplayer.core.api.search.MusicPlatform
 import moe.ouom.neriplayer.core.api.search.SongSearchInfo
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.core.di.AppContainer.settingsRepo
-import moe.ouom.neriplayer.core.lyricon.LyriconManager
 import moe.ouom.neriplayer.core.player.audio.focus.StartupAudioFocusController
-import moe.ouom.neriplayer.core.player.effects.AudioReactive
 import moe.ouom.neriplayer.core.player.effects.PlaybackEffectsController
 import moe.ouom.neriplayer.core.player.engine.datasource.ConditionalHttpDataSourceFactory
 import moe.ouom.neriplayer.core.player.lifecycle.clearCacheImpl
@@ -85,7 +83,6 @@ import moe.ouom.neriplayer.core.player.lifecycle.initializeImpl
 import moe.ouom.neriplayer.core.player.lifecycle.releaseImpl
 import moe.ouom.neriplayer.core.player.lifecycle.scheduleUsbAudioSinkReconfiguration
 import moe.ouom.neriplayer.core.player.lifecycle.updateAudioOffloadPreferences
-import moe.ouom.neriplayer.core.player.lyrics.LyriconUpdateCoordinator
 import moe.ouom.neriplayer.core.player.lyrics.syncExternalBluetoothLyrics
 import moe.ouom.neriplayer.core.player.model.AudioDevice
 import moe.ouom.neriplayer.core.player.model.DEFAULT_PLAYBACK_LOUDNESS_GAIN_MB
@@ -161,6 +158,7 @@ import moe.ouom.neriplayer.core.player.playback.PlaybackStatsTracker
 import moe.ouom.neriplayer.core.player.playback.playBiliVideoPartsImpl
 import moe.ouom.neriplayer.core.player.playback.playImpl
 import moe.ouom.neriplayer.core.player.playback.playPlaylistImpl
+import moe.ouom.neriplayer.core.player.playback.restartProgressUpdatesForCadenceChange
 import moe.ouom.neriplayer.core.player.playback.previousImpl
 import moe.ouom.neriplayer.core.player.playback.restoreAudioRouteMuteImpl
 import moe.ouom.neriplayer.core.player.playback.seekToImpl
@@ -330,7 +328,6 @@ object PlayerManager {
     internal var playbackRuntimeWatchdogJob: Job? = null
     @Volatile
     internal var playbackRuntimeWatchdogToken = 0L
-    private val lyriconUpdateCoordinator = LyriconUpdateCoordinator()
     internal var externalBluetoothLyricsLoadJob: Job? = null
     internal var externalBluetoothTranslationLoadJob: Job? = null
     internal var volumeFadeJob: Job? = null
@@ -687,8 +684,6 @@ object PlayerManager {
     internal var playbackRuntimeLastProgressAtElapsedRealtimeMs = 0L
     internal var lastHandledTrackEndKey: String? = null
     internal var lastTrackEndHandledAtMs = 0L
-    val audioLevelFlow get() = AudioReactive.level
-    val beatImpulseFlow get() = AudioReactive.beat
 
     val biliRepo by lazy { AppContainer.biliPlaybackRepository }
     val biliClient by lazy { AppContainer.biliClient }
@@ -740,9 +735,8 @@ object PlayerManager {
         _currentSongFlow.value = song
         _playbackDurationMs.value = song?.durationMs?.coerceAtLeast(0L) ?: 0L
         if (previousSong === song) return
-        if (syncLyricon) {
-            syncLyriconSong(song)
-        }
+        @Suppress("UNUSED_EXPRESSION")
+        syncLyricon
         syncExternalBluetoothLyrics(song)
         persistPlaybackStatsSnapshotAsync(
             synchronized(playbackStatsTracker) {
@@ -815,86 +809,6 @@ object PlayerManager {
             song = song,
             positionMs = maxOf(_playbackPositionMs.value, playerPositionMs),
             durationMs = maxOf(_playbackDurationMs.value, playerDurationMs)
-        )
-    }
-
-    internal fun syncLyriconSong(
-        song: SongItem?,
-        lyricOffsetOverrideMs: Long? = null,
-    ) {
-        if (moe.ouom.neriplayer.core.classical.ClassicalLowPower.lyriconDisabled) return
-        val request = lyriconUpdateCoordinator.replace(
-            createJob = { updateGeneration ->
-                if (!lyriconEnabled || song == null) {
-                    null
-                } else {
-                    ioScope.launch(start = CoroutineStart.LAZY) lyriconUpdate@{
-                        val lyrics = getLyrics(song)
-                        currentCoroutineContext().ensureActive()
-                        val translatedLyrics = getTranslatedLyrics(song)
-                        currentCoroutineContext().ensureActive()
-                        val updateJob = currentCoroutineContext()[Job] ?: return@lyriconUpdate
-                        lyriconUpdateCoordinator.runIfCurrent(
-                            generation = updateGeneration,
-                            job = updateJob,
-                        ) {
-                            val currentSong = _currentSongFlow.value
-                            if (currentSong?.sameIdentityAs(song) == true) {
-                                LyriconManager.updateSong(
-                                    song = currentSong,
-                                    lyrics = lyrics,
-                                    translatedLyrics = translatedLyrics,
-                                    lyricOffsetMs = lyricOffsetOverrideMs
-                                        ?: resolveLyriconLyricOffsetMs(currentSong),
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-            onPublished = {
-                when {
-                    !lyriconEnabled -> LyriconManager.setPlaybackState(false)
-                    song == null -> {
-                        LyriconManager.setPlaybackState(false)
-                        updateLyriconLyricOffset(null)
-                        LyriconManager.setPosition(0L)
-                    }
-                    else -> LyriconManager.updateSong(
-                        song = song,
-                        lyrics = null,
-                        translatedLyrics = null,
-                        lyricOffsetMs = lyricOffsetOverrideMs
-                            ?: resolveLyriconLyricOffsetMs(song),
-                    )
-                }
-            },
-        )
-        request.job?.start()
-    }
-
-    internal fun cancelLyriconUpdate() {
-        lyriconUpdateCoordinator.cancelActive()
-    }
-
-    internal fun hasPendingLyriconUpdate(): Boolean {
-        return lyriconUpdateCoordinator.hasPendingJob()
-    }
-
-    internal fun updateLyriconLyricOffset(song: SongItem? = _currentSongFlow.value) {
-        if (moe.ouom.neriplayer.core.classical.ClassicalLowPower.lyriconDisabled) return
-        if (!lyriconEnabled) return
-        val lyricOffsetMs = song?.let { resolveLyriconLyricOffsetMs(it) } ?: 0L
-        LyriconManager.setLyricOffset(lyricOffsetMs)
-        LyriconManager.setPosition(song?.let { _playbackPositionMs.value } ?: 0L)
-    }
-
-    private fun resolveLyriconLyricOffsetMs(song: SongItem): Long {
-        return resolveEffectiveLyricOffsetMs(
-            lyricSource = song.matchedLyricSource,
-            cloudMusicDefaultOffsetMs = cloudMusicLyricDefaultOffsetMs,
-            qqMusicDefaultOffsetMs = qqMusicLyricDefaultOffsetMs,
-            userLyricOffsetMs = song.userLyricOffsetMs,
         )
     }
 
@@ -1979,9 +1893,6 @@ object PlayerManager {
             loudnessGainMb = normalizePlaybackLoudnessGainMb(newConfig.loudnessGainMb),
             volumeBalance = normalizePlaybackVolumeBalance(newConfig.volumeBalance)
         )
-        if (lyriconEnabled && previousConfig.speed != playbackSoundConfig.speed) {
-            LyriconManager.setPlaybackSpeed(playbackSoundConfig.speed)
-        }
         schedulePlaybackSoundConfigApply(
             previousConfig = previousConfig,
             newConfig = playbackSoundConfig
@@ -2556,7 +2467,11 @@ object PlayerManager {
     }
 
     fun updateInteractiveNowPlayingVisible(visible: Boolean) {
+        val changed = interactiveNowPlayingVisible != visible
         interactiveNowPlayingVisible = visible
+        if (changed && visible && initialized && isPlayerInitialized() && progressJob?.isActive == true) {
+            restartProgressUpdatesForCadenceChange()
+        }
     }
 
     internal fun cancelVolumeFade(resetToFull: Boolean = false) =

@@ -54,13 +54,12 @@ internal object PlaybackRuntimeStallPolicy {
         if (playbackState != Player.STATE_READY && playbackState != Player.STATE_BUFFERING) {
             return RuntimePlaybackStallAction.IGNORE
         }
-        val effectiveTimeoutMs = when (playbackState) {
-            Player.STATE_READY if !isPlaying ->
-                PLAYBACK_RUNTIME_READY_NOT_PLAYING_TIMEOUT_MS
-            Player.STATE_BUFFERING if bufferedDurationMs <= 0L ->
-                PLAYBACK_RUNTIME_EMPTY_BUFFER_TIMEOUT_MS
-            else -> timeoutMs.coerceAtLeast(0L)
-        }
+        val effectiveTimeoutMs = resolveEffectiveTimeoutMs(
+            playbackState = playbackState,
+            isPlaying = isPlaying,
+            bufferedDurationMs = bufferedDurationMs,
+            timeoutMs = timeoutMs
+        )
         if (elapsedSinceProgressMs < effectiveTimeoutMs) {
             return RuntimePlaybackStallAction.WAIT
         }
@@ -69,6 +68,46 @@ internal object PlaybackRuntimeStallPolicy {
         } else {
             RuntimePlaybackStallAction.RECOVER
         }
+    }
+
+    fun resolveEffectiveTimeoutMs(
+        playbackState: Int,
+        isPlaying: Boolean,
+        bufferedDurationMs: Long,
+        timeoutMs: Long = PLAYBACK_RUNTIME_STALL_TIMEOUT_MS
+    ): Long {
+        return when (playbackState) {
+            Player.STATE_READY if !isPlaying ->
+                PLAYBACK_RUNTIME_READY_NOT_PLAYING_TIMEOUT_MS
+            Player.STATE_BUFFERING if bufferedDurationMs <= 0L ->
+                PLAYBACK_RUNTIME_EMPTY_BUFFER_TIMEOUT_MS
+            else -> timeoutMs.coerceAtLeast(0L)
+        }
+    }
+
+    /**
+     * 按当前状态截止时间计算下次看门狗唤醒间隔：
+     * 健康播放时直接按剩余 12s 截止时间休眠，避免每 1.5s 无意义唤醒 CPU；
+     * 缓冲/未推进状态由播放器状态回调立刻重排到更短的 4s/8s 窗口。
+     */
+    fun resolveNextPollDelayMs(
+        playbackState: Int,
+        isPlaying: Boolean,
+        bufferedDurationMs: Long,
+        elapsedSinceProgressMs: Long,
+        timeoutMs: Long = PLAYBACK_RUNTIME_STALL_TIMEOUT_MS,
+        minPollIntervalMs: Long = PLAYBACK_RUNTIME_STALL_POLL_INTERVAL_MS
+    ): Long {
+        val effectiveTimeoutMs = resolveEffectiveTimeoutMs(
+            playbackState = playbackState,
+            isPlaying = isPlaying,
+            bufferedDurationMs = bufferedDurationMs,
+            timeoutMs = timeoutMs
+        )
+        val floorMs = minPollIntervalMs.coerceAtLeast(1L)
+        val ceilingMs = effectiveTimeoutMs.coerceAtLeast(floorMs)
+        val remainingMs = effectiveTimeoutMs - elapsedSinceProgressMs.coerceAtLeast(0L)
+        return remainingMs.coerceIn(floorMs, ceilingMs)
     }
 
     fun hasPositionAdvanced(

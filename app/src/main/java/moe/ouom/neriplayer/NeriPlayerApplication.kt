@@ -31,9 +31,7 @@ import moe.ouom.neriplayer.activity.UsbDeviceAttachHandling
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.core.download.GlobalDownloadManager
 import moe.ouom.neriplayer.core.download.ManagedDownloadStorage
-import moe.ouom.neriplayer.core.lyricon.LyriconManager
 import moe.ouom.neriplayer.core.player.PlayerManager
-import moe.ouom.neriplayer.core.player.lyrics.FloatingLyricsOverlayManager
 import moe.ouom.neriplayer.core.startup.LegacyJsonCleanupScheduler
 import moe.ouom.neriplayer.core.startup.app.AppImageLoaderInitializer
 import moe.ouom.neriplayer.core.startup.app.AppProcessClassifier
@@ -42,7 +40,6 @@ import moe.ouom.neriplayer.core.startup.app.WebViewDataDirectorySuffix
 import moe.ouom.neriplayer.core.startup.app.YouTubeMusicUiGatewayInitializer
 import moe.ouom.neriplayer.data.auth.youtube.YouTubeAuthRotationWorker
 import moe.ouom.neriplayer.data.playlist.favorite.FavoritePlaylistRepository
-import moe.ouom.neriplayer.data.settings.readPlaybackPreferenceSnapshotSync
 import moe.ouom.neriplayer.util.crash.AnrWatchdog
 import moe.ouom.neriplayer.core.crash.ExceptionHandler
 import moe.ouom.neriplayer.util.platform.LanguageManager
@@ -139,10 +136,6 @@ class NeriPlayerApplication : Application() {
                 }
             }
 
-            // 提前注册前后台回调, 避免等播放器初始化后才开始统计 Activity 状态
-            if (!moe.ouom.neriplayer.core.classical.ClassicalLowPower.externalLyricsDisabled) {
-                FloatingLyricsOverlayManager.initialize(this)
-            }
             ManagedDownloadStorage.initialize(this)
 
             if (!moe.ouom.neriplayer.core.classical.ClassicalLowPower.youTubePrewarmDisabled) {
@@ -163,13 +156,6 @@ class NeriPlayerApplication : Application() {
             // 初始化全局下载管理器
             GlobalDownloadManager.initialize(this)
             LegacyJsonCleanupScheduler.schedule(this, "app-init")
-
-            // 初始化 LyriconManager, 如果用户启用了 Lyricon 功能
-            if (!moe.ouom.neriplayer.core.classical.ClassicalLowPower.lyriconDisabled &&
-                readPlaybackPreferenceSnapshotSync(this).lyriconEnabled
-            ) {
-                LyriconManager.initialize(this)
-            }
 
             AppImageLoaderInitializer.initialize(this)
             normalComponentsInitialized = true

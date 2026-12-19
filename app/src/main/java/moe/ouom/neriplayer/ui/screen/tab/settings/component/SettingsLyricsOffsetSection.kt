@@ -110,23 +110,6 @@ internal fun SettingsLyricsSection(
                     bottom = if (showHeader) 8.dp else 0.dp
                 )
         ) {
-            if (shouldShowCard(0)) LyricsDetailCard(
-                showCard = !showHeader,
-                highlightPulse = highlightPulse,
-            ) {
-                MiuixSettingsSectionIntro(
-                    title = stringResource(R.string.settings_lyrics_floating_section),
-                    description = stringResource(R.string.settings_lyrics_floating_section_desc)
-                )
-                SettingsFloatingLyricsSection(
-                    preferences = floatingLyricsPreferences,
-                    onPreferencesChange = onFloatingLyricsPreferencesChange,
-                    highlightTargetId = highlightTargetId,
-                    highlightPulse = highlightPulse,
-                    onHighlightFinished = onHighlightFinished
-                )
-            }
-            if (cardIndex == null) LyricsDetailGap(showHeader)
             if (shouldShowCard(1)) LyricsDetailCard(
                 showCard = !showHeader,
                 highlightPulse = highlightPulse,

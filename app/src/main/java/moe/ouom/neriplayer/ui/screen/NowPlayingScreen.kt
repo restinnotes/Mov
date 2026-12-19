@@ -246,8 +246,10 @@ import moe.ouom.neriplayer.core.player.model.PlaybackAudioSource
 import moe.ouom.neriplayer.core.player.model.forSource
 import moe.ouom.neriplayer.core.player.model.PlaybackQualityOption
 import moe.ouom.neriplayer.core.player.model.PlayerQueueDisplayItem
+import moe.ouom.neriplayer.data.local.media.LocalSongSupport
 import moe.ouom.neriplayer.data.local.media.isLocalSong
 import moe.ouom.neriplayer.data.local.media.LocalMediaSupport
+import moe.ouom.neriplayer.data.model.identity
 import moe.ouom.neriplayer.data.model.isSyncableRemoteSong
 import moe.ouom.neriplayer.data.local.media.CustomSongCoverStorage
 import moe.ouom.neriplayer.data.local.playlist.LocalPlaylistRepository
@@ -278,9 +280,6 @@ import moe.ouom.neriplayer.data.settings.normalizeLyricFontScale
 import moe.ouom.neriplayer.data.settings.resolveEffectiveLyricOffsetMs
 import moe.ouom.neriplayer.data.settings.scaledLyricFontSize
 import moe.ouom.neriplayer.ui.LocalMiniPlayerHeight
-import moe.ouom.neriplayer.ui.component.lyrics.AdvancedLyricsView
-import moe.ouom.neriplayer.ui.component.lyrics.SyncedLyricsView
-import moe.ouom.neriplayer.ui.component.lyrics.buildPhoneticLyricEntries
 import moe.ouom.neriplayer.ui.component.lyrics.flattenWordTimedEntries
 import moe.ouom.neriplayer.ui.component.lyrics.hasWordTimedEntries
 import moe.ouom.neriplayer.ui.component.local.LocalSongDetailsDialog
@@ -763,6 +762,7 @@ private fun NowPlayingQueueGroupHeader(
     coverUrl: String?,
     isCurrent: Boolean,
     expanded: Boolean,
+    marqueeEnabled: Boolean = true,
     onToggle: () -> Unit,
     onPlayAll: () -> Unit,
     onOpenParts: () -> Unit,
@@ -806,7 +806,7 @@ private fun NowPlayingQueueGroupHeader(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth().then(
-                        if (isCurrent) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier
+                        if (isCurrent && marqueeEnabled) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier
                     )
                 )
                 Text(
@@ -857,6 +857,7 @@ private fun NowPlayingQueueRow(
     selected: Boolean,
     compactPart: Boolean = false,
     showPartArtist: Boolean = false,
+    marqueeEnabled: Boolean = true,
     onPlay: () -> Unit,
     onLongPress: () -> Unit,
     onToggleSelect: () -> Unit,
@@ -980,7 +981,7 @@ private fun NowPlayingQueueRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth().then(
-                        if (isCurrent && !selectionMode && moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled) {
+                        if (isCurrent && marqueeEnabled && !selectionMode && moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled) {
                             Modifier.basicMarquee(iterations = Int.MAX_VALUE)
                         } else Modifier
                     )
@@ -1301,7 +1302,8 @@ internal fun NowPlayingQueueSheet(
     onDismissRequest: () -> Unit,
     onOpenCurrentPlaybackSource: (() -> Unit)? = null,
     onOpenBiliParts: (SongItem) -> Unit = {},
-    embedded: Boolean = false
+    embedded: Boolean = false,
+    isActivePage: Boolean = true
 ) {
     val context = LocalContext.current
     val screenScope = rememberCoroutineScope()
@@ -1317,7 +1319,14 @@ internal fun NowPlayingQueueSheet(
     val favoriteSongs = remember(allLocalPlaylists, context) {
         FavoritesPlaylist.firstOrNull(allLocalPlaylists, context)?.songs.orEmpty()
     }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val favoriteIdentities = remember(favoriteSongs) {
+        favoriteSongs.mapTo(HashSet(favoriteSongs.size)) { it.identity() }
+    }
+    val favoriteLocalSongs = remember(favoriteSongs) {
+        favoriteSongs.filter { LocalSongSupport.isLocalSong(it, null) }
+    }
+    val latestIsActivePage by rememberUpdatedState(isActivePage)
+    val sheetState = if (embedded) null else rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectionMode by remember { mutableStateOf(false) }
     var selectedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showExportSheet by remember { mutableStateOf(false) }
@@ -1501,7 +1510,7 @@ internal fun NowPlayingQueueSheet(
         showQueueIndexJumpDialog = false
         exitSelection()
         screenScope.launch {
-            if (!embedded) runCatching { sheetState.hide() }
+            if (!embedded) runCatching { sheetState?.hide() }
             onDismissRequest()
         }
     }
@@ -1580,7 +1589,7 @@ internal fun NowPlayingQueueSheet(
             if (!initialQueuePositioned) initialQueuePositioned = true
             return@LaunchedEffect
         }
-        if (!initialQueuePositioned) {
+        if (!initialQueuePositioned || !latestIsActivePage) {
             queueListState.scrollToItem(targetDisplayIndex)
             initialQueuePositioned = true
         } else {
@@ -1594,11 +1603,11 @@ internal fun NowPlayingQueueSheet(
     }
 
     val queueContent: @Composable () -> Unit = {
-        BackHandler(enabled = selectionMode && !showExportSheet) {
+        BackHandler(enabled = isActivePage && selectionMode && !showExportSheet) {
             exitSelection()
         }
 
-        BackHandler(enabled = showExportSheet) {
+        BackHandler(enabled = isActivePage && showExportSheet) {
             showExportSheet = false
         }
 
@@ -1759,9 +1768,8 @@ internal fun NowPlayingQueueSheet(
                                     count = row.count,
                                     totalDurationMs = row.totalDurationMs,
                                     coverUrl = firstCover,
-                                    isCurrent = row.containsQueueIndex(
-                                        queueEntriesSnapshot.indexOfFirst { it.key == currentEntryKey }
-                                    ) && !selectionMode,
+                                    isCurrent = row.containsQueueIndex(currentIndexInQueueEntries) && !selectionMode,
+                                    marqueeEnabled = isActivePage,
                                     onOpenParts = {
                                         queueEntriesSnapshot.getOrNull(row.firstQueueIndex)?.song?.let {
                                             onDismissRequest()
@@ -1788,8 +1796,10 @@ internal fun NowPlayingQueueSheet(
                                 val entryPos = entryPosByKey[entryKey] ?: return@items
                                 val entry = queueEntries.getOrNull(entryPos) ?: return@items
                                 ReorderableItem(state = reorderState, key = entry.key) { isDragging ->
-                            val isFavoriteSong = remember(favoriteSongs, entry.song) {
-                                favoriteSongs.any { it.sameIdentityAs(entry.song) }
+                            val isFavoriteSong = remember(favoriteIdentities, favoriteLocalSongs, entry.song) {
+                                entry.song.identity() in favoriteIdentities ||
+                                    (LocalSongSupport.isLocalSong(entry.song, null) &&
+                                        favoriteLocalSongs.any { it.sameIdentityAs(entry.song) })
                             }
                             val rowScale by animateFloatAsState(
                                 targetValue = if (isDragging) {
@@ -1818,6 +1828,7 @@ internal fun NowPlayingQueueSheet(
                                 selectionMode = selectionMode,
                                 selected = entry.key in selectedKeys,
                                 compactPart = classicalQueueGrouping && row.groupKey != null,
+                                marqueeEnabled = isActivePage,
                                 showPartArtist = row.groupKey?.let { key ->
                                     queueGroupHeaders[key]?.firstQueueIndex?.let { firstIndex ->
                                         queueEntriesSnapshot.getOrNull(firstIndex)?.song?.displayArtist()
@@ -1909,7 +1920,7 @@ internal fun NowPlayingQueueSheet(
 
     if (embedded) queueContent() else ModalBottomSheet(
         onDismissRequest = ::dismissQueue,
-        sheetState = sheetState,
+        sheetState = requireNotNull(sheetState),
         sheetGesturesEnabled = false
     ) { queueContent() }
 
@@ -2185,9 +2196,7 @@ fun NowPlayingScreen(
     val playbackControlLayoutPreferences by settingsRepo
         .playbackControlLayoutPreferencesFlow
         .collectAsStateWithLifecycle(initialValue = PlaybackControlLayoutPreferences())
-    val nowPlayingCoverLyricsEnabled by settingsRepo
-        .nowPlayingCoverLyricsEnabledFlow
-        .collectAsStateWithLifecycle(initialValue = true)
+    val nowPlayingCoverLyricsEnabled = false
     val nowPlayingSongTitleMarqueeEnabled by settingsRepo
         .nowPlayingSongTitleMarqueeEnabledFlow
         .collectAsStateWithLifecycle(initialValue = true)
@@ -2200,15 +2209,9 @@ fun NowPlayingScreen(
     val showProgressAudioSpec by settingsRepo
         .nowPlayingProgressShowAudioSpecFlow
         .collectAsStateWithLifecycle(initialValue = true)
-    val cloudMusicLyricDefaultOffsetMs by settingsRepo
-        .cloudMusicLyricDefaultOffsetMsFlow
-        .collectAsStateWithLifecycle(initialValue = DEFAULT_CLOUD_MUSIC_LYRIC_OFFSET_MS)
-    val qqMusicLyricDefaultOffsetMs by settingsRepo
-        .qqMusicLyricDefaultOffsetMsFlow
-        .collectAsStateWithLifecycle(initialValue = DEFAULT_QQ_MUSIC_LYRIC_OFFSET_MS)
-    val lyricTranslationUsePhonetic by settingsRepo
-        .lyricTranslationUsePhoneticFlow
-        .collectAsStateWithLifecycle(initialValue = false)
+    val cloudMusicLyricDefaultOffsetMs = DEFAULT_CLOUD_MUSIC_LYRIC_OFFSET_MS
+    val qqMusicLyricDefaultOffsetMs = DEFAULT_QQ_MUSIC_LYRIC_OFFSET_MS
+    val lyricTranslationUsePhonetic = false
 
     // 订阅当前播放链接
     val currentMediaUrl by PlayerManager.currentMediaUrlFlow.collectAsStateWithLifecycle()
@@ -2786,10 +2789,7 @@ fun NowPlayingScreen(
                 phoneticLyrics = resolvedPhoneticLyrics,
                 plainLyrics = resolvedLyrics.flattenWordTimedEntries(),
                 plainTranslatedLyrics = resolvedTranslatedLyrics.flattenWordTimedEntries(),
-                embeddedPhoneticLyrics = buildPhoneticLyricEntries(
-                    rawLyrics = effectiveRawLyrics,
-                    lyrics = resolvedLyrics
-                )
+                embeddedPhoneticLyrics = emptyList()
             )
         }
         rawLyricsText = loadedLyricsState.rawLyrics
@@ -2983,7 +2983,7 @@ fun NowPlayingScreen(
         SharedTransitionLayout {
             Box(modifier = Modifier.fillMaxSize()) {
                 AnimatedContent(
-                    targetState = showLyricsScreen && !moe.ouom.neriplayer.core.classical.ClassicalLowPower.lyricsDisabled,
+                    targetState = false,
                     transitionSpec = {
                         fadeIn(
                             animationSpec = tween(
@@ -2998,41 +2998,7 @@ fun NowPlayingScreen(
                         )
                     },
                     label = "lyrics_transition"
-                ) { isLyricsMode ->
-                    if (isLyricsMode) {
-                        // 歌词全屏页面
-                        LyricsScreen(
-                            lyrics = lyrics,
-                            rawLyrics = rawLyricsText,
-                            rawTranslatedLyrics = rawTranslatedLyricsText,
-                            lyricBlurEnabled = lyricBlurEnabled,
-                            lyricBlurAmount = lyricBlurAmount,
-                            lyricFontScales = lyricFontScales,
-                            onEnterAlbum = onEnterAlbum,
-                            onOpenCurrentArtist = openCurrentArtist,
-                            onOpenCurrentPlaybackSource = onOpenCurrentPlaybackSource,
-                            onLyricFontScaleChange = onLyricFontScaleChange,
-                            onExitNowPlaying = onNavigateUp,
-                            onNavigateBack = { onShowLyricsScreenChange(false) },
-                            onSeekTo = { position ->
-                                seekToLyricSafely(
-                                    positionMs = position,
-                                    playbackDurationMs = durationMs,
-                                    songDurationMs = currentSong?.durationMs ?: 0L
-                                )
-                            },
-                            progressSeekEnabled = playbackProgressSeekEnabled,
-                            advancedLyricsEnabled = advancedLyricsEnabled,
-                            translatedLyrics = translatedLyrics,
-                            phoneticLyrics = phoneticLyrics,
-                            lyricOffsetMs = totalOffset,
-                            showLyricTranslation = showLyricTranslation,
-                            lyricTranslationUsePhonetic = lyricTranslationUsePhonetic,
-                            sharedTransitionScope = this@SharedTransitionLayout,
-                            animatedContentScope = this@AnimatedContent,
-                            offlineMode = offlineMode
-                        )
-                    } else {
+                ) { _ ->
                 // 播放页面
                 val horizontalPadding = if (isLandscape) 16.dp else 20.dp
                 val verticalPadding = if (isLandscape) 8.dp else 12.dp
@@ -3547,40 +3513,6 @@ fun NowPlayingScreen(
                         mainPlaybackControls()
                     }
 
-                    // 手机/竖屏, 内嵌迷你歌词
-                    if (!useWideLandscapeLayout && showCoverPageLyrics && lyrics.isNotEmpty()) {
-                        Spacer(Modifier.weight(1f))
-
-                        NowPlayingLyricsPane(
-                            lyrics = plainLyrics,
-                            playbackSessionKey = currentSong?.stableKey(),
-                            previewPositionOverrideMs = previewPositionOverrideMs,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(8f),
-                            textColor = MaterialTheme.colorScheme.onBackground,
-                            fontSize = scaledLyricFontSize(18f, coverLyricFontScale).sp,
-                            translationFontSize = scaledLyricFontSize(14f, coverTranslationFontScale).sp,
-                            visualSpec = LyricVisualSpec(),
-                            lyricOffsetMs = totalOffset,
-                            lyricBlurEnabled = lyricBlurEnabled,
-                            lyricBlurAmount = lyricBlurAmount,
-                            isPlaying = isPlaying && previewPositionOverrideMs == null,
-                            playbackSpeed = playbackSoundState.speed,
-                            onLyricClick = { entry ->
-                                seekToLyricSafely(
-                                    positionMs = entry.startTimeMs,
-                                    playbackDurationMs = durationMs,
-                                    songDurationMs = currentSong?.durationMs ?: 0L
-                                )
-                            },
-                            onLyricLongClick = { entry -> lyricShareInitialLine = entry },
-                            showEmbeddedTranslations = showLyricTranslation &&
-                                !usePhoneticTranslation,
-                            translatedLyrics = if (showLyricTranslation) secondaryPlainLyrics else null
-                        )
-                    }
-
                     // 将下面的内容推到底部, 平板横屏也保持贴近底部的手感
                     Spacer(modifier = Modifier.weight(1f))
 
@@ -3802,116 +3734,26 @@ fun NowPlayingScreen(
                                 .weight(1f)
                                 .fillMaxHeight()
                         ) {
-                            when (
-                                resolveNowPlayingWideLyricsMode(
-                                    hasLyrics = lyrics.isNotEmpty(),
-                                    advancedLyricsEnabled = advancedLyricsEnabled
-                                )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 28.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
                             ) {
-                                NowPlayingWideLyricsMode.ADVANCED -> {
-                                    val currentPosition by PlayerManager.playbackPositionFlow.collectAsStateWithLifecycle()
-                                    val effectiveLyricTimeMs = previewPositionOverrideMs ?: currentPosition
-                                    AdvancedLyricsView(
-                                        lyrics = lyrics,
-                                        currentTimeMs = effectiveLyricTimeMs,
-                                        modifier = Modifier.fillMaxSize(),
-                                        textColor = MaterialTheme.colorScheme.onBackground,
-                                        lyricFontScale = coverLyricFontScale,
-                                        translationFontScale = coverTranslationFontScale,
-                                        baseFontSizeSp = 20f,
-                                        lyricOffsetMs = totalOffset,
-                                        rawLyrics = rawLyricsText,
-                                        rawTranslatedLyrics = rawTranslatedLyricsText.takeUnless {
-                                            usePhoneticTranslation
-                                        },
-                                        translatedLyrics = if (showLyricTranslation) {
-                                            if (usePhoneticTranslation) phoneticLyrics else translatedLyrics
-                                        } else {
-                                            null
-                                        },
-                                        showLyricTranslation = showLyricTranslation,
-                                        showPhoneticAsTranslation = usePhoneticTranslation,
-                                        lyricBlurEnabled = lyricBlurEnabled,
-                                        lyricBlurAmount = lyricBlurAmount,
-                                        isPlaying = isPlaying,
-                                        animateViewportScroll = previewPositionOverrideMs != null,
-                                        offset = 72.dp,
-                                        keepAliveZone = 128.dp,
-                                        playedLyricViewportFraction = 0.36f,
-                                        topFadeLength = 132.dp,
-                                        bottomFadeLength = 220.dp,
-                                        bottomContentInset = 32.dp,
-                                        onLyricLongClick = { line ->
-                                            lyricShareInitialLine = line
-                                        },
-                                        onSeekTo = { position ->
-                                            seekToLyricSafely(
-                                                positionMs = position,
-                                                playbackDurationMs = durationMs,
-                                                songDurationMs = currentSong?.durationMs ?: 0L
-                                            )
-                                        }
-                                    )
-                                }
-
-                                NowPlayingWideLyricsMode.SYNCED -> {
-                                    NowPlayingLyricsPane(
-                                        lyrics = plainLyrics,
-                                        playbackSessionKey = currentSong?.stableKey(),
-                                        previewPositionOverrideMs = previewPositionOverrideMs,
-                                        modifier = Modifier.fillMaxSize(),
-                                        textColor = MaterialTheme.colorScheme.onBackground,
-                                        fontSize = scaledLyricFontSize(18f, coverLyricFontScale).sp,
-                                        translationFontSize = scaledLyricFontSize(14f, coverTranslationFontScale).sp,
-                                        visualSpec = LyricVisualSpec(),
-                                        lyricOffsetMs = totalOffset,
-                                        lyricBlurEnabled = lyricBlurEnabled,
-                                        lyricBlurAmount = lyricBlurAmount,
-                                        isPlaying = isPlaying && previewPositionOverrideMs == null,
-                                        playbackSpeed = playbackSoundState.speed,
-                                        onLyricClick = { entry ->
-                                            seekToLyricSafely(
-                                                positionMs = entry.startTimeMs,
-                                                playbackDurationMs = durationMs,
-                                                songDurationMs = currentSong?.durationMs ?: 0L
-                                            )
-                                        },
-                                        onLyricLongClick = { entry ->
-                                            lyricShareInitialLine = entry
-                                        },
-                                        showEmbeddedTranslations = showLyricTranslation &&
-                                            !usePhoneticTranslation,
-                                        translatedLyrics = if (showLyricTranslation) {
-                                            secondaryPlainLyrics
-                                        } else {
-                                            null
-                                        }
-                                    )
-                                }
-
-                                NowPlayingWideLyricsMode.NO_LYRICS -> {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .padding(horizontal = 28.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.LibraryMusic,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                                            modifier = Modifier.size(36.dp)
-                                        )
-                                        Spacer(Modifier.height(12.dp))
-                                        Text(
-                                            text = stringResource(R.string.lyrics_no_lyrics),
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            textAlign = TextAlign.Center
-                                        )
-                                    }
-                                }
+                                Icon(
+                                    imageVector = Icons.Outlined.LibraryMusic,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                    modifier = Modifier.size(36.dp)
+                                )
+                                Spacer(Modifier.height(12.dp))
+                                Text(
+                                    text = stringResource(R.string.lyrics_no_lyrics),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
                             }
                         }
                     }
@@ -3919,14 +3761,15 @@ fun NowPlayingScreen(
                     if (moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled && !isLandscape) {
                         moe.ouom.neriplayer.ui.screen.classical.ClassicalPlaybackPager(
                             visible = playerVisible,
-                            source = { returnToPlayer ->
+                            source = { isActivePage, returnToPlayer ->
                                 moe.ouom.neriplayer.ui.screen.classical.ClassicalSourcePane(
                                     viewModel = sourceViewModel,
                                     onSeekTo = { PlayerManager.seekTo(it); returnToPlayer() },
-                                    onReturnToPlayer = returnToPlayer
+                                    onReturnToPlayer = returnToPlayer,
+                                    isActivePage = isActivePage
                                 )
                             },
-                            queue = { returnToPlayer ->
+                            queue = { isActivePage, returnToPlayer ->
                                 Column(Modifier.fillMaxSize()) {
                                     Box(Modifier.weight(1f)) {
                                         NowPlayingQueueSheet(
@@ -3937,7 +3780,8 @@ fun NowPlayingScreen(
                                             onDismissRequest = returnToPlayer,
                                             onOpenCurrentPlaybackSource = onOpenCurrentPlaybackSource,
                                             onOpenBiliParts = { biliPartsSong = it },
-                                            embedded = true
+                                            embedded = true,
+                                            isActivePage = isActivePage
                                         )
                                     }
                                 }
@@ -4219,7 +4063,6 @@ fun NowPlayingScreen(
                     }
                 )
             }
-        }
                 // Classical 评论区页面（1:1 BBPlayer 风格）：由播放器次控栏评论图标进入。
                 AnimatedVisibility(
                     visible = showCommentsScreen && moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled,
@@ -6142,54 +5985,6 @@ private fun NowPlayingProgressSection(
             )
         }
     }
-}
-
-@Composable
-private fun NowPlayingLyricsPane(
-    lyrics: List<LyricEntry>,
-    playbackSessionKey: String?,
-    previewPositionOverrideMs: Long?,
-    modifier: Modifier = Modifier,
-    textColor: Color,
-    fontSize: androidx.compose.ui.unit.TextUnit,
-    translationFontSize: androidx.compose.ui.unit.TextUnit,
-    visualSpec: LyricVisualSpec,
-    lyricOffsetMs: Long,
-    lyricBlurEnabled: Boolean,
-    lyricBlurAmount: Float,
-    isPlaying: Boolean,
-    playbackSpeed: Float,
-    onLyricClick: (LyricEntry) -> Unit,
-    onLyricLongClick: (LyricEntry) -> Unit,
-    translatedLyrics: List<LyricEntry>? = null,
-    showEmbeddedTranslations: Boolean = translatedLyrics != null
-) {
-    val currentPosition by PlayerManager.playbackPositionFlow.collectAsStateWithLifecycle()
-    val effectivePositionMs = previewPositionOverrideMs ?: currentPosition
-    SyncedLyricsView(
-        lyrics = lyrics,
-        currentTimeMs = effectivePositionMs,
-        modifier = modifier,
-        textColor = textColor,
-        fontSize = fontSize,
-        translationFontSize = translationFontSize,
-        visualSpec = visualSpec,
-        lyricOffsetMs = lyricOffsetMs,
-        lyricBlurEnabled = lyricBlurEnabled,
-        lyricBlurAmount = lyricBlurAmount,
-        onLyricClick = onLyricClick,
-        onLyricLongClick = onLyricLongClick,
-        translatedLyrics = translatedLyrics,
-        isPlaying = isPlaying,
-        playbackSpeed = playbackSpeed,
-        interpolatePlaybackPosition = true,
-        visualEffectsEnabled = false,
-        smoothActiveLineProgress = false,
-        edgeFadeHeight = resolveLyricEdgeFadeHeight(isEmbedded = true),
-        showEmbeddedTranslations = showEmbeddedTranslations,
-        playbackSessionKey = playbackSessionKey,
-        stableEmbeddedViewport = true
-    )
 }
 
 @Composable

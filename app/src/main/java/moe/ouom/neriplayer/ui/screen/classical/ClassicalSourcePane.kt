@@ -8,7 +8,14 @@ import moe.ouom.neriplayer.ui.viewmodel.source.ClassicalSourceViewModel
 internal fun ClassicalSourcePane(
     viewModel: ClassicalSourceViewModel,
     onSeekTo: (Long) -> Unit,
-    onReturnToPlayer: () -> Unit
+    onReturnToPlayer: () -> Unit,
+    isActivePage: Boolean = true
 ) {
-    ClassicalCommentsScreen(viewModel, onSeekTo, onReturnToPlayer, embedded = true)
+    ClassicalCommentsScreen(
+        viewModel = viewModel,
+        onSeekTo = onSeekTo,
+        onBack = onReturnToPlayer,
+        embedded = true,
+        isActivePage = isActivePage
+    )
 }

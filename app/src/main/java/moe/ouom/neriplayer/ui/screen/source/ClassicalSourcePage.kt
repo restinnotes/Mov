@@ -109,6 +109,7 @@ fun ClassicalCommentsScreen(
     onSeekTo: (Long) -> Unit,
     onBack: () -> Unit,
     embedded: Boolean = false,
+    isActivePage: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -194,6 +195,7 @@ fun ClassicalCommentsScreen(
             onLoadMoreReplies = viewModel::loadMoreReplies,
             onReplyTarget = viewModel::setReplyTarget,
             onSeekTo = onSeekTo,
+            isActivePage = isActivePage,
             modifier = Modifier.weight(1f)
         )
 
@@ -404,6 +406,7 @@ private fun SourceCommentsContent(
     onLoadMoreReplies: (String) -> Unit,
     onReplyTarget: (ClassicalSourceViewModel.ReplyTarget) -> Unit,
     onSeekTo: (Long) -> Unit,
+    isActivePage: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val comments = state.comments
@@ -420,14 +423,17 @@ private fun SourceCommentsContent(
     val nowMs = remember { System.currentTimeMillis() }
     var viewerUrl by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
-    LaunchedEffect(listState, comments.items.size, comments.hasMore) {
+    LaunchedEffect(isActivePage, listState, comments.items.size, comments.hasMore) {
+        if (!isActivePage || !comments.hasMore || comments.items.isEmpty()) {
+            return@LaunchedEffect
+        }
         snapshotFlow {
             listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
         }
-            .map { it ?: 0 }
+            .map { it ?: -1 }
             .distinctUntilChanged()
             .collect { lastVisible ->
-                if (lastVisible >= listState.layoutInfo.totalItemsCount - 4 && comments.items.isNotEmpty()) {
+                if (lastVisible >= 0 && lastVisible >= listState.layoutInfo.totalItemsCount - 4) {
                     onLoadMore()
                 }
             }

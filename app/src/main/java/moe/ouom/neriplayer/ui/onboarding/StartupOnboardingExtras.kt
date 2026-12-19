@@ -80,7 +80,6 @@ import moe.ouom.neriplayer.data.settings.PlaybackControlLayoutPreferences
 import moe.ouom.neriplayer.data.settings.PlaybackControlSize
 import moe.ouom.neriplayer.data.settings.normalizeLyricFontScale
 import moe.ouom.neriplayer.data.settings.scaledLyricFontSize
-import moe.ouom.neriplayer.ui.component.lyrics.AdvancedLyricsView
 import moe.ouom.neriplayer.ui.component.lyrics.LyricEntry
 import moe.ouom.neriplayer.ui.component.playback.WaveformSlider
 import moe.ouom.neriplayer.ui.component.playback.scaleButtonSize
@@ -697,29 +696,27 @@ private fun LyricsPagePreview(
                 ) {
                     LyricsPagePreviewTopBar(preferences = preferences)
                     Spacer(Modifier.height(8.dp))
-                    AdvancedLyricsView(
-                        lyrics = previewLyrics,
-                        currentTimeMs = 14_000L,
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
-                            .heightIn(min = 148.dp),
-                        textColor = colors.onSurface,
-                        lyricFontScale = lyricFontScale,
-                        translationFontScale = lyricFontScale,
-                        baseFontSizeSp = 20f,
-                        offset = 48.dp,
-                        keepAliveZone = 108.dp,
-                        playedLyricViewportFraction = 0.30f,
-                        topFadeLength = 48.dp,
-                        bottomFadeLength = 64.dp,
-                        bottomContentInset = 12.dp,
-                        showLyricTranslation = false,
-                        lyricBlurEnabled = true,
-                        isPlaying = false,
-                        userScrollEnabled = false,
-                        useAdditiveBlend = false
-                    )
+                            .heightIn(min = 148.dp)
+                            .padding(horizontal = 12.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        previewLyrics.take(3).forEachIndexed { index, line ->
+                            Text(
+                                text = line.text,
+                                style = MaterialTheme.typography.bodyLarge.copy(
+                                    fontSize = (18f * lyricFontScale).sp
+                                ),
+                                color = colors.onSurface.copy(alpha = if (index == 1) 1f else 0.45f),
+                                textAlign = TextAlign.Center
+                            )
+                            if (index < 2) Spacer(Modifier.height(8.dp))
+                        }
+                    }
                     Spacer(Modifier.height(8.dp))
                     PlaybackPreviewProgress()
                     Spacer(Modifier.height(8.dp))

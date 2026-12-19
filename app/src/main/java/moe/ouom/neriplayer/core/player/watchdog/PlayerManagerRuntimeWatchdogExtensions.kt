@@ -59,6 +59,14 @@ private fun PlayerManager.markPlaybackRuntimeRecoveryAttempt(positionMs: Long) {
     playbackRuntimeLastProgressAtElapsedRealtimeMs = SystemClock.elapsedRealtime()
 }
 
+internal fun PlayerManager.reschedulePlaybackRuntimeWatchdog(reason: String) {
+    if (!shouldWatchRuntimePlayback()) return
+    playbackRuntimeWatchdogToken += 1L
+    playbackRuntimeWatchdogJob?.cancel()
+    playbackRuntimeWatchdogJob = null
+    schedulePlaybackRuntimeWatchdog(reason = reason)
+}
+
 internal fun PlayerManager.schedulePlaybackRuntimeWatchdog(reason: String) {
     if (!shouldWatchRuntimePlayback()) return
     if (playbackRuntimeWatchdogJob?.isActive == true) return
@@ -72,7 +80,19 @@ internal fun PlayerManager.schedulePlaybackRuntimeWatchdog(reason: String) {
     playbackRuntimeWatchdogJob = mainScope.launch {
         try {
             while (isActive) {
-                delay(PLAYBACK_RUNTIME_STALL_POLL_INTERVAL_MS)
+                val initialElapsedMs = (SystemClock.elapsedRealtime() -
+                    playbackRuntimeLastProgressAtElapsedRealtimeMs).coerceAtLeast(0L)
+                val nextPollDelayMs = PlaybackRuntimeStallPolicy.resolveNextPollDelayMs(
+                    playbackState = player.playbackState,
+                    isPlaying = player.isPlaying,
+                    bufferedDurationMs = runCatching {
+                        player.totalBufferedDuration
+                    }.getOrDefault(0L),
+                    elapsedSinceProgressMs = initialElapsedMs,
+                    timeoutMs = PLAYBACK_RUNTIME_STALL_TIMEOUT_MS,
+                    minPollIntervalMs = PLAYBACK_RUNTIME_STALL_POLL_INTERVAL_MS
+                )
+                delay(nextPollDelayMs)
                 if (watchdogToken != playbackRuntimeWatchdogToken) return@launch
                 if (requestToken != playbackRequestToken) return@launch
                 if (!shouldWatchRuntimePlayback()) return@launch

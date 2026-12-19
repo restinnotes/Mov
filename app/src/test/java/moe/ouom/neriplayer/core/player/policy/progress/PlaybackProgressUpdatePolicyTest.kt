@@ -106,4 +106,34 @@ class PlaybackProgressUpdatePolicyTest {
             )
         )
     }
+
+    @Test
+    fun `low power background cadence stretches idle ticks without slowing foreground or startup`() {
+        assertEquals(
+            PLAYBACK_PROGRESS_BACKGROUND_IDLE_UPDATE_INTERVAL_MS,
+            resolvePlaybackProgressUpdateIntervalMs(
+                playbackProgressAdvanceReported = true,
+                interactiveNowPlayingVisible = false,
+                realtimeExternalLyricsActive = false,
+                allowLowPowerBackgroundCadence = true
+            )
+        )
+        assertEquals(5_000L, PLAYBACK_PROGRESS_BACKGROUND_IDLE_UPDATE_INTERVAL_MS)
+        assertEquals(
+            PLAYBACK_PROGRESS_INTERACTIVE_UPDATE_INTERVAL_MS,
+            resolvePlaybackProgressUpdateIntervalMs(
+                playbackProgressAdvanceReported = true,
+                interactiveNowPlayingVisible = true,
+                allowLowPowerBackgroundCadence = true
+            )
+        )
+        assertEquals(
+            PLAYBACK_PROGRESS_STARTUP_UPDATE_INTERVAL_MS,
+            resolvePlaybackProgressUpdateIntervalMs(
+                playbackProgressAdvanceReported = false,
+                interactiveNowPlayingVisible = false,
+                allowLowPowerBackgroundCadence = true
+            )
+        )
+    }
 }

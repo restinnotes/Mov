@@ -139,6 +139,17 @@ internal object BiliVideoSkipPlaybackController {
         activeTrack?.takeIf { it.song.sameIdentityAs(song) }?.target
     }
 
+    fun hasConfiguredSkipIntervals(song: SongItem?): Boolean = synchronized(lock) {
+        if (song == null) return@synchronized false
+        val track = activeTrack ?: return@synchronized false
+        if (!track.song.sameIdentityAs(song)) return@synchronized false
+        AppContainer.biliVideoSkipRepository.intervalsForPlayback(
+            target = track.target,
+            fallbackCid = song.biliCidOrNull(),
+            fallbackBvid = song.biliBvidOrNull()
+        ).isNotEmpty()
+    }
+
     fun nextSkipPosition(
         song: SongItem,
         currentPositionMs: Long,

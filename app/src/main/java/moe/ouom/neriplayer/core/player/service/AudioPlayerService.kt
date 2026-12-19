@@ -208,7 +208,8 @@ private data class PendingStartCommand(
 
 internal const val MEDIA_SESSION_STOP_SOURCE = "media_session_stop"
 internal const val PLAY_SONGS_AND_OPEN_NOW_PLAYING_SOURCE = "play_songs_and_open_now_playing"
-private const val PLAYBACK_STATE_PROGRESS_BUCKET_MS = 2_000L
+// 稳态播放期 Android MediaSession 按 speed 自动外推位置，15s 心跳同步即可；seek/状态变化仍立刻派发
+private const val PLAYBACK_STATE_PROGRESS_BUCKET_MS = 15_000L
 private const val MEDIA_ARTWORK_SIZE_PX = 512
 private const val NOTIFICATION_ARTWORK_SIZE_PX = 256
 private const val MEDIA_ARTWORK_MAX_RETRY_ATTEMPTS = 2
@@ -732,7 +733,9 @@ class AudioPlayerService : Service() {
             NPLogger.e("NERI-AudioService", "Uncaught coroutine exception in serviceScope", throwable)
         }
     )
-    private val mediaSessionPlaybackStateThrottler = MediaSessionPlaybackStateThrottler()
+    private val mediaSessionPlaybackStateThrottler = MediaSessionPlaybackStateThrottler(
+        minUpdateIntervalMs = PLAYBACK_STATE_PROGRESS_BUCKET_MS
+    )
     private var allowServiceRestart = true
     private var hasReceivedStartCommand = false
     private var isForegroundStarted = false

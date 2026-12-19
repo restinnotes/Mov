@@ -58,6 +58,8 @@ internal class VolumeNormalizationAudioProcessor(
     private var channelCount = 0
     private var appliedGeneration = Long.MIN_VALUE
 
+    internal fun isBypassed(): Boolean = !stateProvider().enabled
+
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
         if (
             inputAudioFormat.channelCount <= 0 ||

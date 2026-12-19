@@ -18,8 +18,6 @@ import moe.ouom.neriplayer.core.classical.ClassicalLowPower
 import moe.ouom.neriplayer.core.classical.queue.expandBiliSearchQueue
 import moe.ouom.neriplayer.core.classical.queue.expandBiliVideoPartsAfterCurrent
 import moe.ouom.neriplayer.core.logging.NPLogger
-import moe.ouom.neriplayer.core.lyricon.LyriconManager
-import moe.ouom.neriplayer.core.lyricon.mediaLyriconPositionMs
 import moe.ouom.neriplayer.core.player.PlayerManager
 import moe.ouom.neriplayer.core.player.LocalPlaylistPlaybackSource
 import moe.ouom.neriplayer.core.player.audio.focus.StartupAudioFocusController
@@ -294,9 +292,6 @@ internal fun PlayerManager.pauseForAudioRouteLoss(reason: String) {
     }
     _playWhenReadyFlow.value = false
     _isPlayingFlow.value = false
-    if (lyriconEnabled) {
-        LyriconManager.setPlaybackState(false)
-    }
     syncPlaybackControlPlayingState()
     pauseImpl(
         forcePersist = false,
@@ -1058,7 +1053,6 @@ internal fun PlayerManager.playAtIndex(
                         selectedMimeType,
                         allowCustomCacheKey = cacheSynchronization.allowsCustomCacheKey()
                     )
-                    syncLyriconSong(_currentSongFlow.value ?: song)
                     _currentMediaUrl.value = selectedUrl
                     _currentPlaybackAudioInfo.value = selectedAudioInfo
                     updateAudioOffloadPreferences("resolved_stream_source")
@@ -1550,9 +1544,6 @@ internal fun PlayerManager.pauseImpl(
             }
             _playerPlaybackStateFlow.value = Player.STATE_IDLE
         }
-        if (lyriconEnabled) {
-            LyriconManager.setPlaybackState(false)
-        }
         clearAudioRouteMuteSuppression(
             reason = debugReason,
             preserveExplicitRestore = shouldDeferAudioRouteMuteRestore(
@@ -1686,9 +1677,6 @@ private fun PlayerManager.pauseInternal(
     } else {
         player.pause()
     }
-    if (lyriconEnabled) {
-        LyriconManager.setPlaybackState(false)
-    }
     syncPlaybackStatsPlayingState(
         playing = false,
         reason = debugReason
@@ -1803,9 +1791,6 @@ internal fun PlayerManager.seekToImpl(
     pendingMediaLoadPositionMs = pendingSeekAction.exposedPositionMs
     if (seekExecutionAction.seekPlayerNow) {
         player.seekTo(resolvedPositionMs)
-    }
-    if (lyriconEnabled) {
-        LyriconManager.setPosition(resolvedPositionMs)
     }
     updateExternalBluetoothLyricLine(resolvedPositionMs)
     synchronized(playbackStatsTracker) {
@@ -2112,10 +2097,17 @@ internal fun PlayerManager.startProgressUpdates() {
     progressJob = mainScope.launch {
         var lastStatsUpdateAtMs = 0L
         while (isActive) {
+            val activeSong = _currentSongFlow.value
+            val hasCustomSkipIntervals =
+                activeSong != null &&
+                    !isListenTogetherActive() &&
+                    BiliVideoSkipPlaybackController.hasConfiguredSkipIntervals(activeSong)
             val updateIntervalMs = resolvePlaybackProgressUpdateIntervalMs(
                 playbackProgressAdvanceReported = playbackProgressAdvanceReported,
                 interactiveNowPlayingVisible = interactiveNowPlayingVisible,
-                realtimeExternalLyricsActive = isExternalBluetoothLyricCadenceActive()
+                realtimeExternalLyricsActive = isExternalBluetoothLyricCadenceActive(),
+                allowLowPowerBackgroundCadence = !hasCustomSkipIntervals &&
+                    repeatModeSetting != Player.REPEAT_MODE_ONE
             )
             val positionMs = runCatching {
                 resolveDisplayedPlaybackPosition(player.currentPosition.coerceAtLeast(0L))
@@ -2218,16 +2210,6 @@ internal fun PlayerManager.startProgressUpdates() {
                     continue
                 }
             }
-            if (!moe.ouom.neriplayer.core.classical.ClassicalLowPower.lyriconDisabled && lyriconEnabled) {
-                LyriconManager.setPlaybackSpeed(playbackSoundConfig.speed)
-                // 与高级歌词同源: 进度环原始媒体位置, 显示 lead 在 LyriconManager 内处理
-                LyriconManager.setPosition(
-                    mediaLyriconPositionMs(
-                        positionMs = positionMs,
-                        durationMs = durationMs,
-                    )
-                )
-            }
             if (!moe.ouom.neriplayer.core.classical.ClassicalLowPower.externalLyricsDisabled) {
                 updateExternalBluetoothLyricLine(positionMs)
             }
@@ -2249,6 +2231,12 @@ internal fun PlayerManager.startProgressUpdates() {
             delay(updateIntervalMs)
         }
     }
+}
+
+internal fun PlayerManager.restartProgressUpdatesForCadenceChange() {
+    progressJob?.cancel()
+    progressJob = null
+    startProgressUpdates()
 }
 
 internal fun PlayerManager.stopProgressUpdatesImpl() {
@@ -2342,9 +2330,6 @@ internal fun PlayerManager.stopPlaybackPreservingQueueImpl(clearMediaUrl: Boolea
     runCatching { player.stop() }
     runCatching { player.clearMediaItems() }
     _isPlayingFlow.value = false
-    if (lyriconEnabled) {
-        LyriconManager.setPlaybackState(false)
-    }
     _playWhenReadyFlow.value = false
     _playerPlaybackStateFlow.value = Player.STATE_IDLE
     clearPendingSeekPosition()

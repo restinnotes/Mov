@@ -1,0 +1,51 @@
+# Mov. App-level Baseline Profile
+# Pre-compiles cold-start, main navigation, Classical three-page player,
+# Bilibili streaming/source, and Media3 playback engine hot paths with ART AOT.
+
+# Cold start & DI container
+HSPLmoe/ouom/neriplayer/NeriPlayerApplication;->**(**)**
+Lmoe/ouom/neriplayer/NeriPlayerApplication;
+HSPLmoe/ouom/neriplayer/activity/MainActivity;->**(**)**
+Lmoe/ouom/neriplayer/activity/MainActivity;
+HSPLmoe/ouom/neriplayer/core/di/AppContainer;->**(**)**
+Lmoe/ouom/neriplayer/core/di/AppContainer;
+HSPLmoe/ouom/neriplayer/core/startup/app/**;->**(**)**
+
+# Core UI shell & main tabs
+HSPLmoe/ouom/neriplayer/ui/NeriAppKt;->**(**)**
+HSPLmoe/ouom/neriplayer/ui/screen/tab/HomeScreenKt;->**(**)**
+HSPLmoe/ouom/neriplayer/ui/screen/tab/LibraryScreenKt;->**(**)**
+HSPLmoe/ouom/neriplayer/ui/screen/tab/ExploreScreenKt;->**(**)**
+HSPLmoe/ouom/neriplayer/ui/screen/tab/MovLibrarySourceTabsKt;->**(**)**
+HSPLmoe/ouom/neriplayer/ui/component/classical/**;->**(**)**
+
+# Three-page playback UI, queue & source comments
+HSPLmoe/ouom/neriplayer/ui/screen/NowPlayingScreenKt;->**(**)**
+HSPLmoe/ouom/neriplayer/ui/screen/classical/**;->**(**)**
+HSPLmoe/ouom/neriplayer/ui/screen/source/**;->**(**)**
+HSPLmoe/ouom/neriplayer/ui/viewmodel/source/ClassicalSourceViewModel;->**(**)**
+
+# Playback engine, audio pipeline, buffering & watchdog
+HSPLmoe/ouom/neriplayer/core/player/PlayerManager;->**(**)**
+Lmoe/ouom/neriplayer/core/player/PlayerManager;
+HSPLmoe/ouom/neriplayer/core/player/service/AudioPlayerService;->**(**)**
+Lmoe/ouom/neriplayer/core/player/service/AudioPlayerService;
+HSPLmoe/ouom/neriplayer/core/player/engine/ReactiveRenderersFactory;->**(**)**
+HSPLmoe/ouom/neriplayer/core/player/engine/MovAudioEffectsProcessor;->**(**)**
+HSPLmoe/ouom/neriplayer/core/player/engine/datasource/**;->**(**)**
+HSPLmoe/ouom/neriplayer/core/player/lifecycle/AudioLoadControlFactoryKt;->**(**)**
+HSPLmoe/ouom/neriplayer/core/player/playback/PlayerManagerPlaybackExtensionsKt;->**(**)**
+HSPLmoe/ouom/neriplayer/core/player/policy/progress/**;->**(**)**
+HSPLmoe/ouom/neriplayer/core/player/watchdog/**;->**(**)**
+
+# Bilibili API, speculative resolver & source repository
+HSPLmoe/ouom/neriplayer/core/api/bili/**;->**(**)**
+HSPLmoe/ouom/neriplayer/core/classical/source/**;->**(**)**
+HSPLmoe/ouom/neriplayer/data/platform/bili/BiliAudioSelectorKt;->**(**)**
+
+# Data models, database & settings
+HSPLmoe/ouom/neriplayer/data/model/SongItem;->**(**)**
+HSPLmoe/ouom/neriplayer/data/model/SongIdentityKt;->**(**)**
+HSPLmoe/ouom/neriplayer/data/local/database/NeriUserDataDatabase;->**(**)**
+HSPLmoe/ouom/neriplayer/data/settings/SettingsRepository;->**(**)**
+HSPLmoe/ouom/neriplayer/data/settings/PlaybackPreferenceSnapshotKt;->**(**)**

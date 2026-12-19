@@ -39,16 +39,14 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
-import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import moe.ouom.neriplayer.core.logging.NPLogger
 import moe.ouom.neriplayer.core.player.PlayerManager
 import moe.ouom.neriplayer.core.player.usb.sink.UsbExclusiveAudioSink
-import moe.ouom.neriplayer.core.player.effects.AudioReactive
 
 /**
  * 自定义 RenderersFactory:
- * - 注入 TeeAudioProcessor 将 PCM 能量送入 AudioReactive, 供可视化/背景特效使用
+ * - 使用合并后的 MovAudioEffectsProcessor，在无音效常态下仅单次透传 PCM 缓冲
  * - 仅对 FLAC 优先使用内置 FFmpeg, 避免部分设备的平台解码器将有效比特流过早标记为结束
  */
 @UnstableApi
@@ -126,11 +124,8 @@ class ReactiveRenderersFactory(context: Context) : DefaultRenderersFactory(conte
         enableAudioTrackPlaybackParams: Boolean
     ): AudioSink {
         forceFfmpegPcm16Output = !enableFloatOutput
-        val volumeNormalization = VolumeNormalizationAudioProcessor()
-        val balance = StereoBalanceAudioProcessor()
-        val tee = TeeAudioProcessor(AudioReactive.teeSink)
         val fallbackSink = DefaultAudioSink.Builder(context)
-            .setAudioProcessors(arrayOf<AudioProcessor>(volumeNormalization, BackgroundSoundAudioProcessor(), balance, tee))
+            .setAudioProcessors(arrayOf<AudioProcessor>(MovAudioEffectsProcessor()))
             .setEnableFloatOutput(enableFloatOutput)
             // 优先使用 Media3 的音频处理链, 避免部分设备在极低倍速下
             // 走平台 AudioTrack PlaybackParams 时出现明显电音/颗粒化失真

@@ -14,9 +14,9 @@ object ClassicalLowPower {
     @Volatile
     private var testOverride: Boolean? = null
 
-    /** Classical flavor 下为 true；官方 flavor 永远为 false。 */
+    /** Mov. 独立发行构建在 Release 下编译期常量折叠为 true，让 R8 自动裁剪死分支；Debug 单测支持覆写。 */
     val enabled: Boolean
-        get() = testOverride ?: BuildConfig.CLASSICAL_LOW_POWER
+        get() = if (BuildConfig.DEBUG) (testOverride ?: BuildConfig.CLASSICAL_LOW_POWER) else true
 
     /** Classical 不把作品署名、视频 UP 主和演奏者混作本地歌手目录。 */
     val localArtistDirectoryEnabled: Boolean

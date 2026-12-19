@@ -45,7 +45,6 @@ import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.core.di.AppContainer.biliCookieRepo
 import moe.ouom.neriplayer.core.di.AppContainer.settingsRepo
 import moe.ouom.neriplayer.core.logging.NPLogger
-import moe.ouom.neriplayer.core.lyricon.LyriconManager
 import moe.ouom.neriplayer.core.player.PlayerManager
 import moe.ouom.neriplayer.core.player.audio.focus.StartupAudioFocusController
 import moe.ouom.neriplayer.core.player.audio.isBluetoothOutputType
@@ -58,12 +57,10 @@ import moe.ouom.neriplayer.core.player.debug.UsbExclusiveDiagnostics
 import moe.ouom.neriplayer.core.player.debug.playWhenReadyChangeReasonName
 import moe.ouom.neriplayer.core.player.debug.playbackSuppressionReasonName
 import moe.ouom.neriplayer.core.player.debug.playbackStateName
-import moe.ouom.neriplayer.core.player.effects.AudioReactive
 import moe.ouom.neriplayer.core.player.engine.PlaybackVolumeNormalizationState
 import moe.ouom.neriplayer.core.player.engine.ReactiveRenderersFactory
 import moe.ouom.neriplayer.core.player.engine.datasource.ConditionalHttpDataSourceFactory
 import moe.ouom.neriplayer.core.player.engine.datasource.buildPlaybackCacheDataSourceFactory
-import moe.ouom.neriplayer.core.player.lyrics.FloatingLyricsOverlayManager
 import moe.ouom.neriplayer.core.player.lyrics.clearExternalBluetoothLyricLine
 import moe.ouom.neriplayer.core.player.lyrics.syncExternalBluetoothLyrics
 import moe.ouom.neriplayer.core.player.lyrics.syncExternalTranslatedLyrics
@@ -139,6 +136,7 @@ import moe.ouom.neriplayer.core.player.usb.transport.usbExclusiveErrorCode
 import moe.ouom.neriplayer.core.player.usb.transport.usbRuntimeMetrics
 import moe.ouom.neriplayer.core.player.watchdog.cancelPlaybackStartupWatchdog
 import moe.ouom.neriplayer.core.player.watchdog.clearActivePlaybackCandidates
+import moe.ouom.neriplayer.core.player.watchdog.reschedulePlaybackRuntimeWatchdog
 import moe.ouom.neriplayer.core.player.watchdog.resetPlaybackRuntimeWatchdog
 import moe.ouom.neriplayer.core.player.watchdog.schedulePlaybackRuntimeWatchdog
 import moe.ouom.neriplayer.core.player.watchdog.schedulePlaybackStartupWatchdog
@@ -330,7 +328,6 @@ internal fun PlayerManager.initializeImpl(
             )
             application = app
             _localPlaylistsReadyFlow.value = false
-            FloatingLyricsOverlayManager.initialize(app)
             currentCacheSize = effectiveMaxCacheSize
 
             ioScope = newIoScope()
@@ -396,11 +393,7 @@ internal fun PlayerManager.initializeImpl(
         externalBluetoothTranslationEnabled = false
         dynamicIslandLyricsEnabled = false
         amllLyricsEnabled = initialPlaybackPreferences.amllLyricsEnabled
-        lyriconEnabled = initialPlaybackPreferences.lyriconEnabled
-        LyriconManager.setEnabled(lyriconEnabled)
-        if (lyriconEnabled && !LyriconManager.isInitialized()) {
-            LyriconManager.initialize(app)
-        }
+        lyriconEnabled = false
         playbackSoundConfig = initialPlaybackPreferences.toPlaybackSoundConfig()
         playbackHighResolutionOutputEnabled =
             initialPlaybackPreferences.playbackHighResolutionOutputEnabled
@@ -576,25 +569,6 @@ internal fun PlayerManager.initializeImpl(
         _playWhenReadyFlow.value = player.playWhenReady
         _playerPlaybackStateFlow.value = player.playbackState
 
-        AudioReactive.onEnabledChanged = { enabled ->
-            mainScope.launch {
-                val playbackActive = isTransportActiveWithoutInitialization()
-                if (
-                    shouldUpdateAudioOffloadForReactiveChange(
-                        audioReactiveEnabled = enabled,
-                        playbackActive = playbackActive
-                    )
-                ) {
-                    updateAudioOffloadPreferences("audio_reactive_$enabled")
-                } else {
-                    NPLogger.d(
-                        "NERI-PlayerManager",
-                        "keep audio offload pipeline during active playback: " +
-                            "audioReactive=$enabled"
-                    )
-                }
-            }
-        }
         updateAudioOffloadPreferences("player_initialize")
         player.addAudioOffloadListener(object : ExoPlayer.AudioOffloadListener {
             override fun onOffloadedPlayback(isOffloadedPlayback: Boolean) {
@@ -789,7 +763,7 @@ internal fun PlayerManager.initializeImpl(
                 _playerPlaybackStateFlow.value = state
                 if (state == Player.STATE_BUFFERING && player.playWhenReady) {
                     schedulePlaybackStartupWatchdog(reason = "state_buffering")
-                    schedulePlaybackRuntimeWatchdog(reason = "state_buffering")
+                    reschedulePlaybackRuntimeWatchdog(reason = "state_buffering")
                 }
                 if (state == Player.STATE_READY) {
                     val accepted = shouldAcceptPlayerCallback(
@@ -860,7 +834,6 @@ internal fun PlayerManager.initializeImpl(
                 }
                 logPlaybackStateTransition("is_playing_changed:$isPlaying")
                 _isPlayingFlow.value = isPlaying
-                LyriconManager.setPlaybackState(isPlaying)
                 if (!isPlaying) {
                     syncPlaybackStatsPlayingState(
                         playing = false,
@@ -872,7 +845,7 @@ internal fun PlayerManager.initializeImpl(
                     schedulePlaybackStartupWatchdog(reason = "is_playing_true")
                     schedulePlaybackRuntimeWatchdog(reason = "is_playing_true")
                 } else if (player.playWhenReady) {
-                    schedulePlaybackRuntimeWatchdog(reason = "is_playing_false")
+                    reschedulePlaybackRuntimeWatchdog(reason = "is_playing_false")
                 } else {
                     stopProgressUpdates()
                     resetPlaybackRuntimeWatchdog(reason = "is_playing_false_without_intent")
@@ -1099,26 +1072,6 @@ internal fun PlayerManager.initializeImpl(
                 }
             }
         }
-        if (!moe.ouom.neriplayer.core.classical.ClassicalLowPower.lyriconDisabled) {
-            ioScope.launch {
-                settingsRepo.lyriconEnabledFlow.collect { enabled ->
-                    lyriconEnabled = enabled
-                    LyriconManager.setEnabled(enabled)
-                    if (enabled) {
-                        if (!LyriconManager.isInitialized()) {
-                            LyriconManager.initialize(application)
-                        }
-                        syncLyriconSong(_currentSongFlow.value)
-                        LyriconManager.setPlaybackState(_isPlayingFlow.value)
-                        if (_isPlayingFlow.value) {
-                            LyriconManager.setPosition(_playbackPositionMs.value)
-                        }
-                    } else {
-                        cancelLyriconUpdate()
-                    }
-                }
-            }
-        }
         if (!moe.ouom.neriplayer.core.classical.ClassicalLowPower.externalLyricsDisabled) {
             ioScope.launch {
                 settingsRepo.amllLyricsEnabledFlow.collect { enabled ->
@@ -1155,56 +1108,16 @@ internal fun PlayerManager.initializeImpl(
                     syncExternalBluetoothLyrics(_currentSongFlow.value)
                 }
             }
-            FloatingLyricsOverlayManager.setPositionChangeListener { positionX, positionY, isLandscape ->
-                ioScope.launch {
-                    settingsRepo.setFloatingLyricsPosition(positionX, positionY, isLandscape)
-                }
-            }
-            ioScope.launch {
-                settingsRepo.floatingLyricsPreferencesFlow.collect { preferences ->
-                    val normalized = preferences.normalized()
-                    val floatingLyricsEnabledChanged = floatingLyricsEnabled != normalized.enabled
-                    val showTranslationChanged = floatingLyricsShowTranslation != normalized.showTranslation
-                    floatingLyricsEnabled = normalized.enabled
-                    floatingLyricsShowTranslation = normalized.showTranslation
-                    FloatingLyricsOverlayManager.updatePreferences(normalized)
-                    when {
-                        floatingLyricsEnabledChanged -> syncExternalBluetoothLyrics(_currentSongFlow.value)
-                        showTranslationChanged -> syncExternalTranslatedLyrics(_currentSongFlow.value)
-                    }
-                }
-            }
-            mainScope.launch {
-                _isPlayingFlow.collect { isPlaying ->
-                    FloatingLyricsOverlayManager.updatePlaybackState(isPlaying)
-                }
-            }
-            mainScope.launch {
-                combine(
-                    externalBluetoothLyricLineFlow,
-                    floatingTranslatedLyricLineFlow,
-                    currentSongFlow
-                ) { lyricLine, translatedLine, currentSong ->
-                    Triple(lyricLine, translatedLine, currentSong)
-                }.collect { (lyricLine, translatedLine, currentSong) ->
-                    FloatingLyricsOverlayManager.updateContent(
-                        line = lyricLine.takeIf { currentSong != null },
-                        translation = translatedLine.takeIf { currentSong != null }
-                    )
-                }
-            }
             ioScope.launch {
                 settingsRepo.cloudMusicLyricDefaultOffsetMsFlow.collect { offsetMs ->
                     cloudMusicLyricDefaultOffsetMs = offsetMs
                     updateExternalBluetoothLyricLine(_playbackPositionMs.value)
-                    updateLyriconLyricOffset()
                 }
             }
             ioScope.launch {
                 settingsRepo.qqMusicLyricDefaultOffsetMsFlow.collect { offsetMs ->
                     qqMusicLyricDefaultOffsetMs = offsetMs
                     updateExternalBluetoothLyricLine(_playbackPositionMs.value)
-                    updateLyriconLyricOffset()
                 }
             }
         }
@@ -1490,12 +1403,6 @@ internal fun PlayerManager.initializeImpl(
         }.onFailure {
             NPLogger.w("NERI-PlayerManager", "initialize(): rollback cancel ioScope failed: ${it.message}")
         }
-        runCatching {
-            LyriconManager.release()
-            NPLogger.d("NERI-PlayerManager", "initialize(): rollback released lyricon")
-        }.onFailure {
-            NPLogger.w("NERI-PlayerManager", "initialize(): rollback release lyricon failed: ${it.message}")
-        }
         initialized = false
         }
     } finally {
@@ -1579,7 +1486,7 @@ internal fun PlayerManager.updateAudioOffloadPreferences(reason: String) {
         volumeBalance = playbackSoundConfig.volumeBalance,
         volumeNormalizationEnabled = playbackSoundConfig.volumeNormalizationEnabled,
         highResolutionOutputEnabled = playbackHighResolutionOutputEnabled,
-        audioReactiveActive = AudioReactive.enabled,
+        audioReactiveActive = false,
         audioSource = _currentPlaybackAudioInfo.value?.source,
         listenTogetherPlaybackRate = listenTogetherSyncPlaybackRate,
     )
@@ -4030,7 +3937,6 @@ internal fun PlayerManager.releaseImpl() {
         currentGenericUrlPrefetchJob = null
         currentGenericUrlPrefetchKey = null
         genericUrlPrefetchCache.clear()
-        cancelLyriconUpdate()
         externalBluetoothLyricsLoadJob?.cancel()
         externalBluetoothLyricsLoadJob = null
         externalBluetoothTranslationLoadJob?.cancel()
@@ -4046,8 +3952,6 @@ internal fun PlayerManager.releaseImpl() {
         floatingLyricsShowTranslation = true
         statusBarLyricsEnable = false
         clearExternalBluetoothLyricLine()
-        FloatingLyricsOverlayManager.release()
-        LyriconManager.release()
 
         if (isPlayerInitialized()) {
             runCatching { player.stop() }
@@ -4093,7 +3997,6 @@ internal fun PlayerManager.releaseImpl() {
     } finally {
         initialized = false
         _localPlaylistsReadyFlow.value = false
-        AudioReactive.onEnabledChanged = null
         lastRequiresPcmAudioProcessing = null
         runCatching { conditionalHttpFactory?.close() }
             .onFailure { NPLogger.w("NERI-PlayerManager", "release(): final conditional factory close failed", it) }

@@ -119,15 +119,6 @@ fun BBPlayerPlaybackPortraitContent(
     val coverSize = minOf((screenWidthDp - 64.dp).value, configuration.screenHeightDp * 0.35f)
         .coerceIn(160f, 320f).dp
 
-    val playbackPositionMs by PlayerManager.playbackPositionFlow.collectAsStateWithLifecycle()
-    var draggingProgressFraction by remember { mutableStateOf<Float?>(null) }
-    val displayFraction = if (playbackDurationMs > 0L) {
-        (draggingProgressFraction ?: (playbackPositionMs.toFloat() / playbackDurationMs))
-            .coerceIn(0f, 1f)
-    } else {
-        0f
-    }
-
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -259,50 +250,14 @@ fun BBPlayerPlaybackPortraitContent(
 
         Spacer(Modifier.height(12.dp))
 
-        // 4. 进度条：简洁 Slider + 两端时间文本 ("00:04" / "01:45:52")
-        Column(
+        // 4. 进度条：独立子组合订阅播放进度，避免 250ms tick 触发整页重组
+        BBPlayerProgressSection(
+            playbackDurationMs = playbackDurationMs,
+            onSeekTo = onSeekTo,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 8.dp)
-        ) {
-            Slider(
-                value = displayFraction,
-                onValueChange = { fraction -> draggingProgressFraction = fraction },
-                onValueChangeFinished = {
-                    val targetMs = ((draggingProgressFraction ?: 0f) * playbackDurationMs).toLong()
-                    onSeekTo(targetMs)
-                    draggingProgressFraction = null
-                },
-                colors = SliderDefaults.colors(
-                    thumbColor = MaterialTheme.colorScheme.primary,
-                    activeTrackColor = MaterialTheme.colorScheme.primary,
-                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(28.dp)
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                val currentMs = draggingProgressFraction?.let {
-                    (it * playbackDurationMs).toLong()
-                } ?: playbackPositionMs
-                Text(
-                    text = formatDuration(currentMs),
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = formatDuration(playbackDurationMs),
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
+        )
 
         Spacer(Modifier.height(16.dp))
 
@@ -393,5 +348,62 @@ fun BBPlayerPlaybackPortraitContent(
             }
         }
         Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun BBPlayerProgressSection(
+    playbackDurationMs: Long,
+    onSeekTo: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val playbackPositionMs by PlayerManager.playbackPositionFlow.collectAsStateWithLifecycle()
+    var draggingProgressFraction by remember { mutableStateOf<Float?>(null) }
+    val displayFraction = if (playbackDurationMs > 0L) {
+        (draggingProgressFraction ?: (playbackPositionMs.toFloat() / playbackDurationMs))
+            .coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val durationText = remember(playbackDurationMs) { formatDuration(playbackDurationMs) }
+    val currentMs = draggingProgressFraction?.let {
+        (it * playbackDurationMs).toLong()
+    } ?: playbackPositionMs
+
+    Column(modifier = modifier) {
+        Slider(
+            value = displayFraction,
+            onValueChange = { fraction -> draggingProgressFraction = fraction },
+            onValueChangeFinished = {
+                val targetMs = ((draggingProgressFraction ?: 0f) * playbackDurationMs).toLong()
+                onSeekTo(targetMs)
+                draggingProgressFraction = null
+            },
+            colors = SliderDefaults.colors(
+                thumbColor = MaterialTheme.colorScheme.primary,
+                activeTrackColor = MaterialTheme.colorScheme.primary,
+                inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(28.dp)
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = formatDuration(currentMs),
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = durationText,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }

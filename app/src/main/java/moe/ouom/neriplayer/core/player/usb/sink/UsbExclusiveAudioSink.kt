@@ -31,7 +31,6 @@ import kotlin.math.max
 import kotlin.math.min
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.player.audio.focus.StartupAudioFocusController
-import moe.ouom.neriplayer.core.player.effects.AudioReactive
 import moe.ouom.neriplayer.core.player.PlayerManager
 import moe.ouom.neriplayer.core.player.model.PlayerEvent
 import moe.ouom.neriplayer.core.player.policy.usb.UsbExclusiveAudioQualityRecoveryPolicy
@@ -432,7 +431,6 @@ internal class UsbExclusiveAudioSink(
             }
         }
 
-        val original = buffer.duplicate()
         val remaining = buffer.remaining()
         val requestedWriteSize = nativeWriteSizeForAvailablePcmSpace(
             remaining = remaining,
@@ -562,9 +560,6 @@ internal class UsbExclusiveAudioSink(
         buffer.position(buffer.position() + consumed)
         writtenFrames += consumed / max(1, frameBytes)
         inputEnded = false
-        original.limit(original.position() + consumed)
-        // usb native 在后级才乘系统音量，这里同步视觉采样增益
-        AudioReactive.handlePcmBuffer(original, effectiveVolume = nativeVolume)
         return consumed == remaining
     }
 
@@ -895,7 +890,6 @@ internal class UsbExclusiveAudioSink(
             playing = true
         }
         applyEffectiveNativeVolume()
-        AudioReactive.teeSink.flush(sampleRate, channelCount, pcmEncoding)
         UsbExclusiveAudioPathTracker.updateConfigured(
             usingNative = true,
             fallbackReason = null,

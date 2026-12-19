@@ -98,10 +98,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.mocharealm.accompanist.lyrics.core.model.ISyncedLine
-import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeLine
-import com.mocharealm.accompanist.lyrics.core.model.synced.SyncedLine
-import com.mocharealm.accompanist.lyrics.core.parser.AutoParser
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToLong
@@ -517,53 +513,114 @@ fun parseNeteaseLyricsAuto(content: String): List<LyricEntry> {
 }
 
 fun parseTtmlLyrics(content: String): List<LyricEntry> {
+    if (content.isBlank()) return emptyList()
     return runCatching {
-        AutoParser().parse(content).lines
-            .mapNotNull(::toLyricEntry)
-            .filter { it.text.isNotBlank() }
-            .sortedBy { it.startTimeMs }
-    }.getOrDefault(emptyList())
-}
+        val factory = javax.xml.parsers.DocumentBuilderFactory.newInstance().apply {
+            isNamespaceAware = false
+            isExpandEntityReferences = false
+            isXIncludeAware = false
+            runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+            runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+            runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+        }
+        val document = factory.newDocumentBuilder().parse(
+            org.xml.sax.InputSource(java.io.StringReader(content))
+        )
+        val paragraphs = document.getElementsByTagName("*")
+        val entries = ArrayList<LyricEntry>()
+        for (i in 0 until paragraphs.length) {
+            val node = paragraphs.item(i) as? org.w3c.dom.Element ?: continue
+            if (!node.localOrRawName().equals("p", ignoreCase = true)) continue
+            val startMs = parseTtmlTimestampMs(node.getAttribute("begin")) ?: continue
+            val endMs = (parseTtmlTimestampMs(node.getAttribute("end")) ?: startMs).coerceAtLeast(startMs)
 
-private fun toLyricEntry(line: ISyncedLine): LyricEntry? {
-    val startMs = line.start.toLong()
-    val endMs = line.end.toLong().coerceAtLeast(startMs)
-    return when (line) {
-        is KaraokeLine -> {
-            val syllables = line.syllables
-                .map { syllable -> syllable to syllable.content.withoutTtmlLayoutWhitespace() }
-                .filter { (_, content) -> content.isNotBlank() }
-            val text = syllables.joinToString(separator = "") { (_, content) -> content }
-            LyricEntry(
+            val textBuilder = StringBuilder()
+            val words = ArrayList<WordTiming>()
+            var translation: String? = null
+
+            val children = node.childNodes
+            for (j in 0 until children.length) {
+                when (val child = children.item(j)) {
+                    is org.w3c.dom.Element -> {
+                        if (!child.localOrRawName().equals("span", ignoreCase = true)) continue
+                        val role = child.getAttribute("ttm:role").ifBlank { child.getAttribute("role") }
+                        val spanText = child.textContent.withoutTtmlLayoutWhitespace()
+                        when {
+                            role.equals("x-translation", ignoreCase = true) -> {
+                                if (translation == null && spanText.isNotBlank()) {
+                                    translation = spanText
+                                }
+                            }
+                            role.equals("x-roman", ignoreCase = true) -> Unit
+                            else -> {
+                                if (spanText.isBlank()) continue
+                                val spanStart = parseTtmlTimestampMs(child.getAttribute("begin"))
+                                val spanEnd = parseTtmlTimestampMs(child.getAttribute("end"))
+                                textBuilder.append(spanText)
+                                if (spanStart != null) {
+                                    words += WordTiming(
+                                        startTimeMs = spanStart,
+                                        endTimeMs = (spanEnd ?: spanStart).coerceAtLeast(spanStart),
+                                        charCount = spanText.length
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    else -> {
+                        val raw = child.nodeValue.orEmpty().withoutTtmlLayoutWhitespace()
+                        if (raw.isNotBlank()) textBuilder.append(raw)
+                    }
+                }
+            }
+
+            val text = textBuilder.toString()
+            if (text.isBlank()) continue
+            entries += LyricEntry(
                 text = text,
                 startTimeMs = startMs,
                 endTimeMs = endMs,
-                words = syllables.map { (syllable, content) ->
-                    WordTiming(
-                        startTimeMs = syllable.start.toLong(),
-                        endTimeMs = syllable.end.toLong().coerceAtLeast(syllable.start.toLong()),
-                        charCount = content.length
-                    )
-                }.takeIf { it.isNotEmpty() },
-                translation = line.translation
-                    ?.withoutTtmlLayoutWhitespace()
-                    ?.takeIf { it.isNotBlank() }
+                words = words.takeIf { it.isNotEmpty() },
+                translation = translation
             )
         }
-        is SyncedLine -> LyricEntry(
-            text = line.content.withoutTtmlLayoutWhitespace(),
-            startTimeMs = startMs,
-            endTimeMs = endMs,
-            translation = line.translation
-                ?.withoutTtmlLayoutWhitespace()
-                ?.takeIf { it.isNotBlank() }
-        )
-        else -> null
-    }
+        entries.sortedBy { it.startTimeMs }
+    }.getOrDefault(emptyList())
 }
 
-private fun String.withoutTtmlLayoutWhitespace(): String {
-    return replace(TtmlLayoutWhitespaceRegex, "")
+private fun org.w3c.dom.Element.localOrRawName(): String = tagName.substringAfter(':')
+
+private fun String.withoutTtmlLayoutWhitespace(): String =
+    replace(TtmlLayoutWhitespaceRegex, "")
+
+private fun parseTtmlTimestampMs(raw: String): Long? {
+    val value = raw.trim()
+    if (value.isEmpty()) return null
+    val suffixMatch = when {
+        value.endsWith("ms") -> value.dropLast(2).toDoubleOrNull()
+        value.endsWith("s") -> value.dropLast(1).toDoubleOrNull()?.times(1_000.0)
+        value.endsWith("m") -> value.dropLast(1).toDoubleOrNull()?.times(60_000.0)
+        value.endsWith("h") -> value.dropLast(1).toDoubleOrNull()?.times(3_600_000.0)
+        else -> null
+    }
+    if (suffixMatch != null) return suffixMatch.roundToLong().coerceAtLeast(0L)
+
+    val parts = value.split(':')
+    return when (parts.size) {
+        1 -> parts[0].toDoubleOrNull()?.times(1_000.0)?.roundToLong()?.coerceAtLeast(0L)
+        2 -> {
+            val minutes = parts[0].toLongOrNull() ?: return null
+            val seconds = parts[1].toDoubleOrNull() ?: return null
+            ((minutes * 60.0 + seconds) * 1_000.0).roundToLong().coerceAtLeast(0L)
+        }
+        3 -> {
+            val hours = parts[0].toLongOrNull() ?: return null
+            val minutes = parts[1].toLongOrNull() ?: return null
+            val seconds = parts[2].toDoubleOrNull() ?: return null
+            ((hours * 3_600.0 + minutes * 60.0 + seconds) * 1_000.0).roundToLong().coerceAtLeast(0L)
+        }
+        else -> null
+    }
 }
 
 /**

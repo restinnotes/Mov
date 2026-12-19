@@ -13,7 +13,6 @@
     <uses-permission
         android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -42,13 +41,6 @@
         android:theme="@style/Theme.Mov.Starting"
         android:name=".NeriPlayerApplication"
         tools:targetApi="33">
-
-        <meta-data android:name="lyricon_module" android:value="true" />
-        <meta-data android:name="lyricon_module_author" android:value="Mov." />
-        <meta-data android:name="lyricon_module_description" android:value="Mov. Lyricon Provider" />
-        <meta-data
-            android:name="lyricon_module_tags"
-            android:resource="@array/lyricon_module_tags" />
 
         <activity
             android:name=".activity.MainActivity"

@@ -79,12 +79,18 @@ android {
     println("buildUUID: $buildUUID")
 
     defaultConfig {
-        applicationId = "moe.ouom.neriplayer"
+        // 保留既有安装 ID 与 FileProvider authority，支持旧版直接覆盖升级不丢数据
+        applicationId = "moe.ouom.neriplayer.classical"
 
         buildConfigField("String", "BUILD_UUID", "\"${buildUUID}\"")
         buildConfigField("String", "TAG", "\"[NeriPlayer]\"")
         buildConfigField("long", "BUILD_TIMESTAMP", "${System.currentTimeMillis()}L")
+        buildConfigField("boolean", "CLASSICAL_LOW_POWER", "true")
 
+        // 仅保留应用实际支持的中/英文资源，过滤三方库带入的数十种无用语言
+        androidResources {
+            localeFilters += listOf("zh", "en")
+        }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -102,23 +108,6 @@ android {
                     "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-z,max-page-size=16384"
                 )
             }
-        }
-    }
-
-    // Classical low-power fork: `official` preserves upstream behavior untouched,
-    // `classical` enables CLASSICAL_LOW_POWER (see core/classical/ClassicalLowPower.kt).
-    // FileProvider authorities use ${applicationId}, so the suffix keeps them legal.
-    flavorDimensions += "dist"
-    productFlavors {
-        create("official") {
-            dimension = "dist"
-            buildConfigField("boolean", "CLASSICAL_LOW_POWER", "false")
-        }
-        create("classical") {
-            dimension = "dist"
-            applicationIdSuffix = ".classical"
-            versionNameSuffix = "-classical"
-            buildConfigField("boolean", "CLASSICAL_LOW_POWER", "true")
         }
     }
 
@@ -166,12 +155,12 @@ android {
 
     packaging {
         dex {
-            // minSdk 28 后 AGP 默认会把 dex 直接存储，恢复 legacy packaging 可显著降低 APK 体积
-            useLegacyPackaging = true
+            // Android 9+ (minSdk 28) 未压缩 dex 支持直接 mmap，减少冷启动类加载耗时与额外提取占用
+            useLegacyPackaging = false
         }
         jniLibs {
-            // 压缩 APK 内的 native so，优先降低 release 下载体积
-            useLegacyPackaging = true
+            // 未压缩对齐 so 支持直接从 APK mmap，避免安装时二次解压占用双倍存储并加快 native 加载
+            useLegacyPackaging = false
         }
         resources {
             // Compose instrumentation 依赖 kotlinx.coroutines 的 ServiceLoader，
@@ -230,10 +219,6 @@ gradle.taskGraph.whenReady {
     }
 }
 
-tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
-    exclude("**/com/mocharealm/accompanist/lyrics/ui/utils/String.kt")
-}
-
 tasks.withType<Test>().configureEach {
     systemProperty(
         "runNeteaseSmoke",
@@ -273,9 +258,7 @@ androidComponents {
                 ?: ""
             output.outputFileName.set(
                 output.versionName.orElse("dev").map { versionName ->
-                    val prefix =
-                        if (variant.flavorName == "classical") "Mov" else "Mov-Official"
-                    "${prefix}-${versionName}${abiSuffix}.apk"
+                    "Mov-${versionName}${abiSuffix}.apk"
                 }
             )
         }
@@ -328,12 +311,8 @@ dependencies {
     implementation(libs.dec)
     implementation(libs.newpipe.extractor)
     implementation(libs.okhttp)
-    implementation(libs.lyricon.provider)
     implementation(libs.zxing.core)
     implementation(libs.tiny.pinyin)
-
-    implementation(project(":accompanist-lyrics-core"))
-    implementation(project(":accompanist-lyrics-ui"))
 
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.serialization.protobuf)
@@ -370,6 +349,4 @@ dependencies {
 
     // 取主题色
     implementation(libs.androidx.palette.ktx)
-
-    implementation(libs.superlyricapi)
 }
