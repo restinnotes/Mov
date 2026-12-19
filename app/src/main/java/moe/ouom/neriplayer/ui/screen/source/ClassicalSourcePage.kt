@@ -23,7 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -64,7 +64,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.Placeholder
@@ -85,6 +84,7 @@ import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.api.bili.BiliClient
 import moe.ouom.neriplayer.core.api.bili.BiliPartChapters
 import moe.ouom.neriplayer.ui.component.classical.biliChapterItems
+import moe.ouom.neriplayer.ui.component.classical.sourceTimestampLinkStyle
 import moe.ouom.neriplayer.core.classical.source.BiliSourceIntro
 import moe.ouom.neriplayer.ui.viewmodel.source.ClassicalSourceViewModel
 
@@ -109,6 +109,7 @@ import moe.ouom.neriplayer.ui.viewmodel.source.ClassicalSourceViewModel
 internal fun ClassicalCommentsScreen(
     viewModel: ClassicalSourceViewModel,
     expectedBvid: String?,
+    sourcePartKey: String?,
     unsupportedComments: Boolean,
     chapters: BiliPartChapters?,
     seekEnabled: Boolean,
@@ -171,6 +172,7 @@ internal fun ClassicalCommentsScreen(
 
         SourceCommentsContent(
             state = state,
+            sourcePartKey = sourcePartKey,
             chapters = chapters,
             seekEnabled = seekEnabled,
             onSortChange = viewModel::setCommentSort,
@@ -384,6 +386,7 @@ internal fun SourceIntroContent(
 @Composable
 private fun SourceCommentsContent(
     state: ClassicalSourceViewModel.SourceUiState,
+    sourcePartKey: String?,
     chapters: BiliPartChapters?,
     seekEnabled: Boolean,
     onSortChange: (ClassicalSourceViewModel.CommentSort) -> Unit,
@@ -408,8 +411,16 @@ private fun SourceCommentsContent(
         return
     }
     val nowMs = remember { System.currentTimeMillis() }
-    var viewerUrl by remember { mutableStateOf<String?>(null) }
-    val listState = rememberLazyListState()
+    var viewerUrl by remember(sourcePartKey) { mutableStateOf<String?>(null) }
+    // A new P (including within the same BV) gets its own starting viewport.
+    val listState = remember(sourcePartKey) { LazyListState() }
+    LaunchedEffect(listState, isActivePage) {
+        if (!isActivePage &&
+            (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0)
+        ) {
+            listState.requestScrollToItem(0)
+        }
+    }
     LaunchedEffect(isActivePage, listState, comments.items.size, comments.hasMore) {
         if (!isActivePage || !comments.hasMore || comments.items.isEmpty()) {
             return@LaunchedEffect
@@ -449,8 +460,12 @@ private fun SourceCommentsContent(
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp)
+        contentPadding = PaddingValues(bottom = 24.dp)
     ) {
+        // Keep a real, stable first item in place rather than top padding. At the top,
+        // late chapters appear below it. After a scroll, the list keeps the reader's
+        // own visible item's key instead, so new chapters don't pull them back up.
+        item(key = "source-start") { Spacer(Modifier.height(4.dp)) }
         biliChapterItems(chapters, seekEnabled, onSeekTo)
         // Some legacy Bilibili items have a known aid/CID (and chapters) but no BV for comments.
         if (state.intro == ClassicalSourceViewModel.IntroState.Empty) {
@@ -1021,12 +1036,12 @@ private fun RichCommentText(
         }.toMap()
     }
     val onJump by rememberUpdatedState(onSeekTo)
-    val linkColor = MaterialTheme.colorScheme.primary
+    val linkStyle = sourceTimestampLinkStyle(MaterialTheme.colorScheme.background)
     val canJump = onSeekTo != null
-    val annotated = remember(segments, linkColor, canJump) {
+    val annotated = remember(segments, linkStyle, canJump) {
         buildAnnotatedString {
             var emoteIndex = 0
-            val styles = TextLinkStyles(style = SpanStyle(color = linkColor, fontWeight = FontWeight.Bold))
+            val styles = TextLinkStyles(style = linkStyle)
             for (segment in segments) {
                 when (segment) {
                     is RichCommentSegment.Text -> append(segment.text)

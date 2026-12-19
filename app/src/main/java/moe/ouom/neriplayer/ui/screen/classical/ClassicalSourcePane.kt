@@ -7,6 +7,7 @@ import moe.ouom.neriplayer.core.api.bili.biliBvidOrNull
 import moe.ouom.neriplayer.core.classical.MovRecordingSource
 import moe.ouom.neriplayer.core.classical.movRecordingSource
 import moe.ouom.neriplayer.data.model.SongItem
+import moe.ouom.neriplayer.data.model.stableKey
 import moe.ouom.neriplayer.ui.component.classical.loadPlayingChapters
 import moe.ouom.neriplayer.ui.component.classical.rememberPlayingChapters
 import moe.ouom.neriplayer.ui.screen.source.ClassicalCommentsScreen
@@ -25,6 +26,7 @@ internal fun ClassicalSourcePane(
     loadChapters: suspend (SongItem) -> BiliPartChapters = ::loadPlayingChapters
 ) {
     val source = remember(song) { song?.movRecordingSource() }
+    val sourcePartKey = remember(song) { song?.stableKey() }
     val chapters = rememberPlayingChapters(
         song = song?.takeIf { source == MovRecordingSource.BILIBILI && !offlineMode },
         active = isActivePage,
@@ -33,6 +35,7 @@ internal fun ClassicalSourcePane(
     ClassicalCommentsScreen(
         viewModel = viewModel,
         expectedBvid = song?.biliBvidOrNull(),
+        sourcePartKey = sourcePartKey,
         unsupportedComments = source == MovRecordingSource.NETEASE,
         chapters = chapters,
         seekEnabled = seekEnabled,
