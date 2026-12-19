@@ -297,7 +297,7 @@ internal fun exploreSearchScrollContextKey(
     keyword: String,
     source: SearchSource,
     neteaseSearchType: NeteaseExploreSearchType,
-    youtubeSearchType: YouTubeExploreSearchType = YouTubeExploreSearchType.SONG,
+    youtubeSearchType: YouTubeExploreSearchType = YouTubeExploreSearchType.ALL,
     aggregateSources: Set<ClassicalAggregateSource>? = null
 ): String? {
     val normalizedKeyword = keyword.trim()
@@ -363,6 +363,7 @@ private fun neteaseSearchTypeIcon(type: NeteaseExploreSearchType): ImageVector {
 @Composable
 private fun youtubeSearchTypeLabel(type: YouTubeExploreSearchType): String {
     return when (type) {
+        YouTubeExploreSearchType.ALL -> stringResource(R.string.explore_search_type_all)
         YouTubeExploreSearchType.SONG -> stringResource(R.string.explore_search_type_song)
         YouTubeExploreSearchType.VIDEO -> stringResource(R.string.explore_search_type_video)
         YouTubeExploreSearchType.CREATOR -> stringResource(R.string.explore_search_type_creator)
@@ -371,6 +372,7 @@ private fun youtubeSearchTypeLabel(type: YouTubeExploreSearchType): String {
 
 private fun youtubeSearchTypeIcon(type: YouTubeExploreSearchType): ImageVector {
     return when (type) {
+        YouTubeExploreSearchType.ALL -> Icons.Default.Search
         YouTubeExploreSearchType.SONG -> Icons.Outlined.MusicNote
         YouTubeExploreSearchType.VIDEO -> Icons.Filled.PlayCircle
         YouTubeExploreSearchType.CREATOR -> Icons.Filled.AccountCircle

@@ -29,7 +29,10 @@ import java.net.URLDecoder
 import java.net.URLEncoder
 import java.util.Locale
 import java.util.TimeZone
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
 import moe.ouom.neriplayer.data.auth.youtube.shouldStartYouTubeWebAuthRecovery
 import moe.ouom.neriplayer.data.auth.youtube.YouTubeAuthAutoRefreshManager
@@ -57,6 +60,11 @@ private const val YOUTUBE_MUSIC_MUSIC_ORIGIN = "https://music.youtube.com"
 private const val YOUTUBE_MUSIC_BOOTSTRAP_TTL_MS = 10L * 60L * 1000L
 private const val YOUTUBE_MUSIC_CLIENT_NAME_NUM_WEB_REMIX = "67"
 private const val YOUTUBE_MUSIC_CLIENT_NAME_WEB_REMIX = "WEB_REMIX"
+private const val YOUTUBE_WEB_CLIENT_NAME = "WEB"
+private const val YOUTUBE_WEB_CLIENT_NAME_NUM = "1"
+private const val YOUTUBE_WEB_CLIENT_VERSION = "2.20250101.00.00"
+private const val YOUTUBE_WEB_SEARCH_VIDEO_PARAMS = "EgIQAQ%3D%3D"
+private const val YOUTUBE_WEB_SEARCH_PAGE_LIMIT = 3
 private const val YOUTUBE_MUSIC_CONTINUATION_PAGE_LIMIT = 80
 private const val YOUTUBE_MUSIC_MAX_REQUEST_ATTEMPTS = 2
 private const val YOUTUBE_MUSIC_SAFE_FALLBACK_HL = "zh-CN"
@@ -970,6 +978,131 @@ internal object YouTubeMusicParser {
             type = YouTubeMusicSearchResultType.Video,
             limit = limit
         )
+    }
+
+    fun parseWebSearchResults(
+        root: JSONObject,
+        limit: Int = YOUTUBE_MUSIC_SEARCH_ITEM_LIMIT
+    ): List<YouTubeMusicSearchResult> {
+        val sectionItems = findWebSearchSectionItems(root)
+        return buildList {
+            for (section in sectionItems) {
+                val contents = section.optJSONObject("itemSectionRenderer")
+                    ?.optJSONArray("contents")
+                    ?: continue
+                for (index in 0 until contents.length()) {
+                    val item = contents.optJSONObject(index) ?: continue
+                    val videoRenderer = item.optJSONObject("videoRenderer")
+                        ?: item.optJSONObject("richItemRenderer")
+                            ?.optJSONObject("content")
+                            ?.optJSONObject("videoRenderer")
+                        ?: continue
+                    parseWebVideoSearchResult(videoRenderer)?.let(::add)
+                }
+            }
+        }
+            .distinctBy { it.videoId }
+            .take(limit.coerceAtLeast(1))
+    }
+
+    fun extractWebSearchContinuation(root: JSONObject): String? {
+        for (section in findWebSearchSectionItems(root)) {
+            val token = section.optJSONObject("continuationItemRenderer")
+                ?.optJSONObject("continuationEndpoint")
+                ?.optJSONObject("continuationCommand")
+                ?.optString("token")
+                .orEmpty()
+                .trim()
+            if (token.isNotBlank()) {
+                return token
+            }
+        }
+        return null
+    }
+
+    private fun findWebSearchSectionItems(root: JSONObject): List<JSONObject> {
+        val items = mutableListOf<JSONObject>()
+        val primarySections = root.optJSONObject("contents")
+            ?.optJSONObject("twoColumnSearchResultsRenderer")
+            ?.optJSONObject("primaryContents")
+            ?.optJSONObject("sectionListRenderer")
+            ?.optJSONArray("contents")
+        if (primarySections != null) {
+            for (index in 0 until primarySections.length()) {
+                primarySections.optJSONObject(index)?.let(items::add)
+            }
+        }
+        val commands = root.optJSONArray("onResponseReceivedCommands")
+        if (commands != null) {
+            for (commandIndex in 0 until commands.length()) {
+                val continuationItems = commands.optJSONObject(commandIndex)
+                    ?.optJSONObject("appendContinuationItemsAction")
+                    ?.optJSONArray("continuationItems")
+                    ?: continue
+                for (itemIndex in 0 until continuationItems.length()) {
+                    continuationItems.optJSONObject(itemIndex)?.let(items::add)
+                }
+            }
+        }
+        return items
+    }
+
+    private fun parseWebVideoSearchResult(renderer: JSONObject): YouTubeMusicSearchResult? {
+        if (isLiveOrUpcomingWebVideo(renderer)) {
+            return null
+        }
+        val videoId = renderer.optString("videoId").trim()
+        val title = extractText(renderer.optJSONObject("title"))
+        if (videoId.isBlank() || title.isBlank()) {
+            return null
+        }
+        val artist = firstNonBlank(
+            extractText(renderer.optJSONObject("ownerText")),
+            extractText(renderer.optJSONObject("longBylineText")),
+            extractText(renderer.optJSONObject("shortBylineText"))
+        )
+        val durationText = extractText(renderer.optJSONObject("lengthText"))
+        return YouTubeMusicSearchResult(
+            videoId = videoId,
+            title = title,
+            artist = artist,
+            album = "",
+            subtitle = artist,
+            coverUrl = extractMusicThumbnailUrl(renderer.optJSONObject("thumbnail")),
+            durationText = durationText,
+            durationMs = parseDurationTextToMs(durationText),
+            type = YouTubeMusicSearchResultType.Video
+        )
+    }
+
+    private fun isLiveOrUpcomingWebVideo(renderer: JSONObject): Boolean {
+        val badges = renderer.optJSONArray("badges")
+        if (badges != null) {
+            for (index in 0 until badges.length()) {
+                val style = badges.optJSONObject(index)
+                    ?.optJSONObject("metadataBadgeRenderer")
+                    ?.optString("style")
+                    .orEmpty()
+                    .uppercase(Locale.US)
+                if (style.contains("LIVE") || style.contains("UPCOMING")) {
+                    return true
+                }
+            }
+        }
+        val overlays = renderer.optJSONArray("thumbnailOverlays")
+        if (overlays != null) {
+            for (index in 0 until overlays.length()) {
+                val style = overlays.optJSONObject(index)
+                    ?.optJSONObject("thumbnailOverlayTimeStatusRenderer")
+                    ?.optString("style")
+                    .orEmpty()
+                    .uppercase(Locale.US)
+                if (style == "LIVE" || style == "UPCOMING") {
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     fun parseCreatorSearchResults(
@@ -2748,6 +2881,85 @@ class YouTubeMusicClient(
         )
     }
 
+    suspend fun searchAll(
+        query: String,
+        limit: Int = YOUTUBE_MUSIC_SEARCH_ITEM_LIMIT
+    ): List<YouTubeMusicSearchResult> {
+        if (query.isBlank()) {
+            return emptyList()
+        }
+        val requestedLimit = limit.coerceAtLeast(1)
+        return collectMergedYouTubeSearchResults(
+            fetchMusic = { search(query = query, limit = requestedLimit, filter = YouTubeMusicSearchFilter.Song) },
+            fetchWeb = { searchWebVideos(query = query, limit = requestedLimit) },
+            onBranchError = { branch, error ->
+                NPLogger.w(TAG, "$branch search branch failed: ${error.message}")
+            }
+        )
+    }
+
+    suspend fun searchWebVideos(
+        query: String,
+        limit: Int = YOUTUBE_MUSIC_SEARCH_ITEM_LIMIT
+    ): List<YouTubeMusicSearchResult> = withContext(Dispatchers.IO) {
+        if (query.isBlank()) {
+            return@withContext emptyList()
+        }
+        NPLogger.d(TAG, "web search start: query=$query, limit=$limit")
+        val requestedLimit = limit.coerceAtLeast(1)
+        val requestLocale = YouTubeMusicLocaleResolver.preferred()
+        val auth = authRepo.getAuthOnce().normalized()
+        val userAgent = auth.resolveRequestUserAgent()
+        val items = mutableListOf<YouTubeMusicSearchResult>()
+        val seenIds = linkedSetOf<String>()
+        var continuation: String? = null
+        var page = 0
+
+        while (page < YOUTUBE_WEB_SEARCH_PAGE_LIMIT && items.size < requestedLimit) {
+            val payload = JSONObject()
+            if (!continuation.isNullOrBlank()) {
+                payload.put("continuation", continuation)
+            } else {
+                payload.put("query", query)
+                payload.put("params", YOUTUBE_WEB_SEARCH_VIDEO_PARAMS)
+            }
+            val root = try {
+                postWebSearch(
+                    payload = payload,
+                    requestLocale = requestLocale,
+                    userAgent = userAgent
+                )
+            } catch (error: IOException) {
+                if (page == 0) {
+                    NPLogger.e(TAG, "web search failed on first page: query=$query", error)
+                    throw error
+                }
+                NPLogger.w(
+                    TAG,
+                    "web search continuation stopped: query=$query, page=$page, message=${error.message}"
+                )
+                break
+            }
+            YouTubeMusicParser.parseWebSearchResults(root, requestedLimit - items.size).forEach { result ->
+                if (seenIds.add(result.videoId)) {
+                    items += result
+                }
+            }
+            continuation = YouTubeMusicParser.extractWebSearchContinuation(root)
+            if (continuation.isNullOrBlank()) {
+                break
+            }
+            page++
+        }
+
+        val results = items.take(requestedLimit)
+        NPLogger.d(
+            TAG,
+            "web search success: query=$query, count=${results.size}, pages=${page + 1}"
+        )
+        results
+    }
+
     suspend fun searchCreators(
         query: String,
         limit: Int = YOUTUBE_MUSIC_SEARCH_ITEM_LIMIT
@@ -3609,6 +3821,43 @@ class YouTubeMusicClient(
         )
     }
 
+    private fun postWebSearch(
+        payload: JSONObject,
+        requestLocale: YouTubeMusicRequestLocale,
+        userAgent: String
+    ): JSONObject {
+        val body = JSONObject().put(
+            "context",
+            JSONObject()
+                .put(
+                    "client",
+                    JSONObject()
+                        .put("clientName", YOUTUBE_WEB_CLIENT_NAME)
+                        .put("clientVersion", YOUTUBE_WEB_CLIENT_VERSION)
+                        .put("hl", requestLocale.hl)
+                        .put("gl", requestLocale.gl)
+                        .put("utcOffsetMinutes", utcOffsetMinutes())
+                        .put("userAgent", userAgent)
+                        .put("platform", "DESKTOP")
+                )
+                .put("user", JSONObject().put("lockedSafetyMode", false))
+        )
+        copyJsonFields(from = payload, to = body)
+        return executeJson(
+            Request.Builder()
+                .url("$YOUTUBE_WEB_ORIGIN/youtubei/v1/search?prettyPrint=false")
+                .header("User-Agent", userAgent)
+                .header("Accept-Language", requestLocale.acceptLanguage)
+                .header("Content-Type", "application/json")
+                .header("Origin", YOUTUBE_WEB_ORIGIN)
+                .header("Referer", "$YOUTUBE_WEB_ORIGIN/")
+                .header("X-YouTube-Client-Name", YOUTUBE_WEB_CLIENT_NAME_NUM)
+                .header("X-YouTube-Client-Version", YOUTUBE_WEB_CLIENT_VERSION)
+                .post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+        )
+    }
+
     private fun postMusicPlayer(
         bootstrap: YouTubeMusicBootstrapConfig,
         videoId: String,
@@ -3886,4 +4135,59 @@ class YouTubeMusicClient(
     private fun utcOffsetMinutes(): Int {
         return TimeZone.getDefault().getOffset(System.currentTimeMillis()) / (60 * 1000)
     }
+}
+
+internal fun mergeYouTubeSearchResults(
+    musicResults: List<YouTubeMusicSearchResult>,
+    webResults: List<YouTubeMusicSearchResult>
+): List<YouTubeMusicSearchResult> {
+    val merged = linkedMapOf<String, YouTubeMusicSearchResult>()
+    // Prefer YouTube Music metadata (clean artist, album, square cover) when a videoId appears in both.
+    musicResults.forEach { result ->
+        if (result.videoId.isNotBlank()) {
+            merged.putIfAbsent(result.videoId, result)
+        }
+    }
+    webResults.forEach { result ->
+        if (result.videoId.isNotBlank()) {
+            merged.putIfAbsent(result.videoId, result)
+        }
+    }
+    return merged.values.toList()
+}
+
+internal suspend fun collectMergedYouTubeSearchResults(
+    fetchMusic: suspend () -> List<YouTubeMusicSearchResult>,
+    fetchWeb: suspend () -> List<YouTubeMusicSearchResult>,
+    onBranchError: (branch: String, error: Throwable) -> Unit = { _, _ -> }
+): List<YouTubeMusicSearchResult> = supervisorScope {
+    val musicDeferred = async {
+        try {
+            Result.success(fetchMusic())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            onBranchError("YouTube Music", e)
+            Result.failure(e)
+        }
+    }
+    val webDeferred = async {
+        try {
+            Result.success(fetchWeb())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            onBranchError("YouTube web", e)
+            Result.failure(e)
+        }
+    }
+    val musicResult = musicDeferred.await()
+    val webResult = webDeferred.await()
+    if (musicResult.isFailure && webResult.isFailure) {
+        throw musicResult.exceptionOrNull() ?: webResult.exceptionOrNull()!!
+    }
+    mergeYouTubeSearchResults(
+        musicResults = musicResult.getOrDefault(emptyList()),
+        webResults = webResult.getOrDefault(emptyList())
+    )
 }

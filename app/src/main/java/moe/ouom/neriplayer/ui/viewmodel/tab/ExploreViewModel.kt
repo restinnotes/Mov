@@ -110,6 +110,7 @@ val TAG_TO_API_CATEGORY = mapOf(
 enum class YouTubeExploreSearchType(
     val filter: YouTubeMusicSearchFilter?
 ) {
+    ALL(null),
     SONG(YouTubeMusicSearchFilter.Song),
     VIDEO(YouTubeMusicSearchFilter.Video),
     CREATOR(null)
@@ -190,7 +191,7 @@ data class ExploreUiState(
     val searchDisplayQuery: String = "",
     val selectedSearchSource: SearchSource = SearchSource.NETEASE,
     val selectedNeteaseSearchType: NeteaseExploreSearchType = NeteaseExploreSearchType.SONG,
-    val selectedYouTubeMusicSearchType: YouTubeExploreSearchType = YouTubeExploreSearchType.SONG,
+    val selectedYouTubeMusicSearchType: YouTubeExploreSearchType = YouTubeExploreSearchType.ALL,
     val isNeteaseLoggedIn: Boolean = false,
     val ytMusicPlaylists: List<YouTubeMusicPlaylist> = emptyList(),
     val ytMusicPlaylistsLoading: Boolean = false,
@@ -865,7 +866,11 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
                 fetchBilibili = { fetchBilibiliSearchPage(keyword, matchQuery, it) },
                 fetchYouTube = {
                     ExploreSearchFetchResult(
-                        items = fetchYouTubeSearchItems(keyword, matchQuery),
+                        items = fetchYouTubeSearchItems(
+                            keyword = keyword,
+                            matchQuery = matchQuery,
+                            searchType = YouTubeExploreSearchType.ALL
+                        ),
                         page = it,
                         hasMore = false
                     )
@@ -1608,10 +1613,19 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
 
     private suspend fun fetchYouTubeSearchItems(
         keyword: String,
-        matchQuery: String
+        matchQuery: String,
+        searchType: YouTubeExploreSearchType = _uiState.value.selectedYouTubeMusicSearchType
     ): List<ExploreSearchResult> {
-        val searchType = _uiState.value.selectedYouTubeMusicSearchType
         return when (searchType) {
+            YouTubeExploreSearchType.ALL -> {
+                val songs = withContext(Dispatchers.IO) {
+                    AppContainer.youtubeMusicClient.searchAll(
+                        query = keyword,
+                        limit = YOUTUBE_MUSIC_SEARCH_LIMIT
+                    ).map { it.toSongItem(app) }
+                }.let { rankExploreSongSearchResults(matchQuery, it) }
+                songs.map(ExploreSearchResult::Song)
+            }
             YouTubeExploreSearchType.SONG,
             YouTubeExploreSearchType.VIDEO -> {
                 val songs = withContext(Dispatchers.IO) {

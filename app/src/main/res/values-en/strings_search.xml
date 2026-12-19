@@ -22,6 +22,7 @@
     <string name="netease_login_required_search_placeholder">Sign in to NetEase to search</string>
     <string name="netease_login_required_home_search">NetEase is not signed in, home search-based recommendations are unavailable</string>
     <string name="netease_login_required_metadata">NetEase is not signed in, metadata completion is unavailable</string>
+    <string name="explore_search_type_all">All</string>
     <string name="explore_search_type_song">Songs</string>
     <string name="explore_search_type_playlist">Playlists</string>
     <string name="explore_search_type_artist">Artists</string>
