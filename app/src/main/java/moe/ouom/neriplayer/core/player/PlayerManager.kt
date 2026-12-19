@@ -116,6 +116,7 @@ import moe.ouom.neriplayer.core.player.model.normalizePlaybackVolumeBalance
 import moe.ouom.neriplayer.core.player.debug.UsbExclusiveDebugLogger
 import moe.ouom.neriplayer.core.player.policy.command.PlaybackCommand
 import moe.ouom.neriplayer.core.player.policy.command.PlaybackCommandSource
+import moe.ouom.neriplayer.core.player.policy.command.TimelinePlaybackStart
 import moe.ouom.neriplayer.core.player.policy.refresh.RefreshInFlightController
 import moe.ouom.neriplayer.core.player.policy.refresh.RefreshRequestSemantics
 import moe.ouom.neriplayer.core.player.policy.storage.RestorableLocalMediaState
@@ -2598,6 +2599,17 @@ object PlayerManager {
         positionMs: Long,
         commandSource: PlaybackCommandSource = PlaybackCommandSource.LOCAL
     ) = this.seekToImpl(positionMs, commandSource)
+
+    /** Starts playback at a chapter or comment timestamp, not at a remembered resume point. */
+    internal fun seekToAndPlay(expectedSongKey: String, positionMs: Long): Boolean {
+        ensureInitialized()
+        val song = _currentSongFlow.value ?: return false
+        if (!initialized || !isBiliTrack(song)) return false
+        val request = TimelinePlaybackStart(expectedSongKey, playbackRequestToken, positionMs)
+        if (!request.matches(song.stableKey(), playbackRequestToken)) return false
+        playImpl(timelineStart = request)
+        return true
+    }
 
     fun next(
         force: Boolean = false,

@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FormatSize
@@ -103,6 +104,7 @@ internal fun MoreOptionsMainContent(
     onOpenBiliVideoSkip: () -> Unit,
     onOpenListenTogether: () -> Unit,
     onShowSongDetails: () -> Unit,
+    onShowClassicalSource: (() -> Unit)?,
     onShowQualitySwitch: () -> Unit,
     onEnterAlbum: (AlbumSummary) -> Unit,
     onDismissSheet: (() -> Unit) -> Unit
@@ -123,6 +125,13 @@ internal fun MoreOptionsMainContent(
             onOpenNoiseMasking = onOpenNoiseMasking,
             onShowQualitySwitch = onShowQualitySwitch
         )
+        if (onShowClassicalSource != null) {
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.classical_source_page_action)) },
+                leadingContent = { Icon(Icons.Outlined.ChatBubbleOutline, null) },
+                modifier = Modifier.clickable(onClick = onShowClassicalSource)
+            )
+        }
         if (PlayerManager.isBiliTrack(originalSong) && !isLocalSong) {
             ListItem(
                 headlineContent = { Text(stringResource(R.string.classical_song_details)) },

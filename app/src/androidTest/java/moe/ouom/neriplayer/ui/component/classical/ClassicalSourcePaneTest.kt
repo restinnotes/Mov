@@ -1,0 +1,131 @@
+package moe.ouom.neriplayer.ui.component.classical
+
+import android.content.Context
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import moe.ouom.neriplayer.R
+import moe.ouom.neriplayer.core.api.bili.BiliChapter
+import moe.ouom.neriplayer.core.api.bili.BiliClient
+import moe.ouom.neriplayer.core.api.bili.BiliPartChapters
+import moe.ouom.neriplayer.core.classical.source.BiliSourceApi
+import moe.ouom.neriplayer.core.classical.source.BiliSourceRepository
+import moe.ouom.neriplayer.data.model.SongItem
+import moe.ouom.neriplayer.testutil.assumeComposeHostAvailable
+import moe.ouom.neriplayer.ui.screen.classical.ClassicalSourcePane
+import moe.ouom.neriplayer.ui.viewmodel.source.ClassicalSourceViewModel
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class ClassicalSourcePaneTest {
+    @get:Rule val compose = createComposeRule()
+    @Before fun requireHost() = assumeComposeHostAvailable()
+    private val first = SongItem(1, "First", "UP", "Bilibili|10|BV1", 0, 0, null,
+        channelId = "bilibili", audioId = "1", subAudioId = "10")
+    private val context: Context get() = ApplicationProvider.getApplicationContext()
+
+    private class Api : BiliSourceApi {
+        var reads = 0
+        override suspend fun getVideoBasicInfoByBvid(bvid: String): BiliClient.VideoBasicInfo {
+            reads++
+            return BiliClient.VideoBasicInfo(1, bvid, "Title", "", "Intro 00:00", 600,
+                2, "UP", "", BiliClient.VideoStats(0, 0, 0, 0, 0, 0, 0), emptyList())
+        }
+        override suspend fun getCommentPageByAvid(avid: Long, sort: Int, page: Int, pageSize: Int): BiliClient.BiliCommentPage {
+            reads++
+            val comment = BiliClient.BiliRichComment("123", "0", "0", 1, "Listener", "", "At 01:12 [wave]", 0, 0, 0,
+                emotes = mapOf("[wave]" to BiliClient.BiliCommentEmote("[wave]", "")))
+            return BiliClient.BiliCommentPage(listOf(comment), false, 2)
+        }
+        override suspend fun getCommentRepliesByAvid(avid: Long, rootRpid: String, page: Int, pageSize: Int): BiliClient.BiliCommentPage =
+            error("No reply requested")
+        override suspend fun sendComment(avid: Long, message: String, rootRpid: String?, parentRpid: String?): BiliClient.BiliRichComment =
+            error("No comment submitted")
+    }
+
+    @Test fun actualSourcePageOnlyShowsPublishedChaptersForTheActivePart() {
+        val vm = ClassicalSourceViewModel(BiliSourceRepository(Api()))
+        val song = mutableStateOf(first)
+        val active = mutableStateOf(false)
+        val offline = mutableStateOf(false)
+        val requested = mutableListOf<String?>()
+        val seeks = mutableListOf<Long>()
+        val heading = context.getString(R.string.classical_chapters)
+        compose.setContent {
+            LaunchedEffect(song.value) { vm.onSongChanged(song.value) }
+            MaterialTheme {
+                ClassicalSourcePane(vm, song.value, offline.value, true, { seeks.add(it) }, {}, active.value,
+                    loadChapters = { item ->
+                        requested.add(item.subAudioId)
+                        if (item.subAudioId == "10") BiliPartChapters(1, 10, 1,
+                            listOf(BiliChapter("Opening", 0), BiliChapter("Allegro", 415)))
+                        else BiliPartChapters(1, 11, 2, emptyList())
+                    })
+            }
+        }
+        compose.onNodeWithText(heading).assertDoesNotExist()
+        compose.runOnIdle { assertEquals(emptyList<String?>(), requested); active.value = true }
+        compose.onNodeWithText("Opening").performClick()
+        compose.onNodeWithText("Allegro").performClick()
+        compose.onNodeWithContentDescription(context.getString(R.string.classical_chapter_share, "Allegro")).assertHasClickAction()
+        compose.runOnIdle {
+            assertEquals(listOf(0L, 415_000L), seeks)
+            song.value = first.copy(album = "Bilibili|11|BV1", subAudioId = "11")
+        }
+        compose.onNodeWithText("Allegro").assertDoesNotExist()
+        compose.onNodeWithText(heading).assertDoesNotExist()
+        compose.runOnIdle { active.value = false }
+        compose.runOnIdle { active.value = true }
+        compose.runOnIdle {
+            assertEquals(listOf("10", "11"), requested)
+            offline.value = true
+            song.value = first
+        }
+        compose.onNodeWithText(heading).assertDoesNotExist()
+        compose.runOnIdle { assertEquals(listOf("10", "11"), requested) }
+    }
+
+    @Test fun neteaseCommentsOnlyShowsUnsupportedWithNoBackendOrComposer() {
+        val api = Api()
+        var chapterReads = 0
+        val vm = ClassicalSourceViewModel(BiliSourceRepository(api))
+        val song = first.copy(channelId = "netease", album = "Album", subAudioId = null)
+        compose.setContent {
+            LaunchedEffect(song) { vm.onSongChanged(song) }
+            MaterialTheme {
+                ClassicalSourcePane(vm, song, false, true, {}, {},
+                    loadChapters = { chapterReads++; error("NetEase should never load Bilibili chapters") })
+            }
+        }
+        compose.onNodeWithText(context.getString(R.string.classical_comments_unsupported)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.classical_chapters)).assertDoesNotExist()
+        compose.onNodeWithText("精选").assertDoesNotExist()
+        compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
+        compose.runOnIdle { assertEquals(0, api.reads); assertEquals(0, chapterReads) }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun introAndCommentTimeLinksUseTheSameJumpEvenAlongsideEmotes() {
+        val vm = ClassicalSourceViewModel(BiliSourceRepository(Api()))
+        val seeks = mutableListOf<Long>()
+        compose.setContent {
+            LaunchedEffect(first) { vm.onSongChanged(first) }
+            MaterialTheme {
+                ClassicalSourcePane(vm, first, false, true, { seeks.add(it) }, {},
+                    loadChapters = { BiliPartChapters(1, 10, 1, emptyList()) })
+            }
+        }
+        compose.onNodeWithText("Intro 00:00").performFirstLinkClick()
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("At 01:12", substring = true))
+        compose.onNodeWithText("At 01:12", substring = true).performFirstLinkClick()
+        compose.runOnIdle { assertEquals(listOf(0L, 72_000L), seeks) }
+    }
+}

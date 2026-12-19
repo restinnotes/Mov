@@ -130,6 +130,14 @@ class PendingMediaLoadPolicyTest {
     }
 
     @Test
+    fun `zero timestamp is kept as a pending seek target rather than no seek`() {
+        val seek = resolvePendingSeekAction(pendingLoadActive = true, requestedPositionMs = 0L)
+        assertFalse(seek.seekPlayerNow)
+        assertEquals(0L, seek.pendingSeekPositionMs)
+        assertTrue(resolvePendingPlayAction(pendingLoadActive = true).resumePlaybackRequested)
+    }
+
+    @Test
     fun `seek without pending media load stays immediate while url refresh runs separately`() {
         val action = resolveSeekExecutionAction(
             pendingLoadActive = false,

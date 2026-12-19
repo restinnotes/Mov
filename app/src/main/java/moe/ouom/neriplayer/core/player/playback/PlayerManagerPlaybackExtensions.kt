@@ -39,6 +39,7 @@ import moe.ouom.neriplayer.core.player.policy.command.PlaybackStartPlan
 import moe.ouom.neriplayer.core.player.policy.command.USB_TRACK_TRANSITION_PROTECTION_FADE_DURATION_MS
 import moe.ouom.neriplayer.core.player.policy.command.resolveEffectivePlaybackStartPlan
 import moe.ouom.neriplayer.core.player.policy.command.resolveManagedPlaybackStartPlan
+import moe.ouom.neriplayer.core.player.policy.command.TimelinePlaybackStart
 import moe.ouom.neriplayer.core.player.policy.command.resolveManualResumePlaybackDecision
 import moe.ouom.neriplayer.core.player.policy.command.resolveNoFadePlaybackStartPlan
 import moe.ouom.neriplayer.core.player.policy.command.resolvePauseVolumePlan
@@ -1311,10 +1312,15 @@ internal fun PlayerManager.playBiliVideoPartsImpl(
 internal fun PlayerManager.playImpl(
     commandSource: PlaybackCommandSource = PlaybackCommandSource.LOCAL,
     bypassLoudVolumeWarning: Boolean = false,
-    allowFadeIn: Boolean = true
+    allowFadeIn: Boolean = true,
+    timelineStart: TimelinePlaybackStart? = null
 ) {
     ensureInitialized()
     if (!initialized) return
+    // Revalidate after a possible USB loudness-confirmation delay.
+    if (timelineStart != null &&
+        !timelineStart.matches(_currentSongFlow.value?.stableKey(), playbackRequestToken)
+    ) return
     if (commandSource == PlaybackCommandSource.LOCAL && requestListenTogetherSafetyPauseResume()) {
         return
     }
@@ -1326,14 +1332,26 @@ internal fun PlayerManager.playImpl(
                 playImpl(
                     commandSource = commandSource,
                     bypassLoudVolumeWarning = true,
-                    allowFadeIn = allowFadeIn
+                    allowFadeIn = allowFadeIn,
+                    timelineStart = timelineStart
                 )
             }
         )
     ) {
         return
     }
-    if (isPendingMediaLoadActive() && playJob?.isActive == true) {
+    val pendingLoad = isPendingMediaLoadActive() && playJob?.isActive == true
+    // A seek itself can enter BUFFERING; don't re-resolve a usable media item because of it.
+    val canContinueAfterTimelineSeek = timelineStart != null && !pendingLoad &&
+        (isPreparedInPlayer() ||
+            (player.currentMediaItem != null && player.playbackState == Player.STATE_BUFFERING))
+    if (timelineStart != null && (pendingLoad || canContinueAfterTimelineSeek)) {
+        val leaveAlreadyPlaying = canContinueAfterTimelineSeek &&
+            player.playWhenReady && pendingPauseJob?.isActive != true
+        seekToImpl(timelineStart.positionMs, commandSource)
+        if (leaveAlreadyPlaying) return
+    }
+    if (pendingLoad) {
         val action = resolvePendingPlayAction(pendingLoadActive = true)
         cancelPendingPauseRequest(resetVolumeToFull = true)
         suppressAutoResumeForCurrentSession = false
@@ -1365,7 +1383,7 @@ internal fun PlayerManager.playImpl(
         clearUsbExclusiveInterruptedPlaybackIntent("manual_play")
     }
     val song = _currentSongFlow.value
-    val preparedInPlayer = isPreparedInPlayer()
+    val preparedInPlayer = canContinueAfterTimelineSeek || isPreparedInPlayer()
     NPLogger.d(
         "NERI-PlayerManager",
         "play requested: source=$commandSource, prepared=$preparedInPlayer, queueSize=${currentPlaylist.size}, currentIndex=$currentIndex, song=${song?.name}, stack=[${debugStackHint()}]"
@@ -1383,7 +1401,7 @@ internal fun PlayerManager.playImpl(
                 YouTubeSeekRefreshPolicy.shouldRefreshUrlBeforeResume(song, url)
             ) {
                 refreshCurrentSongUrl(
-                    resumePositionMs = player.currentPosition,
+                    resumePositionMs = timelineStart?.positionMs ?: player.currentPosition,
                     allowFallback = false,
                     reason = "stale_resume",
                     bypassCooldown = true,
@@ -1406,7 +1424,7 @@ internal fun PlayerManager.playImpl(
                     resolveNoFadePlaybackStartPlan()
                 }
             )
-            val resumePositionMs = player.currentPosition.coerceAtLeast(0L)
+            val resumePositionMs = timelineStart?.positionMs ?: player.currentPosition.coerceAtLeast(0L)
             _playbackPositionMs.value = resumePositionMs
             resetPlaybackProgressAdvanceBaseline(resumePositionMs)
             startProgressUpdates()
@@ -1422,19 +1440,22 @@ internal fun PlayerManager.playImpl(
                 currentIndex = currentIndex
             )
         }
-        currentPlaylist.isNotEmpty() && currentIndex != -1 -> {
+        currentPlaylist.isNotEmpty() && currentIndex != -1 &&
+            (timelineStart == null || currentPlaylist.getOrNull(currentIndex)?.stableKey() == timelineStart.songKey) -> {
             val manualResumeDecision = resolveManualResumePlaybackDecision(
                 keepLastPlaybackProgressEnabled = keepLastPlaybackProgressEnabled,
                 restoredResumePositionMs = restoredResumePositionMs,
                 persistedPlaybackPositionMs = _playbackPositionMs.value,
                 isPlayerPrepared = preparedInPlayer,
-                currentMediaUrlResolvedAtMs = currentMediaUrlResolvedAtMs
+                currentMediaUrlResolvedAtMs = currentMediaUrlResolvedAtMs,
+                explicitPositionMs = timelineStart?.positionMs
             )
             playAtIndex(
                 currentIndex,
                 resumePositionMs = manualResumeDecision.resumePositionMs,
                 commandSource = commandSource,
                 forceStartupProtectionFade = manualResumeDecision.forceStartupProtectionFade,
+                allowRememberedLongFormPosition = timelineStart == null && commandSource == PlaybackCommandSource.LOCAL,
                 startPlanOverride = if (allowFadeIn) null else resolveNoFadePlaybackStartPlan()
             )
             emitPlaybackCommand(
@@ -1444,7 +1465,7 @@ internal fun PlayerManager.playImpl(
                 currentIndex = currentIndex
             )
         }
-        currentPlaylist.isNotEmpty() -> {
+        currentPlaylist.isNotEmpty() && timelineStart == null -> {
             playAtIndex(
                 index = 0,
                 commandSource = commandSource,

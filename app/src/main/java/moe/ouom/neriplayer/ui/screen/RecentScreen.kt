@@ -38,8 +38,10 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -47,6 +49,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -58,7 +61,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
-import androidx.compose.material.icons.filled.ClearAll
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreVert
@@ -67,6 +69,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import moe.ouom.neriplayer.ui.component.overlay.DensityScaledAlertDialog as AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -274,33 +277,6 @@ fun RecentScreen(
                                     contentDescription = stringResource(R.string.cd_play_all)
                                 )
                             }
-
-                            // 随机播放
-                            HapticIconButton(
-                                onClick = {
-                                    if (displayedSongs.isNotEmpty()) {
-                                        val idx = Random.nextInt(displayedSongs.size)
-                                        onSongClick(displayedSongs, idx)
-                                    }
-                                },
-                                enabled = displayedSongs.isNotEmpty()
-                            ) {
-                                Icon(
-                                    Icons.AutoMirrored.Outlined.PlaylistPlay,
-                                    contentDescription = stringResource(R.string.cd_shuffle)
-                                )
-                            }
-
-                            // 清空
-                            HapticIconButton(
-                                onClick = { if (history.isNotEmpty()) showClearConfirm = true },
-                                enabled = history.isNotEmpty()
-                            ) {
-                                Icon(
-                                    Icons.Filled.ClearAll,
-                                    contentDescription = stringResource(R.string.cd_clear)
-                                )
-                            }
                         },
                         windowInsets = WindowInsets.statusBars,
                         colors = TopAppBarDefaults.topAppBarColors(
@@ -405,6 +381,19 @@ fun RecentScreen(
                     .fillMaxSize()
                     .padding(padding)
             ) {
+                if (!selectionMode) {
+                    RecentPlaybackActions(
+                        canShuffle = displayedSongs.isNotEmpty(),
+                        onShuffle = {
+                            if (displayedSongs.isNotEmpty()) {
+                                val idx = Random.nextInt(displayedSongs.size)
+                                onSongClick(displayedSongs, idx)
+                            }
+                        },
+                        onClear = { showClearConfirm = true }
+                    )
+                }
+
                 AnimatedVisibility(showSearch && !selectionMode) {
                     OutlinedTextField(
                         value = query,
@@ -595,6 +584,32 @@ fun RecentScreen(
 
     // 多选优先返回退出
     BackHandler(enabled = selectionMode) { exitSelection() }
+}
+
+@Composable
+internal fun RecentPlaybackActions(
+    canShuffle: Boolean,
+    onShuffle: () -> Unit,
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    // Keep labels out of the compact app bar. Wrap rather than truncate at larger font sizes.
+    FlowRow(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.End
+    ) {
+        HapticTextButton(
+            onClick = onShuffle,
+            enabled = canShuffle,
+            modifier = Modifier.heightIn(min = 48.dp)
+        ) { Text(stringResource(R.string.player_shuffle_play)) }
+
+        HapticTextButton(
+            onClick = onClear,
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            modifier = Modifier.heightIn(min = 48.dp)
+        ) { Text(stringResource(R.string.action_clear)) }
+    }
 }
 
 @Composable

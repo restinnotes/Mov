@@ -219,6 +219,8 @@ import kotlinx.coroutines.withContext
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.api.bili.resolveBiliVideoSkipTargetOptions
 import moe.ouom.neriplayer.core.classical.ClassicalLowPower
+import moe.ouom.neriplayer.core.classical.MovRecordingSource
+import moe.ouom.neriplayer.core.classical.movRecordingSource
 import moe.ouom.neriplayer.core.classical.classicalBiliUploaderTarget
 import moe.ouom.neriplayer.core.classical.isClassicalBiliCreditSource
 import moe.ouom.neriplayer.ui.screen.classical.ClassicalBiliUploaderByline
@@ -329,7 +331,7 @@ import moe.ouom.neriplayer.ui.viewmodel.NowPlayingViewModel
 import moe.ouom.neriplayer.data.model.NeteaseArtistSummary
 import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.ui.viewmodel.tab.AlbumSummary
-import moe.ouom.neriplayer.ui.screen.source.ClassicalCommentsScreen
+import moe.ouom.neriplayer.ui.screen.classical.ClassicalSourcePane
 import moe.ouom.neriplayer.ui.viewmodel.source.ClassicalSourceViewModel
 import moe.ouom.neriplayer.ui.haptic.HapticFeedbackEffect
 import moe.ouom.neriplayer.ui.haptic.HapticFilledIconButton
@@ -2277,13 +2279,13 @@ fun NowPlayingScreen(
     val collectionRepo = remember(context) { LocalPlaylistRepository.getInstance(context) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var biliPartsSong by remember { mutableStateOf<SongItem?>(null) }
-    var showChapters by remember(currentSong?.stableKey()) { mutableStateOf(false) }
-    val canOpenChapters = !offlineMode && moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled &&
-        currentSong?.let(PlayerManager::isBiliTrack) == true
-    // Classical 评论区页面（BBPlayer 风格）：由播放器次控栏评论图标进入。
+    // Landscape does not have the side pager; its overflow opens the same source page.
     var showCommentsScreen by remember { mutableStateOf(false) }
     // Bilibili 来源预加载：切歌即在后台拉简介 + 第一页评论，不阻塞播放。
     val sourceSongKey = currentSong?.stableKey()
+    fun playFromSourceTime(positionMs: Long): Boolean =
+        sourceSongKey != null && playbackProgressSeekEnabled &&
+            PlayerManager.seekToAndPlay(sourceSongKey, positionMs)
     LaunchedEffect(sourceSongKey) {
         if (moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled) {
             sourceViewModel.onSongChanged(currentSong)
@@ -3216,11 +3218,6 @@ fun NowPlayingScreen(
                         Row(
                             modifier = Modifier.align(Alignment.CenterEnd)
                         ) {
-                            if (canOpenChapters) {
-                                HapticTextButton(onClick = { showChapters = true }) {
-                                    Text(stringResource(R.string.classical_chapters))
-                                }
-                            }
                             HapticIconButton(
                                 onClick = {
                                     val song = currentSong ?: return@HapticIconButton
@@ -3762,9 +3759,12 @@ fun NowPlayingScreen(
                         moe.ouom.neriplayer.ui.screen.classical.ClassicalPlaybackPager(
                             visible = playerVisible,
                             source = { isActivePage, returnToPlayer ->
-                                moe.ouom.neriplayer.ui.screen.classical.ClassicalSourcePane(
+                                ClassicalSourcePane(
                                     viewModel = sourceViewModel,
-                                    onSeekTo = { PlayerManager.seekTo(it); returnToPlayer() },
+                                    song = currentSong,
+                                    offlineMode = offlineMode,
+                                    seekEnabled = playbackProgressSeekEnabled,
+                                    onSeekTo = { if (playFromSourceTime(it)) returnToPlayer() },
                                     onReturnToPlayer = returnToPlayer,
                                     isActivePage = isActivePage
                                 )
@@ -3822,7 +3822,6 @@ fun NowPlayingScreen(
                                     repeatMode = repeatMode,
                                     onCycleRepeatMode = { PlayerManager.cycleRepeatMode() },
                                     onShare = { showShare = true },
-                                    onOpenChapters = if (canOpenChapters) ({ showChapters = true }) else null,
                                     onOpenParts = if (currentSong?.biliBvidOrNull() != null) ({ biliPartsSong = currentSong }) else null,
                                     sleepTimerActive = sleepTimerState.isActive,
                                     onOpenSleepTimer = { showSleepTimerDialog = true },
@@ -3856,6 +3855,9 @@ fun NowPlayingScreen(
                     hasPhoneticLyrics = phoneticLyrics.isNotEmpty(),
                     onDismiss = { showMoreOptions = false },
                     onShowSongDetails = { detailSong = it },
+                    onShowClassicalSource = if (isLandscape && classical &&
+                        currentSong?.movRecordingSource() in setOf(MovRecordingSource.BILIBILI, MovRecordingSource.NETEASE)
+                    ) ({ showCommentsScreen = true }) else null,
                     onEnterAlbum = onEnterAlbum,
                     onNavigateUp = onNavigateUp,
                     snackbarHostState = snackbarHostState,
@@ -3901,20 +3903,6 @@ fun NowPlayingScreen(
                 )
             }
 
-            // 播放队列弹窗
-            if (showChapters) currentSong?.let { song ->
-                moe.ouom.neriplayer.ui.component.classical.BiliChapterSheet(
-                    song = song,
-                    seekEnabled = playbackProgressSeekEnabled,
-                    onSeek = { position ->
-                        if (PlayerManager.currentSongFlow.value?.stableKey() == song.stableKey()) {
-                            PlayerManager.seekTo(position)
-                        }
-                        showChapters = false
-                    },
-                    onDismiss = { showChapters = false }
-                )
-            }
             biliPartsSong?.let { partsSong ->
                 moe.ouom.neriplayer.ui.component.classical.BiliVideoPartsSheet(
                     song = partsSong,
@@ -4063,7 +4051,7 @@ fun NowPlayingScreen(
                     }
                 )
             }
-                // Classical 评论区页面（1:1 BBPlayer 风格）：由播放器次控栏评论图标进入。
+                // Classic landscape uses the same source surface without adding a second pager.
                 AnimatedVisibility(
                     visible = showCommentsScreen && moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled,
                     enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
@@ -4071,11 +4059,14 @@ fun NowPlayingScreen(
                     modifier = Modifier.fillMaxSize()
                 ) {
                     BackHandler { showCommentsScreen = false }
-                    moe.ouom.neriplayer.ui.screen.source.ClassicalCommentsScreen(
+                    ClassicalSourcePane(
                         viewModel = sourceViewModel,
-                        onSeekTo = { positionMs -> PlayerManager.seekTo(positionMs) },
-                        onBack = { showCommentsScreen = false },
-                        modifier = Modifier.fillMaxSize()
+                        song = currentSong,
+                        offlineMode = offlineMode,
+                        seekEnabled = playbackProgressSeekEnabled,
+                        onSeekTo = { if (playFromSourceTime(it)) showCommentsScreen = false },
+                        onReturnToPlayer = { showCommentsScreen = false },
+                        embedded = false
                     )
                 }
     }
@@ -4273,6 +4264,7 @@ fun MoreOptionsSheet(
     onLyricFontScaleChange: (LyricFontScaleTarget, Float) -> Unit,
     currentPlaybackAudioInfo: PlaybackAudioInfo? = null,
     onShowQualitySwitch: () -> Unit = {},
+    onShowClassicalSource: (() -> Unit)? = null,
     offlineMode: Boolean = false
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -4354,6 +4346,7 @@ fun MoreOptionsSheet(
                         onOpenFontSize = { page = MoreOptionsPage.FONT_SIZE },
                         onOpenBiliVideoSkip = { page = MoreOptionsPage.BILI_VIDEO_SKIP },
                         onOpenListenTogether = { page = MoreOptionsPage.LISTEN_TOGETHER },
+                        onShowClassicalSource = onShowClassicalSource?.let { open -> { dismissSheet(open) } },
                         onShowSongDetails = {
                             dismissSheet { onShowSongDetails(originalSong) }
                         },

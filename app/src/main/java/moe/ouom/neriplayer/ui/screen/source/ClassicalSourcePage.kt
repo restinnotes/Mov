@@ -26,9 +26,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -43,7 +41,6 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,15 +53,20 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.buildAnnotatedString
@@ -79,18 +81,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.api.bili.BiliClient
+import moe.ouom.neriplayer.core.api.bili.BiliPartChapters
+import moe.ouom.neriplayer.ui.component.classical.biliChapterItems
 import moe.ouom.neriplayer.core.classical.source.BiliSourceIntro
 import moe.ouom.neriplayer.ui.viewmodel.source.ClassicalSourceViewModel
-import moe.ouom.neriplayer.util.format.formatDuration
-
-private const val SEEK_TAG = "SOURCE_SEEK"
 
 /**
  * 1:1 BBPlayer 风格评论区页面。
  *
  * 结构：
- * - 顶栏：返回箭头 (←) + "评论区" 标题 (粗体 18sp) + [精选] / [最新] 切换
+ * - 横屏独立页保留返回和标题；精选/最新与评论共用同一个滚动列表。
  * - 列表项 (1:1 BBPlayer CommentItem)：
  *   - 左侧 40dp 圆形头像
  *   - 右侧：
@@ -104,16 +106,18 @@ private const val SEEK_TAG = "SOURCE_SEEK"
  *   - 评论项之间带浅色细分割线 (HorizontalDivider)
  */
 @Composable
-fun ClassicalCommentsScreen(
+internal fun ClassicalCommentsScreen(
     viewModel: ClassicalSourceViewModel,
+    expectedBvid: String?,
+    unsupportedComments: Boolean,
+    chapters: BiliPartChapters?,
+    seekEnabled: Boolean,
     onSeekTo: (Long) -> Unit,
     onBack: () -> Unit,
     embedded: Boolean = false,
     isActivePage: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
-
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -121,58 +125,37 @@ fun ClassicalCommentsScreen(
             .then(if (embedded) Modifier else Modifier.windowInsetsPadding(WindowInsets.statusBars)
                 .windowInsetsPadding(WindowInsets.navigationBars))
     ) {
-        // BBPlayer elevated Appbar
-        if (!embedded) Surface(
-            tonalElevation = if (embedded) 0.dp else 2.dp,
-            shadowElevation = if (embedded) 0.dp else 2.dp,
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        if (unsupportedComments) {
+            if (!embedded) IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back))
+            }
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(stringResource(R.string.classical_comments_unsupported),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            return@Column
+        }
+        // The VM preloads by BV asynchronously. Don't present the last video's timestamp
+        // as a link into a new song during the frame before onSongChanged takes effect.
+        val loadedState by viewModel.uiState.collectAsStateWithLifecycle()
+        val state = if (loadedState.bvid == expectedBvid.orEmpty()) loadedState else remember(expectedBvid) {
+            ClassicalSourceViewModel.SourceUiState(
+                bvid = expectedBvid.orEmpty(),
+                intro = if (expectedBvid == null) ClassicalSourceViewModel.IntroState.Empty
+                    else ClassicalSourceViewModel.IntroState.Loading
+            )
+        }
+        if (!embedded) Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(if (embedded) 44.dp else 56.dp)
-                    .padding(horizontal = 4.dp),
+                Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (!embedded) IconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "返回",
-                        tint = MaterialTheme.colorScheme.onSurface
-                    )
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back))
                 }
-                if (!embedded) Text(
-                    text = "评论区",
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f)
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(end = 12.dp),
-                    horizontalArrangement = if (embedded) Arrangement.End else Arrangement.spacedBy(6.dp)
-                ) {
-                    FilterChip(
-                        selected = state.commentSort == ClassicalSourceViewModel.CommentSort.FEATURED,
-                        onClick = {
-                            viewModel.setCommentSort(ClassicalSourceViewModel.CommentSort.FEATURED)
-                        },
-                        label = { Text("精选", fontSize = 12.sp) },
-                        modifier = Modifier.height(32.dp)
-                    )
-                    FilterChip(
-                        selected = state.commentSort == ClassicalSourceViewModel.CommentSort.LATEST,
-                        onClick = {
-                            viewModel.setCommentSort(ClassicalSourceViewModel.CommentSort.LATEST)
-                        },
-                        label = {
-                            Text("最新", fontSize = 12.sp)
-                        },
-                        modifier = Modifier.height(32.dp)
-                    )
-                }
+                Text(stringResource(R.string.classical_source_page_action),
+                    style = MaterialTheme.typography.titleLarge)
             }
         }
 
@@ -188,6 +171,8 @@ fun ClassicalCommentsScreen(
 
         SourceCommentsContent(
             state = state,
+            chapters = chapters,
+            seekEnabled = seekEnabled,
             onSortChange = viewModel::setCommentSort,
             onLoadMore = viewModel::loadMore,
             onRetry = viewModel::retry,
@@ -399,6 +384,8 @@ internal fun SourceIntroContent(
 @Composable
 private fun SourceCommentsContent(
     state: ClassicalSourceViewModel.SourceUiState,
+    chapters: BiliPartChapters?,
+    seekEnabled: Boolean,
     onSortChange: (ClassicalSourceViewModel.CommentSort) -> Unit,
     onLoadMore: () -> Unit,
     onRetry: () -> Unit,
@@ -410,7 +397,7 @@ private fun SourceCommentsContent(
     modifier: Modifier = Modifier
 ) {
     val comments = state.comments
-    if (state.intro == ClassicalSourceViewModel.IntroState.Empty) {
+    if (state.intro == ClassicalSourceViewModel.IntroState.Empty && chapters?.chapters.isNullOrEmpty()) {
         Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
                 text = "当前歌曲暂无 Bilibili 评论",
@@ -464,6 +451,15 @@ private fun SourceCommentsContent(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp)
     ) {
+        biliChapterItems(chapters, seekEnabled, onSeekTo)
+        // Some legacy Bilibili items have a known aid/CID (and chapters) but no BV for comments.
+        if (state.intro == ClassicalSourceViewModel.IntroState.Empty) {
+            item(key = "comments-unavailable") {
+                Text("当前歌曲暂无 Bilibili 评论", modifier = Modifier.padding(16.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            return@LazyColumn
+        }
         val introObj = (state.intro as? ClassicalSourceViewModel.IntroState.Ready)?.intro
         if (state.intro == ClassicalSourceViewModel.IntroState.Loading) {
             item(key = "intro-loading") {
@@ -482,7 +478,7 @@ private fun SourceCommentsContent(
                     IntroCommentRow(
                         intro = introObj,
                         nowMs = nowMs,
-                        onSeekTo = onSeekTo
+                        onSeekTo = onSeekTo.takeIf { seekEnabled }
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(top = 8.dp),
@@ -517,7 +513,7 @@ private fun SourceCommentsContent(
                     onToggleReplies = { onToggleReplies(comment.rpid) },
                     onLoadMoreReplies = { onLoadMoreReplies(comment.rpid) },
                     onReplyTarget = onReplyTarget,
-                    onSeekTo = onSeekTo,
+                    onSeekTo = onSeekTo.takeIf { seekEnabled },
                     onPictureClick = { viewerUrl = it }
                 )
                 HorizontalDivider(
@@ -575,7 +571,7 @@ private fun SourceCommentsContent(
 private fun IntroCommentRow(
     intro: BiliSourceIntro,
     nowMs: Long,
-    onSeekTo: (Long) -> Unit,
+    onSeekTo: ((Long) -> Unit)?,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -670,7 +666,7 @@ private fun CommentRow(
     onToggleReplies: () -> Unit,
     onLoadMoreReplies: () -> Unit,
     onReplyTarget: (ClassicalSourceViewModel.ReplyTarget) -> Unit,
-    onSeekTo: (Long) -> Unit,
+    onSeekTo: ((Long) -> Unit)?,
     onPictureClick: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -889,7 +885,7 @@ private fun ReplyRow(
     reply: BiliClient.BiliRichComment,
     nowMs: Long,
     onReplyTarget: (ClassicalSourceViewModel.ReplyTarget) -> Unit,
-    onSeekTo: (Long) -> Unit,
+    onSeekTo: ((Long) -> Unit)?,
     onPictureClick: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -995,7 +991,7 @@ private fun CommentPictureGrid(
 private fun RichCommentText(
     message: String,
     emotes: Map<String, BiliClient.BiliCommentEmote>,
-    onSeekTo: (Long) -> Unit,
+    onSeekTo: ((Long) -> Unit)?,
     modifier: Modifier = Modifier
 ) {
     val segments = remember(message, emotes) {
@@ -1024,82 +1020,36 @@ private fun RichCommentText(
             }
         }.toMap()
     }
-    val annotated = remember(segments) {
+    val onJump by rememberUpdatedState(onSeekTo)
+    val linkColor = MaterialTheme.colorScheme.primary
+    val canJump = onSeekTo != null
+    val annotated = remember(segments, linkColor, canJump) {
         buildAnnotatedString {
             var emoteIndex = 0
-            val linkStyle = androidx.compose.ui.text.SpanStyle(
-                color = androidx.compose.ui.graphics.Color(0xFF1E88E5),
-                fontWeight = FontWeight.Bold
-            )
+            val styles = TextLinkStyles(style = SpanStyle(color = linkColor, fontWeight = FontWeight.Bold))
             for (segment in segments) {
                 when (segment) {
                     is RichCommentSegment.Text -> append(segment.text)
                     is RichCommentSegment.Emote -> {
                         appendInlineContent("emote_${emoteIndex++}", "[表情]")
                     }
-                    is RichCommentSegment.TimeLink -> {
-                        pushStringAnnotation(
-                            tag = SEEK_TAG,
-                            annotation = segment.positionMs.toString()
-                        )
-                        withStyle(linkStyle) { append(segment.text) }
-                        pop()
-                    }
+                    is RichCommentSegment.TimeLink -> if (!canJump) append(segment.text) else withLink(
+                        LinkAnnotation.Clickable(tag = segment.positionMs.toString(), styles = styles) {
+                            onJump?.invoke(segment.positionMs)
+                        }
+                    ) { append(segment.text) }
                 }
             }
         }
     }
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val onTimestampClick: (Long) -> Unit = { positionMs ->
-        onSeekTo(positionMs)
-        android.widget.Toast.makeText(
-            context,
-            "已跳转至 ${formatDuration(positionMs)}",
-            android.widget.Toast.LENGTH_SHORT
-        ).show()
-    }
-
-    if (inlineContent.isEmpty()) {
-        ClickableText(
-            text = annotated,
-            style = MaterialTheme.typography.bodyMedium.copy(
-                color = MaterialTheme.colorScheme.onSurface,
-                fontSize = 15.sp,
-                lineHeight = 22.sp
-            ),
-            modifier = modifier,
-            onClick = { offset ->
-                annotated.getStringAnnotations(tag = SEEK_TAG, start = offset, end = offset)
-                    .firstOrNull()
-                    ?.item
-                    ?.toLongOrNull()
-                    ?.let(onTimestampClick)
-            }
-        )
-    } else {
-        var layoutResult by remember {
-            mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null)
-        }
-        Text(
-            text = annotated,
-            style = MaterialTheme.typography.bodyMedium.copy(
-                color = MaterialTheme.colorScheme.onSurface,
-                fontSize = 15.sp,
-                lineHeight = 22.sp
-            ),
-            inlineContent = inlineContent,
-            onTextLayout = { layoutResult = it },
-            modifier = modifier.pointerInput(annotated) {
-                detectTapGestures { pos ->
-                    layoutResult?.getOffsetForPosition(pos)?.let { offset ->
-                        annotated.getStringAnnotations(tag = SEEK_TAG, start = offset, end = offset)
-                            .firstOrNull()
-                            ?.item
-                            ?.toLongOrNull()
-                            ?.let(onTimestampClick)
-                    }
-                }
-            }
-        )
-    }
+    Text(
+        text = annotated,
+        inlineContent = inlineContent,
+        style = MaterialTheme.typography.bodyMedium.copy(
+            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = 15.sp,
+            lineHeight = 22.sp
+        ),
+        modifier = modifier
+    )
 }
