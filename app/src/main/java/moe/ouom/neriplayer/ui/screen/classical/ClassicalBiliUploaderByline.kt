@@ -46,11 +46,7 @@ internal fun ClassicalBiliUploaderLabel(
 ) {
     if (uploaderName == null && onOpenUploader == null) return
     Text(
-        text = if (uploaderName != null) {
-            stringResource(R.string.classical_playback_uploader, uploaderName)
-        } else {
-            stringResource(R.string.classical_playback_open_uploader)
-        },
+        text = uploaderName ?: stringResource(R.string.classical_playback_open_uploader),
         style = style,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 1,

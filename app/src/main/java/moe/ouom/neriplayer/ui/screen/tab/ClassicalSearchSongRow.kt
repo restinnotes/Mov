@@ -123,7 +123,6 @@ internal fun ClassicalSearchSongRow(
 private fun classicalSearchSongSubtitle(song: SongItem): String {
     val context = LocalContext.current
     val credit = classicalRecordingCredit(song)
-    val uploader = credit.uploader?.let { stringResource(R.string.explore_classical_uploader, it) }
     val platformCredit = credit.platform?.let { stringResource(R.string.explore_classical_platform_credit, it) }
     val album = if (!song.channelId.equals("bilibili", ignoreCase = true)) {
         song.displayAlbum(context).takeIf { it.isNotBlank() && it != credit.performer }
@@ -132,7 +131,7 @@ private fun classicalSearchSongSubtitle(song: SongItem): String {
     }
     return listOfNotNull(
         credit.performer,
-        uploader,
+        credit.uploader?.takeUnless { it == credit.performer },
         platformCredit,
         album
     ).joinToString(" · ")
