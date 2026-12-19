@@ -1,18 +1,19 @@
 package moe.ouom.neriplayer.ui.screen
 
 import android.content.Context
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
@@ -34,12 +35,12 @@ class RecentPlaybackActionsTest {
 
     @Before fun checkHost() = assumeComposeHostAvailable()
 
-    @Test fun labelsAtNarrowWidthWithLargeTextRunTheRightActions() {
+    @Test fun iconsAtNarrowWidthWithLargeTextRunTheRightActions() {
         var shuffle = 0
         var clear = 0
-        showActions(canShuffle = true, onShuffle = { shuffle++ }, onClear = { clear++ })
+        showActions(canShuffle = true, canClear = true, onShuffle = { shuffle++ }, onClear = { clear++ })
 
-        compose.onNodeWithText(context.getString(R.string.player_shuffle_play))
+        compose.onNodeWithContentDescription(context.getString(R.string.player_shuffle_play))
             .assertIsDisplayed().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
             .performClick()
         compose.runOnIdle {
@@ -47,29 +48,43 @@ class RecentPlaybackActionsTest {
             assertEquals(0, clear)
         }
 
-        compose.onNodeWithText(context.getString(R.string.action_clear))
+        compose.onNodeWithContentDescription(context.getString(R.string.recent_clear))
             .assertIsDisplayed().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
             .performClick()
         compose.runOnIdle {
             assertEquals(1, shuffle)
             assertEquals(1, clear)
         }
+
+        compose.onNodeWithText(context.getString(R.string.player_shuffle_play)).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.recent_clear)).assertDoesNotExist()
     }
 
     @Test fun emptySearchResultsDisableShuffleWithoutDisablingClearHistory() {
-        showActions(canShuffle = false, onShuffle = {}, onClear = {})
-        compose.onNodeWithText(context.getString(R.string.player_shuffle_play)).assertIsNotEnabled()
-        compose.onNodeWithText(context.getString(R.string.action_clear)).assertHasClickAction()
+        showActions(canShuffle = false, canClear = true, onShuffle = {}, onClear = {})
+        compose.onNodeWithContentDescription(context.getString(R.string.player_shuffle_play)).assertIsNotEnabled()
+        compose.onNodeWithContentDescription(context.getString(R.string.recent_clear)).assertIsEnabled()
     }
 
-    private fun showActions(canShuffle: Boolean, onShuffle: () -> Unit, onClear: () -> Unit) {
+    @Test fun emptyHistoryDisablesBothActions() {
+        showActions(canShuffle = false, canClear = false, onShuffle = {}, onClear = {})
+        compose.onNodeWithContentDescription(context.getString(R.string.player_shuffle_play)).assertIsNotEnabled()
+        compose.onNodeWithContentDescription(context.getString(R.string.recent_clear)).assertIsNotEnabled()
+    }
+
+    private fun showActions(
+        canShuffle: Boolean,
+        canClear: Boolean,
+        onShuffle: () -> Unit,
+        onClear: () -> Unit
+    ) {
         compose.setContent {
             MaterialTheme {
                 CompositionLocalProvider(
                     LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)
                 ) {
-                    Box(Modifier.width(280.dp)) {
-                        RecentPlaybackActions(canShuffle, onShuffle, onClear)
+                    Row(Modifier.width(104.dp)) {
+                        RecentPlaybackActions(canShuffle, canClear, onShuffle, onClear)
                     }
                 }
             }

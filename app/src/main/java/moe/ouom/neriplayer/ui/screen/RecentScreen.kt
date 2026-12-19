@@ -38,10 +38,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -49,7 +47,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -67,7 +64,9 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.DeleteForever
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Shuffle
 import moe.ouom.neriplayer.ui.component.overlay.DensityScaledAlertDialog as AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -78,11 +77,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -94,6 +98,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -245,7 +250,13 @@ fun RecentScreen(
             topBar = {
                 if (!selectionMode) {
                     TopAppBar(
-                        title = { Text(stringResource(R.string.recent_title)) },
+                        title = {
+                            Text(
+                                stringResource(R.string.recent_title),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
                         navigationIcon = {
                             HapticIconButton(onClick = onBack) {
                                 Icon(
@@ -277,6 +288,18 @@ fun RecentScreen(
                                     contentDescription = stringResource(R.string.cd_play_all)
                                 )
                             }
+
+                            RecentPlaybackActions(
+                                canShuffle = displayedSongs.isNotEmpty(),
+                                canClear = history.isNotEmpty(),
+                                onShuffle = {
+                                    if (displayedSongs.isNotEmpty()) {
+                                        val idx = Random.nextInt(displayedSongs.size)
+                                        onSongClick(displayedSongs, idx)
+                                    }
+                                },
+                                onClear = { if (history.isNotEmpty()) showClearConfirm = true }
+                            )
                         },
                         windowInsets = WindowInsets.statusBars,
                         colors = TopAppBarDefaults.topAppBarColors(
@@ -381,19 +404,6 @@ fun RecentScreen(
                     .fillMaxSize()
                     .padding(padding)
             ) {
-                if (!selectionMode) {
-                    RecentPlaybackActions(
-                        canShuffle = displayedSongs.isNotEmpty(),
-                        onShuffle = {
-                            if (displayedSongs.isNotEmpty()) {
-                                val idx = Random.nextInt(displayedSongs.size)
-                                onSongClick(displayedSongs, idx)
-                            }
-                        },
-                        onClear = { showClearConfirm = true }
-                    )
-                }
-
                 AnimatedVisibility(showSearch && !selectionMode) {
                     OutlinedTextField(
                         value = query,
@@ -534,10 +544,13 @@ fun RecentScreen(
             title = { Text(stringResource(R.string.recent_clear)) },
             text = { Text(stringResource(R.string.recent_clear_confirm)) },
             confirmButton = {
-                HapticTextButton(onClick = {
-                    repo.clear()
-                    showClearConfirm = false
-                }) { Text(stringResource(R.string.action_clear)) }
+                HapticTextButton(
+                    onClick = {
+                        repo.clear()
+                        showClearConfirm = false
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) { Text(stringResource(R.string.action_clear)) }
             },
             dismissButton = {
                 HapticTextButton(onClick = { showClearConfirm = false }) { Text(stringResource(R.string.action_cancel)) }
@@ -589,26 +602,40 @@ fun RecentScreen(
 @Composable
 internal fun RecentPlaybackActions(
     canShuffle: Boolean,
+    canClear: Boolean,
     onShuffle: () -> Unit,
-    onClear: () -> Unit,
-    modifier: Modifier = Modifier
+    onClear: () -> Unit
 ) {
-    // Keep labels out of the compact app bar. Wrap rather than truncate at larger font sizes.
-    FlowRow(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.End
-    ) {
-        HapticTextButton(
-            onClick = onShuffle,
-            enabled = canShuffle,
-            modifier = Modifier.heightIn(min = 48.dp)
-        ) { Text(stringResource(R.string.player_shuffle_play)) }
+    RecentPlaybackAction(
+        icon = Icons.Outlined.Shuffle,
+        label = stringResource(R.string.player_shuffle_play),
+        enabled = canShuffle,
+        onClick = onShuffle
+    )
+    RecentPlaybackAction(
+        icon = Icons.Outlined.DeleteOutline,
+        label = stringResource(R.string.recent_clear),
+        enabled = canClear,
+        onClick = onClear
+    )
+}
 
-        HapticTextButton(
-            onClick = onClear,
-            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            modifier = Modifier.heightIn(min = 48.dp)
-        ) { Text(stringResource(R.string.action_clear)) }
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RecentPlaybackAction(
+    icon: ImageVector,
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+        tooltip = { PlainTooltip { Text(label) } },
+        state = rememberTooltipState()
+    ) {
+        HapticIconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(48.dp)) {
+            Icon(icon, contentDescription = label)
+        }
     }
 }
 
