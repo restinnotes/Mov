@@ -35,7 +35,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -87,12 +86,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.outlined.FolderOpen
-import moe.ouom.neriplayer.core.classical.expandedBrowseCount
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -324,7 +323,6 @@ fun HomeScreen(
                 { song -> browsedParent = null; onSongPlayPreservingQueue(song) })
         }
     }
-    var browseLimit by rememberSaveable { mutableStateOf(3) }
     val hasLocalUsage = remember(visibleUsageEntries) {
         visibleUsageEntries.any {
             it.source == PlaylistUsageRepository.SOURCE_LOCAL ||
@@ -542,76 +540,29 @@ fun HomeScreen(
                             key = registerGridItemKey(HomeScrollKeyContinueHeader),
                             span = { GridItemSpan(maxLineSpan) }
                         ) {
-                            if (classical) {
-                                SectionHeader(
-                                    icon = Icons.Outlined.FolderOpen,
-                                    title = stringResource(R.string.mov_recent_browsing),
-                                    trailingContent = {
-                                        if (browseLimit > 3) {
-                                            HapticTextButton(
-                                                onClick = { browseLimit = 3 },
-                                                modifier = Modifier.height(36.dp)
-                                            ) {
-                                                Text(stringResource(R.string.action_collapse))
-                                            }
-                                        }
-                                        if (browseLimit < visibleUsageEntries.size) {
-                                            HapticTextButton(
-                                                onClick = {
-                                                    browseLimit = expandedBrowseCount(
-                                                        browseLimit,
-                                                        visibleUsageEntries.size
-                                                    )
-                                                },
-                                                modifier = Modifier.height(36.dp)
-                                            ) {
-                                                Text(stringResource(R.string.action_expand))
-                                            }
-                                        }
-                                    }
-                                )
-                            } else {
-                                SectionHeader(
-                                    icon = Icons.Outlined.History,
-                                    title = stringResource(R.string.player_continue)
-                                )
-                            }
+                            SectionHeader(
+                                icon = if (classical) Icons.Outlined.FolderOpen else Icons.Outlined.History,
+                                title = stringResource(if (classical) R.string.mov_recent_browsing else R.string.player_continue)
+                            )
                         }
                         item(
                             key = registerGridItemKey(HomeScrollKeyContinueContent),
                             span = { GridItemSpan(maxLineSpan) }
                         ) {
-                            if (classical && usageLoaded) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    visibleUsageEntries.take(browseLimit).chunked(3).forEach { row ->
-                                        Row(
-                                            Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                        ) {
-                                            row.forEach { entry ->
-                                                androidx.compose.runtime.key(entry.source, entry.id, entry.subtype) {
-                                                    ContinueCard(entry, localPlaylistUsageLookup[entry.id].takeIf { entry.source == PlaylistUsageRepository.SOURCE_LOCAL },
-                                                        downloadedPlaybackCoverCandidates, {
-                                                            if (entry.source == PlaylistUsageRepository.SOURCE_BILI_VIDEO && !entry.browseId.isNullOrBlank())
-                                                                browsedParent = entry else onOpenRecent(entry)
-                                                        },
-                                                        { AppContainer.launchBackgroundIo { AppContainer.playlistUsageRepo.removeEntry(entry.id, entry.source, entry.subtype) } },
-                                                        offlineMode, Modifier.weight(1f))
-                                                }
-                                            }
-                                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-                                        }
-                                    }
-                                }
-                            } else if (usageLoaded) {
+                            if (usageLoaded) {
                                 ContinueSection(
-                                    items = visibleUsageEntries.take(12),
+                                    items = if (classical) visibleUsageEntries else visibleUsageEntries.take(12),
                                     localPlaylistLookup = localPlaylistUsageLookup,
                                     localFilesCoverCandidates = downloadedPlaybackCoverCandidates,
-                                    onClick = { entry -> onOpenRecent(entry) },
+                                    onClick = { entry ->
+                                        if (classical && entry.source == PlaylistUsageRepository.SOURCE_BILI_VIDEO &&
+                                            !entry.browseId.isNullOrBlank()
+                                        ) {
+                                            browsedParent = entry
+                                        } else {
+                                            onOpenRecent(entry)
+                                        }
+                                    },
                                     offlineMode = offlineMode
                                 )
                             } else {
@@ -1170,8 +1121,7 @@ private fun neteaseSongSectionIcon(source: NeteaseHomeSongSource): ImageVector {
 private fun SectionHeader(
     icon: ImageVector,
     title: String,
-    onSeeAll: (() -> Unit)? = null,
-    trailingContent: (@Composable RowScope.() -> Unit)? = null
+    onSeeAll: (() -> Unit)? = null
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -1189,9 +1139,7 @@ private fun SectionHeader(
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(start = 8.dp).weight(1f)
         )
-        if (trailingContent != null) {
-            trailingContent()
-        } else if (onSeeAll != null) {
+        if (onSeeAll != null) {
             HapticTextButton(onClick = onSeeAll, modifier = Modifier.height(36.dp)) {
                 Text(stringResource(R.string.common_all))
             }
@@ -2127,7 +2075,7 @@ private fun ContinueSection(
                         val entry = items.getOrNull(page * cardsPerPage + slot)
                         if (entry == null) {
                             Spacer(Modifier.width(cardWidth))
-                        } else {
+                        } else key(entry.source, entry.id, entry.subtype) {
                             val localPlaylist = if (
                                 entry.source == PlaylistUsageRepository.SOURCE_LOCAL
                             ) {

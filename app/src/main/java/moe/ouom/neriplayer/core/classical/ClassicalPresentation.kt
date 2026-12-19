@@ -79,9 +79,6 @@ internal fun classicalRecentWorks(songs: List<SongItem>): List<ClassicalRecentPl
     }
 }
 
-internal fun expandedBrowseCount(current: Int, total: Int): Int =
-    (current.toLong().coerceAtLeast(3) + 6).coerceAtMost(total.coerceAtLeast(0).toLong()).toInt()
-
 internal fun formatClassicalDuration(durationMs: Long): String {
     val seconds = durationMs.coerceAtLeast(0L) / 1000
     return if (seconds >= 3600) {

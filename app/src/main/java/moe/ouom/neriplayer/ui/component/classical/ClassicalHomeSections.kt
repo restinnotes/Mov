@@ -46,13 +46,12 @@ import moe.ouom.neriplayer.core.classical.ClassicalRecentPlayback
 import moe.ouom.neriplayer.data.local.playlist.model.LocalPlaylist
 import moe.ouom.neriplayer.data.local.playlist.system.SystemLocalPlaylists
 import moe.ouom.neriplayer.data.model.SongItem
-import moe.ouom.neriplayer.data.model.displayArtist
 import moe.ouom.neriplayer.ui.util.rememberPlaylistDisplayCoverUrl
 import moe.ouom.neriplayer.ui.util.rememberSongDisplayCoverUrl
 import moe.ouom.neriplayer.util.media.fastScrollableImageRequest
 
 private fun resolveClassicalShelfCardWidth(maxWidth: Dp): Dp {
-    // Match HomeScreen's 3-column browse grid: 8dp horizontal padding + two 12dp gaps.
+    // Match a regular phone's browse page: 8dp horizontal padding + two 12dp gaps.
     return ((maxWidth - 40.dp) / 3).coerceIn(96.dp, 144.dp)
 }
 
@@ -72,8 +71,7 @@ internal fun ClassicalRecentShelf(
     ) {
         recordings.take(4).forEach { recording ->
             val coverUrl = rememberSongDisplayCoverUrl(recording.song)
-            val subtitle = recording.lastPartTitle
-                ?: recording.song.displayArtist().takeIf { it.isNotBlank() }
+            val partTitle = recording.lastPartTitle
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -122,9 +120,9 @@ internal fun ClassicalRecentShelf(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (!subtitle.isNullOrBlank()) {
+                    if (!partTitle.isNullOrBlank()) {
                         Text(
-                            text = subtitle,
+                            text = partTitle,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,

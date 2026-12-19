@@ -12,8 +12,10 @@ import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import moe.ouom.neriplayer.R
+import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.testutil.assumeComposeHostAvailable
 import moe.ouom.neriplayer.ui.screen.LOCAL_CATEGORY_ARTIST
+import moe.ouom.neriplayer.ui.screen.tab.ClassicalSearchSongRow
 import moe.ouom.neriplayer.ui.screen.tab.LocalArtistSortMode
 import moe.ouom.neriplayer.ui.screen.tab.LocalLibraryHeaderContent
 import moe.ouom.neriplayer.ui.screen.visibleLocalLibraryCategory
@@ -72,13 +74,25 @@ class ClassicalArtistControlsTest {
             assertEquals(1, forwards)
             name.value = uploader
         }
-        val label = context.getString(R.string.classical_playback_uploader, uploader)
-        compose.onNodeWithText(label).assertHasClickAction().performClick()
+        compose.onNodeWithText(uploader).assertHasClickAction().performClick()
         compose.runOnIdle {
             assertEquals(2, forwards)
             isOnline.value = false
         }
-        compose.onNodeWithText(label).assertIsDisplayed().assertHasNoClickAction()
+        compose.onNodeWithText(uploader).assertIsDisplayed().assertHasNoClickAction()
         compose.onNodeWithText(unnamed).assertDoesNotExist()
+    }
+
+    @Test
+    fun biliSearchShowsABareNameOnceWhenTheSavedCreditsMatch() {
+        val name = "Fixture uploader"
+        val song = SongItem(42L, "Fixture recording", name, "Album", 0L, 60_000L, null,
+            channelId = "bilibili", customArtist = name)
+        compose.setContent {
+            MaterialTheme {
+                ClassicalSearchSongRow(song, offlineMode = true, onClick = {}) {}
+            }
+        }
+        compose.onNodeWithText(name, useUnmergedTree = true).assertIsDisplayed()
     }
 }
