@@ -144,6 +144,15 @@
     <string name="nowplaying_queue_jump_title">Jump to Song</string>
     <string name="nowplaying_queue_jump_input_label">Song Number</string>
     <string name="nowplaying_queue_jump_input_supporting">Enter a number from 1 to %d</string>
+    <string name="nowplaying_queue_locate_current">Find current track</string>
+    <string name="nowplaying_queue_current_item">Current track</string>
+    <string name="nowplaying_queue_select_reorder">Select and reorder</string>
+    <string name="nowplaying_queue_clear">Clear playback queue</string>
+    <string name="nowplaying_queue_clear_title">Clear the playback queue?</string>
+    <string name="nowplaying_queue_clear_message">This will remove all tracks from the queue and stop playback. Saved playlists, favorites, and downloads won\'t be deleted.</string>
+    <string name="nowplaying_queue_clear_shared">This also clears the queue in the current Listen Together room.</string>
+    <string name="nowplaying_queue_clear_confirm">Clear and stop</string>
+    <string name="nowplaying_queue_empty">The playback queue is empty</string>
     <string name="nowplaying_queue_remove">Remove</string>
 
     <!-- Playback Effects -->

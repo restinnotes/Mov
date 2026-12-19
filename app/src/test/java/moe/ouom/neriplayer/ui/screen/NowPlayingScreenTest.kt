@@ -536,31 +536,6 @@ class NowPlayingScreenTest {
     }
 
     @Test
-    fun `queue quick actions only need non empty queue`() {
-        assertFalse(
-            shouldShowNowPlayingQueueQuickActions(
-                queueSize = 0,
-                currentIndex = 0,
-                hasSourceRoute = true
-            )
-        )
-        assertTrue(
-            shouldShowNowPlayingQueueQuickActions(
-                queueSize = 3,
-                currentIndex = -1,
-                hasSourceRoute = false
-            )
-        )
-        assertTrue(
-            shouldShowNowPlayingQueueQuickActions(
-                queueSize = 3,
-                currentIndex = -1,
-                hasSourceRoute = true
-            )
-        )
-    }
-
-    @Test
     fun `queue reorder current index prefers dragged current row key`() {
         assertEquals(
             3,
@@ -599,22 +574,6 @@ class NowPlayingScreenTest {
     @Test
     fun `queue reorder autoscroll uses gentle per frame step`() {
         assertEquals(2.dp, NowPlayingQueueReorderAutoScrollMaxPerFrame)
-    }
-
-    @Test
-    fun `queue index input resolves one based numbers`() {
-        assertEquals(0, resolveNowPlayingQueueIndexInput("1", queueSize = 10))
-        assertEquals(9, resolveNowPlayingQueueIndexInput("10", queueSize = 10))
-        assertEquals(4, resolveNowPlayingQueueIndexInput(" 5 ", queueSize = 10))
-    }
-
-    @Test
-    fun `queue index input rejects empty zero and out of range numbers`() {
-        assertEquals(null, resolveNowPlayingQueueIndexInput("", queueSize = 10))
-        assertEquals(null, resolveNowPlayingQueueIndexInput("0", queueSize = 10))
-        assertEquals(null, resolveNowPlayingQueueIndexInput("11", queueSize = 10))
-        assertEquals(null, resolveNowPlayingQueueIndexInput("1", queueSize = 0))
-        assertEquals(null, resolveNowPlayingQueueIndexInput("abc", queueSize = 10))
     }
 
     @Test

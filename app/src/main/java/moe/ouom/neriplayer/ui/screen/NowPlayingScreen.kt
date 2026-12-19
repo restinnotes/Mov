@@ -52,7 +52,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
@@ -102,7 +101,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
-import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
@@ -141,7 +139,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -154,7 +151,6 @@ import moe.ouom.neriplayer.ui.component.overlay.DensityScaledModalBottomSheet as
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
@@ -196,7 +192,6 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -222,6 +217,8 @@ import moe.ouom.neriplayer.core.classical.ClassicalLowPower
 import moe.ouom.neriplayer.core.classical.MovRecordingSource
 import moe.ouom.neriplayer.core.classical.movRecordingSource
 import moe.ouom.neriplayer.core.classical.classicalBiliUploaderTarget
+import moe.ouom.neriplayer.core.classical.queue.BiliQueueRow
+import moe.ouom.neriplayer.core.classical.queue.groupConsecutiveBiliRuns
 import moe.ouom.neriplayer.core.classical.isClassicalBiliCreditSource
 import moe.ouom.neriplayer.ui.screen.classical.ClassicalBiliUploaderByline
 import moe.ouom.neriplayer.core.api.lyrics.EditableLyricMatchRequest
@@ -322,11 +319,6 @@ import moe.ouom.neriplayer.ui.component.lyrics.resolvePreferredLyricContent
 import moe.ouom.neriplayer.ui.component.lyrics.resolveStoredLyricText
 import moe.ouom.neriplayer.ui.component.lyrics.toEditableLyricsText
 import moe.ouom.neriplayer.ui.screen.debug.ListenTogetherRoomPanel
-import moe.ouom.neriplayer.ui.screen.tab.settings.miuix.MiuixSettingsButton
-import moe.ouom.neriplayer.ui.screen.tab.settings.miuix.MiuixSettingsDialog
-import moe.ouom.neriplayer.ui.screen.tab.settings.miuix.MiuixSettingsDialogContent
-import moe.ouom.neriplayer.ui.screen.tab.settings.miuix.MiuixSettingsTextButton
-import moe.ouom.neriplayer.ui.screen.tab.settings.miuix.MiuixSettingsTextField
 import moe.ouom.neriplayer.ui.viewmodel.NowPlayingViewModel
 import moe.ouom.neriplayer.data.model.NeteaseArtistSummary
 import moe.ouom.neriplayer.data.model.SongItem
@@ -335,7 +327,6 @@ import moe.ouom.neriplayer.ui.screen.classical.ClassicalSourcePane
 import moe.ouom.neriplayer.ui.viewmodel.source.ClassicalSourceViewModel
 import moe.ouom.neriplayer.ui.haptic.HapticFeedbackEffect
 import moe.ouom.neriplayer.ui.haptic.HapticFilledIconButton
-import moe.ouom.neriplayer.ui.haptic.HapticFloatingActionButton
 import moe.ouom.neriplayer.ui.haptic.HapticIconButton
 import moe.ouom.neriplayer.ui.haptic.HapticTextButton
 import moe.ouom.neriplayer.core.logging.NPLogger
@@ -680,12 +671,6 @@ internal fun syncNowPlayingQueueEntries(
     return true
 }
 
-internal fun shouldShowNowPlayingQueueQuickActions(
-    queueSize: Int,
-    currentIndex: Int,
-    hasSourceRoute: Boolean
-): Boolean = queueSize > 0
-
 internal fun resolveNowPlayingQueueCurrentIndexAfterReorder(
     queueSize: Int,
     currentIndex: Int,
@@ -724,14 +709,6 @@ internal fun shouldShowNowPlayingQueueDragHandle(
     selectionMode = selectionMode,
     allowQueueReorder = allowQueueReorder
 )
-
-internal fun resolveNowPlayingQueueIndexInput(
-    input: String,
-    queueSize: Int
-): Int? {
-    val targetNumber = input.trim().toIntOrNull() ?: return null
-    return (targetNumber - 1).takeIf { it in 0 until queueSize }
-}
 
 internal fun resolveNowPlayingQueueSelectedSongs(
     queue: List<SongItem>,
@@ -867,6 +844,7 @@ private fun NowPlayingQueueRow(
     onAddToEnd: () -> Unit,
     onFavoriteToggle: () -> Unit,
     onRemoveFromQueue: () -> Unit,
+    onOpenPlaybackSource: (() -> Unit)?,
     dragHandle: @Composable (() -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -988,6 +966,13 @@ private fun NowPlayingQueueRow(
                         } else Modifier
                     )
                 )
+                if (isCurrent && compactPart && !selectionMode) {
+                    Text(
+                        text = stringResource(R.string.nowplaying_queue_current_item),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
                 if (!compactPart || showPartArtist) {
                     Spacer(Modifier.height(2.dp))
                     Text(
@@ -1014,7 +999,7 @@ private fun NowPlayingQueueRow(
             if (isCurrent && !selectionMode && !compactPart) {
                 Icon(
                     imageVector = Icons.Outlined.PlayArrow,
-                    contentDescription = stringResource(R.string.player_now_playing),
+                    contentDescription = stringResource(R.string.nowplaying_queue_current_item),
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(start = 8.dp)
                 )
@@ -1086,6 +1071,18 @@ private fun NowPlayingQueueRow(
                                 showMoreMenu = false
                             }
                         )
+                        if (onOpenPlaybackSource != null) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.cd_open_current_playback_source)) },
+                                leadingIcon = {
+                                    Icon(Icons.Outlined.LibraryMusic, contentDescription = null)
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    onOpenPlaybackSource()
+                                }
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.nowplaying_queue_remove)) },
                             leadingIcon = {
@@ -1104,125 +1101,6 @@ private fun NowPlayingQueueRow(
             } else if (dragHandle != null) {
                 dragHandle()
             }
-        }
-    }
-}
-
-@Composable
-private fun NowPlayingQueueQuickActionButton(
-    label: String,
-    icon: ImageVector,
-    contentDescription: String,
-    onClick: () -> Unit
-) {
-    val context = LocalContext.current
-
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Surface(
-            shape = RoundedCornerShape(999.dp),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-            tonalElevation = 4.dp
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                maxLines = 1
-            )
-        }
-        SmallFloatingActionButton(
-            onClick = {
-                context.performHapticFeedback(HapticFeedbackEffect.Click)
-                onClick()
-            },
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            elevation = FloatingActionButtonDefaults.elevation()
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription
-            )
-        }
-    }
-}
-
-@Composable
-private fun NowPlayingQueueQuickActionsFab(
-    queueSize: Int,
-    currentIndex: Int,
-    hasSourceRoute: Boolean,
-    onLocateCurrent: () -> Unit,
-    onOpenSource: () -> Unit,
-    onEnterSelection: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    if (!shouldShowNowPlayingQueueQuickActions(queueSize, currentIndex, hasSourceRoute)) return
-
-    val context = LocalContext.current
-    var expanded by remember { mutableStateOf(false) }
-
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        AnimatedVisibility(
-            visible = expanded,
-            enter = fadeIn() + scaleIn(),
-            exit = fadeOut() + scaleOut()
-        ) {
-            Column(
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                if (hasSourceRoute) {
-                    NowPlayingQueueQuickActionButton(
-                        label = stringResource(R.string.cd_open_current_playback_source),
-                        icon = Icons.Outlined.LibraryMusic,
-                        contentDescription = stringResource(R.string.cd_open_current_playback_source),
-                        onClick = {
-                            expanded = false
-                            onOpenSource()
-                        }
-                    )
-                }
-
-                if (currentIndex >= 0) {
-                    NowPlayingQueueQuickActionButton(
-                        label = stringResource(R.string.cd_locate_playing),
-                        icon = Icons.AutoMirrored.Outlined.PlaylistPlay,
-                        contentDescription = stringResource(R.string.cd_locate_playing),
-                        onClick = {
-                            expanded = false
-                            onLocateCurrent()
-                        }
-                    )
-                }
-
-                NowPlayingQueueQuickActionButton(
-                    label = stringResource(R.string.action_enter_multi_select),
-                    icon = Icons.Filled.CheckBox,
-                    contentDescription = stringResource(R.string.action_enter_multi_select),
-                    onClick = {
-                        expanded = false
-                        onEnterSelection()
-                    }
-                )
-            }
-        }
-
-        HapticFloatingActionButton(
-            onClick = { expanded = !expanded },
-            hapticEffect = HapticFeedbackEffect.Click
-        ) {
-            Icon(
-                imageVector = if (expanded) Icons.Outlined.Close else Icons.Filled.MoreVert,
-                contentDescription = stringResource(R.string.cd_queue_quick_actions)
-            )
         }
     }
 }
@@ -1302,6 +1180,7 @@ internal fun NowPlayingQueueSheet(
     offlineMode: Boolean,
     allowQueueReorder: Boolean,
     onDismissRequest: () -> Unit,
+    onQueueCleared: () -> Unit,
     onOpenCurrentPlaybackSource: (() -> Unit)? = null,
     onOpenBiliParts: (SongItem) -> Unit = {},
     embedded: Boolean = false,
@@ -1332,8 +1211,7 @@ internal fun NowPlayingQueueSheet(
     var selectionMode by remember { mutableStateOf(false) }
     var selectedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showExportSheet by remember { mutableStateOf(false) }
-    var showQueueIndexJumpDialog by remember { mutableStateOf(false) }
-    var queueIndexInput by remember { mutableStateOf("") }
+    var showClearQueueDialog by remember { mutableStateOf(false) }
     val sourceEntries = remember(displayedQueueItems) {
         buildNowPlayingQueueEntriesFromDisplayItems(displayedQueueItems)
     }
@@ -1391,30 +1269,19 @@ internal fun NowPlayingQueueSheet(
             queueEntries.mapTo(LinkedHashSet()) { it.key }
         }
     }
-    // Classical 队列分组合显示：同一视频连续分P成组，大标题默认展开；
-    // official 保持平面列表（零行为变化）。
-    val classicalQueueGrouping = moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled
+    // Classical groups consecutive Bilibili parts; other builds keep a flat list.
+    val classicalQueueGrouping = ClassicalLowPower.enabled
     var collapsedQueueGroups by remember { mutableStateOf(setOf<String>()) }
     val queueEntriesSnapshot = queueEntries.toList()
-    val queueDisplayRows: List<moe.ouom.neriplayer.core.classical.queue.BiliQueueRow> =
-        remember(queueEntriesSnapshot, collapsedQueueGroups, classicalQueueGrouping) {
-            if (!classicalQueueGrouping) {
-                queueEntriesSnapshot.mapIndexed { i, e ->
-                    moe.ouom.neriplayer.core.classical.queue.BiliQueueRow.Song(
-                        song = e.song,
-                        queueIndex = i,
-                        groupKey = null
-                    )
-                }
-            } else {
-                moe.ouom.neriplayer.core.classical.queue.groupConsecutiveBiliRuns(
-                    queueEntriesSnapshot.map { it.song }
-                ).filterNot { row ->
-                    row is moe.ouom.neriplayer.core.classical.queue.BiliQueueRow.Song &&
-                        row.groupKey != null && row.groupKey in collapsedQueueGroups
-                }
-            }
+    val allQueueRows: List<BiliQueueRow> = remember(queueEntriesSnapshot, classicalQueueGrouping) {
+        if (classicalQueueGrouping) groupConsecutiveBiliRuns(queueEntriesSnapshot.map { it.song })
+        else queueEntriesSnapshot.mapIndexed { index, entry ->
+            BiliQueueRow.Song(song = entry.song, queueIndex = index, groupKey = null)
         }
+    }
+    val queueDisplayRows = remember(allQueueRows, collapsedQueueGroups) {
+        visibleNowPlayingQueueRows(allQueueRows, collapsedQueueGroups)
+    }
     val queueGroupHeaders = remember(queueDisplayRows) {
         queueDisplayRows.filterIsInstance<moe.ouom.neriplayer.core.classical.queue.BiliQueueRow.GroupHeader>()
             .associateBy { it.groupKey }
@@ -1509,33 +1376,27 @@ internal fun NowPlayingQueueSheet(
         if (dismissingQueue) return
         dismissingQueue = true
         showExportSheet = false
-        showQueueIndexJumpDialog = false
+        showClearQueueDialog = false
         exitSelection()
         screenScope.launch {
             if (!embedded) runCatching { sheetState?.hide() }
             onDismissRequest()
-        }
-    }
-
-    fun scrollToQueueIndex(index: Int) {
-        val entry = queueEntries.getOrNull(index) ?: return
-        // 分组显示时列表位置与队列序号不一致，按 entry key 映射到显示位置。
-        val targetIndex = displayPosByRowKey[entry.key] ?: return
-        screenScope.launch {
-            reorderState.listState.animateScrollToItem(targetIndex)
+            if (embedded) dismissingQueue = false
         }
     }
 
     fun locateCurrentQueueItem() {
-        scrollToQueueIndex(currentIndexInQueueEntries)
-    }
-
-    fun openQueueIndexJumpDialog() {
-        context.performHapticFeedback(HapticFeedbackEffect.Click)
-        queueIndexInput = (currentIndexInQueueEntries + 1)
-            .coerceIn(1, queueEntries.size.coerceAtLeast(1))
-            .toString()
-        showQueueIndexJumpDialog = true
+        val location = resolveNowPlayingQueueLocation(
+            allQueueRows, collapsedQueueGroups, currentIndexInQueueEntries
+        ) ?: return
+        val groupToExpand = location.groupToExpand
+        if (groupToExpand != null) {
+            collapsedQueueGroups = collapsedQueueGroups - groupToExpand
+            // Scroll on the next remeasure, after the previously hidden part has a list row.
+            reorderState.listState.requestScrollToItem(location.displayIndex)
+        } else {
+            screenScope.launch { reorderState.listState.animateScrollToItem(location.displayIndex) }
+        }
     }
 
     fun toggleItem(key: String) {
@@ -1602,6 +1463,7 @@ internal fun NowPlayingQueueSheet(
     LaunchedEffect(queueItemKeys, selectedKeys) {
         val cleanedKeys = selectedKeys.intersect(queueItemKeys)
         if (cleanedKeys != selectedKeys) selectedKeys = cleanedKeys
+        if (queueItemKeys.isEmpty() && selectionMode) exitSelection()
     }
 
     val queueContent: @Composable () -> Unit = {
@@ -1613,15 +1475,14 @@ internal fun NowPlayingQueueSheet(
             showExportSheet = false
         }
 
-        if (showQueueIndexJumpDialog) {
-            NowPlayingQueueIndexJumpDialog(
-                queueSize = queueEntries.size,
-                input = queueIndexInput,
-                onInputChange = { queueIndexInput = it },
-                onDismiss = { showQueueIndexJumpDialog = false },
-                onJump = { targetIndex ->
-                    scrollToQueueIndex(targetIndex)
-                    showQueueIndexJumpDialog = false
+        if (showClearQueueDialog) {
+            NowPlayingQueueClearDialog(
+                canClear = displayedQueue.isNotEmpty(),
+                sharedQueue = PlayerManager.isListenTogetherActive(),
+                onDismiss = { showClearQueueDialog = false },
+                onConfirm = {
+                    showClearQueueDialog = false
+                    if (PlayerManager.clearQueue()) onQueueCleared()
                 }
             )
         }
@@ -1660,75 +1521,46 @@ internal fun NowPlayingQueueSheet(
                         onExitSelection = ::exitSelection
                     )
                 } else {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 24.dp, end = 18.dp, bottom = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.playlist_queue),
-                                style = if (classicalQueueGrouping) MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp)
-                                    else MaterialTheme.typography.headlineSmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = if (classicalQueueGrouping) {
-                                    val summary = remember(displayedQueue) {
-                                        moe.ouom.neriplayer.core.classical.queue.summarizeBiliQueue(displayedQueue)
-                                    }
-                                    stringResource(
-                                        R.string.classical_queue_summary_format,
-                                        pluralStringResource(R.plurals.classical_queue_work_count, summary.workCount, summary.workCount),
-                                        pluralStringResource(R.plurals.classical_queue_part_count, summary.itemCount, summary.itemCount),
-                                        moe.ouom.neriplayer.core.classical.formatClassicalDuration(summary.totalDurationMs)
-                                    )
-                                } else pluralStringResource(
-                                    R.plurals.nowplaying_queue_count_format,
-                                    displayedQueue.size,
-                                    displayedQueue.size
-                                ),
-                                style = if (classicalQueueGrouping) MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp)
-                                    else MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                    val summary = if (classicalQueueGrouping) {
+                        val queueSummary = remember(displayedQueue) {
+                            moe.ouom.neriplayer.core.classical.queue.summarizeBiliQueue(displayedQueue)
                         }
-                        if (currentIndexInQueueEntries >= 0) {
-                            val queueIndexButtonShape = RoundedCornerShape(999.dp)
-                            Surface(
-                                modifier = Modifier
-                                    .clip(queueIndexButtonShape)
-                                    .clickable(onClick = ::openQueueIndexJumpDialog),
-                                shape = queueIndexButtonShape,
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.76f)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.PlayArrow,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = stringResource(
-                                            R.string.nowplaying_queue_current_position,
-                                            currentIndexInQueueEntries + 1
-                                        ),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
-                        }
-                    }
+                        stringResource(
+                            R.string.classical_queue_summary_format,
+                            pluralStringResource(R.plurals.classical_queue_work_count, queueSummary.workCount, queueSummary.workCount),
+                            pluralStringResource(R.plurals.classical_queue_part_count, queueSummary.itemCount, queueSummary.itemCount),
+                            moe.ouom.neriplayer.core.classical.formatClassicalDuration(queueSummary.totalDurationMs)
+                        )
+                    } else pluralStringResource(
+                        R.plurals.nowplaying_queue_count_format, displayedQueue.size, displayedQueue.size
+                    )
+                    NowPlayingQueueHeader(
+                        summary = summary,
+                        classical = classicalQueueGrouping,
+                        queueSize = displayedQueue.size,
+                        hasCurrentItem = currentEntryKey != null,
+                        allowQueueReorder = allowQueueReorder,
+                        onLocateCurrent = ::locateCurrentQueueItem,
+                        onEnterSelection = {
+                            selectionMode = true
+                            selectedKeys = emptySet()
+                        },
+                        onRequestClear = { showClearQueueDialog = true }
+                    )
                 }
 
-                LazyColumn(
+                if (displayedQueue.isEmpty()) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = stringResource(R.string.nowplaying_queue_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else LazyColumn(
                     state = reorderState.listState,
                     modifier = Modifier
                         .weight(1f)
@@ -1744,7 +1576,7 @@ internal fun NowPlayingQueueSheet(
                         start = if (classicalQueueGrouping) 12.dp else 16.dp,
                         end = if (classicalQueueGrouping) 12.dp else 16.dp,
                         top = 4.dp,
-                        bottom = 98.dp
+                        bottom = 12.dp
                     ),
                     verticalArrangement = Arrangement.spacedBy(if (classicalQueueGrouping) 4.dp else 8.dp)
                 ) {
@@ -1854,6 +1686,14 @@ internal fun NowPlayingQueueSheet(
                                 onRemoveFromQueue = {
                                     PlayerManager.removeQueueItem(entryPos)
                                 },
+                                onOpenPlaybackSource = if (entry.key == currentEntryKey) {
+                                    onOpenCurrentPlaybackSource?.let { openSource ->
+                                        {
+                                            dismissQueue()
+                                            openSource()
+                                        }
+                                    }
+                                } else null,
                                 dragHandle = if (
                                     shouldShowNowPlayingQueueDragHandle(
                                         selectionMode = selectionMode,
@@ -1889,28 +1729,6 @@ internal fun NowPlayingQueueSheet(
                         }
                     }
                 }
-            }
-
-            if (!selectionMode) {
-                NowPlayingQueueQuickActionsFab(
-                    queueSize = displayedQueue.size,
-                    currentIndex = currentIndexInQueueEntries,
-                    hasSourceRoute = onOpenCurrentPlaybackSource != null,
-                    onLocateCurrent = {
-                        locateCurrentQueueItem()
-                    },
-                    onOpenSource = {
-                        dismissQueue()
-                        onOpenCurrentPlaybackSource?.invoke()
-                    },
-                    onEnterSelection = {
-                        selectionMode = true
-                        selectedKeys = emptySet()
-                    },
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = 20.dp, bottom = 20.dp)
-                )
             }
 
             NeriOverlaySnackbarHost(
@@ -1974,73 +1792,6 @@ internal fun NowPlayingQueueSheet(
             }
         )
     }
-}
-
-@Composable
-private fun NowPlayingQueueIndexJumpDialog(
-    queueSize: Int,
-    input: String,
-    onInputChange: (String) -> Unit,
-    onDismiss: () -> Unit,
-    onJump: (Int) -> Unit
-) {
-    val targetIndex = remember(input, queueSize) {
-        resolveNowPlayingQueueIndexInput(input, queueSize)
-    }
-    val isInputError = input.isNotBlank() && targetIndex == null
-
-    fun submit() {
-        targetIndex?.let(onJump)
-    }
-
-    MiuixSettingsDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.nowplaying_queue_jump_title)) },
-        text = {
-            MiuixSettingsDialogContent(verticalSpacing = 8.dp) {
-                MiuixSettingsTextField(
-                    value = input,
-                    onValueChange = { value ->
-                        onInputChange(value.filter { it.isDigit() }.take(6))
-                    },
-                    placeholder = {
-                        Text(stringResource(R.string.nowplaying_queue_jump_input_label))
-                    },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Number,
-                        imeAction = ImeAction.Done
-                    ),
-                    keyboardActions = KeyboardActions(onDone = { submit() })
-                )
-                Text(
-                    text = stringResource(
-                        R.string.nowplaying_queue_jump_input_supporting,
-                        queueSize
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (isInputError) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                )
-            }
-        },
-        confirmButton = {
-            MiuixSettingsButton(
-                onClick = ::submit,
-                enabled = targetIndex != null
-            ) {
-                Text(stringResource(R.string.action_confirm))
-            }
-        },
-        dismissButton = {
-            MiuixSettingsTextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel))
-            }
-        }
-    )
 }
 
 internal fun resolveNowPlayingPlaybackSourceType(
@@ -2144,6 +1895,7 @@ fun NowPlayingScreen(
     playbackSongKey: String? = null,
     sourceViewModel: ClassicalSourceViewModel = viewModel(),
     playerVisible: Boolean = true,
+    onPlaybackQueueCleared: () -> Unit = {},
 ) {
     val coverLyricFontScale = lyricFontScales.coverLyric
     val coverTranslationFontScale = lyricFontScales.coverTranslation
@@ -3778,6 +3530,7 @@ fun NowPlayingScreen(
                                             offlineMode = offlineMode,
                                             allowQueueReorder = playbackProgressSeekEnabled,
                                             onDismissRequest = returnToPlayer,
+                                            onQueueCleared = onPlaybackQueueCleared,
                                             onOpenCurrentPlaybackSource = onOpenCurrentPlaybackSource,
                                             onOpenBiliParts = { biliPartsSong = it },
                                             embedded = true,
@@ -3920,6 +3673,7 @@ fun NowPlayingScreen(
                     offlineMode = offlineMode,
                     allowQueueReorder = playbackProgressSeekEnabled,
                     onDismissRequest = { showQueueSheet = false },
+                    onQueueCleared = onPlaybackQueueCleared,
                     onOpenCurrentPlaybackSource = onOpenCurrentPlaybackSource,
                     onOpenBiliParts = { biliPartsSong = it }
                 )

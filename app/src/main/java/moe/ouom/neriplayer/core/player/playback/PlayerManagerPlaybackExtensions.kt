@@ -2375,7 +2375,7 @@ internal fun PlayerManager.stopPlaybackPreservingQueueImpl(clearMediaUrl: Boolea
         "NERI-PlayerManager",
         "stopPlaybackPreservingQueue(): completed, queueSize=${currentPlaylist.size}, currentIndex=$currentIndex, retainedSong=${_currentSongFlow.value?.name}, mediaUrlPresent=${!_currentMediaUrl.value.isNullOrBlank()}"
     )
-    scheduleStatePersist()
+    scheduleStatePersist(debounceMs = if (currentPlaylist.isEmpty()) 0L else PlayerManager.STATE_PERSIST_DEBOUNCE_MS)
 }
 
 internal fun PlayerManager.stopPlaybackImmediatelyImpl(

@@ -144,6 +144,15 @@
     <string name="nowplaying_queue_jump_title">跳转到歌曲</string>
     <string name="nowplaying_queue_jump_input_label">歌曲序号</string>
     <string name="nowplaying_queue_jump_input_supporting">输入 1 到 %d 之间的序号</string>
+    <string name="nowplaying_queue_locate_current">定位当前曲目</string>
+    <string name="nowplaying_queue_current_item">当前曲目</string>
+    <string name="nowplaying_queue_select_reorder">多选与排序</string>
+    <string name="nowplaying_queue_clear">清空播放列表</string>
+    <string name="nowplaying_queue_clear_title">清空播放列表？</string>
+    <string name="nowplaying_queue_clear_message">将移除播放列表中的所有项目，并停止播放。不会删除已保存的歌单、收藏或下载。</string>
+    <string name="nowplaying_queue_clear_shared">这也会清空当前一起听房间的播放列表。</string>
+    <string name="nowplaying_queue_clear_confirm">清空并停止</string>
+    <string name="nowplaying_queue_empty">播放列表为空</string>
     <string name="nowplaying_queue_remove">移除</string>
 
     <!-- Playback Effects -->

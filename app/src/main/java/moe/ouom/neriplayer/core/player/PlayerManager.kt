@@ -190,6 +190,7 @@ import moe.ouom.neriplayer.core.player.persistence.playBiliVideoAsAudioImpl
 import moe.ouom.neriplayer.core.player.persistence.playFromQueueImpl
 import moe.ouom.neriplayer.core.player.persistence.rebaseUserLyricOffsetsForSourceImpl
 import moe.ouom.neriplayer.core.player.persistence.removeCurrentFromFavoritesImpl
+import moe.ouom.neriplayer.core.player.persistence.clearQueueImpl
 import moe.ouom.neriplayer.core.player.persistence.removeQueueItemImpl
 import moe.ouom.neriplayer.core.player.persistence.replaceCurrentInQueueAndPlayImpl
 import moe.ouom.neriplayer.core.player.persistence.replaceMetadataFromSearchImpl
@@ -475,6 +476,7 @@ object PlayerManager {
         val recordedAtMs: Long = SystemClock.elapsedRealtime()
     )
 
+    @Volatile
     @Volatile
     internal var currentPlaylist: List<SongItem> = emptyList()
     @Volatile
@@ -2709,6 +2711,9 @@ object PlayerManager {
     fun moveQueueItem(fromIndex: Int, toIndex: Int) = moveQueueItemImpl(fromIndex, toIndex)
 
     fun removeQueueItem(index: Int) = removeQueueItemImpl(index)
+
+    /** Clear the transient playback queue on the player thread; saved playlists are unaffected. */
+    fun clearQueue(): Boolean = clearQueueImpl()
 
     fun reorderQueue(queue: List<SongItem>, currentIndexInQueue: Int) =
         reorderQueueImpl(queue, currentIndexInQueue)

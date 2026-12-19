@@ -4540,6 +4540,7 @@ private fun NeriAppContent(
                                 NowPlayingScreen(
                                     playerVisible = showNowPlaying,
                                     onNavigateUp = { showNowPlaying = false },
+                                    onPlaybackQueueCleared = { currentPlaybackSourceRoute = null },
                                     onOpenCurrentPlaybackSource = currentSourceRoute?.let { route ->
                                         {
                                             navigateToPlaybackSourceRoute(route)
