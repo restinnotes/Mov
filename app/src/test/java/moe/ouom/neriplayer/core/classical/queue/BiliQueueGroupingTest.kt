@@ -176,7 +176,7 @@ class BiliQueueGroupingTest {
             listOf(before, tapped, after), 1, tapped.stableKey(), parts
         )!!
 
-        assertEquals(listOf("Before", "Video", "P2", "P3", "After"), result.queue.map { it.name })
+        assertEquals(listOf("Before", "P1", "P2", "P3", "After"), result.queue.map { it.name })
         assertEquals(before, result.queue.first())
         assertEquals(after, result.queue.last())
         assertEquals(60_000L, result.queue[1].durationMs)
@@ -215,7 +215,7 @@ class BiliQueueGroupingTest {
             listOf(tapped), 0, tapped.stableKey(), parts, resolvedRootCid = 2L
         )!!
 
-        assertEquals(listOf("P1", tapped.name, "P3"), result.queue.map { it.name })
+        assertEquals(listOf("P1", "P2", "P3"), result.queue.map { it.name })
         assertEquals(tapped.stableKey(), result.queue[1].stableKey())
         assertEquals(1, result.currentIndex)
     }

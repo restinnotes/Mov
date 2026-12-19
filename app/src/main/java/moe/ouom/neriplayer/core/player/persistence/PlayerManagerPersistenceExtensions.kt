@@ -1067,6 +1067,14 @@ internal fun PlayerManager.applyBiliQueueExpansion(
     currentPlaylist = merged.queue
     currentIndex = merged.currentIndex
     _currentQueueFlow.value = currentPlaylist
+    val activeSong = _currentSongFlow.value
+    val expandedSong = currentPlaylist.getOrNull(currentIndex)
+    if (activeSong != null && expandedSong != null &&
+        activeSong.sameIdentityAs(expandedSong) && activeSong.name != expandedSong.name
+    ) {
+        // Publish the resolved title without replacing the active media or seeking.
+        setCurrentSongForPlayback(expandedSong, syncLyricon = false)
+    }
     bumpCurrentQueueDisplayRevision()
     emitQueueUpdateCommand()
     ioScope.launch { persistState() }

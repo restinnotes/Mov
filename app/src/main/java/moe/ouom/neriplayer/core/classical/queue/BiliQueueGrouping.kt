@@ -3,9 +3,9 @@ package moe.ouom.neriplayer.core.classical.queue
 import moe.ouom.neriplayer.core.api.bili.BiliClient
 import moe.ouom.neriplayer.core.api.bili.biliBvidOrNull
 import moe.ouom.neriplayer.core.api.bili.biliCidOrNull
+import moe.ouom.neriplayer.core.api.bili.biliPlaybackCidOrNull
 import moe.ouom.neriplayer.core.api.bili.biliVideoTitleOrNull
 import moe.ouom.neriplayer.core.api.bili.buildBiliPartSong
-import moe.ouom.neriplayer.core.api.bili.buildBiliSongAlbum
 import moe.ouom.neriplayer.core.api.bili.selectBiliPlaybackPage
 import moe.ouom.neriplayer.core.player.PlayerManager
 import moe.ouom.neriplayer.core.player.persistence.mergeBiliPartsIntoQueue
@@ -64,7 +64,7 @@ fun mergeBiliVideoPartsAfterCurrent(
     // those to the matching page (or P1); retain that item's stable identity so
     // the active media remains valid while completing the rest of the work.
     val rootPage = if (tapped.biliCidOrNull() == null) {
-        parts.firstOrNull { it.biliCidOrNull() == resolvedRootCid }
+        parts.firstOrNull { it.biliCidOrNull() == (resolvedRootCid ?: tapped.biliPlaybackCidOrNull()) }
             ?: parts.firstOrNull { it.name == tapped.name } ?: parts.first()
     } else null
     val presentCids = queue.mapNotNullTo(HashSet()) { song ->
@@ -83,13 +83,7 @@ fun mergeBiliVideoPartsAfterCurrent(
     val orderedParts = parts.map { part ->
         if (part === rootPage) {
             remaining.remove(tapped)
-            tapped.copy(
-                durationMs = part.durationMs,
-                album = buildBiliSongAlbum(
-                    bvid = tappedBvid,
-                    videoTitle = part.biliVideoTitleOrNull()
-                )
-            )
+            tapped.withBiliPageMetadata(part, isMultiPart = true)
         } else {
             val existingIndex = remaining.indexOfFirst { it.biliCidOrNull() == part.biliCidOrNull() }
             if (existingIndex >= 0) remaining.removeAt(existingIndex).copy(album = part.album) else part
@@ -261,7 +255,7 @@ internal suspend fun PlayerManager.expandBiliVideoPartsAfterCurrent(
         if (currentSongFlow.value?.stableKey() != tappedKey) false
         else mergeBiliPartsIntoQueue(
             tappedKey, parts,
-            resolvedRootCid = selectBiliPlaybackPage(info.pages, tapped.name)?.cid
+            resolvedRootCid = tapped.biliPlaybackCidOrNull() ?: selectBiliPlaybackPage(info.pages, tapped.name)?.cid
         )
     }
 }

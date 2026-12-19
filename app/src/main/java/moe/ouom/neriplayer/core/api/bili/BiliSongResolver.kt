@@ -39,28 +39,35 @@ data class ResolvedBiliSong(
 internal fun buildBiliSongAlbum(
     cid: Long? = null,
     bvid: String? = null,
-    videoTitle: String? = null
+    videoTitle: String? = null,
+    resolvedRootCid: Long? = null
 ): String {
     val normalizedCid = cid?.takeIf { it > 0L }
+    // The optional fifth segment pins a resolved root to a page without changing its stable key.
+    val rootCid = resolvedRootCid?.takeIf { it > 0L && normalizedCid == null }
     val normalizedBvid = bvid?.trim()?.takeIf { it.isNotEmpty() }
     // 4th segment carries the video title for queue group headers.
     // Parsers only read indices 1/2, and stableKey never includes the raw
     // album string, so old and new items keep identical identity.
     val normalizedTitle = videoTitle?.replace('|', ' ')?.trim()?.takeIf { it.isNotEmpty() }
-    if (normalizedCid == null && normalizedBvid == null && normalizedTitle == null) {
+    if (normalizedCid == null && normalizedBvid == null && normalizedTitle == null && rootCid == null) {
         return PlayerManager.BILI_SOURCE_TAG
     }
     return buildString {
         append(PlayerManager.BILI_SOURCE_TAG)
         append('|')
         normalizedCid?.let(::append)
-        if (normalizedBvid != null || normalizedTitle != null) {
+        if (normalizedBvid != null || normalizedTitle != null || rootCid != null) {
             append('|')
             normalizedBvid?.let(::append)
         }
-        if (normalizedTitle != null) {
+        if (normalizedTitle != null || rootCid != null) {
             append('|')
-            append(normalizedTitle)
+            normalizedTitle?.let(::append)
+        }
+        if (rootCid != null) {
+            append('|')
+            append(rootCid)
         }
     }
 }
@@ -127,7 +134,7 @@ private fun parseBiliPartMetadata(part: String, fallbackArtist: String): Pair<St
 suspend fun resolveBiliSong(song: SongItem, client: BiliClient): ResolvedBiliSong? {
     val resolutionSong = song.toBiliResolutionSongOrNull() ?: return null
 
-    val storedCid = resolutionSong.biliCidOrNull()
+    val storedCid = resolutionSong.biliPlaybackCidOrNull()
     val storedBvid = resolutionSong.biliBvidOrNull()
 
     if (storedBvid != null) {
@@ -195,6 +202,10 @@ internal fun SongItem.biliCidOrNull(): Long? {
             .toLongOrNull()
             ?.takeIf { it > 0L }
 }
+
+/** A resolved search row keeps its original queue/cache identity, but no longer guesses its page from its display title. */
+internal fun SongItem.biliPlaybackCidOrNull(): Long? = biliCidOrNull()
+    ?: biliBvidOrNull()?.let { album.split('|').getOrNull(4)?.toLongOrNull()?.takeIf { cid -> cid > 0L } }
 
 internal fun SongItem.biliBvidOrNull(): String? {
     val isBiliSong = channelId.equals("bilibili", ignoreCase = true) ||
