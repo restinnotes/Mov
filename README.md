@@ -1,55 +1,62 @@
 # Mov.
 
-**Movement，乐章。** 同时呼应视频格式 `.mov`。
-
-面向古典音乐与长视频音频的原生 Android 播放器，基于 Jetpack Compose 和 Media3，围绕 Bilibili 的作品、分P和长时间聆听体验设计。
-
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="icon/mov-dark.png">
-  <img src="icon/mov-light.png" width="240" alt="Mov. 标志：五线谱组成的 M、音符与播放符号">
+  <img src="icon/mov-light.png" width="160" alt="Mov.">
 </picture>
 
-## 播放与整理
+面向古典乐迷的 Android 播放器。把 B 站、网易云和 YouTube 的录音聚到一起搜，按原站合集和分 P 顺着听，也支持本地音频。
 
-- 三屏播放页：**作品 / 播放 / 队列**，每次打开默认进入中间页，左右滑动切换。
-- 左页把作品简介与评论串在同一列表；右页提供分组队列，点播后留在队列。中间保留收藏、进度、主控、随机、循环、分享和定时；滑动进入右侧队列，长按封面直接弹出全部分P。顶部无跨页页眉和提示文字。
-- 点收藏加入或移出“我喜欢的音乐”；长按选择其他本地歌单或新建歌单。
-- 最近播放点播保留现有队列，已有曲目直接定位，新作品追加；主动播放整张歌单时切换上下文。
-- UP 主投稿搜索支持关键词分页、清空恢复和失败重试。
-- 支持后台播放、系统媒体控制、本地歌单、历史记录、下载和既有同步能力。
-- Classical 构建关闭歌词处理、动态背景和音频可视化等开销，并优化长音频的缓冲、缓存争用和卡顿恢复。实际流畅度取决于网络、地区和源站。
+**[下载 APK](https://github.com/restinnotes/Mov/releases/download/NeriClassical-c6075fa7.09221307/NeriClassical-c6075fa7.09221307-classical.apk)** · [Release 说明](https://github.com/restinnotes/Mov/releases/tag/NeriClassical-c6075fa7.09221307)
 
-## 安装与覆盖更新
+> 目前公开 Release 仍是 `2026-09-22` 的 NeriClassical 包（Android 9+，11.1 MB）；以下截图拍自 `classical-clean` 最新分支。
 
-Mov. 现已作为独立构建版本维护，不再拆分多 flavor，APK 名称为 `Mov-<version>.apk`。
+## 界面一览
 
-保留安装 ID `moe.ouom.neriplayer.classical`、原有签名、数据目录、设置键、同步格式和深链。使用同一签名的新版可以直接覆盖安装，无需卸载，已有账号、歌单和设置会保留；平台登录自身到期时仍需认证。
+### 播放页
+打开就听，界面只留封面、标题、进度和控制按钮；红心点按喜欢，长按收藏到歌单。
 
-应用内标志跟随明暗主题；桌面图标由 Android/启动器的主题和图标缓存管理。
+<img src="docs/screenshots/01-player.png" width="320" alt="Mov. 竖屏播放页">
 
-## 构建
+### 首页接着听
+「最近浏览」和「最近播放」分开排，B 站多 P 投稿和本地音频一眼能分清，回来就能续上。
 
-需要 JDK 17 与 Android SDK；具体版本由仓库配置决定。
+<img src="docs/screenshots/04-home.png" width="320" alt="Mov. 首页最近浏览与最近播放">
+
+### 多平台聚合搜索
+不用先想好去哪个平台，在「探索」切到「聚合」，B 站、网易云和 YouTube 的结果分开列出来。
+
+<img src="docs/screenshots/05-search.png" width="320" alt="Mov. 聚合搜索结果">
+
+### 按作品和分 P 排队列
+播放页向左滑就是队列，按作品分组、保留分 P 顺序，右上角支持定位当前曲目、排序和一键清空。
+
+<img src="docs/screenshots/02-queue.png" width="320" alt="Mov. 播放列表按作品与分 P 分组">
+
+### 原站简介就在左边
+播放页向右滑看 B 站原稿的标题、章节和简介，核对录音版本和乐章时间不用切回原 App。
+
+<img src="docs/screenshots/03-source.png" width="320" alt="Mov. 左侧作品简介页">
+
+## 安装与覆盖升级
+
+Mov. 沿用安装 ID `moe.ouom.neriplayer.classical`，同签名的新版可以直接覆盖安装，不用卸载，歌单、历史和设置都会保留。
+
+## 自行构建
+
+需要 JDK 17 和 Android SDK：
 
 ```powershell
-git clone --recursive https://github.com/restinnotes/Mov.git
+git clone --branch classical-clean --recurse-submodules https://github.com/restinnotes/Mov.git
 cd Mov
 .\gradlew.bat :app:assembleDebug
 ```
 
-发布构建需配置签名后运行 `.\gradlew.bat :app:assembleRelease`。输出位于 `app/build/outputs/apk/release/`。私钥和凭据不应提交到仓库。
-
-## 品牌资源
-
-- 原稿：[浅色](icon/mov-light.png)、[深色](icon/mov-dark.png)。
-- Android 图标：[透明前景](app/src/main/res/drawable-nodpi/mov_mark_mask.png)。
-- [图标适配与生成说明](docs/MOV_BRANDING.md)。
+配置签名后运行 `.\gradlew.bat :app:assembleRelease` 可打发布包，输出在 `app/build/outputs/apk/release/`。
 
 ## 来源与许可
 
-Mov. 最初基于 [NeriPlayer](https://github.com/cwuom/NeriPlayer) 演进，现已独立维护，保留原有版权声明与 GPL-3.0 许可。第三方依赖保留各自名称与许可。
+Mov. 基于 [NeriPlayer](https://github.com/cwuom/NeriPlayer) 演进，现已独立维护，保留原版权声明与 [GPL-3.0](LICENSE) 许可。
 
-- [项目仓库](https://github.com/restinnotes/Mov)。
-- [定制范围与维护记录](CUSTOM_CLASSICAL.md)。
-- [上游文档存档](docs/UPSTREAM_README.md)：其中的上游品牌、链接和说明用于溯源，未必代表 Mov. 当前界面。
-- [许可证](LICENSE)。
+- [定制与维护说明](CUSTOM_CLASSICAL.md)
+- [上游 README 存档](docs/UPSTREAM_README.md)
