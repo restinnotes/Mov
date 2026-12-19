@@ -1,24 +1,40 @@
 package moe.ouom.neriplayer.ui.component.classical
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.classical.MovRecordingSource
 
 @Composable
-internal fun MovSourceMark(source: MovRecordingSource) {
-    val tint = MaterialTheme.colorScheme.onSurfaceVariant
+internal fun MovSourceMark(
+    source: MovRecordingSource,
+    modifier: Modifier = Modifier,
+    size: Dp = 15.dp,
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant
+) {
     if (source == MovRecordingSource.LOCAL) {
-        Icon(Icons.Outlined.FolderOpen, stringResource(R.string.local_files),
-            modifier = Modifier.size(15.dp), tint = tint)
+        Icon(
+            Icons.Outlined.FolderOpen,
+            stringResource(R.string.local_files),
+            modifier = modifier.size(size),
+            tint = tint
+        )
         return
     }
     val iconAndLabel = when (source) {
@@ -28,6 +44,28 @@ internal fun MovSourceMark(source: MovRecordingSource) {
         else -> null
     }
     iconAndLabel?.let { (icon, label) ->
-        Icon(painterResource(icon), stringResource(label), modifier = Modifier.size(15.dp), tint = tint)
+        Icon(painterResource(icon), stringResource(label), modifier = modifier.size(size), tint = tint)
+    }
+}
+
+@Composable
+internal fun MovCoverSourceBadge(
+    source: MovRecordingSource,
+    modifier: Modifier = Modifier
+) {
+    if (source == MovRecordingSource.UNKNOWN) return
+    Box(
+        modifier = modifier
+            .padding(3.dp)
+            .size(18.dp)
+            .clip(RoundedCornerShape(5.dp))
+            .background(Color.Black.copy(alpha = 0.62f)),
+        contentAlignment = Alignment.Center
+    ) {
+        MovSourceMark(
+            source = source,
+            size = 12.dp,
+            tint = Color.White.copy(alpha = 0.94f)
+        )
     }
 }

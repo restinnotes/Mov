@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import java.time.format.DateTimeFormatter
+import kotlin.math.abs
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.data.stats.PlaybackStatsPeriod
 import moe.ouom.neriplayer.data.stats.PlaybackTrendPoint
@@ -120,30 +121,68 @@ internal fun ListeningTrend(
                         }
                         .pointerInput(points, period, mode, rtl) {
                             awaitPointerEventScope {
+                                var downPos: Offset? = null
+                                var lockedHorizontal = false
                                 while (true) {
                                     val event = awaitPointerEvent()
                                     val change = event.changes.firstOrNull()
                                     when (event.type) {
                                         PointerEventType.Release, PointerEventType.Exit -> {
                                             selected = null
+                                            downPos = null
+                                            lockedHorizontal = false
                                         }
-                                        PointerEventType.Press, PointerEventType.Enter -> {
+                                        PointerEventType.Press -> {
+                                            downPos = change?.position
+                                            lockedHorizontal = false
+                                            selected = if (change != null && change.position.y in 0f..size.height.toFloat()) {
+                                                trendBinAt(change.position.x, size.width, points.size, rtl)
+                                            } else null
+                                        }
+                                        PointerEventType.Enter -> {
                                             selected = if (change != null && change.position.y in 0f..size.height.toFloat()) {
                                                 trendBinAt(change.position.x, size.width, points.size, rtl)
                                             } else null
                                         }
                                         PointerEventType.Move -> {
-                                            val active = change != null &&
-                                                (change.type != PointerType.Touch || change.pressed)
-                                            selected = if (active && change.position.y in 0f..size.height.toFloat()) {
-                                                trendBinAt(change.position.x, size.width, points.size, rtl)
-                                            } else null
+                                            if (change == null) {
+                                                selected = null
+                                            } else if (change.type == PointerType.Touch) {
+                                                if (!change.pressed) {
+                                                    selected = null
+                                                    downPos = null
+                                                    lockedHorizontal = false
+                                                } else {
+                                                    val start = downPos
+                                                    if (!lockedHorizontal && start != null) {
+                                                        val dx = abs(change.position.x - start.x)
+                                                        val dy = abs(change.position.y - start.y)
+                                                        if (dx > 6f && dx >= dy) lockedHorizontal = true
+                                                    }
+                                                    if (lockedHorizontal) {
+                                                        change.consume()
+                                                        val clampedX = change.position.x.coerceIn(0f, size.width.toFloat())
+                                                        selected = trendBinAt(clampedX, size.width, points.size, rtl)
+                                                    } else if (change.position.y in 0f..size.height.toFloat()) {
+                                                        selected = trendBinAt(change.position.x, size.width, points.size, rtl)
+                                                    } else {
+                                                        selected = null
+                                                    }
+                                                }
+                                            } else {
+                                                selected = if (change.position.y in 0f..size.height.toFloat()) {
+                                                    trendBinAt(change.position.x, size.width, points.size, rtl)
+                                                } else null
+                                            }
                                         }
                                         else -> {
-                                            if (event.changes.none { it.pressed }) selected = null
+                                            if (event.changes.none { it.pressed }) {
+                                                selected = null
+                                                downPos = null
+                                                lockedHorizontal = false
+                                            }
                                         }
                                     }
-                                    // Do not consume: a vertical finger drag must still scroll the page.
                                 }
                             }
                         }

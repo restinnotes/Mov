@@ -66,6 +66,7 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Radar
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.Explore
@@ -2202,24 +2203,44 @@ private fun ContinueCard(
                 }
             )
     ) {
-        AsyncImage(
-            model = fastScrollableImageRequest(
-                context = context,
-                data = coverUrl,
-                sizePx = 384,
-                offlineMode = offlineMode
-            ),
-            contentDescription = displayName,
-            contentScale = ContentScale.Crop,
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
                 .clip(RoundedCornerShape(8.dp))
-        )
-        Column(modifier = Modifier.padding(6.dp)) {
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center
+        ) {
+            if (!coverUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = fastScrollableImageRequest(
+                        context = context,
+                        data = coverUrl,
+                        sizePx = 384,
+                        offlineMode = offlineMode
+                    ),
+                    contentDescription = displayName,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Outlined.MusicNote,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(32.dp)
+                )
+            }
+        }
+        Column(
+            modifier = Modifier.padding(
+                horizontal = if (ClassicalLowPower.enabled) 2.dp else 6.dp,
+                vertical = 6.dp
+            )
+        ) {
             Text(
                 text = displayName,
-                maxLines = 1,
+                maxLines = if (ClassicalLowPower.enabled) 2 else 1,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.titleSmall
             )

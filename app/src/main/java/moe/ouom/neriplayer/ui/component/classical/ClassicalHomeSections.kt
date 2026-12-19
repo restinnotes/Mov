@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,16 +35,18 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.classical.ClassicalRecentPlayback
-import moe.ouom.neriplayer.core.classical.MovRecordingSource
 import moe.ouom.neriplayer.data.local.playlist.model.LocalPlaylist
 import moe.ouom.neriplayer.data.local.playlist.system.SystemLocalPlaylists
 import moe.ouom.neriplayer.data.model.SongItem
+import moe.ouom.neriplayer.data.model.displayArtist
 import moe.ouom.neriplayer.ui.util.rememberPlaylistDisplayCoverUrl
 import moe.ouom.neriplayer.ui.util.rememberSongDisplayCoverUrl
 import moe.ouom.neriplayer.util.media.fastScrollableImageRequest
@@ -59,24 +62,76 @@ internal fun ClassicalRecentShelf(
     offlineMode: Boolean,
     onPlay: (SongItem) -> Unit
 ) {
+    val context = LocalContext.current
     val resumeLabel = stringResource(R.string.mov_play_last_recording)
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val cardWidth = resolveClassicalShelfCardWidth(maxWidth)
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            items(recordings.take(12), key = { it.key }) { recording ->
-                ClassicalShelfCard(
-                    title = recording.title,
-                    subtitle = recording.lastPartTitle,
-                    coverUrl = rememberSongDisplayCoverUrl(recording.song),
-                    offlineMode = offlineMode,
-                    modifier = Modifier.width(cardWidth).testTag("recent-play:${recording.key}"),
-                    source = recording.source,
-                    clickLabel = resumeLabel,
-                    onClick = { onPlay(recording.song) }
-                )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        recordings.take(4).forEach { recording ->
+            val coverUrl = rememberSongDisplayCoverUrl(recording.song)
+            val subtitle = recording.lastPartTitle
+                ?: recording.song.displayArtist().takeIf { it.isNotBlank() }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClickLabel = resumeLabel, role = Role.Button) { onPlay(recording.song) }
+                    .padding(horizontal = 2.dp, vertical = 7.dp)
+                    .testTag("recent-play:${recording.key}"),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(52.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (!coverUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = fastScrollableImageRequest(context, coverUrl, sizePx = 192, offlineMode = offlineMode),
+                            contentDescription = recording.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Outlined.MusicNote,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    MovCoverSourceBadge(recording.source, Modifier.align(Alignment.BottomEnd))
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = recording.title,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 15.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = FontWeight.Medium
+                        ),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
         }
     }
@@ -120,7 +175,6 @@ private fun ClassicalShelfCard(
     coverUrl: String?,
     offlineMode: Boolean,
     modifier: Modifier = Modifier,
-    source: MovRecordingSource? = null,
     clickLabel: String? = null,
     playlist: Boolean = false,
     onClick: () -> Unit
@@ -155,30 +209,21 @@ private fun ClassicalShelfCard(
                 )
             }
         }
-        Column(modifier = Modifier.padding(6.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 2.dp, vertical = 6.dp)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-            if (source != null || !subtitle.isNullOrBlank()) {
-                Row(
-                    modifier = Modifier.padding(top = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    if (source != null) MovSourceMark(source)
-                    if (!subtitle.isNullOrBlank()) {
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }

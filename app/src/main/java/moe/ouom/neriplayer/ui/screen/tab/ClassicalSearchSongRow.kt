@@ -30,12 +30,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import moe.ouom.neriplayer.R
-import moe.ouom.neriplayer.core.classical.MovRecordingSource
 import moe.ouom.neriplayer.core.classical.movRecordingSource
 import moe.ouom.neriplayer.data.local.media.displayAlbum
 import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.data.model.displayName
-import moe.ouom.neriplayer.ui.component.classical.MovSourceMark
+import moe.ouom.neriplayer.ui.component.classical.MovCoverSourceBadge
 import moe.ouom.neriplayer.ui.haptic.performHapticFeedback
 import moe.ouom.neriplayer.ui.util.rememberSongDisplayCoverUrl
 import moe.ouom.neriplayer.util.format.formatDuration
@@ -89,6 +88,7 @@ internal fun ClassicalSearchSongRow(
                     modifier = Modifier.size(22.dp).testTag("search-song-fallback")
                 )
             }
+            MovCoverSourceBadge(source, Modifier.align(Alignment.BottomEnd))
         }
         Spacer(Modifier.width(12.dp))
         Column(
@@ -96,22 +96,14 @@ internal fun ClassicalSearchSongRow(
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             SearchResultTitle(text = song.displayName())
-            if (source != MovRecordingSource.UNKNOWN || subtitle.isNotEmpty()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    if (source != MovRecordingSource.UNKNOWN) MovSourceMark(source)
-                    if (subtitle.isNotEmpty()) {
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+            if (subtitle.isNotEmpty()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
         if (song.durationMs > 0L) {

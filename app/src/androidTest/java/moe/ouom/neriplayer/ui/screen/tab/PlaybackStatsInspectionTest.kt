@@ -82,7 +82,6 @@ class PlaybackStatsInspectionTest {
         readout.assertTextContains(count, substring = true)
         chart.performMouseInput { moveTo(Offset(width + 8f, centerY)); exit(Offset(width + 9f, centerY)) }
         readout.assertTextEquals(defaultHeading)
-        list.performScrollToKey("period")
         compose.onNodeWithTag("stats-period-DAY").performClick()
         list.performScrollToKey("trend")
         chart.performTouchInput { down(center) }
