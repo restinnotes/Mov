@@ -108,7 +108,6 @@ fun BBPlayerPlaybackPortraitContent(
     onCycleRepeatMode: () -> Unit,
     onShare: () -> Unit,
     onOpenParts: (() -> Unit)?,
-    onOpenChapters: (() -> Unit)?,
     sleepTimerActive: Boolean,
     onOpenSleepTimer: () -> Unit,
     embedded: Boolean = false,
@@ -145,11 +144,6 @@ fun BBPlayerPlaybackPortraitContent(
                 )
             }
             Spacer(Modifier.weight(1f))
-            if (onOpenChapters != null) {
-                androidx.compose.material3.TextButton(onClick = onOpenChapters) {
-                    Text(stringResource(R.string.classical_chapters))
-                }
-            }
             IconButton(onClick = onOpenMoreOptions, modifier = Modifier.size(44.dp)) {
                 Icon(
                     imageVector = Icons.Filled.MoreVert,

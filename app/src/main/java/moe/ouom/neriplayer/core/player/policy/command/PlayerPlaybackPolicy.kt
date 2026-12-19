@@ -41,6 +41,15 @@ internal data class PauseVolumePlan(
     val restoreVolumeAfterPause: Boolean
 )
 
+internal data class TimelinePlaybackStart(
+    val songKey: String,
+    val requestToken: Long,
+    val positionMs: Long
+) {
+    fun matches(currentSongKey: String?, currentRequestToken: Long): Boolean =
+        positionMs >= 0L && songKey == currentSongKey && requestToken == currentRequestToken
+}
+
 internal data class ManualResumePlaybackDecision(
     val resumePositionMs: Long,
     val forceStartupProtectionFade: Boolean
@@ -205,9 +214,10 @@ internal fun resolveManualResumePlaybackDecision(
     restoredResumePositionMs: Long,
     persistedPlaybackPositionMs: Long,
     isPlayerPrepared: Boolean,
-    currentMediaUrlResolvedAtMs: Long
+    currentMediaUrlResolvedAtMs: Long,
+    explicitPositionMs: Long? = null
 ): ManualResumePlaybackDecision {
-    val resumePositionMs = if (keepLastPlaybackProgressEnabled) {
+    val resumePositionMs = explicitPositionMs ?: if (keepLastPlaybackProgressEnabled) {
         maxOf(restoredResumePositionMs, persistedPlaybackPositionMs).coerceAtLeast(0L)
     } else {
         0L

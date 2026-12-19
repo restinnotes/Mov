@@ -176,10 +176,7 @@
     <!-- Classical queue -->
     <string name="classical_queue_group_summary_format">%1$s · %2$s</string>
     <string name="classical_queue_summary_format">%1$s · %2$s · 共 %3$s</string>
-    <string name="classical_chapters">乐章</string>
-    <string name="classical_chapters_empty">这个分P没有发布章节。</string>
-    <string name="classical_chapters_failed">乐章加载失败。</string>
-    <string name="classical_chapter_share">分享乐章：%1$s</string>
+    <string name="classical_chapters">章节</string>
     <string name="classical_all_parts">全部分P</string>
     <string name="classical_parts_short">分P</string>
     <string name="classical_parts_search">搜索标题或分P编号</string>
@@ -196,6 +193,8 @@
     <string name="classical_create_collection">新建并收藏</string>
     <string name="classical_source_info">作品信息</string>
     <string name="classical_source_comments">评论</string>
+    <string name="classical_comments_unsupported">暂不支持评论</string>
+    <string name="classical_source_page_action">作品与评论</string>
     <string name="classical_song_details">曲目详情</string>
     <string name="classical_repeat_one">单曲循环</string>
     <string name="classical_repeat_all">列表循环</string>
