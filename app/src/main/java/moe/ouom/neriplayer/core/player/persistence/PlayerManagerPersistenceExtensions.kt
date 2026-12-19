@@ -24,6 +24,7 @@ import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.core.download.GlobalDownloadManager
 import moe.ouom.neriplayer.core.download.toPlaybackSongItem
 import moe.ouom.neriplayer.core.player.PlayerManager
+import moe.ouom.neriplayer.core.player.lifecycle.clearUsbExclusiveInterruptedPlaybackIntent
 import moe.ouom.neriplayer.core.player.download.AudioDownloadManager
 import moe.ouom.neriplayer.core.player.metadata.applyManualSearchMetadata
 import moe.ouom.neriplayer.core.player.metadata.normalizeCustomMetadataValue
@@ -776,6 +777,8 @@ internal suspend fun PlayerManager.persistStateImpl(
 
     withContext(Dispatchers.IO) {
         statePersistMutex.withLock {
+            // A snapshot taken before a queue replacement (including clear) may reach IO late.
+            if (playlistReference !== currentPlaylist) return@withLock
             try {
                 val roomStore = PlaybackQueueRoomStore(
                     NeriUserDataDatabase.getInstance(application.applicationContext)
@@ -786,8 +789,6 @@ internal suspend fun PlayerManager.persistStateImpl(
                     gson = gson
                 )
                 if (playlistReference.isEmpty()) {
-                    restoredResumePositionMs = 0L
-                    restoredShouldResumePlayback = false
                     val persistTarget = persistPlaybackQueueWithRoomFallback(
                         roomStore = roomStore,
                         legacyStore = legacyStore,
@@ -803,8 +804,6 @@ internal suspend fun PlayerManager.persistStateImpl(
                             )
                         }
                     )
-                    shuffleRestorePlaylistReference = null
-                    shuffleRestoreCurrentIndex = -1
                     lastPersistedPlaylistReference = null
                     lastPersistedPlaybackState = null
                     lastStatePersistAtMs = SystemClock.elapsedRealtime()
@@ -1211,12 +1210,49 @@ internal fun PlayerManager.moveQueueItemImpl(fromIndex: Int, toIndex: Int) {
     }
 }
 
+/**
+ * Clear once, without advancing through (or publishing) the tracks being removed.
+ * Callers that change the local queue still apply the usual room/USB command guard.
+ */
+internal fun PlayerManager.clearQueueImpl(): Boolean {
+    ensureInitialized()
+    if (!initialized || currentPlaylist.isEmpty() || shouldBlockLocalRoomControl(PlaybackCommandSource.LOCAL)) {
+        return false
+    }
+    emptyPlaybackQueueAndStop()
+    emitQueueUpdateCommand(shouldPlay = false)
+    return true
+}
+
+private fun PlayerManager.emptyPlaybackQueueAndStop() {
+    // Clearing and immediately replaying the same Bilibili item must not let a previous expansion land.
+    biliQueueExpansionJob?.cancel()
+    biliQueueExpansionJob = null
+    usbExclusiveLoudPlaybackConfirmationFlow.value?.let { cancelUsbExclusiveLoudPlayback(it.id) }
+    clearUsbExclusiveInterruptedPlaybackIntent("clear_playback_queue")
+    restoredResumePositionMs = 0L
+    restoredShouldResumePlayback = false
+    localPlaylistPlaybackSource = null
+    shuffleRestorePlaylistReference = null
+    shuffleRestoreCurrentIndex = -1
+    currentIndex = -1
+    currentPlaylist = emptyList()
+    _currentQueueFlow.value = currentPlaylist
+    bumpCurrentQueueDisplayRevision()
+    stopPlaybackPreservingQueue(clearMediaUrl = true)
+}
+
 internal fun PlayerManager.removeQueueItemImpl(index: Int) {
     ensureInitialized()
     if (!initialized) return
     if (shouldBlockLocalRoomControl(PlaybackCommandSource.LOCAL)) return
     val queueSize = currentPlaylist.size
     if (index !in 0 until queueSize) return
+    if (queueSize == 1) {
+        emptyPlaybackQueueAndStop()
+        emitQueueUpdateCommand(shouldPlay = false)
+        return
+    }
 
     val oldIndex = currentIndex
     val removedSong = currentPlaylist[index]
@@ -1237,14 +1273,6 @@ internal fun PlayerManager.removeQueueItemImpl(index: Int) {
         "NERI-PlayerManager",
         "removeQueueItem(): index=$index, removed=${removedSong.name}/${removedSong.id}, queueSize=${currentPlaylist.size}, oldIndex=$oldIndex, currentIndex=$currentIndex, continue=$shouldContinuePlayback, shuffle=${player.shuffleModeEnabled}, stack=[${debugStackHint()}]"
     )
-
-    if (currentPlaylist.isEmpty()) {
-        shuffleRestorePlaylistReference = null
-        shuffleRestoreCurrentIndex = -1
-        stopPlaybackPreservingQueue(clearMediaUrl = true)
-        emitQueueUpdateCommand(shouldPlay = false)
-        return
-    }
 
     if (removingCurrent) {
         if (shouldContinuePlayback && currentIndex in currentPlaylist.indices) {
@@ -1461,19 +1489,13 @@ internal fun PlayerManager.applyRemoteQueueUpdateImpl(
     if (!initialized) return
 
     if (queue.isEmpty()) {
-        currentPlaylist = emptyList()
-        _currentQueueFlow.value = emptyList()
-        currentIndex = -1
-        shuffleRestorePlaylistReference = null
-        shuffleRestoreCurrentIndex = -1
-        bumpCurrentQueueDisplayRevision()
-        stopPlaybackPreservingQueue(clearMediaUrl = true)
-    } else {
-        currentPlaylist = queue.toList()
-        _currentQueueFlow.value = currentPlaylist
-        currentIndex = currentIndexInQueue.coerceIn(currentPlaylist.indices)
-        bumpCurrentQueueDisplayRevision()
+        emptyPlaybackQueueAndStop()
+        return
     }
+    currentPlaylist = queue.toList()
+    _currentQueueFlow.value = currentPlaylist
+    currentIndex = currentIndexInQueue.coerceIn(currentPlaylist.indices)
+    bumpCurrentQueueDisplayRevision()
 
     ioScope.launch {
         persistState()
