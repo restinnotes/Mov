@@ -1,14 +1,16 @@
 package moe.ouom.neriplayer.ui.onboarding
 
 import android.content.Context
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -29,7 +31,7 @@ import org.junit.runner.RunWith
 class MovGuideNavigationTest {
     @get:Rule val rule = createEmptyComposeRule()
 
-    @Test fun homeCanSkipAndSettingsCanReplayAfterACleanActivityLaunch() {
+    @Test fun homeOffersHelpWithoutOpeningItAndSettingsCanReplayAndNavigate() {
         assumeComposeHostAvailable()
         val context = ApplicationProvider.getApplicationContext<Context>()
         val repo = SettingsRepository(context)
@@ -37,40 +39,54 @@ class MovGuideNavigationTest {
         val oldStart = runBlocking { repo.defaultStartDestinationFlow.first() }
         val strings = LanguageManager.localizedContext(context, LanguageManager.getCurrentLanguage(context))
         fun text(id: Int) = strings.getString(id)
-        fun waitFor(id: Int) = rule.waitUntil(timeoutMillis = 15_000) {
-            rule.onAllNodes(hasText(text(id))).fetchSemanticsNodes().isNotEmpty()
+        fun button(id: Int) = hasText(text(id)) and hasClickAction()
+        fun tab(id: Int) = (hasText(text(id)) or hasContentDescription(text(id))) and hasClickAction()
+        fun waitFor(matcher: SemanticsMatcher) = rule.waitUntil(timeoutMillis = 15_000) {
+            rule.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
         }
-        val settings = (hasText(text(R.string.nav_settings)) or hasContentDescription(text(R.string.nav_settings))) and hasClickAction()
+        val guide = button(R.string.mov_guide_name)
+        val close = hasContentDescription(text(R.string.mov_guide_close))
+        val settings = tab(R.string.nav_settings)
+        val collectionTip = text(R.string.mov_guide_collection_title)
         try {
-            runBlocking { repo.setDefaultStartDestination("home"); repo.setStartupOnboardingCompleted(false) }
+            runBlocking {
+                repo.setDefaultStartDestination("home")
+                repo.setStartupOnboardingCompleted(false)
+            }
             ActivityScenario.launch(MainActivity::class.java).use {
-                waitFor(R.string.mov_guide_find_title)
-                // No wizard in front of Home: the normal navigation is still available.
+                waitFor(guide)
+                rule.onNode(close).assertDoesNotExist()
                 rule.onNode(settings).assertIsDisplayed()
-                rule.onNodeWithText(text(R.string.mov_guide_next)).performClick()
-                rule.onNodeWithText(text(R.string.mov_guide_return_title)).assertIsDisplayed()
-                rule.onNodeWithContentDescription(text(R.string.mov_guide_close)).performClick()
-                rule.onNodeWithText(text(R.string.mov_guide_return_title)).assertDoesNotExist()
+                rule.onNode(guide).performClick()
+                waitFor(close)
+                rule.onNodeWithText(collectionTip).assertIsDisplayed()
+                rule.onNode(close).performClick()
+                rule.onNode(close).assertDoesNotExist()
+                rule.onNode(guide).assertDoesNotExist()
             }
             assertTrue(runBlocking { repo.startupOnboardingCompletedFlow.filterNotNull().first() })
             ActivityScenario.launch(MainActivity::class.java).use {
-                rule.waitUntil(timeoutMillis = 15_000) {
-                    rule.onAllNodes(settings).fetchSemanticsNodes().isNotEmpty()
-                }
-                rule.onNodeWithText(text(R.string.mov_guide_find_title)).assertDoesNotExist()
+                waitFor(settings)
+                rule.onNode(guide).assertDoesNotExist()
                 rule.onNode(settings).performClick()
-                waitFor(R.string.mov_guide_name)
-                rule.onNodeWithText(text(R.string.mov_guide_name)).performClick()
-                rule.onNodeWithText(text(R.string.mov_guide_find_title)).assertIsDisplayed()
-                rule.onNodeWithText(text(R.string.mov_guide_next)).performClick()
-                rule.onNodeWithText(text(R.string.mov_guide_next)).performClick()
-                rule.onNodeWithText(text(R.string.mov_guide_offline_title)).assertIsDisplayed()
-                rule.onNodeWithText(text(R.string.action_done)).performClick()
-                rule.onNodeWithText(text(R.string.mov_guide_name)).performClick()
-                rule.onNodeWithText(text(R.string.mov_guide_find_title)).assertIsDisplayed()
+                waitFor(guide)
+                rule.onNode(guide).performClick()
+                waitFor(close)
+                rule.onNodeWithText(collectionTip).assertIsDisplayed()
+                rule.onNode(close).performClick()
+                rule.onNode(guide).performClick()
+                waitFor(close)
+                rule.onNode(button(R.string.mov_guide_library)).performScrollTo().performClick()
+                val library = tab(R.string.nav_library) and
+                    SemanticsMatcher.expectValue(SemanticsProperties.Selected, true)
+                waitFor(library)
+                rule.onNode(close).assertDoesNotExist()
             }
         } finally {
-            runBlocking { repo.setStartupOnboardingCompleted(oldFlag); repo.setDefaultStartDestination(oldStart) }
+            runBlocking {
+                repo.setStartupOnboardingCompleted(oldFlag)
+                repo.setDefaultStartDestination(oldStart)
+            }
         }
     }
 }

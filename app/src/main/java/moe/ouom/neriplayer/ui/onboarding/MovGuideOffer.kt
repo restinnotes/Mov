@@ -14,7 +14,7 @@ internal fun rememberMovGuideOffer(enabled: Boolean, claimIfNew: suspend () -> B
     LaunchedEffect(enabled) {
         if (enabled) {
             try {
-                // Do not hide a restored, in-progress card just because it was already claimed.
+                // Keep the restored entry for the current launch if it was already claimed.
                 if (claimIfNew()) show.value = true
             } catch (e: IOException) {
                 // A failed settings read/write must never block entry to Home.

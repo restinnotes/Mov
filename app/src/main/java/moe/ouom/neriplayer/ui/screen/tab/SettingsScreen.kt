@@ -595,6 +595,8 @@ fun SettingsScreen(
     onClearCacheClick: (StorageCacheClearOptions) -> Unit,
     onBeforeLanguageRestart: () -> Unit = {},
     onLanguageChanged: (LanguageManager.Language) -> Unit = {},
+    onOpenGuideExplore: (() -> Unit)? = null,
+    onOpenGuideLibrary: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val composeResources = LocalResources.current
@@ -1290,7 +1292,12 @@ fun SettingsScreen(
             }
         }
         if (ClassicalLowPower.enabled && settingsSearchQuery.isBlank()) {
-            miuixSettingsSectionCardItem("mov_listening_guide") { MovGuideSettingsEntry() }
+            miuixSettingsSectionCardItem("mov_listening_guide") {
+                MovGuideSettingsEntry(
+                    onOpenExplore = onOpenGuideExplore,
+                    onOpenLibrary = onOpenGuideLibrary
+                )
+            }
         }
         resolveSettingsHomePageGroups().forEachIndexed { groupIndex, pages ->
             item(key = "settings_group_$groupIndex") {

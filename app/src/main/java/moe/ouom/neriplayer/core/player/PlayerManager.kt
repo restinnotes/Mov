@@ -116,6 +116,7 @@ import moe.ouom.neriplayer.core.player.model.normalizePlaybackVolumeBalance
 import moe.ouom.neriplayer.core.player.debug.UsbExclusiveDebugLogger
 import moe.ouom.neriplayer.core.player.policy.command.PlaybackCommand
 import moe.ouom.neriplayer.core.player.policy.command.PlaybackCommandSource
+import moe.ouom.neriplayer.core.player.policy.command.TimelinePlaybackStart
 import moe.ouom.neriplayer.core.player.policy.refresh.RefreshInFlightController
 import moe.ouom.neriplayer.core.player.policy.refresh.RefreshRequestSemantics
 import moe.ouom.neriplayer.core.player.policy.storage.RestorableLocalMediaState
@@ -189,6 +190,7 @@ import moe.ouom.neriplayer.core.player.persistence.playBiliVideoAsAudioImpl
 import moe.ouom.neriplayer.core.player.persistence.playFromQueueImpl
 import moe.ouom.neriplayer.core.player.persistence.rebaseUserLyricOffsetsForSourceImpl
 import moe.ouom.neriplayer.core.player.persistence.removeCurrentFromFavoritesImpl
+import moe.ouom.neriplayer.core.player.persistence.clearQueueImpl
 import moe.ouom.neriplayer.core.player.persistence.removeQueueItemImpl
 import moe.ouom.neriplayer.core.player.persistence.replaceCurrentInQueueAndPlayImpl
 import moe.ouom.neriplayer.core.player.persistence.replaceMetadataFromSearchImpl
@@ -474,6 +476,7 @@ object PlayerManager {
         val recordedAtMs: Long = SystemClock.elapsedRealtime()
     )
 
+    @Volatile
     @Volatile
     internal var currentPlaylist: List<SongItem> = emptyList()
     @Volatile
@@ -2599,6 +2602,17 @@ object PlayerManager {
         commandSource: PlaybackCommandSource = PlaybackCommandSource.LOCAL
     ) = this.seekToImpl(positionMs, commandSource)
 
+    /** Starts playback at a chapter or comment timestamp, not at a remembered resume point. */
+    internal fun seekToAndPlay(expectedSongKey: String, positionMs: Long): Boolean {
+        ensureInitialized()
+        val song = _currentSongFlow.value ?: return false
+        if (!initialized || !isBiliTrack(song)) return false
+        val request = TimelinePlaybackStart(expectedSongKey, playbackRequestToken, positionMs)
+        if (!request.matches(song.stableKey(), playbackRequestToken)) return false
+        playImpl(timelineStart = request)
+        return true
+    }
+
     fun next(
         force: Boolean = false,
         commandSource: PlaybackCommandSource = PlaybackCommandSource.LOCAL
@@ -2697,6 +2711,9 @@ object PlayerManager {
     fun moveQueueItem(fromIndex: Int, toIndex: Int) = moveQueueItemImpl(fromIndex, toIndex)
 
     fun removeQueueItem(index: Int) = removeQueueItemImpl(index)
+
+    /** Clear the transient playback queue on the player thread; saved playlists are unaffected. */
+    fun clearQueue(): Boolean = clearQueueImpl()
 
     fun reorderQueue(queue: List<SongItem>, currentIndexInQueue: Int) =
         reorderQueueImpl(queue, currentIndexInQueue)

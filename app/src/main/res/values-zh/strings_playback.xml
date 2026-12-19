@@ -144,6 +144,15 @@
     <string name="nowplaying_queue_jump_title">跳转到歌曲</string>
     <string name="nowplaying_queue_jump_input_label">歌曲序号</string>
     <string name="nowplaying_queue_jump_input_supporting">输入 1 到 %d 之间的序号</string>
+    <string name="nowplaying_queue_locate_current">定位当前曲目</string>
+    <string name="nowplaying_queue_current_item">当前曲目</string>
+    <string name="nowplaying_queue_select_reorder">多选与排序</string>
+    <string name="nowplaying_queue_clear">清空播放列表</string>
+    <string name="nowplaying_queue_clear_title">清空播放列表？</string>
+    <string name="nowplaying_queue_clear_message">将移除播放列表中的所有项目，并停止播放。不会删除已保存的歌单、收藏或下载。</string>
+    <string name="nowplaying_queue_clear_shared">这也会清空当前一起听房间的播放列表。</string>
+    <string name="nowplaying_queue_clear_confirm">清空并停止</string>
+    <string name="nowplaying_queue_empty">播放列表为空</string>
     <string name="nowplaying_queue_remove">移除</string>
 
     <!-- Playback Effects -->
@@ -176,10 +185,7 @@
     <!-- Classical queue -->
     <string name="classical_queue_group_summary_format">%1$s · %2$s</string>
     <string name="classical_queue_summary_format">%1$s · %2$s · 共 %3$s</string>
-    <string name="classical_chapters">乐章</string>
-    <string name="classical_chapters_empty">这个分P没有发布章节。</string>
-    <string name="classical_chapters_failed">乐章加载失败。</string>
-    <string name="classical_chapter_share">分享乐章：%1$s</string>
+    <string name="classical_chapters">章节</string>
     <string name="classical_all_parts">全部分P</string>
     <string name="classical_parts_short">分P</string>
     <string name="classical_parts_search">搜索标题或分P编号</string>
@@ -196,6 +202,8 @@
     <string name="classical_create_collection">新建并收藏</string>
     <string name="classical_source_info">作品信息</string>
     <string name="classical_source_comments">评论</string>
+    <string name="classical_comments_unsupported">暂不支持评论</string>
+    <string name="classical_source_page_action">作品与评论</string>
     <string name="classical_song_details">曲目详情</string>
     <string name="classical_repeat_one">单曲循环</string>
     <string name="classical_repeat_all">列表循环</string>

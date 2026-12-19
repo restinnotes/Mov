@@ -3215,6 +3215,10 @@ private fun NeriAppContent(
                         },
                         onBeforeLanguageRestart = clearThemeRevealState,
                         onLanguageChanged = onLanguageChanged,
+                        onOpenGuideExplore = if (offlineMode) null else {
+                            { navigateToMainTab(Destinations.Explore.route) }
+                        },
+                        onOpenGuideLibrary = { navigateToMainTab(Destinations.Library.route) },
                         coherentFeedbackEnabled = coherentFeedbackEnabled,
                         renderScene = { revealTop, translationY, scale, sceneDepth, sceneContent ->
                             RenderMainTabNavigationScene(
@@ -4541,6 +4545,7 @@ private fun NeriAppContent(
                                 NowPlayingScreen(
                                     playerVisible = showNowPlaying,
                                     onNavigateUp = { showNowPlaying = false },
+                                    onPlaybackQueueCleared = { currentPlaybackSourceRoute = null },
                                     onOpenCurrentPlaybackSource = currentSourceRoute?.let { route ->
                                         {
                                             navigateToPlaybackSourceRoute(route)

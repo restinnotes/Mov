@@ -58,15 +58,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
-import androidx.compose.material.icons.filled.ClearAll
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.DeleteForever
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Shuffle
 import moe.ouom.neriplayer.ui.component.overlay.DensityScaledAlertDialog as AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -75,11 +77,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -91,6 +98,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -242,7 +250,13 @@ fun RecentScreen(
             topBar = {
                 if (!selectionMode) {
                     TopAppBar(
-                        title = { Text(stringResource(R.string.recent_title)) },
+                        title = {
+                            Text(
+                                stringResource(R.string.recent_title),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
                         navigationIcon = {
                             HapticIconButton(onClick = onBack) {
                                 Icon(
@@ -275,32 +289,17 @@ fun RecentScreen(
                                 )
                             }
 
-                            // 随机播放
-                            HapticIconButton(
-                                onClick = {
+                            RecentPlaybackActions(
+                                canShuffle = displayedSongs.isNotEmpty(),
+                                canClear = history.isNotEmpty(),
+                                onShuffle = {
                                     if (displayedSongs.isNotEmpty()) {
                                         val idx = Random.nextInt(displayedSongs.size)
                                         onSongClick(displayedSongs, idx)
                                     }
                                 },
-                                enabled = displayedSongs.isNotEmpty()
-                            ) {
-                                Icon(
-                                    Icons.AutoMirrored.Outlined.PlaylistPlay,
-                                    contentDescription = stringResource(R.string.cd_shuffle)
-                                )
-                            }
-
-                            // 清空
-                            HapticIconButton(
-                                onClick = { if (history.isNotEmpty()) showClearConfirm = true },
-                                enabled = history.isNotEmpty()
-                            ) {
-                                Icon(
-                                    Icons.Filled.ClearAll,
-                                    contentDescription = stringResource(R.string.cd_clear)
-                                )
-                            }
+                                onClear = { if (history.isNotEmpty()) showClearConfirm = true }
+                            )
                         },
                         windowInsets = WindowInsets.statusBars,
                         colors = TopAppBarDefaults.topAppBarColors(
@@ -545,10 +544,13 @@ fun RecentScreen(
             title = { Text(stringResource(R.string.recent_clear)) },
             text = { Text(stringResource(R.string.recent_clear_confirm)) },
             confirmButton = {
-                HapticTextButton(onClick = {
-                    repo.clear()
-                    showClearConfirm = false
-                }) { Text(stringResource(R.string.action_clear)) }
+                HapticTextButton(
+                    onClick = {
+                        repo.clear()
+                        showClearConfirm = false
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) { Text(stringResource(R.string.action_clear)) }
             },
             dismissButton = {
                 HapticTextButton(onClick = { showClearConfirm = false }) { Text(stringResource(R.string.action_cancel)) }
@@ -595,6 +597,46 @@ fun RecentScreen(
 
     // 多选优先返回退出
     BackHandler(enabled = selectionMode) { exitSelection() }
+}
+
+@Composable
+internal fun RecentPlaybackActions(
+    canShuffle: Boolean,
+    canClear: Boolean,
+    onShuffle: () -> Unit,
+    onClear: () -> Unit
+) {
+    RecentPlaybackAction(
+        icon = Icons.Outlined.Shuffle,
+        label = stringResource(R.string.player_shuffle_play),
+        enabled = canShuffle,
+        onClick = onShuffle
+    )
+    RecentPlaybackAction(
+        icon = Icons.Outlined.DeleteOutline,
+        label = stringResource(R.string.recent_clear),
+        enabled = canClear,
+        onClick = onClear
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RecentPlaybackAction(
+    icon: ImageVector,
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+        tooltip = { PlainTooltip { Text(label) } },
+        state = rememberTooltipState()
+    ) {
+        HapticIconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(48.dp)) {
+            Icon(icon, contentDescription = label)
+        }
+    }
 }
 
 @Composable

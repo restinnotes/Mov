@@ -233,6 +233,8 @@ fun SettingsHostScreen(
     onClearCacheClick: (StorageCacheClearOptions) -> Unit,
     onBeforeLanguageRestart: () -> Unit = {},
     onLanguageChanged: (LanguageManager.Language) -> Unit = {},
+    onOpenGuideExplore: (() -> Unit)? = null,
+    onOpenGuideLibrary: (() -> Unit)? = null,
     coherentFeedbackEnabled: Boolean = false,
     renderScene: @Composable (
         revealTopFraction: Float,
@@ -518,7 +520,9 @@ fun SettingsHostScreen(
                             onMaxCacheSizeBytesChange = onMaxCacheSizeBytesChange,
                             onClearCacheClick = onClearCacheClick,
                             onBeforeLanguageRestart = onBeforeLanguageRestart,
-                            onLanguageChanged = onLanguageChanged
+                            onLanguageChanged = onLanguageChanged,
+                            onOpenGuideExplore = onOpenGuideExplore,
+                            onOpenGuideLibrary = onOpenGuideLibrary
                                 )
                             }
 

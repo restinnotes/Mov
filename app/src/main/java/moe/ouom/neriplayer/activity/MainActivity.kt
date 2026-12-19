@@ -384,8 +384,8 @@ class MainActivity : ComponentActivity() {
                 .collectAsStateWithLifecycle(initialValue = null)
             val startupOnboardingCompleted by settingsRepository.startupOnboardingCompletedFlow
                 .collectAsStateWithLifecycle(initialValue = null)
-            // Mov opens Home without a blocking wizard. Home owns the one-time listening tip;
-            // keep the legacy wizard and its stored completion state for non-Classical builds.
+            // Mov opens Home without a blocking wizard. The optional help entry claims the
+            // existing welcome flag separately; the legacy wizard is not part of this flow.
             val classicalSkipOnboarding =
                 moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled
             LaunchedEffect(classicalSkipOnboarding, disclaimerAccepted) {

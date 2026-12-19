@@ -217,6 +217,45 @@ class PlayerManagerPlaybackStartPlanTest {
     }
 
     @Test
+    fun `timeline start rejects stale song or playback request but accepts zero`() {
+        val request = TimelinePlaybackStart(songKey = "bili-part-2", requestToken = 7L, positionMs = 0L)
+        assertTrue(request.matches("bili-part-2", 7L))
+        assertFalse(request.matches("bili-part-3", 7L))
+        assertFalse(request.matches("bili-part-2", 8L))
+        assertFalse(request.copy(positionMs = -1L).matches("bili-part-2", 7L))
+    }
+
+    @Test
+    fun `cold timeline start at zero overrides later restored and persisted positions`() {
+        val decision = resolveManualResumePlaybackDecision(
+            keepLastPlaybackProgressEnabled = true,
+            restoredResumePositionMs = 48_000L,
+            persistedPlaybackPositionMs = 7_925L,
+            isPlayerPrepared = false,
+            currentMediaUrlResolvedAtMs = 0L,
+            explicitPositionMs = 0L
+        )
+
+        assertEquals(0L, decision.resumePositionMs)
+        assertFalse(decision.forceStartupProtectionFade)
+    }
+
+    @Test
+    fun `cold timeline start keeps target even with progress restore off`() {
+        val decision = resolveManualResumePlaybackDecision(
+            keepLastPlaybackProgressEnabled = false,
+            restoredResumePositionMs = 48_000L,
+            persistedPlaybackPositionMs = 7_925L,
+            isPlayerPrepared = false,
+            currentMediaUrlResolvedAtMs = 0L,
+            explicitPositionMs = 24_000L
+        )
+
+        assertEquals(24_000L, decision.resumePositionMs)
+        assertTrue(decision.forceStartupProtectionFade)
+    }
+
+    @Test
     fun `freshly resolved media skips manual startup protection fade`() {
         val shouldProtect = shouldForceStartupProtectionFadeOnManualResume(
             isPlayerPrepared = false,

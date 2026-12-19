@@ -6,7 +6,7 @@ import androidx.datastore.preferences.core.edit
 
 /**
  * Older Mov installs already marked the old startup wizard complete. Claim the same flag exactly
- * once, before offering the optional Home card. No version-based reset and no second preference.
+ * once, before showing the optional Home help entry. No version-based reset or second preference.
  */
 internal suspend fun DataStore<Preferences>.claimMovGuideInvitation(): Boolean {
     var claimed = false
