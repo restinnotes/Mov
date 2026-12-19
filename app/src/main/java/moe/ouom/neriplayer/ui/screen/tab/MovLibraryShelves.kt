@@ -45,6 +45,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -189,17 +190,6 @@ internal fun MovAllCollections(
         ui.neteaseAlbums.forEach { p ->
             add(ShelfRow("neteaseAlbum:${p.id}", p.name, p.picUrl, netease, p.size) { onAlbum(p) })
         }
-        if (youtubeEnabled) ui.youtubeMusicPlaylists.forEach { p ->
-            add(
-                ShelfRow(
-                    "youtubeMusic:${p.playlistId.ifBlank { p.browseId.removePrefix("VL") }}",
-                    p.title,
-                    p.coverUrl,
-                    "YouTube",
-                    p.trackCount
-                ) { onYoutube(p) }
-            )
-        }
         saved.filterNot { it.isDeleted }.forEach { f ->
             when (f.source) {
                 "bili" -> {
@@ -212,33 +202,18 @@ internal fun MovAllCollections(
                 "neteaseAlbum" -> add(ShelfRow("neteaseAlbum:${f.id}", f.name, f.coverUrl, netease, f.trackCount) {
                     onAlbum(AlbumSummary(f.id, f.name, f.coverUrl.orEmpty(), f.trackCount))
                 })
-                "youtubeMusic" -> if (youtubeEnabled) {
-                    val id = f.playlistId?.takeIf { it.isNotBlank() } ?: f.browseId?.removePrefix("VL")
-                    if (!id.isNullOrBlank()) add(ShelfRow("youtubeMusic:$id", f.name, f.coverUrl, "YouTube", f.trackCount) {
-                        onYoutube(
-                            YouTubeMusicPlaylist(
-                                f.browseId?.takeIf { it.isNotBlank() } ?: "VL$id",
-                                id,
-                                f.name,
-                                f.subtitle.orEmpty(),
-                                f.coverUrl.orEmpty(),
-                                f.trackCount
-                            )
-                        )
-                    })
-                }
             }
         }
     }.distinctBy { it.key }.filter {
         (when (scope) {
             LibraryTab.BILI -> it.key.startsWith("bili:")
             LibraryTab.NETEASE -> it.key.startsWith("netease:") || it.key.startsWith("neteaseAlbum:")
-            LibraryTab.YTMUSIC -> it.key.startsWith("youtubeMusic:")
             else -> true
         }) && (query.isBlank() || it.title.contains(query.trim(), ignoreCase = true))
     }
     LazyColumn(
         state = listState,
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = LocalMiniPlayerHeight.current + 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -246,18 +221,24 @@ internal fun MovAllCollections(
             val error = when (scope) {
                 LibraryTab.BILI -> ui.biliError
                 LibraryTab.NETEASE -> ui.neteaseError
-                LibraryTab.YTMUSIC -> ui.youtubeMusicError
                 else -> null
             }
             val message = if (query.isNotBlank()) stringResource(R.string.mov_empty_library) else error?.takeIf { it.isNotBlank() }
                 ?: if (scope == LibraryTab.NETEASE && !ui.neteaseLoggedIn) stringResource(R.string.mov_netease_logged_out)
                 else stringResource(R.string.mov_empty_library)
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(16.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .fillParentMaxSize()
+                    .padding(16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
         }
         items(rows, key = { it.key }) { row ->
             val countText = row.trackCount.takeIf { it > 0 }?.let {

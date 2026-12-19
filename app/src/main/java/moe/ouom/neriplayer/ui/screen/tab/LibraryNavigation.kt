@@ -21,14 +21,13 @@ internal fun libraryTabDisplayOrder(
     neteaseLoggedIn: Boolean = false
 ): List<LibraryTab> {
     val orderedTabs = if (classical) {
-        buildList {
-            add(LibraryTab.COLLECTION)
-            add(LibraryTab.LOCAL)
-            add(LibraryTab.BILI)
-            add(LibraryTab.NETEASE)
-            if (youtubeEnabled) add(LibraryTab.YTMUSIC)
-            add(LibraryTab.OFFLINE)
-        }
+        listOf(
+            LibraryTab.COLLECTION,
+            LibraryTab.LOCAL,
+            LibraryTab.BILI,
+            LibraryTab.NETEASE,
+            LibraryTab.OFFLINE
+        )
     } else if (isInternational && youtubeEnabled) {
         listOf(
             LibraryTab.LOCAL,
@@ -54,6 +53,6 @@ internal fun libraryTabDisplayOrder(
 /** Old saved tabs still open their corresponding shelf; no playlist IDs or contents change. */
 internal fun LibraryTab.asVisibleLibraryTab(classical: Boolean): LibraryTab = when {
     this == LibraryTab.NETEASEALBUM -> LibraryTab.NETEASE
-    classical && this == LibraryTab.FAVORITE -> LibraryTab.COLLECTION
+    classical && (this == LibraryTab.FAVORITE || this == LibraryTab.YTMUSIC) -> LibraryTab.COLLECTION
     else -> this
 }

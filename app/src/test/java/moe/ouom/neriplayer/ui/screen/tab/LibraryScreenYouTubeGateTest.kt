@@ -14,21 +14,23 @@ class LibraryScreenYouTubeGateTest {
         assertEquals(LibraryTab.FAVORITE, LibraryTab.FAVORITE.asVisibleLibraryTab(classical = false))
         assertEquals(LibraryTab.OFFLINE, LibraryTab.OFFLINE.asVisibleLibraryTab(classical = true))
         assertEquals(LibraryTab.NETEASE, LibraryTab.NETEASEALBUM.asVisibleLibraryTab(classical = true))
+        assertEquals(LibraryTab.COLLECTION, LibraryTab.YTMUSIC.asVisibleLibraryTab(classical = true))
+        assertEquals(LibraryTab.YTMUSIC, LibraryTab.YTMUSIC.asVisibleLibraryTab(classical = false))
         assertFalse(LibraryTab.OFFLINE in libraryTabDisplayOrder(isInternational = false))
     }
 
     @Test
-    fun `classical shows local and offline as peer filters in both regions`() {
-        val expected = listOf(LibraryTab.COLLECTION, LibraryTab.LOCAL, LibraryTab.BILI, LibraryTab.NETEASE, LibraryTab.YTMUSIC, LibraryTab.OFFLINE)
+    fun `classical excludes youtube and shows local and offline as peer filters in both regions`() {
+        val expected = listOf(LibraryTab.COLLECTION, LibraryTab.LOCAL, LibraryTab.BILI, LibraryTab.NETEASE, LibraryTab.OFFLINE)
         assertEquals(expected, libraryTabDisplayOrder(isInternational = false, classical = true))
         assertEquals(expected, libraryTabDisplayOrder(isInternational = true, classical = true))
     }
 
     @Test
-    fun `classical respects YouTube switch`() {
+    fun `classical omits YouTube even when YouTube is enabled`() {
         assertEquals(
             listOf(LibraryTab.COLLECTION, LibraryTab.LOCAL, LibraryTab.BILI, LibraryTab.NETEASE, LibraryTab.OFFLINE),
-            libraryTabDisplayOrder(isInternational = true, youtubeEnabled = false, classical = true)
+            libraryTabDisplayOrder(isInternational = true, youtubeEnabled = true, classical = true)
         )
     }
 
@@ -43,10 +45,15 @@ class LibraryScreenYouTubeGateTest {
                         classical = true,
                         neteaseLoggedIn = signedIn
                     )
-                    val expected = listOf(LibraryTab.COLLECTION, LibraryTab.LOCAL, LibraryTab.BILI, LibraryTab.NETEASE) +
-                        (if (youtube) listOf(LibraryTab.YTMUSIC) else emptyList()) +
-                        listOf(LibraryTab.OFFLINE)
+                    val expected = listOf(
+                        LibraryTab.COLLECTION,
+                        LibraryTab.LOCAL,
+                        LibraryTab.BILI,
+                        LibraryTab.NETEASE,
+                        LibraryTab.OFFLINE
+                    )
                     assertEquals(expected, tabs)
+                    assertFalse(tabs.contains(LibraryTab.YTMUSIC))
                     assertFalse(tabs.contains(LibraryTab.QQMUSIC))
                 }
             }

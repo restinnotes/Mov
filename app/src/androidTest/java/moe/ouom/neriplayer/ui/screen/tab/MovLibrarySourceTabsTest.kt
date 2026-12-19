@@ -49,16 +49,16 @@ class MovLibrarySourceTabsTest {
     private val context get() = ApplicationProvider.getApplicationContext<Context>()
     private val tabRole = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
     private val labels = listOf(R.string.mov_library_all, R.string.mov_library_local_playlists,
-        R.string.mov_bili, R.string.library_tab_netease, R.string.library_tab_youtube_music, R.string.library_offline)
+        R.string.mov_bili, R.string.library_tab_netease, R.string.library_offline)
 
     @Before fun checkHost() = assumeComposeHostAvailable()
 
-    @Test fun sixIconTargetsFitInOrderAt360And390WithLargeText() {
+    @Test fun fiveIconTargetsFitInOrderAt360And390WithLargeText() {
         var width by mutableStateOf(360.dp)
         showTabs(width = { width }, youtube = true)
         for (phoneWidth in listOf(360.dp, 390.dp)) {
             compose.runOnIdle { width = phoneWidth }
-            compose.onAllNodes(tabRole).assertCountEquals(6)
+            compose.onAllNodes(tabRole).assertCountEquals(5)
             val strip = compose.onNodeWithTag("strip").fetchSemanticsNode().boundsInRoot
             var previousRight = strip.left
             for (id in labels) {
@@ -75,7 +75,7 @@ class MovLibrarySourceTabsTest {
     }
 
     @Test fun narrowStripScrollsToOfflineWithoutReintroducingYouTube() {
-        showTabs(width = { 224.dp }, youtube = false)
+        showTabs(width = { 224.dp }, youtube = true)
         compose.onAllNodes(tabRole).assertCountEquals(5)
         compose.onNode(tabRole and hasContentDescription(context.getString(R.string.library_tab_youtube_music))).assertDoesNotExist()
         val last = compose.onNode(tabRole and hasContentDescription(context.getString(R.string.library_offline)))
