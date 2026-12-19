@@ -31,7 +31,7 @@
 
 <img src="docs/screenshots/02-queue.png" width="320" alt="Mov. 播放列表按作品与分 P 分组">
 
-### 原站简介就在左边
-播放页向右滑看 B 站原稿的标题、章节和简介，核对录音版本和乐章时间不用切回原 App。
+### 简介、章节和评论区就在左边
+播放页向右滑就能看原稿标题、简介、章节和评论区；评论里的蓝色时间戳点一下就能跳过去，核对版本和找乐章不用切回 B 站。
 
-<img src="docs/screenshots/03-source.png" width="320" alt="Mov. 左侧作品简介页">
+<img src="docs/screenshots/03-source.png" width="320" alt="Mov. 左侧作品简介与评论区，含可点击的蓝色时间戳">
