@@ -7,7 +7,7 @@
 
 面向古典乐迷的 Android 播放器。把 B 站、网易云和 YouTube 的录音聚到一起搜，按原站合集和分 P 顺着听，也支持本地音频。
 
-**[下载最新 APK](https://github.com/restinnotes/Mov/releases/latest)**
+**[打开下载页](https://mov-download.pages.dev/)** · [GitHub Releases](https://github.com/restinnotes/Mov/releases/latest)
 
 ## 界面一览
 
