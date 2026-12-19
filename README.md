@@ -1,37 +1,35 @@
-# Mov.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="icon/mov-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="icon/mov-light.png">
+    <img src="icon/mov-light.png" alt="Mov. 图标" width="80" height="80">
+  </picture>
+</p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="icon/mov-dark.png">
-  <img src="icon/mov-light.png" width="160" alt="Mov.">
-</picture>
+<h1 align="center">Mov.</h1>
+<p align="center">面向古典乐迷的 Android 播放器</p>
 
-面向古典乐迷的 Android 播放器。把 B 站、网易云和 YouTube 的录音聚到一起搜，按原站合集和分 P 顺着听，也支持本地音频。
+<h3 align="center"><a href="https://mov-download.pages.dev/">下载安卓版</a></h3>
+<p align="center">Android 9+ · 12.3 MB · arm64</p>
 
-**[打开下载页](https://mov-download.pages.dev/)** · [GitHub Releases](https://github.com/restinnotes/Mov/releases/latest)
+---
 
-## 界面一览
+<h3 align="center">播放页</h3>
+<p align="center">点一下红心标为喜欢，长按就能把这版录音收进歌单。</p>
+<p align="center"><img src="docs/screenshots/01-player.png" width="248" alt="播放页上的唱片封面、红心和播放进度"></p>
 
-### 播放页
-打开就听，界面只留封面、标题、进度和控制按钮；红心点按喜欢，长按收藏到歌单。
+<h3 align="center">首页</h3>
+<p align="center">最近浏览的歌单和最近播放的录音分开放，回来就能接着听。</p>
+<p align="center"><img src="docs/screenshots/04-home.png" width="248" alt="首页上方是最近浏览的封面，下方是最近播放的录音"></p>
 
-<img src="docs/screenshots/01-player.png" width="320" alt="Mov. 竖屏播放页">
+<h3 align="center">聚合搜索</h3>
+<p align="center">在「探索」里选「聚合」，搜一次曲名就能分开看 B 站、网易云和 YouTube 的结果。</p>
+<p align="center"><img src="docs/screenshots/05-search.png" width="248" alt="探索页的聚合搜索和按来源排列的结果"></p>
 
-### 首页接着听
-「最近浏览」和「最近播放」分开排，B 站多 P 投稿和本地音频一眼能分清，回来就能续上。
+<h3 align="center">播放列表</h3>
+<p align="center">播放时向左滑，同一作品的分 P 按原顺序排在一起，也能自己调整顺序。</p>
+<p align="center"><img src="docs/screenshots/02-queue.png" width="248" alt="播放列表里按作品分组的曲目和分 P"></p>
 
-<img src="docs/screenshots/04-home.png" width="320" alt="Mov. 首页最近浏览与最近播放">
-
-### 多平台聚合搜索
-不用先想好去哪个平台，在「探索」切到「聚合」，B 站、网易云和 YouTube 的结果分开列出来。
-
-<img src="docs/screenshots/05-search.png" width="320" alt="Mov. 聚合搜索结果">
-
-### 按作品和分 P 排队列
-播放页向左滑就是队列，按作品分组、保留分 P 顺序，右上角支持定位当前曲目、排序和一键清空。
-
-<img src="docs/screenshots/02-queue.png" width="320" alt="Mov. 播放列表按作品与分 P 分组">
-
-### 简介、章节和评论区就在左边
-播放页向右滑就能看原稿标题、简介、章节和评论区；评论里的蓝色时间戳点一下就能跳过去，核对版本和找乐章不用切回 B 站。
-
-<img src="docs/screenshots/03-source.png" width="320" alt="Mov. 左侧作品简介与评论区，含可点击的蓝色时间戳">
+<h3 align="center">简介与评论</h3>
+<p align="center">向右滑看简介、章节和评论，点蓝色时间戳就从那里开始听。</p>
+<p align="center"><img src="docs/screenshots/03-source.png" width="248" alt="同一屏里的投稿简介、评论和蓝色时间戳"></p>
