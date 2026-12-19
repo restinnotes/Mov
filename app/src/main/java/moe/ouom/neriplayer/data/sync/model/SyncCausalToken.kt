@@ -3,10 +3,12 @@
 package moe.ouom.neriplayer.data.sync.model
 
 import android.os.Parcelable
+import androidx.compose.runtime.Immutable
 import kotlinx.parcelize.Parcelize
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoNumber
 
+@Immutable
 @Parcelize
 @Serializable
 data class SyncCausalToken(

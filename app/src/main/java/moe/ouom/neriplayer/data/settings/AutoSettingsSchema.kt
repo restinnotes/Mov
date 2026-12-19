@@ -797,7 +797,7 @@ object AutoSettingsSchema {
         @AutoSetting(
             key = "advanced_blur_enabled",
             type = SettingValueType.Boolean,
-            defaultBoolean = true,
+            defaultBoolean = false,
             order = 20,
             ui = SettingUiType.Custom
         )

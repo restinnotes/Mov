@@ -1,10 +1,12 @@
 package moe.ouom.neriplayer.data.model
 
 import android.os.Parcelable
+import androidx.compose.runtime.Immutable
 import kotlinx.parcelize.Parcelize
 import moe.ouom.neriplayer.core.api.search.MusicPlatform
 import moe.ouom.neriplayer.data.sync.model.SyncCausalToken
 
+@Immutable
 @Parcelize
 data class SongItem(
     val id: Long,

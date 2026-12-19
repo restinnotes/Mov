@@ -40,28 +40,36 @@ import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import moe.ouom.neriplayer.core.classical.ClassicalLowPower
 import moe.ouom.neriplayer.core.logging.NPLogger
 import moe.ouom.neriplayer.core.player.PlayerManager
 import moe.ouom.neriplayer.core.player.usb.sink.UsbExclusiveAudioSink
 
 /**
  * 自定义 RenderersFactory:
- * - 使用合并后的 MovAudioEffectsProcessor，在无音效常态下仅单次透传 PCM 缓冲
- * - 仅对 FLAC 优先使用内置 FFmpeg, 避免部分设备的平台解码器将有效比特流过早标记为结束
+ * - 使用合并后的 MovAudioEffectsProcessor，在无音效常态下直接返回 NOT_SET 零拷贝旁路
+ * - Classical 低功耗模式下 FLAC 优先走平台硬件 MediaCodec（允许硬件解码与 DSP Audio Offload），
+ *   并通过 EXTENSION_RENDERER_MODE_ON + decoderFallback 保留内置 FFmpeg 作为兼容回退；
+ *   非 Classical 模式沿用 FFmpeg 优先策略
  */
 @UnstableApi
 class ReactiveRenderersFactory(context: Context) : DefaultRenderersFactory(context) {
     private var forceFfmpegPcm16Output = true
 
     init {
-        val ffmpegCanDecodeFlac = runCatching {
-            FfmpegLibrary.isAvailable() && FfmpegLibrary.supportsFormat(MimeTypes.AUDIO_FLAC)
-        }.getOrElse { error ->
-            NPLogger.w(
-                "NERI-Player",
-                "FFmpeg FLAC decoder probe failed; keep platform decoder",
-                error
-            )
+        val preferFfmpegForFlac = !ClassicalLowPower.enabled
+        val ffmpegCanDecodeFlac = if (preferFfmpegForFlac) {
+            runCatching {
+                FfmpegLibrary.isAvailable() && FfmpegLibrary.supportsFormat(MimeTypes.AUDIO_FLAC)
+            }.getOrElse { error ->
+                NPLogger.w(
+                    "NERI-Player",
+                    "FFmpeg FLAC decoder probe failed; keep platform decoder",
+                    error
+                )
+                false
+            }
+        } else {
             false
         }
         if (ffmpegCanDecodeFlac) {
@@ -76,9 +84,13 @@ class ReactiveRenderersFactory(context: Context) : DefaultRenderersFactory(conte
                 "FLAC decoder policy: prefer bundled FFmpeg over platform MediaCodec"
             )
         } else {
-            NPLogger.w(
+            NPLogger.i(
                 "NERI-Player",
-                "Bundled FFmpeg cannot decode FLAC; keep platform MediaCodec"
+                if (!preferFfmpegForFlac) {
+                    "FLAC decoder policy: prefer platform MediaCodec (hardware/offload eligible) with FFmpeg fallback"
+                } else {
+                    "Bundled FFmpeg cannot decode FLAC; keep platform MediaCodec"
+                }
             )
         }
     }

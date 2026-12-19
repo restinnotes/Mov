@@ -1475,7 +1475,7 @@ private fun NeriAppContent(
     val advancedLyricsEnabled = false
     val coherentFeedbackEnabled by repo.coherentFeedbackEnabledFlow
         .collectAsStateWithLifecycle(initialValue = false)
-    val advancedBlurEnabled by repo.advancedBlurEnabledFlow.collectAsStateWithLifecycle(initialValue = true)
+    val advancedBlurEnabled by repo.advancedBlurEnabledFlow.collectAsStateWithLifecycle(initialValue = false)
     val enhancedAdvancedBlurEnabled by repo.enhancedAdvancedBlurEnabledFlow
         .collectAsStateWithLifecycle(initialValue = false)
     val enhancedAdvancedBlurRadiusDp by repo.enhancedAdvancedBlurRadiusDpFlow
@@ -3352,7 +3352,13 @@ private fun NeriAppContent(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .captureAdvancedGlassBackdrop(backgroundGlassBackdrop)
+                        .then(
+                            if (effectiveAdvancedBlurEnabled) {
+                                Modifier.captureAdvancedGlassBackdrop(backgroundGlassBackdrop)
+                            } else {
+                                Modifier
+                            }
+                        )
                         .background(MaterialTheme.colorScheme.background)
                 ) {
                     CustomBackground(
@@ -3370,17 +3376,6 @@ private fun NeriAppContent(
                 )
 
                 val isMiniPlayerVisible = currentSong != null && !showNowPlaying
-                val isPlaybackControlPlaying by PlayerManager.playbackControlPlayingFlow.collectAsStateWithLifecycle()
-                val isAudioRouteMuted by PlayerManager.audioRouteMuteSuppressedFlow
-                    .collectAsStateWithLifecycle()
-                val isPlaying by PlayerManager.isPlayingFlow.collectAsStateWithLifecycle()
-                val usbPlaybackPreparing by PlayerManager.usbExclusivePlaybackPreparingFlow
-                    .collectAsStateWithLifecycle()
-                val isPlaybackWaiting = resolvePlaybackWaiting(
-                    playbackRequested = isPlaybackControlPlaying,
-                    isPlaying = isPlaying,
-                    usbPlaybackPreparing = usbPlaybackPreparing
-                )
                 val reservedMiniPlayerHeightDp = if (isMiniPlayerVisible) {
                     NeriMiniPlayerDefaults.Height
                 } else {
@@ -3479,7 +3474,13 @@ private fun NeriAppContent(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .captureAdvancedGlassBackdrop(contentGlassBackdrop)
+                                        .then(
+                                            if (effectiveAdvancedBlurEnabled) {
+                                                Modifier.captureAdvancedGlassBackdrop(contentGlassBackdrop)
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
                                 ) {
                                     MainTabLayerHost(
                                         selectedRoute = selectedMainTabRoute,
@@ -4259,22 +4260,17 @@ private fun NeriAppContent(
                                     targetOffsetY = { it / 2 }
                                 ) + fadeOut(animationSpec = tween(durationMillis = 120))
                                 ) {
-                                    NeriMiniPlayer(
-                                    title = currentSong?.displayName()
-                                        ?: composeResources.getString(R.string.nowplaying_no_playback),
-                                    artist = currentSong?.displayArtist() ?: "",
-                                    coverUrl = displayCoverUrl,
-                                    isPlaying = isPlaybackControlPlaying,
-                                    playPauseEnabled = !usbPlaybackPreparing,
-                                    modifier = Modifier,
-                                    onPlayPause = { PlayerManager.togglePlayPause() },
-                                    onPrevious = { PlayerManager.previous() },
-                                    onNext = { PlayerManager.next() },
-                                    onExpand = { showNowPlaying = true },
-                                    enableBlur = effectiveAdvancedBlurEnabled,
-                                    offlineMode = offlineMode,
-                                    isPlaybackWaiting = isPlaybackWaiting,
-                                    isAudioRouteMuted = isAudioRouteMuted
+                                    NeriMiniPlayerHost(
+                                        title = currentSong?.displayName()
+                                            ?: composeResources.getString(R.string.nowplaying_no_playback),
+                                        artist = currentSong?.displayArtist() ?: "",
+                                        coverUrl = displayCoverUrl,
+                                        onPlayPause = { PlayerManager.togglePlayPause() },
+                                        onPrevious = { PlayerManager.previous() },
+                                        onNext = { PlayerManager.next() },
+                                        onExpand = { showNowPlaying = true },
+                                        enableBlur = effectiveAdvancedBlurEnabled,
+                                        offlineMode = offlineMode
                                     )
                                 }
                             }
@@ -4649,4 +4645,43 @@ private fun NeriAppContent(
             }
         }
     }
+}
+
+@Composable
+private fun NeriMiniPlayerHost(
+    title: String,
+    artist: String,
+    coverUrl: String?,
+    onPlayPause: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onExpand: () -> Unit,
+    enableBlur: Boolean,
+    offlineMode: Boolean
+) {
+    val isPlaybackControlPlaying by PlayerManager.playbackControlPlayingFlow.collectAsStateWithLifecycle()
+    val isAudioRouteMuted by PlayerManager.audioRouteMuteSuppressedFlow.collectAsStateWithLifecycle()
+    val isPlaying by PlayerManager.isPlayingFlow.collectAsStateWithLifecycle()
+    val usbPlaybackPreparing by PlayerManager.usbExclusivePlaybackPreparingFlow.collectAsStateWithLifecycle()
+    val isPlaybackWaiting = resolvePlaybackWaiting(
+        playbackRequested = isPlaybackControlPlaying,
+        isPlaying = isPlaying,
+        usbPlaybackPreparing = usbPlaybackPreparing
+    )
+    NeriMiniPlayer(
+        title = title,
+        artist = artist,
+        coverUrl = coverUrl,
+        isPlaying = isPlaybackControlPlaying,
+        playPauseEnabled = !usbPlaybackPreparing,
+        modifier = Modifier,
+        onPlayPause = onPlayPause,
+        onPrevious = onPrevious,
+        onNext = onNext,
+        onExpand = onExpand,
+        enableBlur = enableBlur,
+        offlineMode = offlineMode,
+        isPlaybackWaiting = isPlaybackWaiting,
+        isAudioRouteMuted = isAudioRouteMuted
+    )
 }

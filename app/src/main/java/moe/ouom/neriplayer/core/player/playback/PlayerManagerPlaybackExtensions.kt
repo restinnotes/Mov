@@ -58,6 +58,7 @@ import moe.ouom.neriplayer.core.player.policy.progress.LONG_FORM_PLAYBACK_MIN_DU
 import moe.ouom.neriplayer.core.player.policy.progress.PLAYBACK_PROGRESS_STATS_UPDATE_INTERVAL_MS
 import moe.ouom.neriplayer.core.player.policy.progress.resolvePlaybackProgressUpdateIntervalMs
 import moe.ouom.neriplayer.core.player.policy.progress.shouldRunPlaybackProgressUpdates
+import moe.ouom.neriplayer.core.player.policy.progress.shouldSuspendBackgroundProgressPolling
 import moe.ouom.neriplayer.core.player.policy.skip.BiliSkipSegmentSource
 import moe.ouom.neriplayer.core.player.policy.skip.resolveBiliSkipSegmentPromptMessageRes
 import moe.ouom.neriplayer.core.player.policy.wake.PlaybackTransitionWakeLock
@@ -2119,15 +2120,22 @@ internal fun PlayerManager.startProgressUpdates() {
         var lastStatsUpdateAtMs = 0L
         while (isActive) {
             val activeSong = _currentSongFlow.value
+            val listenTogetherActive = isListenTogetherActive()
             val hasCustomSkipIntervals =
                 activeSong != null &&
-                    !isListenTogetherActive() &&
+                    !listenTogetherActive &&
                     BiliVideoSkipPlaybackController.hasConfiguredSkipIntervals(activeSong)
+            val hasSponsorBlockChecks =
+                activeSong != null &&
+                    !listenTogetherActive &&
+                    BiliSponsorBlockPlaybackController.hasPendingOrLoadedSegments(activeSong)
+            val externalLyricsActive = isExternalBluetoothLyricCadenceActive()
             val updateIntervalMs = resolvePlaybackProgressUpdateIntervalMs(
                 playbackProgressAdvanceReported = playbackProgressAdvanceReported,
                 interactiveNowPlayingVisible = interactiveNowPlayingVisible,
-                realtimeExternalLyricsActive = isExternalBluetoothLyricCadenceActive(),
+                realtimeExternalLyricsActive = externalLyricsActive,
                 allowLowPowerBackgroundCadence = !hasCustomSkipIntervals &&
+                    !hasSponsorBlockChecks &&
                     repeatModeSetting != Player.REPEAT_MODE_ONE
             )
             val positionMs = runCatching {
@@ -2248,6 +2256,23 @@ internal fun PlayerManager.startProgressUpdates() {
                 }
                 persistPlaybackStatsSnapshotAsync(progressStatsSnapshot)
                 maybePersistPlaybackStatsProgress()
+            }
+            if (
+                shouldSuspendBackgroundProgressPolling(
+                    classicalLowPowerEnabled = moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled,
+                    playbackProgressAdvanceReported = playbackProgressAdvanceReported,
+                    interactiveNowPlayingVisible = interactiveNowPlayingVisible,
+                    realtimeExternalLyricsActive = externalLyricsActive,
+                    hasActiveSkipChecks = hasCustomSkipIntervals || hasSponsorBlockChecks,
+                    listenTogetherActive = listenTogetherActive,
+                    repeatOneEnabled = repeatModeSetting == Player.REPEAT_MODE_ONE
+                )
+            ) {
+                NPLogger.d(
+                    "NERI-PlayerManager",
+                    "suspend background progress polling (event-driven idle): song=${activeSong?.name}"
+                )
+                break
             }
             delay(updateIntervalMs)
         }

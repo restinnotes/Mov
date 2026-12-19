@@ -106,28 +106,48 @@ class NeriPlayerApplication : Application() {
 
             NativeCrashHandler.init(this)
             AppContainer.initialize(this)
+            ManagedDownloadStorage.initialize(this)
+            AppImageLoaderInitializer.initialize(this)
 
-            // 后台预热收藏仓库: 首次构造会同步 loadFromDisk, 放到 IO 线程避免首个 UI 触达在主线程读盘
-            AppContainer.launchBackgroundIo {
+            // 非首屏必需的仓库预热、旧缓存导入、统计加载与下载扫描延后至首帧绘制后串行执行，
+            // 避免在冷启动最关键的 200ms 内并发抢占 SQLite 锁、磁盘 I/O 与 CPU。
+            AppContainer.launchAfterFirstFrame {
+                GlobalDownloadManager.initialize(this@NeriPlayerApplication)
                 FavoritePlaylistRepository.getInstance(this@NeriPlayerApplication)
-            }
-            AppContainer.launchBackgroundIo {
                 AppContainer.playHistoryRepo
-            }
-            // 这些统计仓库首次创建会读取完整快照，预热后详情页不会在主线程首次读盘
-            AppContainer.launchBackgroundIo {
                 AppContainer.playlistUsageRepo
                 AppContainer.localPlaylistPlaybackStatsRepo
                 AppContainer.playbackStatsRepo
                 AppContainer.trafficStatsRepo
+
+                val legacyImportPrefs = getSharedPreferences(
+                    "legacy_cache_import_state",
+                    MODE_PRIVATE
+                )
+                if (!legacyImportPrefs.getBoolean("imported_v1", false)) {
+                    val allImported = runCatching {
+                        AppContainer.neteasePlaylistCacheRepo.importLegacyCaches()
+                        AppContainer.biliFavoriteFolderCacheRepo.importLegacyCaches()
+                        AppContainer.biliArchiveCacheRepo.importLegacyCaches()
+                        AppContainer.youtubeMusicPlaylistCacheRepo.importLegacyCaches()
+                        true
+                    }.getOrDefault(false)
+                    if (allImported) {
+                        legacyImportPrefs.edit().putBoolean("imported_v1", true).apply()
+                    }
+                }
+
+                runCatching {
+                    moe.ouom.neriplayer.core.classical.ClassicalHomeDefaults.applyIfNeeded(
+                        this@NeriPlayerApplication,
+                        AppContainer.settingsRepo
+                    )
+                }
+
+                LegacyJsonCleanupScheduler.schedule(this@NeriPlayerApplication, "app-init")
             }
-            AppContainer.launchBackgroundIo {
-                AppContainer.neteasePlaylistCacheRepo.importLegacyCaches()
-                AppContainer.biliFavoriteFolderCacheRepo.importLegacyCaches()
-                AppContainer.biliArchiveCacheRepo.importLegacyCaches()
-                AppContainer.youtubeMusicPlaylistCacheRepo.importLegacyCaches()
-            }
-            AppContainer.launchBackgroundIo {
+
+            AppContainer.launchAfterFirstFrame {
                 AppContainer.settingsRepo.usbDeviceAttachHandlingEnabledFlow.collect { enabled ->
                     UsbDeviceAttachHandling.applyComponentState(
                         this@NeriPlayerApplication,
@@ -136,28 +156,12 @@ class NeriPlayerApplication : Application() {
                 }
             }
 
-            ManagedDownloadStorage.initialize(this)
-
             if (!moe.ouom.neriplayer.core.classical.ClassicalLowPower.youTubePrewarmDisabled) {
                 YouTubeMusicUiGatewayInitializer.initialize()
                 // 长期不开 App 时没有任何前台流程会去续期, 靠这个周期任务把会话保活
                 YouTubeAuthRotationWorker.schedulePeriodicRotation(this)
             }
-            // Classical 新安装默认关闭普通推荐卡片（雷达/Trending/每日推荐等），只做一次，可再开。
-            AppContainer.launchBackgroundIo {
-                runCatching {
-                    moe.ouom.neriplayer.core.classical.ClassicalHomeDefaults.applyIfNeeded(
-                        this@NeriPlayerApplication,
-                        AppContainer.settingsRepo
-                    )
-                }
-            }
 
-            // 初始化全局下载管理器
-            GlobalDownloadManager.initialize(this)
-            LegacyJsonCleanupScheduler.schedule(this, "app-init")
-
-            AppImageLoaderInitializer.initialize(this)
             normalComponentsInitialized = true
         }
     }

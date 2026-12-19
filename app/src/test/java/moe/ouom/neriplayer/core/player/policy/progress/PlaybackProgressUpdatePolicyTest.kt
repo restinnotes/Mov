@@ -136,4 +136,63 @@ class PlaybackProgressUpdatePolicyTest {
             )
         )
     }
+
+    @Test
+    fun `classical low power suspends background progress polling when no active watchers exist`() {
+        assertTrue(
+            shouldSuspendBackgroundProgressPolling(
+                classicalLowPowerEnabled = true,
+                playbackProgressAdvanceReported = true,
+                interactiveNowPlayingVisible = false,
+                realtimeExternalLyricsActive = false,
+                hasActiveSkipChecks = false,
+                listenTogetherActive = false,
+                repeatOneEnabled = false
+            )
+        )
+        assertFalse(
+            shouldSuspendBackgroundProgressPolling(
+                classicalLowPowerEnabled = false,
+                playbackProgressAdvanceReported = true,
+                interactiveNowPlayingVisible = false,
+                realtimeExternalLyricsActive = false,
+                hasActiveSkipChecks = false,
+                listenTogetherActive = false,
+                repeatOneEnabled = false
+            )
+        )
+        assertFalse(
+            shouldSuspendBackgroundProgressPolling(
+                classicalLowPowerEnabled = true,
+                playbackProgressAdvanceReported = true,
+                interactiveNowPlayingVisible = true,
+                realtimeExternalLyricsActive = false,
+                hasActiveSkipChecks = false,
+                listenTogetherActive = false,
+                repeatOneEnabled = false
+            )
+        )
+        assertFalse(
+            shouldSuspendBackgroundProgressPolling(
+                classicalLowPowerEnabled = true,
+                playbackProgressAdvanceReported = true,
+                interactiveNowPlayingVisible = false,
+                realtimeExternalLyricsActive = false,
+                hasActiveSkipChecks = true,
+                listenTogetherActive = false,
+                repeatOneEnabled = false
+            )
+        )
+        assertFalse(
+            shouldSuspendBackgroundProgressPolling(
+                classicalLowPowerEnabled = true,
+                playbackProgressAdvanceReported = true,
+                interactiveNowPlayingVisible = false,
+                realtimeExternalLyricsActive = false,
+                hasActiveSkipChecks = false,
+                listenTogetherActive = false,
+                repeatOneEnabled = true
+            )
+        )
+    }
 }

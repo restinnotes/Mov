@@ -1,6 +1,5 @@
 package moe.ouom.neriplayer.core.player.policy.offload
 
-import moe.ouom.neriplayer.core.classical.ClassicalLowPower
 import moe.ouom.neriplayer.core.player.model.PlaybackAudioSource
 import kotlin.math.abs
 

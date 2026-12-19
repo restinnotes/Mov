@@ -112,6 +112,12 @@ internal object BiliSponsorBlockPlaybackController {
         }
     }
 
+    fun hasPendingOrLoadedSegments(song: SongItem): Boolean = synchronized(lock) {
+        if (!enabled) return@synchronized false
+        val track = activeTrack ?: return@synchronized false
+        track.song.sameIdentityAs(song) && (!track.loaded || track.segments.isNotEmpty())
+    }
+
     fun nextSkipPosition(
         song: SongItem,
         currentPositionMs: Long,

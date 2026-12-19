@@ -2002,12 +2002,24 @@ fun NowPlayingScreen(
 
     // 点击即切换, 回流后撤销覆盖
     var favOverride by remember(currentSong) { mutableStateOf<Boolean?>(null) }
-    val isFavoriteComputed = remember(currentSong, playlists) {
-        val song = currentSong ?: return@remember false
+    val favoriteSongs = remember(playlists, context) {
         playlists
             .firstOrNull { FavoritesPlaylist.isSystemPlaylist(it, context) }
             ?.songs
-            ?.any { it.sameIdentityAs(song) } == true
+            .orEmpty()
+    }
+    val favoriteSongIdentities = remember(favoriteSongs) {
+        favoriteSongs.mapTo(HashSet(favoriteSongs.size)) { it.identity() }
+    }
+    val isFavoriteComputed = remember(currentSong, favoriteSongs, favoriteSongIdentities) {
+        val song = currentSong ?: return@remember false
+        if (song.identity() in favoriteSongIdentities) {
+            true
+        } else if (song.isLocalSong()) {
+            favoriteSongs.any { it.sameIdentityAs(song) }
+        } else {
+            false
+        }
     }
     LaunchedEffect(isFavoriteComputed) {
         if (favOverride == isFavoriteComputed) {

@@ -155,8 +155,8 @@ android {
 
     packaging {
         dex {
-            // Android 9+ (minSdk 28) 未压缩 dex 支持直接 mmap，减少冷启动类加载耗时与额外提取占用
-            useLegacyPackaging = false
+            // 配合 androidx.profileinstaller 在安装/首次启动后生成 AOT/vdex，压缩 DEX 可显著降低安装包体积
+            useLegacyPackaging = true
         }
         jniLibs {
             // 未压缩对齐 so 支持直接从 APK mmap，避免安装时二次解压占用双倍存储并加快 native 加载
@@ -271,6 +271,7 @@ dependencies {
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.core.splashscreen)
+    implementation(libs.androidx.profileinstaller)
     implementation(libs.androidx.appcompat)
     implementation(libs.material)
     implementation(libs.androidx.activity.compose)

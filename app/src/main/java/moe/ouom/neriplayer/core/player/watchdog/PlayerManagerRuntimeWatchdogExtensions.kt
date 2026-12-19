@@ -59,6 +59,18 @@ private fun PlayerManager.markPlaybackRuntimeRecoveryAttempt(positionMs: Long) {
     playbackRuntimeLastProgressAtElapsedRealtimeMs = SystemClock.elapsedRealtime()
 }
 
+internal fun PlayerManager.pausePlaybackRuntimeWatchdogForOffloadSleep() {
+    if (playbackRuntimeWatchdogJob?.isActive == true) {
+        NPLogger.d(
+            "NERI-PlaybackWatchdog",
+            "pause runtime playback watchdog while CPU sleeps for audio offload"
+        )
+    }
+    playbackRuntimeWatchdogToken += 1L
+    playbackRuntimeWatchdogJob?.cancel()
+    playbackRuntimeWatchdogJob = null
+}
+
 internal fun PlayerManager.reschedulePlaybackRuntimeWatchdog(reason: String) {
     if (!shouldWatchRuntimePlayback()) return
     playbackRuntimeWatchdogToken += 1L
@@ -168,6 +180,7 @@ internal fun PlayerManager.schedulePlaybackRuntimeWatchdog(reason: String) {
 
 private fun PlayerManager.shouldWatchRuntimePlayback(): Boolean {
     if (!initialized || !isPlayerInitialized() || isPendingMediaLoadActive()) return false
+    if (sleepingForAudioOffload) return false
     if (_currentSongFlow.value == null || player.currentMediaItem == null) return false
     if (urlRefreshInProgress) return false
     if (!resumePlaybackRequested || !player.playWhenReady) return false

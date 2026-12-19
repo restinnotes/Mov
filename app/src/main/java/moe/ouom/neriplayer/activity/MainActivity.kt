@@ -274,7 +274,10 @@ private fun MainActivity.setNeriContent(
 }
 
 class MainActivity : ComponentActivity() {
-    private val settingsRepository by lazy { SettingsRepository(applicationContext) }
+    private val settingsRepository by lazy {
+        if (AppContainer.isInitialized) AppContainer.settingsRepo
+        else SettingsRepository(applicationContext)
+    }
     private val startupCrashReportManager by lazy { StartupCrashReportManager(applicationContext) }
     private var externalAudioImportJob: Job? = null
     private var externalAudioMetadataHydrationJob: Job? = null
@@ -317,6 +320,9 @@ class MainActivity : ComponentActivity() {
         observePreferredHighRefreshRate()
         lockPortraitIfPhone()
         enableEdgeToEdge()
+        window.decorView.post {
+            AppContainer.markFirstFrameRendered()
+        }
         applyWindowBackground(
             StartupThemeResolver.resolveSnapshotUseDark(
                 snapshot = startupThemeSnapshot,
@@ -384,15 +390,16 @@ class MainActivity : ComponentActivity() {
                 .collectAsStateWithLifecycle(initialValue = null)
             val startupOnboardingCompleted by settingsRepository.startupOnboardingCompletedFlow
                 .collectAsStateWithLifecycle(initialValue = null)
-            // Classical 开屏零确认：首次启动即持久化 disclaimer + onboarding，直接进 Main。
+            // Classical 开屏零确认：仅在 DataStore 首值明确为 false 时持久化一次，避免每次冷启动双写磁盘。
             // official 原样走 Disclaimer → Onboarding 链路。
             val classicalSkipOnboarding =
                 moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled
-            LaunchedEffect(classicalSkipOnboarding) {
-                if (classicalSkipOnboarding &&
-                    (disclaimerAccepted != true || startupOnboardingCompleted != true)
-                ) {
+            LaunchedEffect(classicalSkipOnboarding, disclaimerAccepted, startupOnboardingCompleted) {
+                if (!classicalSkipOnboarding) return@LaunchedEffect
+                if (disclaimerAccepted == false) {
                     runCatching { settingsRepository.setDisclaimerAccepted(true) }
+                }
+                if (startupOnboardingCompleted == false) {
                     runCatching { settingsRepository.setStartupOnboardingCompleted(true) }
                 }
             }

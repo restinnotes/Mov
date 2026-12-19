@@ -106,6 +106,9 @@ internal fun persistBootstrapSettingsSnapshot(
     snapshot: BootstrapSettingsSnapshot
 ) {
     val normalizedSnapshot = snapshot.sanitized()
+    if (readCachedBootstrapSettingsSnapshot(context) == normalizedSnapshot) {
+        return
+    }
     context.getSharedPreferences(BOOTSTRAP_SNAPSHOT_PREFS, Context.MODE_PRIVATE)
         .edit {
             putBoolean(BOOTSTRAP_SNAPSHOT_READY_KEY, true)

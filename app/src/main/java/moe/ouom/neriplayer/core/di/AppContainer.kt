@@ -24,15 +24,19 @@ package moe.ouom.neriplayer.core.di
  */
 
 import android.app.Application
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import moe.ouom.neriplayer.core.api.bili.BiliClient
 import moe.ouom.neriplayer.core.api.bili.BiliClientAudioDataSource
 import moe.ouom.neriplayer.core.api.bili.BiliPlaybackRepository
@@ -224,6 +228,11 @@ object AppContainer {
     private lateinit var application: Application
     @Volatile
     private var initialized = false
+
+    val isInitialized: Boolean
+        get() = initialized
+
+    private val firstFrameRendered = CompletableDeferred<Unit>()
     val applicationContext: Application
         get() = application
 
@@ -429,6 +438,18 @@ object AppContainer {
 
     fun launchBackgroundIo(block: suspend CoroutineScope.() -> Unit) = scope.launch(block = block)
 
+    fun markFirstFrameRendered() {
+        firstFrameRendered.complete(Unit)
+    }
+
+    fun launchAfterFirstFrame(
+        timeoutMs: Long = 1_500L,
+        block: suspend CoroutineScope.() -> Unit
+    ) = scope.launch {
+        withTimeoutOrNull(timeoutMs) { firstFrameRendered.await() }
+        block()
+    }
+
     fun pauseYouTubeBackgroundWebWorkForForegroundLogin() {
         if (!::application.isInitialized) {
             return
@@ -450,13 +471,15 @@ object AppContainer {
         initialized = true
         AudioDownloadManager.initialize(app)
         warmLocalPlaylistRepository()
-        warmBiliVideoSkipRepository()
-        warmCoverUrlMapper()
         primeProxySetting()
         startCookieObserver()
         startYouTubeAuthObserver()
         startSettingsObserver()
         warmYouTubePlaybackOnAppStart()
+        launchAfterFirstFrame {
+            warmBiliVideoSkipRepositorySync()
+            warmCoverUrlMapperSync()
+        }
     }
 
     private fun warmLocalPlaylistRepository() {
@@ -472,23 +495,19 @@ object AppContainer {
         }
     }
 
-    private fun warmBiliVideoSkipRepository() {
-        scope.launch {
-            runCatching {
-                BiliVideoSkipRepository.getInstance(application)
-            }.onFailure { error ->
-                NPLogger.e("AppContainer", "Failed to preload Bili video skip rules", error)
-            }
+    private fun warmBiliVideoSkipRepositorySync() {
+        runCatching {
+            BiliVideoSkipRepository.getInstance(application)
+        }.onFailure { error ->
+            NPLogger.e("AppContainer", "Failed to preload Bili video skip rules", error)
         }
     }
 
-    private fun warmCoverUrlMapper() {
-        scope.launch {
-            runCatching {
-                CoverUrlMapper.getInstance(application)
-            }.onFailure { error ->
-                NPLogger.e("AppContainer", "Failed to preload cover URL mappings", error)
-            }
+    private fun warmCoverUrlMapperSync() {
+        runCatching {
+            CoverUrlMapper.getInstance(application)
+        }.onFailure { error ->
+            NPLogger.e("AppContainer", "Failed to preload cover URL mappings", error)
         }
     }
 
@@ -539,15 +558,18 @@ object AppContainer {
 
     private fun startSettingsObserver() {
         application.dataStore.data
-            .onEach { preferences ->
-                persistBootstrapSettingsSnapshot(
-                    application,
-                    preferences.toBootstrapSettingsSnapshot()
-                )
-                persistPlaybackPreferenceSnapshot(
-                    application,
-                    preferences.toPlaybackPreferenceSnapshot()
-                )
+            .map { preferences -> preferences.toBootstrapSettingsSnapshot().sanitized() }
+            .distinctUntilChanged()
+            .onEach { snapshot ->
+                persistBootstrapSettingsSnapshot(application, snapshot)
+            }
+            .launchIn(scope)
+
+        application.dataStore.data
+            .map { preferences -> preferences.toPlaybackPreferenceSnapshot().sanitized() }
+            .distinctUntilChanged()
+            .onEach { snapshot ->
+                persistPlaybackPreferenceSnapshot(application, snapshot)
             }
             .launchIn(scope)
 

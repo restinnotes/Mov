@@ -47,3 +47,25 @@ internal fun resolvePlaybackProgressUpdateIntervalMs(
         PLAYBACK_PROGRESS_BACKGROUND_UPDATE_INTERVAL_MS
     }
 }
+
+/**
+ * 熄屏/无交互播放页且不需要周期性跳过检查或单曲循环回绕监听时，
+ * 允许彻底停止进度轮询协程（0 唤醒、纯事件驱动）；返回播放页或状态切换时再恢复。
+ */
+internal fun shouldSuspendBackgroundProgressPolling(
+    classicalLowPowerEnabled: Boolean,
+    playbackProgressAdvanceReported: Boolean,
+    interactiveNowPlayingVisible: Boolean,
+    realtimeExternalLyricsActive: Boolean,
+    hasActiveSkipChecks: Boolean,
+    listenTogetherActive: Boolean,
+    repeatOneEnabled: Boolean
+): Boolean {
+    return classicalLowPowerEnabled &&
+        playbackProgressAdvanceReported &&
+        !interactiveNowPlayingVisible &&
+        !realtimeExternalLyricsActive &&
+        !hasActiveSkipChecks &&
+        !listenTogetherActive &&
+        !repeatOneEnabled
+}

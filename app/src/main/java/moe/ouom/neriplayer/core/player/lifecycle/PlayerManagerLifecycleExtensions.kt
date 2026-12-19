@@ -136,6 +136,8 @@ import moe.ouom.neriplayer.core.player.usb.transport.usbExclusiveErrorCode
 import moe.ouom.neriplayer.core.player.usb.transport.usbRuntimeMetrics
 import moe.ouom.neriplayer.core.player.watchdog.cancelPlaybackStartupWatchdog
 import moe.ouom.neriplayer.core.player.watchdog.clearActivePlaybackCandidates
+import moe.ouom.neriplayer.core.player.watchdog.pausePlaybackRuntimeWatchdogForOffloadSleep
+import moe.ouom.neriplayer.core.player.watchdog.recordPlaybackRuntimeProgress
 import moe.ouom.neriplayer.core.player.watchdog.reschedulePlaybackRuntimeWatchdog
 import moe.ouom.neriplayer.core.player.watchdog.resetPlaybackRuntimeWatchdog
 import moe.ouom.neriplayer.core.player.watchdog.schedulePlaybackRuntimeWatchdog
@@ -580,7 +582,17 @@ internal fun PlayerManager.initializeImpl(
             }
 
             override fun onSleepingForOffloadChanged(isSleepingForOffload: Boolean) {
+                sleepingForAudioOffload = isSleepingForOffload
                 moe.ouom.neriplayer.core.classical.LowPowerDiagnostics.onSleepingForOffloadChanged(isSleepingForOffload)
+                if (isSleepingForOffload) {
+                    pausePlaybackRuntimeWatchdogForOffloadSleep()
+                } else if (isPlayerInitialized()) {
+                    runCatching { player.currentPosition }
+                        .getOrNull()
+                        ?.let { recordPlaybackRuntimeProgress(it) }
+                    schedulePlaybackRuntimeWatchdog(reason = "offload_sleep_exit")
+                }
+                applyAdaptivePlaybackWakeMode()
                 NPLogger.d(
                     "NERI-PlayerManager",
                     "audio offload scheduling sleep changed: sleeping=$isSleepingForOffload"
@@ -591,6 +603,10 @@ internal fun PlayerManager.initializeImpl(
         player.repeatMode = Player.REPEAT_MODE_OFF
 
         player.addListener(object : Player.Listener {
+            override fun onIsLoadingChanged(isLoading: Boolean) {
+                applyAdaptivePlaybackWakeMode()
+            }
+
             override fun onPlayerError(error: PlaybackException) {
                 NPLogger.e("NERI-Player", "onPlayerError: ${error.errorCodeName}", error)
 
@@ -1477,6 +1493,12 @@ internal fun PlayerManager.ensureInitializedImpl() {
 internal fun PlayerManager.updateAudioOffloadPreferences(reason: String) {
     if (!isPlayerInitialized()) return
     refreshBackgroundSoundMix()
+    val customEffectsActive = BackgroundSoundMixState.config.requiresProcessing ||
+        playbackSoundConfig.volumeNormalizationEnabled ||
+        kotlin.math.abs(playbackSoundConfig.volumeBalance) > 0.001f
+    val previousCustomEffectsActive = lastCustomAudioEffectsActive
+    lastCustomAudioEffectsActive = customEffectsActive
+
     val requiresPcmProcessing = BackgroundSoundMixState.config.requiresProcessing || requiresPcmAudioProcessing(
         usbExclusivePlaybackEnabled = usbExclusivePlaybackEnabled,
         playbackSpeed = playbackSoundConfig.speed,
@@ -1489,8 +1511,35 @@ internal fun PlayerManager.updateAudioOffloadPreferences(reason: String) {
         audioReactiveActive = false,
         audioSource = _currentPlaybackAudioInfo.value?.source,
         listenTogetherPlaybackRate = listenTogetherSyncPlaybackRate,
+        preferClassicalOffload = moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled,
     )
-    if (lastRequiresPcmAudioProcessing == requiresPcmProcessing) return
+    if (lastRequiresPcmAudioProcessing == requiresPcmProcessing) {
+        // MovAudioEffectsProcessor 在全部音效关闭时返回 AudioFormat.NOT_SET 彻底旁路。
+        // 若当前已在 PCM 管线（如网易云/本地音频）且用户首次开启任一自定义音效，
+        // 触发一次轻量重配置让 DefaultAudioSink 重新纳入该处理器。
+        if (
+            !previousCustomEffectsActive &&
+            customEffectsActive &&
+            player.currentMediaItem != null &&
+            (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING)
+        ) {
+            runCatching {
+                val positionMs = player.currentPosition.coerceAtLeast(0L)
+                val wasPlaying = player.playWhenReady
+                player.stop()
+                player.seekTo(positionMs)
+                player.prepare()
+                if (wasPlaying) {
+                    player.play()
+                }
+                NPLogger.i(
+                    "NERI-PlayerManager",
+                    "reconfigured PCM audio sink for newly activated effects: reason=$reason"
+                )
+            }
+        }
+        return
+    }
     lastRequiresPcmAudioProcessing = requiresPcmProcessing
 
     val offloadMode = if (requiresPcmProcessing) {
@@ -3998,6 +4047,8 @@ internal fun PlayerManager.releaseImpl() {
         initialized = false
         _localPlaylistsReadyFlow.value = false
         lastRequiresPcmAudioProcessing = null
+        lastCustomAudioEffectsActive = false
+        sleepingForAudioOffload = false
         runCatching { conditionalHttpFactory?.close() }
             .onFailure { NPLogger.w("NERI-PlayerManager", "release(): final conditional factory close failed", it) }
         conditionalHttpFactory = null

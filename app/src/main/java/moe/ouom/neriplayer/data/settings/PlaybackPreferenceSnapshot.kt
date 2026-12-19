@@ -284,6 +284,9 @@ internal fun persistPlaybackPreferenceSnapshot(
     snapshot: PlaybackPreferenceSnapshot
 ) {
     val normalizedSnapshot = snapshot.sanitized()
+    if (readPlaybackPreferenceSnapshotCached(context) == normalizedSnapshot) {
+        return
+    }
     val encodedBandLevels = encodePlaybackEqualizerBandLevels(
         normalizedSnapshot.playbackEqualizerCustomBandLevels
     )

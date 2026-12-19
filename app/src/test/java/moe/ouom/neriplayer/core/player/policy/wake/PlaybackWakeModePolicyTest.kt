@@ -34,4 +34,52 @@ class PlaybackWakeModePolicyTest {
         assertEquals(C.WAKE_MODE_NONE, resolvePlaybackWakeMode(" "))
         assertEquals(C.WAKE_MODE_NONE, resolvePlaybackWakeMode(null))
     }
+
+    @Test
+    fun `adaptive wake mode releases wifi lock when buffered and idle in classical mode`() {
+        assertEquals(
+            C.WAKE_MODE_LOCAL,
+            resolveAdaptivePlaybackWakeMode(
+                baseWakeMode = C.WAKE_MODE_NETWORK,
+                isLoading = false,
+                bufferedDurationMs = 45_000L,
+                bufferedPercentage = 60,
+                sleepingForOffload = false,
+                classicalLowPowerEnabled = true
+            )
+        )
+        assertEquals(
+            C.WAKE_MODE_NETWORK,
+            resolveAdaptivePlaybackWakeMode(
+                baseWakeMode = C.WAKE_MODE_NETWORK,
+                isLoading = true,
+                bufferedDurationMs = 45_000L,
+                bufferedPercentage = 60,
+                sleepingForOffload = false,
+                classicalLowPowerEnabled = true
+            )
+        )
+        assertEquals(
+            C.WAKE_MODE_NONE,
+            resolveAdaptivePlaybackWakeMode(
+                baseWakeMode = C.WAKE_MODE_NETWORK,
+                isLoading = false,
+                bufferedDurationMs = 45_000L,
+                bufferedPercentage = 60,
+                sleepingForOffload = true,
+                classicalLowPowerEnabled = true
+            )
+        )
+        assertEquals(
+            C.WAKE_MODE_NETWORK,
+            resolveAdaptivePlaybackWakeMode(
+                baseWakeMode = C.WAKE_MODE_NETWORK,
+                isLoading = false,
+                bufferedDurationMs = 45_000L,
+                bufferedPercentage = 60,
+                sleepingForOffload = true,
+                classicalLowPowerEnabled = false
+            )
+        )
+    }
 }

@@ -11,26 +11,59 @@
     public static final android.os.Parcelable$Creator *;
 }
 
-# Compose 编译器生成的调用链会依赖这些方法签名
--keepclassmembers class * {
-    @androidx.compose.runtime.Composable <methods>;
-}
-
-# Gson 的泛型 token 和入口类保留，真正的模型边界再单独收窄
+# Gson 的泛型 token 和入口类保留，仅对真正经由 Gson 反射序列化的 DTO 保留字段与构造器
 -keep class com.google.gson.reflect.TypeToken { *; }
 -keep class com.google.gson.Gson { *; }
 -keepclassmembers class * {
     @com.google.gson.annotations.SerializedName <fields>;
 }
--keepclassmembers,allowoptimization class moe.ouom.neriplayer.data.** {
+-keepclassmembers,allowoptimization class moe.ouom.neriplayer.data.model.** {
     <fields>;
     <init>(...);
 }
--keepclassmembers,allowoptimization class moe.ouom.neriplayer.core.player.model.** {
+-keepclassmembers,allowoptimization class moe.ouom.neriplayer.data.sync.model.** {
     <fields>;
     <init>(...);
 }
--keepclassmembers,allowoptimization class moe.ouom.neriplayer.ui.viewmodel.tab.** {
+-keepclassmembers,allowoptimization class moe.ouom.neriplayer.data.local.playlist.model.** {
+    <fields>;
+    <init>(...);
+}
+-keepclassmembers,allowoptimization class moe.ouom.neriplayer.data.local.playlist.LocalPlaylistSyncMutation,
+    moe.ouom.neriplayer.data.local.playlist.LocalPlaylistSyncMutationOutbox,
+    moe.ouom.neriplayer.core.player.model.PersistedSongItem,
+    moe.ouom.neriplayer.core.player.model.PersistedState,
+    moe.ouom.neriplayer.core.player.model.PersistedPlaybackState,
+    moe.ouom.neriplayer.core.api.search.MusicPlatform,
+    moe.ouom.neriplayer.core.api.youtube.YouTubeMusicCreatorSummary,
+    moe.ouom.neriplayer.data.backup.BackupManager$BackupData,
+    moe.ouom.neriplayer.data.history.PlayedEntry,
+    moe.ouom.neriplayer.data.playlist.favorite.FavoritePlaylist,
+    moe.ouom.neriplayer.data.playlist.usage.UsageEntry,
+    moe.ouom.neriplayer.data.playlist.usage.LocalPlaylistPlaybackStat,
+    moe.ouom.neriplayer.data.stats.TrackStat,
+    moe.ouom.neriplayer.data.stats.PlaybackStatBucket,
+    moe.ouom.neriplayer.data.stats.PlaybackClockHour,
+    moe.ouom.neriplayer.data.stats.PlaybackStatsMetadata,
+    moe.ouom.neriplayer.data.stats.PlaybackStatsCounterState,
+    moe.ouom.neriplayer.data.traffic.TrafficStatsBucket,
+    moe.ouom.neriplayer.data.platform.bili.CachedBiliArchiveVideo,
+    moe.ouom.neriplayer.data.platform.bili.BiliArchiveContentCache,
+    moe.ouom.neriplayer.data.platform.bili.CachedBiliFavoriteVideo,
+    moe.ouom.neriplayer.data.platform.bili.BiliFavoriteFolderContentCache,
+    moe.ouom.neriplayer.data.platform.netease.CachedNeteasePlaylistHeader,
+    moe.ouom.neriplayer.data.platform.netease.CachedNeteaseArtist,
+    moe.ouom.neriplayer.data.platform.netease.CachedNeteasePlaylistTrack,
+    moe.ouom.neriplayer.data.platform.netease.CachedNeteasePlaylistDetail,
+    moe.ouom.neriplayer.data.platform.youtube.CachedYouTubeMusicPlaylistTrack,
+    moe.ouom.neriplayer.data.platform.youtube.CachedYouTubeMusicPlaylistDetail,
+    moe.ouom.neriplayer.data.sync.github.GitHubApiClient$GitHubRepoResponse,
+    moe.ouom.neriplayer.data.sync.github.GitHubReleaseSyncManifest,
+    moe.ouom.neriplayer.ui.viewmodel.tab.PlaylistSummary,
+    moe.ouom.neriplayer.ui.viewmodel.tab.AlbumSummary,
+    moe.ouom.neriplayer.ui.viewmodel.tab.BiliPlaylist,
+    moe.ouom.neriplayer.ui.viewmodel.tab.BiliPlaylistKind,
+    moe.ouom.neriplayer.ui.viewmodel.tab.YouTubeMusicPlaylist {
     <fields>;
     <init>(...);
 }

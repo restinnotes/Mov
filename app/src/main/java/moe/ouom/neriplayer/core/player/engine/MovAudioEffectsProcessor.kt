@@ -10,9 +10,8 @@ import java.nio.ByteBuffer
 /**
  * 合并音效处理器：把响度归一化、背景声混音与声道平衡收敛到单个 AudioProcessor 中。
  *
- * - 当所有音效都处于关闭/直通态（绝大多数古典乐纯享聆听场景）时，直接单次透传 PCM 缓冲，
- *   把原先 4 级串行处理器（含已移除的 TeeAudioProcessor）的 4 次 DirectByteBuffer 拷贝
- *   与分配压到 1 次；
+ * - 当所有音效都处于关闭/直通态（绝大多数古典乐纯享聆听场景）时，onConfigure 直接返回
+ *   AudioFormat.NOT_SET 使 DefaultAudioSink 彻底旁路本处理器（零拷贝且不阻断硬件直通）；
  * - 当任意子音效开启时，仅执行激活的子处理器，严格保持
  *   volumeNormalization -> backgroundSound -> stereoBalance 的原有顺序与比特级输出。
  */
@@ -28,6 +27,19 @@ internal class MovAudioEffectsProcessor(
     private var balConfigured = false
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
+        if (
+            volumeNormalization.isBypassed() &&
+            backgroundSound.isBypassed() &&
+            stereoBalance.isBypassed()
+        ) {
+            volumeNormalization.reset()
+            backgroundSound.reset()
+            stereoBalance.reset()
+            normConfigured = false
+            bgConfigured = false
+            balConfigured = false
+            return AudioFormat.NOT_SET
+        }
         normConfigured = configureStage(volumeNormalization, inputAudioFormat)
         bgConfigured = configureStage(backgroundSound, inputAudioFormat)
         balConfigured = configureStage(stereoBalance, inputAudioFormat)

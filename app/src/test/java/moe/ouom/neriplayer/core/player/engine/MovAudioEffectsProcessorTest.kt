@@ -9,6 +9,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -18,7 +19,7 @@ class MovAudioEffectsProcessorTest {
     private val monoPcm16 = AudioFormat(48_000, 1, C.ENCODING_PCM_16BIT)
 
     @Test
-    fun `all bypassed fast path returns bit-exact PCM without modifying samples`() {
+    fun `all bypassed configuration returns NOT_SET so DefaultAudioSink bypasses completely`() {
         val processor = MovAudioEffectsProcessor(
             volumeNormalization = VolumeNormalizationAudioProcessor {
                 PlaybackVolumeNormalizationSnapshot(enabled = false, generation = 0L)
@@ -30,9 +31,31 @@ class MovAudioEffectsProcessorTest {
         )
 
         val configured = processor.configure(stereoPcm16)
+        assertEquals(AudioFormat.NOT_SET, configured)
+        processor.flush(StreamMetadata.DEFAULT)
+        assertFalse(processor.isActive)
+    }
+
+    @Test
+    fun `dynamically bypassed active processor returns bit-exact PCM without modifying samples`() {
+        var normEnabled = true
+        val processor = MovAudioEffectsProcessor(
+            volumeNormalization = VolumeNormalizationAudioProcessor {
+                PlaybackVolumeNormalizationSnapshot(enabled = normEnabled, generation = if (normEnabled) 1L else 2L)
+            },
+            backgroundSound = BackgroundSoundAudioProcessor {
+                BackgroundSoundConfig(enabled = false)
+            },
+            stereoBalance = StereoBalanceAudioProcessor { 0f }
+        )
+
+        val configured = processor.configure(stereoPcm16)
         assertEquals(stereoPcm16, configured)
         processor.flush(StreamMetadata.DEFAULT)
+        assertTrue(processor.isActive)
 
+        // 用户关闭音效后，未重配前 queueInput 仍走无损透传快路径
+        normEnabled = false
         val inputBytes = pcm16Bytes(1000, -1000, 12345, -23456, 32767, -32768)
         val inputBuffer = ByteBuffer.wrap(inputBytes).order(ByteOrder.LITTLE_ENDIAN)
         processor.queueInput(inputBuffer)

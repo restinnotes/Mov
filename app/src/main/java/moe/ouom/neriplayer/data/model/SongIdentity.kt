@@ -26,6 +26,7 @@ package moe.ouom.neriplayer.data.model
 
 import android.content.Context
 import android.os.Parcelable
+import androidx.compose.runtime.Immutable
 import kotlinx.parcelize.Parcelize
 import moe.ouom.neriplayer.data.local.media.LocalSongSupport
 import moe.ouom.neriplayer.data.platform.youtube.buildYouTubeMusicMediaUri
@@ -36,6 +37,7 @@ import moe.ouom.neriplayer.data.sync.model.SyncSong
 import moe.ouom.neriplayer.data.sync.model.sanitizeCoverUrlForSync
 import java.util.Locale
 
+@Immutable
 @Parcelize
 data class SongIdentity(
     val id: Long,

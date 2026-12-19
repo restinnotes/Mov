@@ -140,6 +140,7 @@ import moe.ouom.neriplayer.core.player.policy.pending.resolvePendingMediaLoadPos
 import moe.ouom.neriplayer.core.player.policy.command.resolvePlaybackSoundConfigForEngine
 import moe.ouom.neriplayer.core.player.policy.command.resolveExoRepeatMode
 import moe.ouom.neriplayer.core.player.policy.wake.DEFAULT_PLAYBACK_WAKE_MODE
+import moe.ouom.neriplayer.core.player.policy.wake.resolveAdaptivePlaybackWakeMode
 import moe.ouom.neriplayer.core.player.policy.wake.resolvePlaybackWakeMode
 import moe.ouom.neriplayer.core.player.policy.command.shouldShowPauseButtonForPlaybackControls
 import moe.ouom.neriplayer.core.player.policy.command.shouldBootstrapPlaybackServiceOnAppLaunch
@@ -160,6 +161,7 @@ import moe.ouom.neriplayer.core.player.playback.playBiliVideoPartsImpl
 import moe.ouom.neriplayer.core.player.playback.playImpl
 import moe.ouom.neriplayer.core.player.playback.playPlaylistImpl
 import moe.ouom.neriplayer.core.player.playback.restartProgressUpdatesForCadenceChange
+import moe.ouom.neriplayer.core.player.playback.startProgressUpdates
 import moe.ouom.neriplayer.core.player.playback.previousImpl
 import moe.ouom.neriplayer.core.player.playback.restoreAudioRouteMuteImpl
 import moe.ouom.neriplayer.core.player.playback.seekToImpl
@@ -293,7 +295,11 @@ object PlayerManager {
     internal val initializationLock = Any()
     internal lateinit var application: Application
     internal lateinit var player: ExoPlayer
+    private var basePlaybackWakeMode: Int = DEFAULT_PLAYBACK_WAKE_MODE
     private var currentWakeMode: Int = DEFAULT_PLAYBACK_WAKE_MODE
+
+    @Volatile
+    internal var sleepingForAudioOffload: Boolean = false
 
     @Volatile
     internal var interactiveNowPlayingVisible: Boolean = false
@@ -355,6 +361,7 @@ object PlayerManager {
     internal var playbackSoundPersistJob: Job? = null
     internal var playbackSoundApplyJob: Job? = null
     internal var lastRequiresPcmAudioProcessing: Boolean? = null
+    internal var lastCustomAudioEffectsActive: Boolean = false
     internal val usbAudioSinkReconfigurationCoordinator =
         UsbAudioSinkReconfigurationCoordinator()
     internal var usbExclusiveSystemAudioReleaseJob: Job? = null
@@ -476,7 +483,6 @@ object PlayerManager {
         val recordedAtMs: Long = SystemClock.elapsedRealtime()
     )
 
-    @Volatile
     @Volatile
     internal var currentPlaylist: List<SongItem> = emptyList()
     @Volatile
@@ -2461,22 +2467,40 @@ object PlayerManager {
     }
 
     internal fun applyWakeModeForPlaybackUrl(url: String?) {
-        val wakeMode = resolvePlaybackWakeMode(url)
-        if (wakeMode == currentWakeMode) return
-        player.setWakeMode(wakeMode)
-        currentWakeMode = wakeMode
+        basePlaybackWakeMode = resolvePlaybackWakeMode(url)
+        applyAdaptivePlaybackWakeMode()
     }
 
     internal fun applyInitialPlaybackWakeMode() {
+        basePlaybackWakeMode = DEFAULT_PLAYBACK_WAKE_MODE
         player.setWakeMode(DEFAULT_PLAYBACK_WAKE_MODE)
         currentWakeMode = DEFAULT_PLAYBACK_WAKE_MODE
+    }
+
+    internal fun applyAdaptivePlaybackWakeMode() {
+        if (!isPlayerInitialized()) return
+        val resolvedWakeMode = resolveAdaptivePlaybackWakeMode(
+            baseWakeMode = basePlaybackWakeMode,
+            isLoading = runCatching { player.isLoading }.getOrDefault(true),
+            bufferedDurationMs = runCatching { player.totalBufferedDuration }.getOrDefault(0L),
+            bufferedPercentage = runCatching { player.bufferedPercentage }.getOrDefault(0),
+            sleepingForOffload = sleepingForAudioOffload,
+            classicalLowPowerEnabled = ClassicalLowPower.enabled
+        )
+        if (resolvedWakeMode == currentWakeMode) return
+        player.setWakeMode(resolvedWakeMode)
+        currentWakeMode = resolvedWakeMode
     }
 
     fun updateInteractiveNowPlayingVisible(visible: Boolean) {
         val changed = interactiveNowPlayingVisible != visible
         interactiveNowPlayingVisible = visible
-        if (changed && visible && initialized && isPlayerInitialized() && progressJob?.isActive == true) {
-            restartProgressUpdatesForCadenceChange()
+        if (changed && visible && initialized && isPlayerInitialized()) {
+            if (progressJob?.isActive == true) {
+                restartProgressUpdatesForCadenceChange()
+            } else {
+                startProgressUpdates()
+            }
         }
     }
 
