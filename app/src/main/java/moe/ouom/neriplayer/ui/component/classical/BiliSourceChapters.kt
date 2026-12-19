@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -93,7 +94,15 @@ internal fun LazyListScope.biliChapterItems(
     items(part.chapters, key = { "chapter:${part.cid}:${it.startSeconds}" }) { chapter ->
         ListItem(
             headlineContent = { Text(chapter.label) },
-            leadingContent = { Text(formatClassicalDuration(chapter.startMs)) },
+            leadingContent = {
+                val link = if (seekEnabled) sourceTimestampLinkStyle(MaterialTheme.colorScheme.background) else null
+                Text(
+                    text = formatClassicalDuration(chapter.startMs),
+                    color = link?.color ?: Color.Unspecified,
+                    fontWeight = link?.fontWeight,
+                    textDecoration = link?.textDecoration
+                )
+            },
             modifier = Modifier.fillMaxWidth().clickable(enabled = seekEnabled, role = Role.Button) {
                 onSeek(chapter.startMs)
             }

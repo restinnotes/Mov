@@ -51,7 +51,12 @@ internal fun ClassicalPlaybackPager(
         key = { it }
     ) { page ->
         val isActivePage by remember(page, visible) {
-            derivedStateOf { visible && pager.currentPage == page }
+            derivedStateOf {
+                // Keep the source visit active during a partial drag that settles back to it.
+                // Reset its viewport only once the user has actually left that page.
+                val activePage = if (page == 0) pager.settledPage else pager.currentPage
+                visible && activePage == page
+            }
         }
         when (page) {
             0 -> source(isActivePage, returnToPlayer)
