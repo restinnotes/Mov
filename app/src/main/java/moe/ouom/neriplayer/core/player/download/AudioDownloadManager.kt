@@ -85,7 +85,10 @@ import moe.ouom.neriplayer.data.traffic.TrafficUsageSource
 import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.core.logging.NPLogger
 import moe.ouom.neriplayer.data.traffic.currentTrafficNetworkType
+import moe.ouom.neriplayer.data.traffic.currentTrafficNetworkTypeOrNull
 import moe.ouom.neriplayer.data.traffic.hasLikelyInternetAccess
+import moe.ouom.neriplayer.data.traffic.resolveTrafficNetworkTransition
+import moe.ouom.neriplayer.data.traffic.toTrafficNetworkType
 import moe.ouom.neriplayer.util.io.readBytesLimited
 import okhttp3.Dispatcher
 import okhttp3.Request
@@ -237,11 +240,18 @@ object AudioDownloadManager {
             }
             val connectivityManager: ConnectivityManager =
                 appContext.getSystemService(ConnectivityManager::class.java) ?: return
-            lastObservedTrafficNetworkType = appContext.currentTrafficNetworkType()
+            lastObservedTrafficNetworkType = appContext.currentTrafficNetworkTypeOrNull()
             val callback = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
-                    handleTrafficNetworkChanged(appContext, "network_available")
-                    if (appContext.hasLikelyInternetAccess()) {
+                    val capabilities = runCatching {
+                        connectivityManager.getNetworkCapabilities(network)
+                    }.getOrNull()
+                    handleTrafficNetworkChanged(
+                        observedType = capabilities?.toTrafficNetworkType()
+                            ?: appContext.currentTrafficNetworkTypeOrNull(),
+                        reason = "network_available"
+                    )
+                    if (connectivityManager.hasLikelyInternetAccess(network, capabilities)) {
                         notifyRecoveryOpportunity("network_available")
                     }
                 }
@@ -250,14 +260,35 @@ object AudioDownloadManager {
                     network: Network,
                     networkCapabilities: NetworkCapabilities
                 ) {
-                    if (appContext.hasLikelyInternetAccess()) {
+                    if (connectivityManager.hasLikelyInternetAccess(network, networkCapabilities)) {
                         notifyRecoveryOpportunity("network_available")
                     }
-                    handleTrafficNetworkChanged(appContext, "network_capabilities_changed")
+                    handleTrafficNetworkChanged(
+                        observedType = networkCapabilities.toTrafficNetworkType(),
+                        reason = "network_capabilities_changed"
+                    )
+                }
+
+                override fun onBlockedStatusChanged(network: Network, blocked: Boolean) {
+                    if (blocked) return
+                    val capabilities = runCatching {
+                        connectivityManager.getNetworkCapabilities(network)
+                    }.getOrNull()
+                    handleTrafficNetworkChanged(
+                        observedType = capabilities?.toTrafficNetworkType()
+                            ?: appContext.currentTrafficNetworkTypeOrNull(),
+                        reason = "network_unblocked"
+                    )
+                    if (connectivityManager.hasLikelyInternetAccess(network, capabilities)) {
+                        notifyRecoveryOpportunity("network_unblocked")
+                    }
                 }
 
                 override fun onLost(network: Network) {
-                    handleTrafficNetworkChanged(appContext, "network_lost")
+                    handleTrafficNetworkChanged(
+                        observedType = appContext.currentTrafficNetworkTypeOrNull(),
+                        reason = "network_lost"
+                    )
                 }
             }
             val registered = runCatching {
@@ -270,11 +301,20 @@ object AudioDownloadManager {
         }
     }
 
-    private fun handleTrafficNetworkChanged(context: Context, reason: String) {
-        val nextType = context.currentTrafficNetworkType()
-        val previousType = lastObservedTrafficNetworkType
-        lastObservedTrafficNetworkType = nextType
-        if (previousType == TrafficNetworkType.WIFI && nextType != TrafficNetworkType.WIFI) {
+    private fun handleTrafficNetworkChanged(
+        observedType: TrafficNetworkType?,
+        reason: String
+    ) {
+        val transition = synchronized(networkRecoveryMonitorLock) {
+            val resolved = resolveTrafficNetworkTransition(
+                previousType = lastObservedTrafficNetworkType,
+                nextType = observedType
+            )
+            lastObservedTrafficNetworkType = resolved.updatedObservedType
+            resolved
+        }
+        val nextType = transition.updatedObservedType
+        if (transition.shouldInterruptWifiDownloads && nextType != null) {
             NPLogger.w(
                 TAG,
                 "WIFI 下载环境已切换，准备中断下载: reason=$reason, nextType=$nextType"

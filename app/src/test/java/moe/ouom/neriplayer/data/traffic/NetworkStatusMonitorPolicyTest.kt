@@ -180,6 +180,49 @@ class NetworkStatusMonitorPolicyTest {
         )
     }
 
+    @Test
+    fun `missing active network does not misclassify wifi as mobile interruption`() {
+        val transition = resolveTrafficNetworkTransition(
+            previousType = TrafficNetworkType.WIFI,
+            nextType = null
+        )
+
+        assertEquals(TrafficNetworkType.WIFI, transition.updatedObservedType)
+        assertFalse(transition.shouldInterruptWifiDownloads)
+    }
+
+    @Test
+    fun `wifi followed by missing network then mobile still interrupts downloads`() {
+        val afterLoss = resolveTrafficNetworkTransition(
+            previousType = TrafficNetworkType.WIFI,
+            nextType = null
+        )
+        val afterCellular = resolveTrafficNetworkTransition(
+            previousType = afterLoss.updatedObservedType,
+            nextType = TrafficNetworkType.MOBILE
+        )
+
+        assertEquals(TrafficNetworkType.MOBILE, afterCellular.updatedObservedType)
+        assertTrue(afterCellular.shouldInterruptWifiDownloads)
+    }
+
+    @Test
+    fun `wifi to roaming interrupts downloads while mobile to wifi does not`() {
+        val wifiToRoaming = resolveTrafficNetworkTransition(
+            previousType = TrafficNetworkType.WIFI,
+            nextType = TrafficNetworkType.ROAMING
+        )
+        assertEquals(TrafficNetworkType.ROAMING, wifiToRoaming.updatedObservedType)
+        assertTrue(wifiToRoaming.shouldInterruptWifiDownloads)
+
+        val mobileToWifi = resolveTrafficNetworkTransition(
+            previousType = TrafficNetworkType.MOBILE,
+            nextType = TrafficNetworkType.WIFI
+        )
+        assertEquals(TrafficNetworkType.WIFI, mobileToWifi.updatedObservedType)
+        assertFalse(mobileToWifi.shouldInterruptWifiDownloads)
+    }
+
     private fun directNetworkTransport(
         hasWifiTransport: Boolean = false,
         hasCellularTransport: Boolean = false,

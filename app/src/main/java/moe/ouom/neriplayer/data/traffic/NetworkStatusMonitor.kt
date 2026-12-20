@@ -2,6 +2,7 @@ package moe.ouom.neriplayer.data.traffic
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Build
 
@@ -13,14 +14,25 @@ fun Context.hasLikelyInternetAccess(): Boolean {
 fun Context.isOfflineModeNow(): Boolean = !hasLikelyInternetAccess()
 
 fun Context.currentTrafficNetworkType(): TrafficNetworkType {
-    val connectivityManager = getSystemService(ConnectivityManager::class.java)
-        ?: return TrafficNetworkType.MOBILE
-    return connectivityManager.currentTrafficNetworkType()
+    return currentTrafficNetworkTypeOrNull() ?: TrafficNetworkType.MOBILE
 }
 
-private fun ConnectivityManager.hasLikelyInternetAccess(): Boolean = runCatching {
+fun Context.currentTrafficNetworkTypeOrNull(): TrafficNetworkType? {
+    val connectivityManager = getSystemService(ConnectivityManager::class.java) ?: return null
+    return connectivityManager.currentTrafficNetworkTypeOrNull()
+}
+
+internal fun ConnectivityManager.hasLikelyInternetAccess(
+    callbackNetwork: Network? = null,
+    callbackCapabilities: NetworkCapabilities? = null
+): Boolean = runCatching {
     val network = activeNetwork ?: return@runCatching false
-    val capabilities = getNetworkCapabilities(network)
+    val capabilities =
+        if (callbackNetwork != null && network == callbackNetwork && callbackCapabilities != null) {
+            callbackCapabilities
+        } else {
+            getNetworkCapabilities(network)
+        }
     hasLikelyNetworkTransport(
         hasActiveNetwork = true,
         activeHasDirectTransport = capabilities?.hasDirectNetworkTransport() == true,
@@ -75,19 +87,43 @@ internal fun isDirectNetworkTransport(
         hasSatelliteTransport
 }
 
-private fun ConnectivityManager.currentTrafficNetworkType(): TrafficNetworkType = runCatching {
-    val activeNetwork = activeNetwork ?: return@runCatching TrafficNetworkType.MOBILE
-    val capabilities = getNetworkCapabilities(activeNetwork)
-        ?: return@runCatching TrafficNetworkType.MOBILE
+private fun ConnectivityManager.currentTrafficNetworkTypeOrNull(): TrafficNetworkType? = runCatching {
+    val activeNetwork = activeNetwork ?: return@runCatching null
+    val capabilities = getNetworkCapabilities(activeNetwork) ?: return@runCatching null
+    capabilities.toTrafficNetworkType()
+}.getOrNull()
 
-    resolveTrafficNetworkType(
-        hasCellularTransport = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
-        hasWifiTransport = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
-        hasEthernetTransport = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET),
-        isNotRoaming = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_ROAMING),
-        isNotMetered = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+internal fun NetworkCapabilities.toTrafficNetworkType(): TrafficNetworkType {
+    return resolveTrafficNetworkType(
+        hasCellularTransport = hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
+        hasWifiTransport = hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
+        hasEthernetTransport = hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET),
+        isNotRoaming = hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_ROAMING),
+        isNotMetered = hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
     )
-}.getOrDefault(TrafficNetworkType.MOBILE)
+}
+
+internal data class TrafficNetworkTransition(
+    val updatedObservedType: TrafficNetworkType?,
+    val shouldInterruptWifiDownloads: Boolean
+)
+
+internal fun resolveTrafficNetworkTransition(
+    previousType: TrafficNetworkType?,
+    nextType: TrafficNetworkType?
+): TrafficNetworkTransition {
+    if (nextType == null) {
+        return TrafficNetworkTransition(
+            updatedObservedType = previousType,
+            shouldInterruptWifiDownloads = false
+        )
+    }
+    return TrafficNetworkTransition(
+        updatedObservedType = nextType,
+        shouldInterruptWifiDownloads =
+            previousType == TrafficNetworkType.WIFI && nextType != TrafficNetworkType.WIFI
+    )
+}
 
 internal fun resolveTrafficNetworkType(
     hasCellularTransport: Boolean,
