@@ -10,6 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -130,6 +131,7 @@ internal fun SmartPlaylistDetailScreen(
 
     Scaffold(
         modifier = Modifier.fillMaxSize().testTag("smart-playlist-detail"),
+        containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
                 title = { Text(topic?.name ?: stringResource(R.string.smart_pl_title), maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -138,6 +140,7 @@ internal fun SmartPlaylistDetailScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.cd_back))
                     }
                 },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
             )
         },
     ) { inset ->
