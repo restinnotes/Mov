@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.BottomSheetDefaults
@@ -34,11 +35,16 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +56,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -108,6 +115,7 @@ internal fun classicalAggregateSourceLabel(source: ClassicalAggregateSource): St
     }
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ClassicalSearchSourceBar(
     mode: ClassicalDefaultSearchMode,
@@ -148,39 +156,43 @@ internal fun ClassicalSearchSourceBar(
                 ) {
                     options.forEachIndexed { index, option ->
                         val selected = index == selectedIndex
-                        Tab(
-                            selected = selected,
-                            onClick = {
-                                context.performHapticFeedback()
-                                onSelectMode(option)
-                            },
-                            selectedContentColor = MaterialTheme.colorScheme.primary,
-                            unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.testTag("classical_source_tab_${option.name}")
+                        val label = classicalModeLabel(option)
+                        TooltipBox(
+                            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+                            tooltip = { PlainTooltip { Text(label) } },
+                            state = rememberTooltipState()
                         ) {
-                            Text(
-                                text = classicalModeLabel(option),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(vertical = 12.dp)
-                            )
+                            Tab(
+                                selected = selected,
+                                onClick = {
+                                    context.performHapticFeedback()
+                                    onSelectMode(option)
+                                },
+                                selectedContentColor = MaterialTheme.colorScheme.primary,
+                                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("classical_source_tab_${option.name}")
+                            ) {
+                                ClassicalSearchSourceIcon(option, label)
+                            }
                         }
                     }
                 }
             }
-            if (mode == ClassicalDefaultSearchMode.AGGREGATE) {
-                HapticIconButton(
-                    onClick = onOpenAggregateFilter,
-                    modifier = Modifier.testTag(CLASSICAL_SCOPE_TRIGGER)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Tune,
-                        contentDescription = stringResource(R.string.explore_classical_aggregate_sources),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+            HapticIconButton(
+                onClick = onOpenAggregateFilter,
+                modifier = Modifier.testTag(CLASSICAL_SCOPE_TRIGGER)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Tune,
+                    contentDescription = stringResource(R.string.explore_classical_aggregate_sources),
+                    tint = if (mode == ClassicalDefaultSearchMode.AGGREGATE) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
             }
         }
         if (mode == ClassicalDefaultSearchMode.NETEASE) {
@@ -376,7 +388,7 @@ internal fun ClassicalSearchScopeSheet(
                             }
                             if (selectedSources != available) {
                                 HapticTextButton(onClick = {
-                                    draftSourceNames = ArrayList(defaultClassicalAggregateSources.map { it.name })
+                                    draftSourceNames = ArrayList(available.map { it.name })
                                 }) { Text(stringResource(R.string.mov_select_all_sources)) }
                             }
                         }
@@ -484,6 +496,31 @@ internal fun ClassicalSearchScopeSheet(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ClassicalSearchSourceIcon(mode: ClassicalDefaultSearchMode, label: String) {
+    when (mode) {
+        ClassicalDefaultSearchMode.AGGREGATE -> Icon(Icons.Outlined.GridView, label)
+        ClassicalDefaultSearchMode.BILIBILI -> Icon(
+            painterResource(R.drawable.ic_bilibili),
+            label,
+            Modifier.size(28.dp),
+            tint = Color.Unspecified
+        )
+        ClassicalDefaultSearchMode.NETEASE -> Icon(
+            painterResource(R.drawable.ic_netease_cloud_music),
+            label,
+            Modifier.size(24.dp),
+            tint = Color(0xFFDF2637)
+        )
+        ClassicalDefaultSearchMode.YOUTUBE -> Icon(
+            painterResource(R.drawable.ic_youtube),
+            label,
+            Modifier.size(24.dp),
+            tint = Color.Unspecified
+        )
     }
 }
 

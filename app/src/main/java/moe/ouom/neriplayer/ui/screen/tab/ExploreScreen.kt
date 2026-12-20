@@ -43,6 +43,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -131,6 +132,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -147,6 +149,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ClipEntry
@@ -182,7 +185,9 @@ import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.core.download.GlobalDownloadManager
 import moe.ouom.neriplayer.data.platform.youtube.YouTubeFeatureGate
 import moe.ouom.neriplayer.data.search.ClassicalAggregateSource
+import moe.ouom.neriplayer.data.search.ClassicalDefaultSearchMode
 import moe.ouom.neriplayer.data.search.ExploreSearchHistoryRepository
+import moe.ouom.neriplayer.data.search.classicalSearchModeOptions
 import moe.ouom.neriplayer.data.search.exploreSearchHistoryRecordKeyword
 import moe.ouom.neriplayer.data.search.exploreSearchHistoryForDisplay
 import moe.ouom.neriplayer.data.search.resolveExploreSearchKeyword
@@ -757,6 +762,49 @@ internal fun ExploreScreen(
         queueExploreSearchRecord(normalizedQuery)
     }
 
+    fun selectClassicalSearchMode(mode: ClassicalDefaultSearchMode): Boolean {
+        // Read the VM's current scope, not a potentially stale captured UI snapshot.
+        val current = vm.uiState.value
+        if (current.selectedSearchSource == SearchSource.LINK_RECOGNITION ||
+            current.defaultSearchMode == mode ||
+            mode !in classicalSearchModeOptions(youtubeEnabled)
+        ) return false
+        // The existing debounced effect is the sole requester for source changes.
+        vm.setClassicalSearchScope(
+            mode = mode,
+            neteaseType = current.selectedNeteaseSearchType,
+            aggregateSources = current.aggregatePreferredSources
+        )
+        return true
+    }
+
+    val onClassicalSwipe by rememberUpdatedState<(Float, Float) -> Unit>({ dragPx, thresholdPx ->
+        val mode = classicalSearchSwipeTarget(
+            currentMode = vm.uiState.value.defaultSearchMode,
+            youtubeAvailable = youtubeEnabled,
+            dragPx = dragPx,
+            thresholdPx = thresholdPx
+        )
+        if (mode != null && selectClassicalSearchMode(mode)) {
+            context.performHapticFeedback()
+        }
+    })
+
+    val classicalSwipeModifier = if (classical && !classicalLinkMode && !showClassicalScope) {
+        Modifier.pointerInput(ui.defaultSearchMode, youtubeEnabled) {
+            val thresholdPx = 40.dp.toPx()
+            var distance = 0f
+            // Axis-specific touch slop lets vertical lists scroll normally. Commit once on release.
+            detectHorizontalDragGestures(
+                onDragStart = { distance = 0f },
+                onDragCancel = { distance = 0f },
+                onDragEnd = { onClassicalSwipe(distance, thresholdPx) }
+            ) { _, dragAmount -> distance += dragAmount }
+        }
+    } else {
+        Modifier
+    }
+
     fun leaveClassicalLink() {
         focusManager.clearFocus()
         vm.exitClassicalLinkRecognition()
@@ -899,13 +947,7 @@ internal fun ExploreScreen(
                             mode = ui.defaultSearchMode,
                             neteaseType = ui.selectedNeteaseSearchType,
                             youtubeAvailable = youtubeEnabled,
-                            onSelectMode = { mode ->
-                                vm.setClassicalSearchScope(
-                                    mode = mode,
-                                    neteaseType = ui.selectedNeteaseSearchType,
-                                    aggregateSources = ui.aggregatePreferredSources
-                                )
-                            },
+                            onSelectMode = { selectClassicalSearchMode(it) },
                             onSelectNeteaseType = { type ->
                                 vm.setClassicalSearchScope(
                                     mode = ui.defaultSearchMode,
@@ -1061,7 +1103,7 @@ internal fun ExploreScreen(
                 }
 
             if (classical && ui.aggregateEnabled) {
-                val listModifier = Modifier.weight(1f).fillMaxWidth()
+                val listModifier = Modifier.weight(1f).fillMaxWidth().then(classicalSwipeModifier)
                 if (activeQuery.isBlank()) {
                     ClassicalExploreDiscoveryPanel(
                         offline = offlineMode,
@@ -1074,6 +1116,7 @@ internal fun ExploreScreen(
                         onSongClick = onSongClick,
                         onOpenTopic = onOpenTopic,
                         onSearchQuery = { q -> submitExploreSearch(q) },
+                        onMessage = { msg -> scope.launch { snackbarHostState.showNeriSnackbar(msg) } },
                         modifier = listModifier
                     )
                 } else {
@@ -1094,6 +1137,7 @@ internal fun ExploreScreen(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
+                        .then(classicalSwipeModifier)
                 ) { page ->
                     val currentSource = orderedSearchSources.getOrNull(page)
                         ?: return@HorizontalPager
@@ -1342,7 +1386,8 @@ internal fun ExploreScreen(
                                     ),
                                     onSongClick = onSongClick,
                                     onOpenTopic = onOpenTopic,
-                                    onSearchQuery = { q -> submitExploreSearch(q) }
+                                    onSearchQuery = { q -> submitExploreSearch(q) },
+                                    onMessage = { msg -> scope.launch { snackbarHostState.showNeriSnackbar(msg) } }
                                 )
                             } else {
                                 NeteaseDefaultContent(
@@ -1372,7 +1417,8 @@ internal fun ExploreScreen(
                                     ),
                                     onSongClick = onSongClick,
                                     onOpenTopic = onOpenTopic,
-                                    onSearchQuery = { q -> submitExploreSearch(q) }
+                                    onSearchQuery = { q -> submitExploreSearch(q) },
+                                    onMessage = { msg -> scope.launch { snackbarHostState.showNeriSnackbar(msg) } }
                                 )
                             } else {
                                 Box(Modifier.fillMaxSize(), Alignment.Center) {

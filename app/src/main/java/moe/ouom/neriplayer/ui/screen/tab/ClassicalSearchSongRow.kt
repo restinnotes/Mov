@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import moe.ouom.neriplayer.R
+import moe.ouom.neriplayer.core.api.bili.biliVideoTitleOrNull
 import moe.ouom.neriplayer.core.classical.movRecordingSource
 import moe.ouom.neriplayer.data.local.media.displayAlbum
 import moe.ouom.neriplayer.data.model.SongItem
@@ -101,7 +102,7 @@ internal fun ClassicalSearchSongRow(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -124,15 +125,20 @@ private fun classicalSearchSongSubtitle(song: SongItem): String {
     val context = LocalContext.current
     val credit = classicalRecordingCredit(song)
     val platformCredit = credit.platform?.let { stringResource(R.string.explore_classical_platform_credit, it) }
-    val album = if (!song.channelId.equals("bilibili", ignoreCase = true)) {
-        song.displayAlbum(context).takeIf { it.isNotBlank() && it != credit.performer }
+    val isBili = song.channelId.equals("bilibili", ignoreCase = true) ||
+        song.album.startsWith("Bilibili", ignoreCase = true)
+    val title = song.displayName().trim()
+    val album = if (isBili) {
+        song.biliVideoTitleOrNull()
+            ?.takeIf { it.isNotBlank() && !it.equals(title, ignoreCase = true) }
     } else {
-        null
+        song.displayAlbum(context).takeIf { it.isNotBlank() && it != credit.performer }
     }
     return listOfNotNull(
+        album.takeIf { isBili },
         credit.performer,
         credit.uploader?.takeUnless { it == credit.performer },
         platformCredit,
-        album
-    ).joinToString(" · ")
+        album.takeUnless { isBili }
+    ).distinct().joinToString(" · ")
 }

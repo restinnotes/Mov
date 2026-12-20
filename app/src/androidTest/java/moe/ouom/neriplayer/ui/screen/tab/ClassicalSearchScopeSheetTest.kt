@@ -67,7 +67,7 @@ class ClassicalSearchScopeSheetTest {
         netease.performClick().assertIsOn()
         rule.onNodeWithTag(CLASSICAL_SCOPE_DONE).performClick()
         rule.runOnIdle {
-            assertEquals(ClassicalDefaultSearchMode.AGGREGATE to ClassicalAggregateSource.entries.toSet(), applied)
+            assertEquals(ClassicalDefaultSearchMode.AGGREGATE to defaultClassicalAggregateSources, applied)
         }
         rule.onNodeWithTag(CLASSICAL_SCOPE_SHEET).assertDoesNotExist()
     }

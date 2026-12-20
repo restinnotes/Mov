@@ -21,8 +21,9 @@ enum class ClassicalAggregateSource {
     NETEASE
 }
 
-/** No explicit selection: include every source the user has enabled. */
-internal val defaultClassicalAggregateSources = ClassicalAggregateSource.entries.toSet()
+/** Default aggregate search covers Bilibili and NetEase; YouTube stays opt-in. */
+internal val defaultClassicalAggregateSources: Set<ClassicalAggregateSource> =
+    linkedSetOf(ClassicalAggregateSource.BILIBILI, ClassicalAggregateSource.NETEASE)
 
 internal fun decodeClassicalAggregateSources(stored: Set<String>?): Set<ClassicalAggregateSource> =
     ClassicalAggregateSource.entries
@@ -38,8 +39,8 @@ internal fun classicalSearchModeOptions(youtubeAvailable: Boolean): List<Classic
     }
 
 internal fun classicalAggregateAvailableSources(youtubeAvailable: Boolean): Set<ClassicalAggregateSource> =
-    if (youtubeAvailable) defaultClassicalAggregateSources
-    else defaultClassicalAggregateSources - ClassicalAggregateSource.YOUTUBE
+    if (youtubeAvailable) ClassicalAggregateSource.entries.toSet()
+    else defaultClassicalAggregateSources
 
 /** Gating a source must not erase its saved choice. Bilibili is always a safe fallback. */
 internal fun resolveClassicalAggregateSources(

@@ -24,9 +24,12 @@ class ClassicalSearchScopeTest {
     }
 
     @Test
-    fun freshAggregateChecksEveryEnabledSourceIncludingAnonymousNetease() {
+    fun freshAggregateDefaultsToBilibiliAndNeteaseWithYoutubeOptIn() {
         val fresh = decodeClassicalAggregateSources(null)
-        assertEquals(setOf(BILIBILI, YOUTUBE, NETEASE), fresh)
+        assertEquals(setOf(BILIBILI, NETEASE), fresh)
+        assertEquals(setOf(BILIBILI, NETEASE), resolveClassicalAggregateSources(
+            fresh, classicalAggregateAvailableSources(youtubeAvailable = true)
+        ))
         assertEquals(setOf(BILIBILI, NETEASE), resolveClassicalAggregateSources(
             fresh, classicalAggregateAvailableSources(youtubeAvailable = false)
         ))
