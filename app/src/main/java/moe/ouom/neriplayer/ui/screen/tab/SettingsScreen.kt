@@ -112,6 +112,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog
+import moe.ouom.neriplayer.ui.component.classical.rememberRecommendationSwitch
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -3296,6 +3298,17 @@ private fun SettingsPersonalizationPageContent(
                 title = stringResource(R.string.settings_personalization_home_section),
                 description = stringResource(R.string.settings_personalization_home_section_desc)
             )
+            if (ClassicalCatalog.enabled) {
+                val recommendations = rememberRecommendationSwitch()
+                SettingsHomeCardSwitch(
+                    title = stringResource(R.string.mov_recommendation_title),
+                    description = stringResource(R.string.mov_recommendation_setting),
+                    icon = Icons.Outlined.Explore, checked = recommendations.enabled,
+                    onCheckedChange = recommendations.set, targetId = "setting:classical_recording_recommendations",
+                    highlightTargetId = highlightTargetId, highlightPulse = highlightPulse,
+                    onHighlightFinished = onHighlightFinished
+                )
+            }
             SettingsHomeCardSwitch(
                 title = stringResource(R.string.player_continue),
                 icon = Icons.Outlined.History,
