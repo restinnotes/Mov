@@ -95,6 +95,11 @@ internal fun InputStream.readLimited(limit: Int): ByteArray {
 internal fun inflate(bytes: ByteArray, limit: Int = 8 * 1024 * 1024): ByteArray =
     GZIPInputStream(ByteArrayInputStream(bytes)).use { it.readLimited(limit) }
 
+internal fun maybeInflate(bytes: ByteArray, limit: Int = 8 * 1024 * 1024): ByteArray =
+    if (bytes.size >= 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte())
+        inflate(bytes, limit)
+    else bytes
+
 internal fun JSONObject.str(key: String) =
     optString(key).takeUnless { it.isBlank() || it == "null" }
 

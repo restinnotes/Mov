@@ -12,9 +12,9 @@ import org.junit.Test
  * recognition engine, listening-profile builder and verified queue selector used by the home shelf. */
 class HomeRecommendationCatalogIntegrationTest {
     private val assets = listOf(File("src/main/assets/classical/v1"), File("app/src/main/assets/classical/v1"))
-        .first { File(it,"bootstrap.json.gz").isFile }
-    private val engine = RecognitionEngine(Bootstrap(File(assets,"bootstrap.json.gz").readBytes(),
-        File(assets,"bloom.bin.gz").readBytes()))
+        .first { File(it,"bootstrap.json").isFile }
+    private val engine = RecognitionEngine(Bootstrap(File(assets,"bootstrap.json").readBytes(),
+        File(assets,"bloom.bin").readBytes()))
     private fun fact(id:String, title:String, uploader:String="", description:String="") =
         HomeFact(id, true, engine.recognize(PlayableSource(id,id,"",title,uploader,description)))
 

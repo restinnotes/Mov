@@ -10,7 +10,7 @@ import org.junit.Test
 class ClassicalListeningCatalogIntegrationTest {
     @Test fun parentPartAndReuploadResolveWithoutVotingTwiceOrTreatingTheUploaderAsThePerformer() {
         val seedDir = listOf(File("src/main/assets/classical/v1"),File("app/src/main/assets/classical/v1")).first { it.isDirectory }
-        val dictionary = Bootstrap(File(seedDir,"bootstrap.json.gz").readBytes(), File(seedDir,"bloom.bin.gz").readBytes())
+        val dictionary = Bootstrap(File(seedDir,"bootstrap.json").readBytes(), File(seedDir,"bloom.bin").readBytes())
         val engine = RecognitionEngine(dictionary)
         fun parse(key: String, group: String, parent: String, part: String, note: String = "") =
             engine.recognize(PlayableSource(key,group,parent,part,"霍洛维茨",note))

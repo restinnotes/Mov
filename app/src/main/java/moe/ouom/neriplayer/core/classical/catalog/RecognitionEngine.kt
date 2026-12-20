@@ -437,7 +437,7 @@ internal class RecognitionEngine(private val records: Dictionary) {
     }
 
     companion object {
-        private val explicitComposer = Regex("(?i)(?:作曲(?:者)?|composed by|composer)\\s*[:：]?\\s*$")
+        private val explicitComposer = Regex("(?i)(?:作曲(?:者)?|composed by|composer)\\s*(?::|：)?\\s*$")
         private val genericGenres =
             setOf(
                 "钢琴协奏曲",
@@ -462,7 +462,7 @@ internal class RecognitionEngine(private val records: Dictionary) {
             Regex("装机|裝機|读书会|讀書會|政剧|政劇|v圈|虚拟主播|虛擬主播|游戏实况|遊戲實況|开箱|開箱", RegexOption.IGNORE_CASE)
         private val catalogNumber =
             Regex(
-                "(?<![a-z])(?:\\b|(?<=[^a-z]))(op(?:us)?|k[v]?|d|bwv|hob|woo|作品)\\s*[.:：]?\\s*(\\d+[a-z]?)(?![a-z])",
+                "(?<![a-z])(?:\\b|(?<=[^a-z]))(op(?:us)?|k[v]?|d|bwv|hob|woo|作品)\\s*(?:\\.|:|：)?\\s*(\\d+[a-z]?)(?![a-z])",
                 RegexOption.IGNORE_CASE,
             )
         private val subNumber = Regex("(?i)^\\s*[,，]?\\s*(?:no\\.?|nr\\.?|number|/)\\s*(\\d+)")
@@ -491,10 +491,10 @@ internal class RecognitionEngine(private val records: Dictionary) {
         private fun hasWorkMarker(s: String) =
             workCue.containsMatchIn(s) || catalogNumber.containsMatchIn(s)
 
-        private val partHeader = Regex("(?i)^\\s*(?:P|分[Pp]|第)\\s*(\\d{1,4})(?:[Pp段集]|[:：.\\s-])+")
+        private val partHeader = Regex("(?i)^\\s*(?:P|分[Pp]|第)\\s*(\\d{1,4})(?:[Pp段集\\s.-]|:|：)+")
         private val creditLine =
             Regex(
-                "^\\s*(?:(?:演奏(?:者)?|指[挥揮]|[录錄]音|作曲|改[编編]|[钢鋼]琴|来源|來源|原始[录錄]音|原始演出[档檔]案[号號])\\s*[:：]|matrix|take|recording|rec[.:]|performer|pianist|conductor|orchestra|violin|cello|source\\s*:)",
+                "^\\s*(?:(?:演奏(?:者)?|指[挥揮]|[录錄]音|作曲|改[编編]|[钢鋼]琴|来源|來源|原始[录錄]音|原始演出[档檔]案[号號])\\s*(?::|：)|matrix|take|recording|rec(?:\\.|:)|performer|pianist|conductor|orchestra|violin|cello|source\\s*:)",
                 RegexOption.IGNORE_CASE,
             )
         private val concerto = Regex("协奏|協奏|concerto", RegexOption.IGNORE_CASE)
@@ -512,22 +512,22 @@ internal class RecognitionEngine(private val records: Dictionary) {
             Regex("改[编編]|編曲|编曲|\\b(?:arr\\.|arrang\\w*|transcri\\w*)", RegexOption.IGNORE_CASE)
         private val arrangerPrefix =
             Regex(
-                "(?:改[编編]|[编編]曲|arr(?:\\.|anged by)|transcribed by)\\s*[:：]?\\s*$",
+                "(?:改[编編]|[编編]曲|arr(?:\\.|anged by)|transcribed by)\\s*(?::|：)?\\s*$",
                 RegexOption.IGNORE_CASE,
             )
         private val arrangerSuffix = Regex("^\\s*(?:改[编編]|[编編]曲)")
         private val creditId =
             Regex(
-                "(?i)(?:matrix|take\\s*id|recording\\s*id|录音编号|錄音編號|矩阵号|矩陣號)\\s*[:：#]?\\s*([A-Z0-9]+[-.:/][A-Z0-9.-]+)"
+                "(?i)(?:matrix|take\\s*id|recording\\s*id|录音编号|錄音編號|矩阵号|矩陣號)\\s*(?::|：|#)?\\s*([A-Z0-9]+[-.:/][A-Z0-9.-]+)"
             )
         private val fourDigit = Regex("(?<!\\d)(1[5-9]\\d{2}|20\\d{2})(?!\\d)")
         private val datedRecording =
             Regex(
-                "(?i)(?:\\brec(?:orded|ording)?[\\s.:]*|\\bR\\.|录音[于]?[:：]?|錄音[於]?[:：]?)(?:\\d{1,2}[-./]){0,2}\\s*$"
+                "(?i)(?:\\brec(?:orded|ording)?(?:\\s|\\.|:)*|\\bR\\.|录音[于]?(?::|：)?|錄音[於]?(?::|：)?)(?:\\d{1,2}[-./]){0,2}\\s*$"
             )
-        private val datedComposition = Regex("(?i)(?:创作|創作|作曲于|composed|written)\\s*[:：]?\\s*$")
+        private val datedComposition = Regex("(?i)(?:创作|創作|作曲于|composed|written)\\s*(?::|：)?\\s*$")
         private val datedIssue =
-            Regex("(?i)(?:再版|重制|重製|remaster(?:ed)?|reissue(?:d)?|published)\\s*[:：]?\\s*$")
+            Regex("(?i)(?:再版|重制|重製|remaster(?:ed)?|reissue(?:d)?|published)\\s*(?::|：)?\\s*$")
         private val yearRange =
             Regex("[(（]\\s*(1[5-9]\\d{2}|20\\d{2})\\s*[-–—]\\s*(1[5-9]\\d{2}|20\\d{2})\\s*[）)]")
 

@@ -99,8 +99,9 @@ private class Runtime(private val app: Context) {
     val db = PrivateCatalogDb(app)
     val transport = StaticHttpsTransport()
     private val seedInfo by lazy {
-        val blob = asset("bootstrap.json.gz")
-        CatalogKeys.sha256(blob) to Bootstrap(blob, asset("bloom.bin.gz"))
+        // Android AAPT2 decompresses and strips .gz from assets/, so package plain files (APK ZIP compresses them).
+        val blob = asset("bootstrap.json")
+        CatalogKeys.sha256(blob) to Bootstrap(blob, asset("bloom.bin"))
     }
     private val sources = Lru<String, JSONObject>(32)
     private val results = RecognitionIndex(db)

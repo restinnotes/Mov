@@ -251,8 +251,8 @@ internal class CatalogStore(
  * selected.
  */
 internal class Bootstrap(blob: ByteArray, filterBlob: ByteArray) : Dictionary {
-    private val doc = JSONObject(String(inflate(blob), Charsets.UTF_8))
-    private val filter = BloomFilter.read(inflate(filterBlob))
+    private val doc = JSONObject(String(maybeInflate(blob), Charsets.UTF_8))
+    private val filter = BloomFilter.read(maybeInflate(filterBlob))
     private val aliases = doc.getJSONObject("alias")
     private val composers = doc.getJSONObject("composer")
     private val performers = doc.getJSONObject("performer")

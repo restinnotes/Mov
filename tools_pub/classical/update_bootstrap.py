@@ -28,8 +28,12 @@ for r in seed.rows():
 for refs in maps['alias'].values():
     refs.sort(key=lambda ref:(ref['kind'],ref['id']))
 dest=root/'app/src/main/assets/classical/v1'
-out={'bootstrap.json.gz':protocol.gzip_stable(protocol.canonical(maps)), 'bloom.bin.gz':protocol.gzip_stable(protocol.bloom(maps['alias']))}
+# Android AAPT2 automatically decompresses assets/*.gz and strips the .gz suffix when packaging APKs.
+# Store plain bootstrap.json and bloom.bin (APK ZIP deflates them identically) so source tree matches runtime assets.
+out={'bootstrap.json':protocol.canonical(maps), 'bloom.bin':protocol.bloom(maps['alias'])}
 assert sum(map(len,out.values())) < 1_000_000, 'bootstrap exceeds APK budget'
+for legacy in ('bootstrap.json.gz', 'bloom.bin.gz'):
+    (dest/legacy).unlink(missing_ok=True)
 for filename,data in out.items(): (dest/filename).write_bytes(data)
 print({k:len(v) for k,v in maps.items()},'bytes',sum(map(len,out.values())))
 

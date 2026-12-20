@@ -16,9 +16,9 @@ import org.junit.Test
 class SmartPlaylistPipelineTest {
     @Test fun chopinUploadsBecomeAComparisonAndUnheardDiscoveryWithoutPromotingTheUploaderOrLecture() {
         val assets = listOf(File("src/main/assets/classical/v1"), File("app/src/main/assets/classical/v1"))
-            .first { File(it, "bootstrap.json.gz").isFile }
-        val catalog = RecognitionEngine(Bootstrap(File(assets, "bootstrap.json.gz").readBytes(),
-            File(assets, "bloom.bin.gz").readBytes()))
+            .first { File(it, "bootstrap.json").isFile }
+        val catalog = RecognitionEngine(Bootstrap(File(assets, "bootstrap.json").readBytes(),
+            File(assets, "bloom.bin").readBytes()))
         val evidence = listOf(
             "hz" to "Vladimir Horowitz 肖邦 Op.22",
             "rb" to "Arthur Rubinstein 肖邦 Op.22",

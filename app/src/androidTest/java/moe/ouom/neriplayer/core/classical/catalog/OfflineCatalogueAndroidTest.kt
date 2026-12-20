@@ -24,8 +24,8 @@ class OfflineCatalogueAndroidTest {
                 )
             val seed =
                 Bootstrap(
-                    ctx.assets.open("classical/v1/bootstrap.json.gz").use { it.readBytes() },
-                    ctx.assets.open("classical/v1/bloom.bin.gz").use { it.readBytes() },
+                    ctx.assets.open("classical/v1/bootstrap.json").use { it.readBytes() },
+                    ctx.assets.open("classical/v1/bloom.bin").use { it.readBytes() },
                 )
             val result = RecognitionEngine(seed).recognize(input)
             PrivateCatalogDb(ctx, name).use { db ->

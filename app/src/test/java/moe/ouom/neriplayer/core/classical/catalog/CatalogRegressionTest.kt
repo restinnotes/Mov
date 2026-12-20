@@ -6,12 +6,12 @@ import org.junit.Test
 
 internal fun catalogAssets(): File =
     listOf(File("src/main/assets/classical/v1"), File("app/src/main/assets/classical/v1")).first {
-        File(it, "bootstrap.json.gz").isFile
+        File(it, "bootstrap.json").isFile
     }
 
 internal fun bootstrapFixture(): Bootstrap =
     catalogAssets().let {
-        Bootstrap(File(it, "bootstrap.json.gz").readBytes(), File(it, "bloom.bin.gz").readBytes())
+        Bootstrap(File(it, "bootstrap.json").readBytes(), File(it, "bloom.bin").readBytes())
     }
 
 class CatalogRegressionTest {
