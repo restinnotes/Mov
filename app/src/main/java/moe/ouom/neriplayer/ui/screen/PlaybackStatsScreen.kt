@@ -30,9 +30,11 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -40,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -51,6 +54,13 @@ import java.time.format.FormatStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import moe.ouom.neriplayer.R
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog
+import moe.ouom.neriplayer.core.classical.catalog.RecordingRecognition
+import moe.ouom.neriplayer.core.classical.listening.ListeningDimension
+import moe.ouom.neriplayer.core.classical.listening.LocalListeningEvidence
+import moe.ouom.neriplayer.core.classical.listening.classicalListeningRows
+import moe.ouom.neriplayer.core.classical.listening.listeningMeasure
+import moe.ouom.neriplayer.core.classical.listening.listeningSources
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.data.stats.PlaybackStatBucket
@@ -92,6 +102,19 @@ fun PlaybackStatsScreen(
             delay((PlaybackStatsPeriod.DAY.resolvePlaybackStatsTimeRange(now).endExclusive - now).coerceAtLeast(1L))
         }
     }
+    // Counters change while music plays; only new/changed source metadata warrants recognition.
+    val useClassicalStats = ClassicalCatalog.enabled
+    val classicalEvidence = if (useClassicalStats) {
+        val context = LocalContext.current.applicationContext
+        val resolver = remember { LocalListeningEvidence() }
+        val sources = remember(stats, dailyStats) { listeningSources(stats, dailyStats) }
+        key(context, sources) {
+            val records by produceState<Map<String, RecordingRecognition>?>(null) {
+                value = resolver.resolve(context, sources)
+            }
+            records
+        }
+    } else null
     PlaybackStatsContent(
         stats,
         dailyStats,
@@ -99,7 +122,9 @@ fun PlaybackStatsScreen(
         onBack,
         onSongClick,
         offlineMode,
-        onClear = { AppContainer.playbackStatsRepo.clearAll() }
+        onClear = { AppContainer.playbackStatsRepo.clearAll() },
+        classicalEvidence = if (useClassicalStats) classicalEvidence.orEmpty() else null,
+        classicalEvidenceLoading = useClassicalStats && classicalEvidence == null
     )
 }
 
@@ -113,13 +138,16 @@ internal fun PlaybackStatsContent(
     onBack: () -> Unit,
     onSongClick: (List<SongItem>, Int) -> Unit,
     offlineMode: Boolean,
-    onClear: () -> Unit
+    onClear: () -> Unit,
+    classicalEvidence: Map<String, RecordingRecognition>? = null,
+    classicalEvidenceLoading: Boolean = false
 ) {
     val initialPage = remember { PlaybackStatsPeriods.indexOf(PlaybackStatsPeriod.WEEK).coerceAtLeast(0) }
     val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { PlaybackStatsPeriods.size })
     val scope = rememberCoroutineScope()
     val period = PlaybackStatsPeriods[pagerState.currentPage]
     var sortMode by rememberSaveable { mutableStateOf(StatsSortMode.LISTEN_TIME) }
+    var dimension by rememberSaveable { mutableStateOf(ListeningDimension.RECORDING) }
     var showInfo by remember { mutableStateOf(false) }
     var showSort by remember { mutableStateOf(false) }
     var showClear by remember { mutableStateOf(false) }
@@ -144,6 +172,10 @@ internal fun PlaybackStatsContent(
                         Spacer(Modifier.height(8.dp))
                     }
                     Text(stringResource(R.string.stats_about_body))
+                    if (classicalEvidence != null && dimension == ListeningDimension.PERFORMER) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(stringResource(R.string.classical_stat_shared_credit))
+                    }
                     if (period == PlaybackStatsPeriod.DAY) {
                         Spacer(Modifier.height(8.dp))
                         Text(stringResource(R.string.stats_hour_about))
@@ -236,12 +268,20 @@ internal fun PlaybackStatsContent(
                 val panel = remember(stats, dailyStats, pagePeriod, nowMillis) {
                     playbackStatsPanel(stats, dailyStats, pagePeriod, nowMillis)
                 }
-                val sorted = remember(panel.tracks, sortMode) {
-                    when (sortMode) {
+                val sorted = remember(panel.tracks, sortMode, classicalEvidence == null) {
+                    if (classicalEvidence != null) panel.tracks else when (sortMode) {
                         StatsSortMode.LISTEN_TIME -> panel.tracks.sortedByDescending { it.totalListenMs }
                         StatsSortMode.PLAY_COUNT -> panel.tracks.sortedByDescending { it.playCount }
                     }
                 }
+                val rows = remember(panel.tracks, classicalEvidence, classicalEvidenceLoading, dimension, sortMode) {
+                    classicalEvidence?.takeUnless { classicalEvidenceLoading }?.let { classicalListeningRows(panel.tracks.map { it.listeningMeasure() }, it,
+                        dimension, sortByCount = sortMode == StatsSortMode.PLAY_COUNT) }
+                }
+                val tracksByKey = remember(panel.tracks, classicalEvidence == null) {
+                    if (classicalEvidence == null) emptyMap() else panel.tracks.associateBy { it.identityKey }
+                }
+                var expandedKey by rememberSaveable(dimension, pagePeriod) { mutableStateOf<String?>(null) }
                 val isCurrentPage = page == pagerState.currentPage
                 LazyColumn(
                     modifier = Modifier
@@ -291,22 +331,31 @@ internal fun PlaybackStatsContent(
                                 )
                             }
                         }
-                        item("list-heading") {
-                            Text(
-                                stringResource(R.string.stats_top_tracks),
-                                Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                        itemsIndexed(sorted, key = { _, track -> "track:${track.identityKey}" }) { index, track ->
-                            StatTrackRow(
-                                rank = index + 1,
-                                stat = track,
-                                metric = sortMode,
-                                offlineMode = offlineMode,
-                                onClick = { onSongClick(listOf(track.toPlaybackStatsSongItem()), 0) }
-                            )
+                        if (classicalEvidence != null) {
+                            item("classical-dimension") {
+                                ClassicalStatsDimensionSelector(dimension) { dimension = it }
+                            }
+                            if (rows != null) classicalStatRows(rows, dimension, sortMode, expandedKey, offlineMode, { expandedKey = it }) { key ->
+                                tracksByKey[key]?.let { onSongClick(listOf(it.toPlaybackStatsSongItem()), 0) }
+                            }
+                        } else {
+                            item("list-heading") {
+                                Text(
+                                    stringResource(R.string.stats_top_tracks),
+                                    Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            itemsIndexed(sorted, key = { _, track -> "track:${track.identityKey}" }) { index, track ->
+                                StatTrackRow(
+                                    rank = index + 1,
+                                    stat = track,
+                                    metric = sortMode,
+                                    offlineMode = offlineMode,
+                                    onClick = { onSongClick(listOf(track.toPlaybackStatsSongItem()), 0) }
+                                )
+                            }
                         }
                     }
                 }

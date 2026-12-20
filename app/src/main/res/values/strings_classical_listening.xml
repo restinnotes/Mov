@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="classical_stat_recording">录音</string>
+    <string name="classical_stat_composer">作曲家</string>
+    <string name="classical_stat_performer">演奏者</string>
+    <string name="classical_stat_work">作品</string>
+    <string name="classical_stat_unknown_composer">未识别作曲家</string>
+    <string name="classical_stat_unknown_performer">未识别演奏者</string>
+    <string name="classical_stat_unknown_work">未识别作品</string>
+    <string name="classical_stat_unknown_recording">未识别录音</string>
+    <string name="classical_stat_other">非演出内容</string>
+    <string name="classical_stat_multiple">多首作品，无法拆分时长</string>
+    <string name="classical_stat_hide">收起（%1$d 项）</string>
+    <string name="classical_stat_sources">展开（%1$d 项）</string>
+    <string name="classical_stat_plays">%1$d 次</string>
+    <string name="classical_stat_shared_credit">合演时，每位演奏者都计这段实听时长。</string>
+</resources>
