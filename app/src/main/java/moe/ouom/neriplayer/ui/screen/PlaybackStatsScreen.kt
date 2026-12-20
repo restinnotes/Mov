@@ -61,7 +61,6 @@ import moe.ouom.neriplayer.core.classical.listening.LocalListeningEvidence
 import moe.ouom.neriplayer.core.classical.listening.classicalListeningRows
 import moe.ouom.neriplayer.core.classical.listening.listeningMeasure
 import moe.ouom.neriplayer.core.classical.listening.listeningSources
-import moe.ouom.neriplayer.ui.classical.SmartPlaylistAction
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.data.stats.PlaybackStatBucket
@@ -218,7 +217,6 @@ internal fun PlaybackStatsContent(
                     }
                 },
                 actions = {
-                    SmartPlaylistAction(offlineMode)
                     HapticIconButton(onClick = { showInfo = true }) {
                         Icon(Icons.Outlined.Info, stringResource(R.string.stats_about_title))
                     }
@@ -292,6 +290,10 @@ internal fun PlaybackStatsContent(
                     contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 4.dp, bottom = mini + 8.dp)
                 ) {
                     if (sorted.isEmpty()) {
+                        if (classicalEvidence != null) item("classical-history-tools") {
+                            ClassicalHistoryTools(panel.tracks, classicalEvidence, classicalEvidenceLoading,
+                                sortMode == StatsSortMode.PLAY_COUNT, offlineMode, onSongClick)
+                        }
                         item("empty") {
                             Box(Modifier.fillMaxWidth().height(320.dp), contentAlignment = Alignment.Center) {
                                 StatsEmptyContent(
@@ -334,6 +336,10 @@ internal fun PlaybackStatsContent(
                             }
                         }
                         if (classicalEvidence != null) {
+                            item("classical-history-tools") {
+                                ClassicalHistoryTools(panel.tracks, classicalEvidence, classicalEvidenceLoading,
+                                    sortMode == StatsSortMode.PLAY_COUNT, offlineMode, onSongClick)
+                            }
                             item("classical-dimension") {
                                 ClassicalStatsDimensionSelector(dimension) { dimension = it }
                             }

@@ -1,7 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="mov_recommendation_title">Listen next</string>
-    <string name="mov_recommendation_setting">Pick a few playable recordings from your library based on what you actually listened to.</string>
-    <string name="mov_recommendation_refresh">More</string>
-    <string name="mov_recommendation_unavailable">This recording is unavailable right now and was removed.</string>
+    <string name="mov_recommendation_title">Discover</string>
+    <string name="mov_recommendation_setting">Show frequently heard composers, performers and works in listening statistics.</string>
+    <string name="history_pl_open">Choose playlists</string>
+    <string name="history_pl_empty">No composers, performers or works identified in this period.</string>
+    <string name="history_pl_select_all">Select all</string>
+    <string name="history_pl_select_none">Clear selection</string>
+    <string name="history_pl_save_one">Save</string>
+    <string name="history_pl_save">Save selected (%1$d)</string>
+    <string name="history_pl_saved">Saved</string>
+    <string name="history_pl_skipped">Name exists</string>
+    <string name="history_pl_result">Saved %1$d · Same name skipped %2$d · Failed %3$d</string>
+    <string name="history_pl_facts">%1$s · %2$d tracks · %3$s · %4$d plays</string>
+    <string name="history_discovery_heard">Heard in this period</string>
+    <string name="history_discovery_library">Other recordings in your library</string>
+    <string name="history_discovery_no_more">No other matching recordings.</string>
 </resources>

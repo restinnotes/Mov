@@ -1,7 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="mov_recommendation_title">接下来听</string>
-    <string name="mov_recommendation_setting">根据听过的录音，从媒体库里挑几首。</string>
-    <string name="mov_recommendation_refresh">换一批</string>
-    <string name="mov_recommendation_unavailable">这条录音现在无法播放，已移出推荐。</string>
+    <string name="mov_recommendation_title">发现</string>
+    <string name="mov_recommendation_setting">在播放统计中显示常听的作曲家、演奏者和作品。</string>
+    <string name="history_pl_open">选择歌单</string>
+    <string name="history_pl_empty">这段时间还没有认出作曲家、演奏者或作品。</string>
+    <string name="history_pl_select_all">全选</string>
+    <string name="history_pl_select_none">取消全选</string>
+    <string name="history_pl_save_one">保存</string>
+    <string name="history_pl_save">保存所选（%1$d）</string>
+    <string name="history_pl_saved">已保存</string>
+    <string name="history_pl_skipped">已有同名</string>
+    <string name="history_pl_result">已保存 %1$d 个，同名跳过 %2$d 个，失败 %3$d 个。</string>
+    <string name="history_pl_facts">%1$s · %2$d 首 · %3$s · %4$d 次</string>
+    <string name="history_discovery_heard">这段时间听过</string>
+    <string name="history_discovery_library">媒体库中的其他录音</string>
+    <string name="history_discovery_no_more">没有其他匹配的录音。</string>
 </resources>

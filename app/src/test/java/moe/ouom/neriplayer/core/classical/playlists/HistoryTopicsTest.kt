@@ -1,0 +1,127 @@
+package moe.ouom.neriplayer.core.classical.playlists
+
+import kotlinx.coroutines.*
+import moe.ouom.neriplayer.core.classical.catalog.*
+import moe.ouom.neriplayer.core.classical.listening.ListeningDimension
+import moe.ouom.neriplayer.core.classical.listening.SourceMeasure
+import org.junit.Assert.*
+import org.junit.Test
+
+class HistoryTopicsTest {
+    private val beethoven = Composer("lvb", "贝多芬")
+    private val brahms = Composer("jb", "勃拉姆斯")
+    private val conductor = Performer("wf", "富特文格勒", setOf("conductor"))
+    private val pianist = Performer("as", "施纳贝尔", setOf("pianist"))
+    private fun result(id: String, composer: Composer? = beethoven, group: String = id, page: Int? = null,
+        workId: String? = "111", cluster: String? = null, performers: List<Performer> = listOf(pianist)) =
+        RecordingRecognition(ContentKind.PERFORMANCE,
+            PlayableSource(id, group, "选集", id, uploader = "上传者", partIndex = page),
+            composer, listOfNotNull(workId?.let { Work(it, "作品 $it", composer?.id.orEmpty()) }),
+            performers, cluster?.let(::PerformanceCluster))
+    private fun heard(key: String, ms: Long = 60_000L, plays: Int = 1) = SourceMeasure(key, key, ms, plays)
+
+    @Test fun rankingUsesTheShownMetricAndDuplicateSnapshotsAreNotNewListens() {
+        val ev = mapOf("a" to result("a"), "b" to result("b", brahms, workId="98", performers=listOf(conductor)))
+        val src = listOf(heard("b", 90, 8), heard("a", 110, 2), heard("b", 30, 2))
+        fun selected(count: Boolean) = historyTopics(src,ev,count).filter { it.dimension == ListeningDimension.COMPOSER }
+        assertEquals(listOf("lvb","jb"), selected(false).map { it.entityId })
+        assertEquals(listOf("jb","lvb"), selected(true).map { it.entityId })
+        assertEquals(90L, selected(true).first().milliseconds)
+        assertEquals(8L, selected(true).first().plays)
+        assertEquals(listOf("b"), selected(true).first().sourceKeys)
+    }
+
+    @Test fun exactlyThreeFacetsNoUploaderOrAmbiguousWorksEvenWithLongListening() {
+        val good = result("yes")
+        val multi = result("multi").copy(works=listOf(Work("a","A","lvb"), Work("b","B","lvb")))
+        val evidence = mapOf("yes" to good, "multi" to multi,
+            "lecture" to good.copy(kind=ContentKind.LECTURE), "other" to good.copy(kind=ContentKind.NON_CLASSICAL),
+            "guess" to result("guess", composer=null, workId=null, performers=emptyList()).copy(candidates=listOf("unknown")))
+        val topics = historyTopics(evidence.keys.map { heard(it) } + heard("no-catalog", 900_000L), evidence, false)
+        assertEquals(setOf("COMPOSER:lvb","PERFORMER:as","WORK:111"), topics.map { it.key }.toSet())
+        assertEquals(60_000L, topics.single { it.dimension == ListeningDimension.WORK }.milliseconds)
+        assertEquals(120_000L, topics.single { it.dimension == ListeningDimension.PERFORMER }.milliseconds)
+        assertFalse(topics.any { it.name == "上传者" })
+    }
+
+    @Test fun knownMirrorsDontFillPlaylistButEveryActualListenCountsAndPartOrderSurvives() {
+        val ev = mapOf("p2" to result("p2",group="B",page=2,cluster="live"),
+            "p1" to result("p1",group="B",page=1,cluster="live"),
+            "other" to result("other",group="Y",page=1,cluster="live"),
+            "version2" to result("version2",group="Z",cluster="studio"))
+        val subject = historyTopics(listOf(heard("other",900),heard("p2",200),heard("p1",100),heard("version2",80)),
+            ev,false).single { it.dimension == ListeningDimension.WORK }
+        assertEquals(listOf("p1","p2","version2"), subject.sourceKeys)
+        assertEquals(1280L,subject.milliseconds)
+        assertEquals(setOf("other","p1","p2","version2"),subject.allHeardKeys)
+    }
+
+    @Test fun unknownPerformancesRemainSeparateEvenIfTitlesMatch() {
+        val ev = mapOf("A" to result("A"), "B" to result("B"))
+        assertEquals(listOf("A","B"),historyTopics(ev.keys.map { heard(it) },ev,false).first().sourceKeys)
+    }
+
+    @Test fun filteringDatesOrClearingHistoryDropsOldSources() {
+        val ev = mapOf("A" to result("A"), "B" to result("B",brahms))
+        assertEquals(listOf("A"),historyTopics(listOf(heard("A")),ev,false).first().sourceKeys)
+        assertTrue(historyTopics(emptyList(),ev,false).isEmpty())
+        assertTrue(historyTopics(listOf(heard("A",0,0)),ev,false).isEmpty())
+    }
+
+    @Test fun tagsHaveRealHistoryAndDoNotBecomeAFixedNumberOfRecordingCards() {
+        val ev = (1..6).associate { i -> i.toString() to result("$i", Composer("c$i","C$i"), workId="$i") }
+        val all = historyTopics(ev.keys.map { heard(it,it.toLong()) },ev,false)
+        val tags = historyDiscoveryTags(all).groupBy { it.dimension }
+        assertEquals(listOf("c6","c5"),tags.getValue(ListeningDimension.COMPOSER).map { it.entityId })
+        assertEquals(listOf("as"),tags.getValue(ListeningDimension.PERFORMER).map { it.entityId })
+        assertEquals(listOf("6","5"),tags.getValue(ListeningDimension.WORK).map { it.entityId })
+    }
+
+    @Test fun savesRealDistinctTracksAndNeverOverwritesSameName() = runBlocking {
+        val db = mutableMapOf("existing" to listOf(99))
+        val r = HistoryPlaylistSaver().save(listOf(HistorySaveRequest("1"," EXISTING ", listOf(1)),
+            HistorySaveRequest("2","作品",listOf(1,2)),HistorySaveRequest("3","作品",listOf(3)),
+            HistorySaveRequest("2","重复键",listOf(7)),HistorySaveRequest("broken","空",emptyList())),10,
+            occupied={ name -> db.keys.any { it.equals(name.trim(),true) } }) { n,s -> db[n]=s; n }
+        assertEquals(mapOf("2" to "作品"),r.saved); assertEquals(setOf("1","3"),r.skipped)
+        assertEquals(setOf("broken"),r.failed); assertEquals(listOf(99),db["existing"])
+        assertEquals(listOf(1,2),db["作品"])
+    }
+
+    @Test fun aDoubleTapOrConcurrentSingleAndBatchCreateOnlyOnePlaylist() = runBlocking {
+        val gate=CompletableDeferred<Unit>(); val started=CompletableDeferred<Unit>()
+        val saved=mutableListOf<String>(); val saver=HistoryPlaylistSaver()
+        suspend fun run(ids:List<String>) = saver.save(ids.map { HistorySaveRequest(it,it,listOf(1)) },10,saved::contains) { n,_ ->
+            started.complete(Unit); gate.await(); saved += n; n
+        }
+        val a=async { run(listOf("舒伯特")) }; started.await()
+        val b=async { run(listOf("舒伯特","肖邦")) }; yield(); gate.complete(Unit)
+        assertEquals(setOf("舒伯特"),a.await().saved.keys)
+        assertEquals(setOf("舒伯特"),b.await().skipped); assertEquals(listOf("舒伯特","肖邦"),saved)
+    }
+
+    @Test fun storageFailureDoesntSwallowOtherSavesAndFailedItemCanBeRetried() = runBlocking {
+        val saved=mutableListOf<String>(); var fail=true; val saver=HistoryPlaylistSaver()
+        val req=listOf("A","B","C").map { HistorySaveRequest(it,it,listOf(1)) }
+        suspend fun run() = saver.save(req,10,saved::contains) { n,_ ->
+            if (n=="B" && fail) error("disk"); saved+=n; n
+        }
+        val first=run(); assertEquals(setOf("B"),first.failed); assertEquals(listOf("A","C"),saved)
+        fail=false; val retry=run(); assertEquals(setOf("A","C"),retry.skipped); assertEquals(setOf("B"),retry.saved.keys)
+    }
+
+    @Test fun longWorkNamesKeepTheCatalogueEndAndStayWithinTheRepositoryLimit() {
+        val a=historyPlaylistName(" Bruckner Symphony No. 7 ",10)
+        val b=historyPlaylistName("Bruckner Symphony No. 8",10)
+        assertNotEquals(a,b); assertTrue(a.endsWith("7")); assertTrue(a.length<=10)
+        val unicode=historyPlaylistName("abc🎼long🌹name",10)
+        assertEquals(unicode,unicode.toByteArray().toString(Charsets.UTF_8))
+    }
+
+    @Test fun cancellationIsNotReportedAsCompletedOrFailed() = runBlocking {
+        try {
+            HistoryPlaylistSaver().save(listOf(HistorySaveRequest("x","X",listOf(1))),10,{false}) { _,_ -> throw CancellationException() }
+            fail("cancel was swallowed")
+        } catch (_: CancellationException) {}
+    }
+}

@@ -1,23 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="smart_pl_title">智能歌单</string>
-    <string name="smart_pl_composer">作曲家专题</string>
-    <string name="smart_pl_performer">演奏者、指挥和乐团</string>
-    <string name="smart_pl_compare">同曲不同演绎</string>
-    <string name="smart_pl_discover">从最近听的出发</string>
-    <string name="smart_pl_unheard">只选没听过的录音</string>
-    <string name="smart_pl_find_topic">按名称查找</string>
-    <string name="smart_pl_no_match">没找到这个名字</string>
-    <string name="smart_pl_empty">你的媒体库里还没有符合条件的录音。</string>
-    <string name="smart_pl_empty_compare">还没有一部作品能确认有两种不同的演绎。</string>
-    <string name="smart_pl_empty_discover">暂时没有与你的听音记录相符的未听录音。</string>
-    <string name="smart_pl_preview">将加入 %1$d 首</string>
-    <string name="smart_pl_fill">联网补全曲目资料</string>
-    <string name="smart_pl_create">存为本地歌单</string>
     <string name="smart_pl_load_error">暂时读不到媒体库。</string>
-    <string name="smart_pl_save_error">歌单没有保存，请重试。</string>
     <string name="smart_pl_retry">重试</string>
-    <string name="smart_pl_name_unheard">%1$s · 没听过的录音</string>
-    <string name="smart_pl_name_compare">%1$s · 不同演绎</string>
-    <string name="smart_pl_saved">已保存歌单「%1$s」</string>
 </resources>
