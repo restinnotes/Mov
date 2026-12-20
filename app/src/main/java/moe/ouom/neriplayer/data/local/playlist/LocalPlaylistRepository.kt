@@ -3093,7 +3093,7 @@ class LocalPlaylistRepository private constructor(
     }
 
     companion object {
-        const val MAX_PLAYLIST_NAME_LENGTH = 10
+        const val MAX_PLAYLIST_NAME_LENGTH = 80
         private const val LOCAL_METADATA_REFRESH_BATCH_SIZE = 48
         private const val LOCAL_METADATA_REFRESH_PARALLELISM = 4
         private const val NETEASE_PLAYLIST_ADD_BATCH_SIZE = 50

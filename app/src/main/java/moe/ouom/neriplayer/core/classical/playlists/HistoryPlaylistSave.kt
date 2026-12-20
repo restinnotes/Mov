@@ -13,7 +13,15 @@ internal data class HistorySaveResult(
     val saved: Map<String, String>,
     val skipped: Set<String>,
     val failed: Set<String>,
+    val savedTrackCounts: Map<String, Int> = emptyMap(),
 )
+
+// Older versions persisted the middle-ellipsized name. Recognise it without renaming
+// an existing local playlist or creating a second copy when the name limit changes.
+private const val LEGACY_PLAYLIST_NAME_LENGTH = 10
+
+internal fun historyPlaylistNames(name: String, maxLength: Int): Set<String> =
+    linkedSetOf(historyPlaylistName(name, maxLength), name.trim(), historyPlaylistName(name, LEGACY_PLAYLIST_NAME_LENGTH))
 
 internal fun historyPlaylistName(name: String, maxLength: Int): String {
     val full = name.trim()
@@ -35,6 +43,7 @@ internal class HistoryPlaylistSaver {
         create: suspend (String, List<T>) -> String,
     ): HistorySaveResult = writes.withLock {
         val saved = linkedMapOf<String, String>()
+        val savedTrackCounts = linkedMapOf<String, Int>()
         val skipped = linkedSetOf<String>()
         val failed = linkedSetOf<String>()
         val used = hashSetOf<String>()
@@ -45,15 +54,16 @@ internal class HistoryPlaylistSaver {
             try {
                 when {
                     short.isBlank() || item.tracks.isEmpty() -> failed += item.key
-                    key in used || occupied(short) || (short != item.name && occupied(item.name)) -> skipped += item.key
+                    key in used || historyPlaylistNames(item.name, maxNameLength).any(occupied) -> skipped += item.key
                     else -> {
                         saved[item.key] = create(short, item.tracks)
+                        savedTrackCounts[item.key] = item.tracks.size
                         used += key
                     }
                 }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { failed += item.key }
         }
-        HistorySaveResult(saved, skipped, failed)
+        HistorySaveResult(saved, skipped, failed, savedTrackCounts)
     }
 }

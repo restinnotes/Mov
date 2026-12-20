@@ -86,6 +86,7 @@ class HistoryTopicsTest {
         assertEquals(mapOf("2" to "作品"),r.saved); assertEquals(setOf("1","3"),r.skipped)
         assertEquals(setOf("broken"),r.failed); assertEquals(listOf(99),db["existing"])
         assertEquals(listOf(1,2),db["作品"])
+        assertEquals(mapOf("2" to 2), r.savedTrackCounts)
     }
 
     @Test fun aDoubleTapOrConcurrentSingleAndBatchCreateOnlyOnePlaylist() = runBlocking {
@@ -108,6 +109,17 @@ class HistoryTopicsTest {
         }
         val first=run(); assertEquals(setOf("B"),first.failed); assertEquals(listOf("A","C"),saved)
         fail=false; val retry=run(); assertEquals(setOf("A","C"),retry.skipped); assertEquals(setOf("B"),retry.saved.keys)
+    }
+
+    @Test fun longPerformerNamesAreSavedIntactAndLegacyShortNamesAreStillRecognised() = runBlocking {
+        val limit = moe.ouom.neriplayer.data.local.playlist.LocalPlaylistRepository.MAX_PLAYLIST_NAME_LENGTH
+        val name = "Edwin Fischer"
+        val legacy = "Edwi…scher"
+        assertEquals(name, historyPlaylistName(name, limit))
+        assertTrue(legacy in historyPlaylistNames(name, limit))
+        val request = listOf(HistorySaveRequest("ef", name, listOf(1, 2)))
+        val result = HistoryPlaylistSaver().save(request, limit, { it == legacy }) { _, _ -> error("duplicate") }
+        assertEquals(setOf("ef"), result.skipped)
     }
 
     @Test fun longWorkNamesKeepTheCatalogueEndAndStayWithinTheRepositoryLimit() {
