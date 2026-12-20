@@ -1,0 +1,503 @@
+{
+  "schema": 1,
+  "about": "去隐私的实机标题回归；只给标题，不假设同一父稿或 UP 身份。作品集合不等于确知每首听了多久。",
+  "cases": [
+    {
+      "id": "title-01",
+      "input": {
+        "part": "Symphony No. 3",
+        "source_id": "fixture:01"
+      },
+      "expect": {
+        "composer_ids": [],
+        "work_ids": [],
+        "performer_ids": [],
+        "arranger_ids": []
+      }
+    },
+    {
+      "id": "title-02",
+      "input": {
+        "part": "Brahms Symphony No.4",
+        "source_id": "fixture:02"
+      },
+      "expect": {
+        "composer_ids": [
+          "wd:Q7294"
+        ],
+        "work_ids": [
+          "local:brahms-op98"
+        ],
+        "performer_ids": [],
+        "arranger_ids": []
+      }
+    },
+    {
+      "id": "title-03",
+      "input": {
+        "part": "Brahms Symphony No.2",
+        "source_id": "fixture:03"
+      },
+      "expect": {
+        "composer_ids": [
+          "wd:Q7294"
+        ],
+        "work_ids": [
+          "local:brahms-op73"
+        ],
+        "performer_ids": [],
+        "arranger_ids": []
+      }
+    },
+    {
+      "id": "title-04",
+      "input": {
+        "part": "Symphony No.4 in E Minor",
+        "source_id": "fixture:04"
+      },
+      "expect": {
+        "composer_ids": [],
+        "work_ids": [],
+        "performer_ids": [],
+        "arranger_ids": []
+      }
+    },
+    {
+      "id": "title-05",
+      "input": {
+        "part": "【萨洛宁】西贝柳斯：第五交响曲，格里格：钢琴协奏曲（奥特）【巴伐利亚广播交响乐团】2015",
+        "source_id": "fixture:05"
+      },
+      "expect": {
+        "composer_ids": [
+          "local:sibelius",
+          "local:grieg"
+        ],
+        "work_ids": [
+          "local:sibelius-op82",
+          "local:grieg-op16"
+        ],
+        "performer_ids": [
+          "local:salonen",
+          "local:ott",
+          "local:bavarian-radio-symphony"
+        ],
+        "arranger_ids": []
+      }
+    },
+    {
+      "id": "title-06",
+      "input": {
+        "part": "【Pristine】Furtwangler 富特文格勒指挥勃拉姆斯交响曲集 Brahms Symphony",
+        "source_id": "fixture:06"
+      },
+      "expect": {
+        "composer_ids": [
+          "wd:Q7294"
+        ],
+        "work_ids": [],
+        "performer_ids": [
+          "local:furtwangler"
+        ],
+        "arranger_ids": []
+      }
+    },
+    {
+      "id": "title-07",
+      "input": {
+        "part": "汉努·林图《西贝柳斯：第五交响曲》芬兰广播交响乐团",
+        "source_id": "fixture:07"
+      },
+      "expect": {
+        "composer_ids": [
+          "local:sibelius"
+        ],
+        "work_ids": [
+          "local:sibelius-op82"
+        ],
+        "performer_ids": [
+          "local:lintu",
+          "local:finnish-radio-symphony"
+        ],
+        "arranger_ids": []
+      }
+    },
+    {
+      "id": "title-08",
+      "input": {
+        "part": "【搬运】西贝柳斯第五交响曲总谱 Jean Sibelius - Symphony n. 5 in Eb major (with score)",
+        "source_id": "fixture:08"
+      },
+      "expect": {
+        "composer_ids": [
+          "local:sibelius"
+        ],
+        "work_ids": [
+          "local:sibelius-op82"
+        ],
+        "performer_ids": [],
+        "arranger_ids": []
+      }
+    },
+    {
+      "id": "title-09",
+      "input": {
+        "part": "Eugene Ormandy指挥西贝柳斯第五交响曲 (1954)",
+        "source_id": "fixture:09"
+      },
+      "expect": {
+        "composer_ids": [
+          "local:sibelius"
+        ],
+        "work_ids": [
+          "local:sibelius-op82"
+        ],
+        "performer_ids": [
+          "local:ormandy"
+        ],
+        "arranger_ids": []
+      }
+    },
+    {
+      "id": "title-10",
+      "input": {
+        "part": "【Cortot × Chopin】4 Ballades 1929 - 科托 肖邦四首叙事曲",
+        "source_id": "fixture:10"
+      },
+      "expect": {
+        "composer_ids": [
+          "wd:Q1268"
+        ],
+        "work_ids": [
+          "local:chopin-ballades"
+        ],
+        "performer_ids": [
+          "local:cortot"
+        ],
+        "arranger_ids": []
+      }
+    },
+    {
+      "id": "title-11",
+      "input": {
+        "part": "夜曲十首（Op. 9/15/27/55）｜1929–1952",
+        "source_id": "fixture:11"
+      },
+      "expect": {
+        "composer_ids": [
+          "wd:Q1268"
+        ],
+        "work_ids": [
+          "local:chopin-op9",
+          "local:chopin-op15",
+          "local:chopin-op27",
+          "local:chopin-op55"
+        ],
+        "performer_ids": [],
+        "arranger_ids": []
+      }
+    },
+    {
+      "id": "title-12",
+      "input": {
+        "part": "Bach 6 English Suite",
+        "source_id": "fixture:12"
+      },
+      "expect": {
+        "composer_ids": [
+          "local:bach"
+        ],
+        "work_ids": [
+          "local:bach-english-suites"
+        ],
+        "performer_ids": [],
+        "arranger_ids": []
+      }
+    },
+    {
+      "id": "title-13",
+      "input": {
+        "part": "BWV806 English Suite No.1 (A. Vedernikov)",
+        "source_id": "fixture:13"
+      },
+      "expect": {
+        "composer_ids": [
+          "local:bach"
+        ],
+        "work_ids": [
+          "local:bach-bwv806"
+        ],
+        "performer_ids": [
+          "local:vedernikov"
+        ],
+        "arranger_ids": []
+      }
+    },
+    {
+      "id": "title-14",
+      "input": {
+        "part": "BWV 831",
+        "source_id": "fixture:14"
+      },
+      "expect": {
+        "composer_ids": [
+          "local:bach"
+        ],
+        "work_ids": [
+          "local:bach-bwv831"
+        ],
+        "performer_ids": [],
+        "arranger_ids": []
+      }
+    },
+    {
+      "id": "title-15",
+      "input": {
+        "part": "BWV 829",
+        "source_id": "fixture:15"
+      },
+      "expect": {
+        "composer_ids": [
+          "local:bach"
+        ],
+        "work_ids": [
+          "local:bach-bwv829"
+        ],
+        "performer_ids": [],
+        "arranger_ids": []
+      }
+    },
+    {
+      "id": "title-16",
+      "input": {
+        "part": "Concerto for 3 harpsichords, BWV1063 1945.10.10 Lausanne Chamber Orchestra",
+        "source_id": "fixture:16"
+      },
+      "expect": {
+        "composer_ids": [
+          "local:bach"
+        ],
+        "work_ids": [
+          "local:bach-bwv1063"
+        ],
+        "performer_ids": [
+          "local:lausanne-chamber"
+        ],
+        "arranger_ids": []
+      }
+    },
+    {
+      "id": "title-17",
+      "input": {
+        "part": "Keyboard Concerto No.  4, BWV1055 1948.10.25 Lausanne Chamber Orchestra",
+        "source_id": "fixture:17"
+      },
+      "expect": {
+        "composer_ids": [
+          "local:bach"
+        ],
+        "work_ids": [
+          "local:bach-bwv1055"
+        ],
+        "performer_ids": [
+          "local:lausanne-chamber"
+        ],
+        "arranger_ids": []
+      }
+    },
+    {
+      "id": "title-18",
+      "input": {
+        "part": "Keyboard Concerto No. 2, BWV1053 1945.10.10 Lausanne Chamber Orchestra",
+        "source_id": "fixture:18"
+      },
+      "expect": {
+        "composer_ids": [
+          "local:bach"
+        ],
+        "work_ids": [
+          "local:bach-bwv1053"
+        ],
+        "performer_ids": [
+          "local:lausanne-chamber"
+        ],
+        "arranger_ids": []
+      }
+    },
+    {
+      "id": "title-19",
+      "input": {
+        "part": "Brandenburg Concerto No. 5, BWV1050 1948.10.25",
+        "source_id": "fixture:19"
+      },
+      "expect": {
+        "composer_ids": [
+          "local:bach"
+        ],
+        "work_ids": [
+          "local:bach-bwv1050"
+        ],
+        "performer_ids": [],
+        "arranger_ids": []
+      }
+    },
+    {
+      "id": "title-20",
+      "input": {
+        "part": "BACH-BUSONI Piano Concerto No. 1 In D, BWV1052",
+        "source_id": "fixture:20"
+      },
+      "expect": {
+        "composer_ids": [
+          "local:bach"
+        ],
+        "work_ids": [
+          "local:bach-bwv1052"
+        ],
+        "performer_ids": [],
+        "arranger_ids": [
+          "local:busoni"
+        ]
+      }
+    },
+    {
+      "id": "title-21",
+      "input": {
+        "part": "马太受难曲 巅峰录音 Bach: Matthäus-Passion; Günther Ramin; Leipzig (1941)",
+        "source_id": "fixture:21"
+      },
+      "expect": {
+        "composer_ids": [
+          "local:bach"
+        ],
+        "work_ids": [
+          "local:bach-bwv244"
+        ],
+        "performer_ids": [
+          "local:ramin"
+        ],
+        "arranger_ids": []
+      }
+    },
+    {
+      "id": "title-22",
+      "input": {
+        "part": "R. Schumann: Carnaval, op.9",
+        "source_id": "fixture:22"
+      },
+      "expect": {
+        "composer_ids": [
+          "local:schumann"
+        ],
+        "work_ids": [
+          "local:schumann-op9"
+        ],
+        "performer_ids": [],
+        "arranger_ids": []
+      }
+    },
+    {
+      "id": "title-23",
+      "input": {
+        "part": "Helmuth Rilling 指挥 海顿 临终七言 J.M.海顿 安魂曲 斯图加特巴赫学院 1991",
+        "source_id": "fixture:23"
+      },
+      "expect": {
+        "composer_ids": [
+          "local:haydn",
+          "local:michael-haydn"
+        ],
+        "work_ids": [
+          "local:haydn-seven-last-words"
+        ],
+        "performer_ids": [
+          "local:rilling"
+        ],
+        "arranger_ids": []
+      }
+    },
+    {
+      "id": "title-24",
+      "input": {
+        "part": "【约胡姆】布鲁克纳第九交响曲（慕尼黑爱乐，1983.07.20）",
+        "source_id": "fixture:24"
+      },
+      "expect": {
+        "composer_ids": [
+          "local:bruckner"
+        ],
+        "work_ids": [
+          "local:bruckner-wab109"
+        ],
+        "performer_ids": [
+          "local:jochum",
+          "local:munich-philharmonic"
+        ],
+        "arranger_ids": []
+      }
+    },
+    {
+      "id": "title-25",
+      "input": {
+        "part": "勃拉姆斯间奏曲，叙事曲",
+        "source_id": "fixture:25"
+      },
+      "expect": {
+        "composer_ids": [
+          "wd:Q7294"
+        ],
+        "work_ids": [],
+        "performer_ids": [],
+        "arranger_ids": []
+      }
+    },
+    {
+      "id": "title-26",
+      "input": {
+        "part": "Piano Sonata No. 31 in A flat major, Op. 110 1938.11.8",
+        "source_id": "fixture:26"
+      },
+      "expect": {
+        "composer_ids": [
+          "wd:Q255"
+        ],
+        "work_ids": [
+          "local:beethoven-op110"
+        ],
+        "performer_ids": [],
+        "arranger_ids": []
+      }
+    },
+    {
+      "id": "title-27",
+      "input": {
+        "part": "卡尔·弗里德堡",
+        "source_id": "fixture:27"
+      },
+      "expect": {
+        "composer_ids": [],
+        "work_ids": [],
+        "performer_ids": [
+          "local:friedberg"
+        ],
+        "arranger_ids": []
+      }
+    },
+    {
+      "id": "title-28",
+      "input": {
+        "part": "Carl Friedberg",
+        "source_id": "fixture:28"
+      },
+      "expect": {
+        "composer_ids": [],
+        "work_ids": [],
+        "performer_ids": [
+          "local:friedberg"
+        ],
+        "arranger_ids": []
+      }
+    }
+  ],
+  "cluster_comparisons": []
+}

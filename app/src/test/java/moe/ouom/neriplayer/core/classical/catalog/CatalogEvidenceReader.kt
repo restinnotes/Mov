@@ -27,7 +27,7 @@ internal object CatalogEvidenceReader {
         return JSONObject()
             .put("id", row.optString("id"))
             .put("status", if (r.kind == ContentKind.LECTURE) "COMMENTARY" else r.kind.name)
-            .put("composer_ids", JSONArray(listOfNotNull(r.composer?.id)))
+            .put("composer_ids", JSONArray(r.composers.map { it.id }))
             .put("work_ids", JSONArray(r.works.map { it.id }))
             .put("performer_ids", JSONArray(r.performers.map { it.id }))
             .put("arranger_ids", JSONArray(r.arrangers.map { it.id }))
@@ -53,11 +53,16 @@ internal object CatalogEvidenceReader {
 
 class CatalogEvidenceReaderTest {
     @Test
-    fun independentBuilderGoldCorpus() {
+    fun independentBuilderGoldCorpus() = checkSuite("recognition-cases.json")
+
+    @Test
+    fun thirtyDayDeviceTitleCorpus() = checkSuite("device-title-cases.json")
+
+    private fun checkSuite(name: String) {
         val f =
             listOf(
-                    File("src/test/resources/classical/recognition-cases.json"),
-                    File("app/src/test/resources/classical/recognition-cases.json"),
+                    File("src/test/resources/classical", name),
+                    File("app/src/test/resources/classical", name),
                 )
                 .first(File::isFile)
         val suite = JSONObject(f.readText())

@@ -258,6 +258,21 @@ internal class Bootstrap(blob: ByteArray, filterBlob: ByteArray) : Dictionary {
     private val performers = doc.getJSONObject("performer")
     private val works = doc.getJSONObject("work")
 
+    // Materialized only when an uncredited heading explicitly lists several complete opus sets.
+    private val sets by lazy {
+        works.keys().asSequence().mapNotNull { key ->
+            val row = works.getJSONObject(key)
+            val count = row.optInt("member_count")
+            if (count <= 0) return@mapNotNull null
+            val cat = row.str("catalog") ?: return@mapNotNull null
+            val work = workOf(row) ?: return@mapNotNull null
+            if (work.genre == null) return@mapNotNull null
+            (work.genre to CatalogKeys.normalize(cat)) to PublishedSet(work, count)
+        }.groupBy({ it.first }, { it.second })
+    }
+    override fun publishedSets(genre: String, catalogue: String): List<PublishedSet> =
+        sets[genre to catalogue].orEmpty()
+
     override fun possible(key: String) = filter.contains(key)
 
     override fun alias(key: String) = refs(aliases, key)
@@ -306,6 +321,9 @@ internal class SessionDictionary(
                     }
         }
     }
+
+    override fun publishedSets(genre: String, catalogue: String): List<PublishedSet> =
+        seed.publishedSets(genre, catalogue)
 
     override fun possible(key: String): Boolean {
         val f = filter

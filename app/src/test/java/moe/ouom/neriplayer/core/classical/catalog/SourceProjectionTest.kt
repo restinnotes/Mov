@@ -6,6 +6,15 @@ import org.junit.Test
 
 class SourceProjectionTest {
     @Test
+    fun actualAudioAlbumSuppliesAParentButAStreamingPlaylistIsNotAComposer() {
+        val file = SongItem(42,"Symphony No. 3","","Brahms Symphonies",0,400_000,null,channelId = "local")
+        val engine = RecognitionEngine(bootstrapFixture())
+        assertEquals("local:brahms-op90", engine.recognize(basicSource(file)).works.single().id)
+        assertTrue(engine.recognize(basicSource(file.copy(album = ""))).works.isEmpty())
+        assertTrue(engine.recognize(basicSource(file.copy(channelId = "youtube"))).works.isEmpty())
+    }
+
+    @Test
     fun biliPartUsesTheRawIdentityInsteadOfTheUpOrAnEditedName() {
         val s =
             SongItem(

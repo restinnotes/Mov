@@ -15,6 +15,22 @@ python3 -m http.server 8000 --directory build/site
 
 默认构建只包含**启动词表和三个有出处的录音参照**，不是完整历史录音史。测试“CF#001”可追溯到[现场记录目录](https://classical-pianists.net/vii-b/carl-friedberg/chronology/)和[录音整理者](https://www.thepianofiles.com/carl-friedberg/)：Friedberg，勃拉姆斯第二钢琴协奏曲，1951-11-02，Stresemann 指挥 Toledo 交响乐团。另一组是[MusicBrainz 的 Schnabel 录音](https://musicbrainz.org/release/d2e1a47d-e016-4d16-82b1-da98574a473c/disc/10)，**同一奏鸣曲的两个乐章**，不是两套演出。不能凭目录中刚好只有一条，就把只有名字的用户收藏判为这次现场。
 
+## Android 离线词典
+
+`seed.py` 是 APK 和静态目录共用的入口。修改种子后，在本目录运行：
+
+```sh
+python3 bootstrap.py
+python3 bootstrap.py --check     # 比对已提交的两个字节流，不写文件
+python3 -m unittest discover -s tests
+```
+
+APK 中只有 **明文** `app/src/main/assets/classical/v1/bootstrap.json` 和原始 `bloom.bin`；两者合计以**未压缩**字节作 <1 MB 硬检查。不能把网上分片的 `.gz` 原样复制进 APK。两种导出共用同一个标准化、同名候选、外部身份对照和 Bloom 格式；下面的网页发布步骤不代替这个离线生成步骤。
+
+- [人名、团体与异译表](data/core-people.tsv) 保存每一条的 Wikidata QID（可在 `https://www.wikidata.org/wiki/<QID>` 核验），规范英文和中文原始标签，以及 Mov 补的常用转写。可核对的 P434/对应 Open Opus 实体另列；同姓不是同一人。类别缩写：C 作曲、P 钢琴、D 指挥、V 小提琴、L 大提琴、O 管弦乐团、E 其他合奏团、I 机构（**不等于实演乐团**）。角色表示资料类别，不能代替标题中的具体演出证据。名单是离线起点，全量导入没有人数上限。
+- [作品表](data/core-works.tsv) 的标准作品名、目录号和 Open Opus 原始行 ID 来自[公开全量 JSON](https://api.openopus.org/work/dump.json)（本次输入 SHA-256 为 `25ef13714c80b065187352b32870f734fb473382ab34a2cef1e840e36162cbae`）；另列多语种/常见序号写法。如同一作曲家有多个相同简称，别名单独保留多个候选，不能把一个 Op. 号下的不同子编号合并。整套《英国组曲》与 BWV 811 不是同一个标签；“临终七言”单凭标题不区分管弦乐、四重奏和清唱剧版本。补充作品/合集的出版者链接在 `seed_expanded.py`。勘误请同时改可读词表并重新生成两个资产。
+- 验收范围：词典、来源和对照表不含用户历史或可播放 URL 的推断。没有能核对到 `v1/manifest.json` 的正式分片地址时，不猜服务域名；内置词典无需配置、无需联网即可用。
+
 ## 从唱片和公开目录扩充
 
 构建不联网；采集是维护者自己手动启动的步骤。没有名气、中文译名或人数的门槛。建议先导入一批历史唱片，再沿实际录音关系扩展，而不是列出“值得收录的名人”。不要把私人 B 站收藏、账号或媒体搬运进目录。
@@ -49,6 +65,8 @@ python3 catalog.py verify --strict --out build/archive
 ```
 
 全量 MusicBrainz 输入默认只接受可识别的古典作品类型、显式已知作品，或确认作曲家的作品。漏标的作品可用一份人工圈定的来源快照另行导入；不能把整站流行录音都当作古典演出。小批量 smoke 可用 `python3 collect.py wikidata-items Q714276 Q213688`。通过 `--same-as authoritative-links.json` 补充经过核对的外部 ID 等价关系，而不是靠同名合并。内置的交叉表还逐条核对了 Wikidata 的 QID 与 P434（MusicBrainz 艺人 ID），避免同一 Argerich 或 Friedberg 因多个来源变成多人；被公开源重复占用的未核实 ID 不强行合并。构建保留实体来源链接、每个输入文件的 SHA-256 和总行数。默认种子中没有发行方公开日期证据的演奏者不强行补年份。外部输入快照原样保存在本机；产物/下载不会被 Git 提交。
+
+作品体裁不直接照搬数据库里宽泛的「舞台」「独奏」分组。例：[柴可夫斯基三部芭蕾](https://en.tchaikovsky-research.net/pages/Ballets)、[拉威尔《波莱罗》的手稿](https://www.themorgan.org/music-manuscripts-and-printed-music/115508)都不是歌剧；标题写明是小提琴独奏的巴赫帕蒂塔，也不标记为键盘作品。
 
 ## 发布与验收
 

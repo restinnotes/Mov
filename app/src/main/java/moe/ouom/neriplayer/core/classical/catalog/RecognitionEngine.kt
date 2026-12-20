@@ -6,19 +6,11 @@ package moe.ouom.neriplayer.core.classical.catalog
  * IDs.
  */
 internal class RecognitionEngine(private val records: Dictionary) {
-    private data class Match(
-        val start: Int,
-        val end: Int,
-        val key: String,
-        val refs: List<AliasRef>,
-        val field: Int,
-    )
-
     private data class UnitSpan(val start: Int, val end: Int, val key: String)
 
     private data class Field(val text: String, val index: Int)
 
-    private fun matches(field: Field): List<Match> {
+    private fun matches(field: Field): List<CatalogSpan> {
         val raw = field.text
         val units =
             pieces
@@ -29,7 +21,7 @@ internal class RecognitionEngine(private val records: Dictionary) {
                 .filter { it.key.isNotEmpty() }
                 .take(320)
                 .toList()
-        val hits = ArrayList<Match>()
+        val hits = ArrayList<CatalogSpan>()
         for (i in units.indices) {
             val joined = StringBuilder()
             for (j in i until minOf(i + 48, units.size)) {
@@ -42,14 +34,14 @@ internal class RecognitionEngine(private val records: Dictionary) {
                 if (records.possible(key)) {
                     val candidates = records.alias(key)
                     if (candidates.isNotEmpty())
-                        hits += Match(units[i].start, units[j].end, key, candidates, field.index)
+                        hits += CatalogSpan(units[i].start, units[j].end, key, candidates, field.index)
                 }
             }
         }
-        val accepted = mutableListOf<Match>()
+        val accepted = mutableListOf<CatalogSpan>()
         val masked = BooleanArray(raw.length)
         for (hit in
-            hits.sortedWith(compareByDescending<Match> { it.end - it.start }.thenBy { it.start })) {
+            hits.sortedWith(compareByDescending<CatalogSpan> { it.end - it.start }.thenBy { it.start })) {
             if ((hit.start until hit.end).any { masked[it] }) continue
             for (p in hit.start until hit.end) masked[p] = true
             accepted += hit
@@ -95,11 +87,20 @@ internal class RecognitionEngine(private val records: Dictionary) {
                 (!hasWorkMarker(parent) &&
                     byField[1].none { m -> m.refs.any { it.kind == "work" } })
         val parentPeople = byField[1].filter { m -> m.refs.any { it.kind == "performer" } }
-        val anthology =
-            collection.containsMatchIn(parent) && parentPeople.size > 1 && part.isNotBlank()
+
+        // Bilingual/transliterated credits for the SAME conductor aren't two anthology guests.
+        val anthology = collection.containsMatchIn(parent) &&
+            parentPeople.flatMap { m -> m.refs.filter { it.kind == "performer" }.map { it.id } }.distinct().size > 1 &&
+            part.isNotBlank()
+        val parentHasManyComposers = byField[1].flatMap { m ->
+            m.refs.filter { it.kind == "composer" && m.refs.none { a -> a.kind == "performer" } }.map { it.id }
+        }.distinct().size > 1
+        val canInheritPartComposer = !parentHasManyComposers || part.isBlank()
+
         val all =
             byField[0] +
-                byField[1].filter { sharedParent && !(anthology && it in parentPeople) } +
+                byField[1].filter { sharedParent && !(anthology && it in parentPeople) &&
+                    (canInheritPartComposer || it.refs.none { ref -> ref.kind == "composer" }) } +
                 byField[2] +
                 byField[3]
         val evidenceText = fields.joinToString("\n") { it.text }
@@ -109,7 +110,7 @@ internal class RecognitionEngine(private val records: Dictionary) {
                 catalogNumber.containsMatchIn(evidenceText)
         val candidates = linkedSetOf<String>()
         val arrange = linkedSetOf<String>()
-        val arrangeHits = mutableSetOf<Match>()
+        val arrangeHits = mutableSetOf<CatalogSpan>()
         for (hit in all) {
             val field = fields[hit.field].text
             val before = field.substring(0, hit.start)
@@ -132,15 +133,25 @@ internal class RecognitionEngine(private val records: Dictionary) {
             }
         }
 
+        // On a playable track, an exact full, unambiguous performer name (the WHOLE heading)
+        // can identify its subject. A surname, channel, mention in prose, or biography cannot.
+        val exactCast = all.filter { m ->
+            val t = fields[m.field].text.trim()
+            m.field < 2 && CatalogKeys.normalize(t) == m.key && m.refs.any { it.kind == "performer" } &&
+                m.refs.filter { it.kind == "performer" }.map { it.id }.distinct().size == 1 &&
+                ((t.any { it.isWhitespace() } && t.count { it.isLetter() } >= 8) ||
+                    (t.any { it == '·' || it == '•' } && t.count { it.isLetter() } >= 4))
+        }
+        val hasNamedWork = all.any { m -> m.field < 2 && m.key !in genericGenres && m.refs.any { it.kind == "work" } }
         val eligible =
-            basicCue ||
+            basicCue || exactCast.isNotEmpty() || hasNamedWork ||
                 (arrangeHits.isNotEmpty() &&
                     all.any { hit ->
                         hit !in arrangeHits &&
                             hit.refs.any { it.kind == "performer" } &&
                             hit.refs.none { it.kind == "composer" }
                     })
-        fun validComposer(m: Match): Boolean {
+        fun validComposer(m: CatalogSpan): Boolean {
             if (m in arrangeHits || m.field == 3) return false
             if (
                 m.field == 1 &&
@@ -162,11 +173,15 @@ internal class RecognitionEngine(private val records: Dictionary) {
         // A dual-role name is a composer only with nearby work evidence, never by default in a
         // recital title.
         val explicitDual =
-            composerHits.filter { m ->
+            composerHits.filter { m -> m.refs.any { it.kind == "performer" } }.filter { m ->
                 val text = fields[m.field].text
                 val tail = text.substring(m.end).trimStart(' ', ':', '：', '·')
                 val catalog = catalogNumber.find(tail)?.takeIf { it.range.first == 0 }
+                val sameFieldWork = byField[m.field].any { h -> h.start >= m.end && text.substring(m.end, h.start).none { it in "，,;；\n" } && h.refs.any { a ->
+                    a.kind == "work" && records.work(a.id)?.composerId in m.refs.filter { it.kind == "composer" }.map { it.id }
+                } }
                 tail.startsWith("作曲") ||
+                    (onlyComposer.isEmpty() && !performanceRole.containsMatchIn(tail.take(20)) && sameFieldWork) ||
                     explicitComposer.containsMatchIn(text.substring(0, m.start).takeLast(24)) ||
                     (catalog != null &&
                         m.refs
@@ -183,94 +198,20 @@ internal class RecognitionEngine(private val records: Dictionary) {
                                     records.alias(key).any { it.kind == "work" }
                             })
             }
-        fun chosen(hit: Match): List<String> =
+        fun chosen(hit: CatalogSpan): List<String> =
             hit.refs.filter { it.kind == "composer" }.map { it.id }
-        val selected = (onlyComposer + explicitDual.filter { onlyComposer.isEmpty() }).distinct()
-        var compIds = selected.flatMap(::chosen).distinct()
-        val works = linkedMapOf<String, Work>()
-        fun addCatalog(tag: String, number: String, field: Field, pos: Int) {
-            val preceding =
-                selected.filter { it.field == field.index && it.end <= pos }.lastOrNull()
-            val targets =
-                preceding?.let(::chosen) ?: compIds.singleOrNull()?.let(::listOf) ?: return
-            val prefix =
-                when (tag.lowercase()) {
-                    "作品",
-                    "opus",
-                    "op" -> "op"
-                    "kv",
-                    "k" -> "k"
-                    else -> tag.lowercase()
-                }
-            for (id in targets) {
-                val key = CatalogKeys.normalize(id + "|" + prefix + number)
-                if (!records.possible(key)) continue
-                val ids = records.alias(key).filter { it.kind == "work" }.map { it.id }.distinct()
-                val hits = ids.mapNotNull(records::work).filter { it.composerId == id }
-                val match =
-                    when {
-                        ids.size == 1 -> hits.singleOrNull()
-                        // Several quartets share Op.18. An unavailable shard must not turn the only
-                        // cached quartet into a false "unique" hit.
-                        ids.size > 1 && hits.size == ids.size -> {
-                            val mark = catalogNumber.find(field.text, pos)
-                            val suffix =
-                                mark?.let {
-                                    subNumber
-                                        .find(field.text.substring(it.range.last + 1))
-                                        ?.groupValues
-                                        ?.get(1)
-                                }
-                            suffix?.let { n ->
-                                val specific =
-                                    Regex(
-                                        Regex.escape(prefix + number) +
-                                            "(?:no|nr|number|之)" +
-                                            Regex.escape(n) +
-                                            "(?![0-9])"
-                                    )
-                                hits.singleOrNull {
-                                    specific.containsMatchIn(CatalogKeys.normalize(it.name))
-                                }
-                            }
-                        }
-                        else -> null
-                    }
-                if (match != null) works[match.id] = match
-                else if (ids.size > 1) candidates += tag + "." + number
-            }
+        val selected = (onlyComposer + explicitDual).distinct().filter { h ->
+            val unique = chosen(h).distinct().size == 1
+            if (!unique) candidates += fields[h.field].text.substring(h.start,h.end)
+            unique
         }
-        for (field in fields.take(2)) {
-            if (
-                field.index == 1 &&
-                    part.isNotBlank() &&
-                    (hasWorkMarker(part) ||
-                        byField[0].any { hit -> hit.refs.any { it.kind == "work" } })
-            )
-                continue
-            for (m in catalogNumber.findAll(field.text)) {
-                addCatalog(m.groupValues[1], m.groupValues[2], field, m.range.first)
-                val tail = field.text.drop(m.range.last + 1)
-                for (n in continuedCatalog.find(tail)?.value.orEmpty().let { digits.findAll(it) }) {
-                    val value = n.value
-                    if (value.length == 4 && value.toInt() in 1500..2100) break
-                    addCatalog(m.groupValues[1], value, field, m.range.first)
-                }
-            }
-        }
-        // Named works need local composer evidence too. "Symphony No.5" alone identifies no work.
-        for (m in all.filter { it.field < 2 && (it.field == 0 || works.isEmpty()) }) {
-            if (m.field == 1 && hasWorkMarker(part)) continue
-            if (m.key in genericGenres) continue
-            val matched =
-                m.refs
-                    .filter { it.kind == "work" }
-                    .mapNotNull { records.work(it.id) }
-                    .filter { it.composerId in compIds }
-            if (matched.size == 1) works[matched[0].id] = matched[0]
-        }
-        if (works.isNotEmpty()) compIds = works.values.map { it.composerId }.distinct()
-        val composer = compIds.singleOrNull()?.let(records::composer)
+        val partHasWork = hasWorkMarker(part) || byField[0].any { h -> h.refs.any { it.kind == "work" } }
+        val resolved = TitleWorkResolver(records).resolve(fields.map { it.text }, all, selected,
+            sharedParent && !partHasWork, candidates)
+        val works = resolved.associateByTo(linkedMapOf()) { it.id }
+        val compIds = (selected.flatMap(::chosen) + resolved.map { it.composerId }).distinct()
+        val confirmedComposers = compIds.mapNotNull(records::composer)
+        val composer = confirmedComposers.singleOrNull()
         val performers = linkedMapOf<String, Performer>()
         val preliminaryYears = years(evidenceText, null)
         val recYear =
@@ -285,6 +226,7 @@ internal class RecognitionEngine(private val records: Dictionary) {
                 m.refs
                     .filter { it.kind == "performer" && it.id !in compIds && it.id !in arrange }
                     .mapNotNull { records.performer(it.id) }
+                    .filterNot { "institution" in it.roles }
             if (possibles.any { it.creditOnly }) {
                 candidates += spoken
                 continue
@@ -307,9 +249,15 @@ internal class RecognitionEngine(private val records: Dictionary) {
                 candidates += spoken
                 continue
             }
+            val solo = works.values.singleOrNull()?.soloRole
+            val field = fields[m.field].text
+            val parenthesized = field.take(m.start).trimEnd().lastOrNull() in listOf('(', '（') &&
+                field.drop(m.end).trimStart().firstOrNull() in listOf(')', '）')
             val surviving =
                 when {
                     possibles.size == 1 -> possibles
+                    solo != null && parenthesized && !ensembleCue.containsMatchIn(evidenceText) ->
+                        possibles.filter { solo in it.roles || solo == "pianist" && "harpsichordist" in it.roles }
                     recYear != null ->
                         possibles.filter {
                             (it.birth == null || it.birth <= recYear) &&
@@ -323,7 +271,7 @@ internal class RecognitionEngine(private val records: Dictionary) {
         val evidenceYears =
             years(evidenceText, performers.values.mapNotNull { it.death }.maxOrNull())
         val kind =
-            if ((composer != null || works.isNotEmpty() || performers.isNotEmpty()) && eligible)
+            if ((confirmedComposers.isNotEmpty() || works.isNotEmpty() || performers.isNotEmpty()) && eligible)
                 ContentKind.PERFORMANCE
             else ContentKind.UNKNOWN
         if (kind != ContentKind.PERFORMANCE)
@@ -340,7 +288,7 @@ internal class RecognitionEngine(private val records: Dictionary) {
                 .distinct()
                 .singleOrNull()
         val cluster =
-            works.values.singleOrNull()?.let {
+            works.values.singleOrNull()?.takeIf { confirmedComposers.size == 1 && !it.id.startsWith("title:") }?.let {
                 identifyPerformance(source, it, performers.keys, recorded, evidenceText)
             }
         val unknownOrch =
@@ -368,6 +316,7 @@ internal class RecognitionEngine(private val records: Dictionary) {
             candidates.toList(),
             arrangers,
             evidenceYears,
+            programComposers = confirmedComposers.takeIf { it.size > 1 }.orEmpty(),
         )
     }
 
@@ -460,27 +409,21 @@ internal class RecognitionEngine(private val records: Dictionary) {
             )
         private val nonClassical =
             Regex("装机|裝機|读书会|讀書會|政剧|政劇|v圈|虚拟主播|虛擬主播|游戏实况|遊戲實況|开箱|開箱", RegexOption.IGNORE_CASE)
-        private val catalogNumber =
-            Regex(
-                "(?<![a-z])(?:\\b|(?<=[^a-z]))(op(?:us)?|k[v]?|d|bwv|hob|woo|作品)\\s*(?:\\.|:|：)?\\s*(\\d+[a-z]?)(?![a-z])",
-                RegexOption.IGNORE_CASE,
-            )
-        private val subNumber = Regex("(?i)^\\s*[,，]?\\s*(?:no\\.?|nr\\.?|number|/)\\s*(\\d+)")
-        private val continuedCatalog = Regex("^(?:(?:\\s*[,&、;或和]\\s*|\\s+)\\d{1,4}(?![a-zA-Z]))+")
-        private val digits = Regex("\\d+")
+        private val catalogNumber = TitleWorkResolver.catalogNumber
+        private val performanceRole = Regex("^(?:指[挥揮]|[弹彈]奏|演[奏唱]|plays?\\b|conducts?\\b)", RegexOption.IGNORE_CASE)
         private val performanceCue =
             Regex(
-                "演奏|演出|指挥|指揮|[录錄]音|作品|[选選]集|全集|現場|现场|独[奏唱]|[钢鋼]琴|[协協]奏|交[响響]|[乐樂]章|奏[鸣鳴]|主[题題][变變]奏|\\b(?:symphon\\w*|concert\\w*|sonat\\w*|quartet|piano|recital|conduct\\w*|plays?|live|record\\w*|variations|arr\\.)\\b",
+                "演奏|演出|指挥|指揮|[录錄]音|作品|[选選]集|全集|現場|现场|独[奏唱]|[钢鋼]琴|[协協]奏|交[响響]|[乐樂]章|奏[鸣鳴]|主[题題][变變]奏|安魂曲|受[难難]曲|[组組]曲|夜曲|[叙敘]事曲|[间間]奏曲|\\b(?:symphon\\w*|concert\\w*|sonat\\w*|quartet|piano|recital|conduct\\w*|plays?|live|record\\w*|variations|arr\\.)\\b",
                 RegexOption.IGNORE_CASE,
             )
         private val collection =
             Regex(
-                "全集|合集|合[辑輯]|[选選]集|全[录錄]音|演奏集|\\b(?:collection|edition|complete|recordings|plays?)\\b",
+                "全集|合集|[曲選选]集|合[辑輯]|[选選]集|全[录錄]音|演奏集|\\b(?:collection|edition|complete|recordings|plays?)\\b",
                 RegexOption.IGNORE_CASE,
             )
         private val movement =
             Regex(
-                "(?i)\\s*(?:P\\d+\\s*)?(?:(?:[IVX]+|\\d+)[ .:：-]*)?(?:第.{1,4}[乐樂]章|allegro|largo|adagio|andante|scherzo|presto|finale).*"
+                "(?i)\\s*(?:P\\d+\\s*)?(?:(?:[IVX]+|\\d+)(?:[ .-]|:|：)*)?(?:第.{1,4}[乐樂]章|allegro|largo|adagio|andante|scherzo|presto|finale).*"
             )
         private val workCue =
             Regex(
@@ -497,6 +440,7 @@ internal class RecognitionEngine(private val records: Dictionary) {
                 "^\\s*(?:(?:演奏(?:者)?|指[挥揮]|[录錄]音|作曲|改[编編]|[钢鋼]琴|来源|來源|原始[录錄]音|原始演出[档檔]案[号號])\\s*(?::|：)|matrix|take|recording|rec(?:\\.|:)|performer|pianist|conductor|orchestra|violin|cello|source\\s*:)",
                 RegexOption.IGNORE_CASE,
             )
+        private val ensembleCue = Regex("(?i)指[挥揮]|[乐樂][团團]|改[编編]|合奏|orchestr|conduct|arrang|transcri")
         private val concerto = Regex("协奏|協奏|concerto", RegexOption.IGNORE_CASE)
         private val orchestral =
             Regex("协奏|協奏|交响|交響|\\b(?:concerto|symphony)\\b", RegexOption.IGNORE_CASE)
@@ -506,7 +450,7 @@ internal class RecognitionEngine(private val records: Dictionary) {
                 RegexOption.IGNORE_CASE,
             )
         private val wellKnownArrangers =
-            setOf("李斯特", "liszt", "franzliszt", "霍洛维茨", "horowitz", "vladimirhorowitz")
+            setOf("李斯特", "liszt", "franzliszt", "霍洛维茨", "horowitz", "vladimirhorowitz", "busoni", "ferrucciobusoni", "布索尼")
         private val betweenArranger = Regex("\\s*[-–—/]\\s*")
         private val arrangement =
             Regex("改[编編]|編曲|编曲|\\b(?:arr\\.|arrang\\w*|transcri\\w*)", RegexOption.IGNORE_CASE)
@@ -518,7 +462,7 @@ internal class RecognitionEngine(private val records: Dictionary) {
         private val arrangerSuffix = Regex("^\\s*(?:改[编編]|[编編]曲)")
         private val creditId =
             Regex(
-                "(?i)(?:matrix|take\\s*id|recording\\s*id|录音编号|錄音編號|矩阵号|矩陣號)\\s*(?::|：|#)?\\s*([A-Z0-9]+[-.:/][A-Z0-9.-]+)"
+                "(?i)(?:matrix|take\\s*id|recording\\s*id|录音编号|錄音編號|矩阵号|矩陣號)\\s*(?::|：|#)?\\s*([A-Z0-9]+(?:[-./]|:)[A-Z0-9.-]+)"
             )
         private val fourDigit = Regex("(?<!\\d)(1[5-9]\\d{2}|20\\d{2})(?!\\d)")
         private val datedRecording =

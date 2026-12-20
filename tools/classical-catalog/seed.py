@@ -1,10 +1,10 @@
-"""Small offline vocabulary: labels/catalogue numbers, never biographical guesses.
+"""Offline vocabulary: labels/catalogue numbers, never biographical guesses.
 This is not the historical database, a list of best artists or fabricated recordings.
 IDs of locally curated rows are namespaced; only explicit same-as mappings can unify sources.
 """
 
 
-def rows():
+def legacy_rows():
     provenance = "Mov curated lexical bootstrap (titles/catalogue numbers only)"
 
     def person(kind, key, name, aliases, roles=(), birth=None, death=None):
@@ -25,7 +25,7 @@ def rows():
         ("wd:Q254", "Wolfgang Amadeus Mozart", "Mozart|莫扎特|莫札特"),
         ("wd:Q1268", "Frédéric Chopin", "Chopin|肖邦|蕭邦"),
         ("local:schubert", "Franz Schubert", "Schubert|舒伯特"),
-        ("local:schumann", "Robert Schumann", "Schumann|舒曼"),
+        ("local:schumann", "Robert Schumann", "Schumann|R. Schumann|罗伯特·舒曼|舒曼"),
         ("local:bruckner", "Anton Bruckner", "Bruckner|布鲁克纳"),
         ("local:bizet", "Georges Bizet", "Bizet|比才"),
         ("local:liszt", "Franz Liszt", "Liszt|李斯特"),
@@ -58,7 +58,7 @@ def rows():
         (
             "friedberg",
             "Carl Friedberg",
-            "Friedberg|卡尔·弗里德贝格|弗里德贝格",
+            "Friedberg|卡尔·弗里德贝格|弗里德贝格|卡尔·弗里德堡|弗里德堡|卡爾·弗里德堡",
             "PIANIST",
             1872,
             1955,
@@ -289,3 +289,12 @@ def rows():
             "https://www.youtube.com/watch?v=65EY8YXRdpI",
         ],
     )
+
+
+def rows():
+    # Preserve the v1 identifiers and original reference recordings; source rows can
+    # add aliases/attribution but should never regenerate an artist ID from a name.
+    from seed_expanded import expanded_rows
+
+    yield from legacy_rows()
+    yield from expanded_rows()
