@@ -169,4 +169,15 @@ class BiliSongResolverTest {
             )
         )
     }
+
+    @Test
+    fun `classical mode preserves full Bili part titles containing dashes`() {
+        val (title, artist) = parseBiliPartMetadata(
+            part = "I. Maestoso - Allegro con brio ed appassionato",
+            fallbackArtist = "fenglong88",
+            preserveFullClassicalTitle = true
+        )
+        assertEquals("I. Maestoso - Allegro con brio ed appassionato", title)
+        assertEquals("fenglong88", artist)
+    }
 }

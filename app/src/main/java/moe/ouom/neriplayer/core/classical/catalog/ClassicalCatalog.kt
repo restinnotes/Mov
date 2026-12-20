@@ -23,9 +23,26 @@ import moe.ouom.neriplayer.core.api.bili.biliBvidOrNull
 import moe.ouom.neriplayer.core.api.bili.biliCidOrNull
 import moe.ouom.neriplayer.core.api.bili.biliPlaybackCidOrNull
 import moe.ouom.neriplayer.core.api.bili.biliVideoTitleOrNull
+import moe.ouom.neriplayer.core.api.bili.buildBiliSongAlbum
 import moe.ouom.neriplayer.core.classical.ClassicalLowPower
 import moe.ouom.neriplayer.data.model.SongItem
 import org.json.JSONObject
+
+internal data class CachedBiliPage(
+    val cid: Long,
+    val page: Int,
+    val part: String,
+    val durationSec: Int,
+)
+
+internal data class CachedBiliSubmission(
+    val bvid: String,
+    val aid: Long,
+    val title: String,
+    val uploader: String,
+    val coverUrl: String,
+    val pages: List<CachedBiliPage>,
+)
 
 internal class PrivateCatalogDb(context: Context, name: String = "classical_cache.db") :
     SQLiteOpenHelper(context, name, null, 1), BytesKv {
@@ -250,15 +267,18 @@ private class Runtime(private val app: Context) {
                 .put("aid", info.aid)
                 .put("title", info.title.take(1024))
                 .put("up", info.ownerName.take(256))
+                .put("cover", info.coverUrl.replace("http://", "https://").take(512))
                 .put("desc", info.desc.take(16384))
                 .put("seasonTitle", info.ugcSeason?.title.orEmpty().take(1024))
         val parts = JSONObject()
         val positions = JSONObject()
-        info.pages.take(1000).forEach { p ->
+        val durations = JSONObject()
+        info.pages.take(1000).forEachIndexed { index, p ->
             parts.put(p.cid.toString(), p.part.take(512))
-            if (p.page > 0) positions.put(p.cid.toString(), p.page)
+            positions.put(p.cid.toString(), p.page.takeIf { it > 0 } ?: (index + 1))
+            if (p.durationSec > 0) durations.put(p.cid.toString(), p.durationSec)
         }
-        data.put("parts", parts).put("positions", positions)
+        data.put("parts", parts).put("positions", positions).put("durations", durations)
         data.put("first", info.pages.firstOrNull()?.cid?.toString().orEmpty())
         val bvidKey = "bilibili:" + info.bvid
         val aidKey = "bilibili:" + info.aid
@@ -281,43 +301,132 @@ private class Runtime(private val app: Context) {
         return changed
     }
 
-    fun hasFreshBiliEvidence(key: String): Boolean {
-        val raw =
-            sources[key]
-                ?: db.read("bili-evidence", key)?.let { bytes ->
-                    try {
-                        JSONObject(String(bytes, Charsets.UTF_8)).also { obj -> sources[key] = obj }
-                    } catch (_: org.json.JSONException) {
-                        null
+    fun readRawBiliEvidence(key: String): JSONObject? {
+        if (!key.startsWith("bilibili:")) return null
+        return synchronized(sources) { sources[key] }
+            ?: db.read("bili-evidence", key)?.let { bytes ->
+                try {
+                    JSONObject(String(bytes, Charsets.UTF_8)).also { obj ->
+                        synchronized(sources) { sources[key] = obj }
                     }
+                } catch (_: org.json.JSONException) {
+                    null
                 }
-                ?: return false
-        return raw.optInt("v", 0) >= 2 && raw.has("positions")
+            }
+    }
+
+    fun readCachedSubmission(groupId: String): CachedBiliSubmission? {
+        val raw = readRawBiliEvidence(groupId) ?: return null
+        val bvid = raw.str("bvid").orEmpty()
+        val aid = raw.optLong("aid", 0L)
+        if (bvid.isBlank() || aid <= 0L) return null
+        val title = raw.str("title").orEmpty()
+        val uploader = raw.str("up").orEmpty()
+        val cover = raw.str("cover").orEmpty()
+        val partsObj = raw.optJSONObject("parts") ?: return null
+        val positionsObj = raw.optJSONObject("positions")
+        val durationsObj = raw.optJSONObject("durations")
+        val pages = mutableListOf<CachedBiliPage>()
+        val keys = partsObj.keys()
+        while (keys.hasNext()) {
+            val cidKey = keys.next()
+            val cid = cidKey.toLongOrNull()?.takeIf { it > 0L } ?: continue
+            val part = partsObj.str(cidKey).orEmpty()
+            val page = positionsObj?.optInt(cidKey, 0)?.takeIf { it > 0 } ?: 0
+            val dur = durationsObj?.optInt(cidKey, 0)?.coerceAtLeast(0) ?: 0
+            pages += CachedBiliPage(cid = cid, page = page, part = part, durationSec = dur)
+        }
+        if (pages.isEmpty()) return null
+        val ordered = pages.sortedWith(
+            compareBy<CachedBiliPage>(
+                { if (it.page > 0) it.page else Int.MAX_VALUE },
+                { moe.ouom.neriplayer.core.classical.playlists.inferNaturalPartOrder(it.part) ?: Int.MAX_VALUE },
+                { it.cid }
+            )
+        )
+        return CachedBiliSubmission(
+            bvid = bvid,
+            aid = aid,
+            title = title,
+            uploader = uploader,
+            coverUrl = cover,
+            pages = ordered,
+        )
+    }
+
+    fun enrichSong(song: SongItem): SongItem {
+        val base = basicSource(song)
+        if (!base.groupId.startsWith("bilibili:")) return song
+        val raw = readRawBiliEvidence(base.groupId) ?: return song
+        val bvid = raw.str("bvid")?.takeIf { it.isNotBlank() } ?: song.biliBvidOrNull()
+        val aid = raw.optLong("aid", 0L).takeIf { it > 0L } ?: song.id
+        val cid = song.biliPlaybackCidOrNull() ?: raw.str("first")?.toLongOrNull()?.takeIf { it > 0L }
+        val cidKey = cid?.toString()
+        val rawTitle = raw.str("title").orEmpty()
+        val rawPart = cidKey?.let { raw.optJSONObject("parts")?.str(it) }.orEmpty()
+        val rawUploader = raw.str("up").orEmpty()
+        val rawCover = raw.str("cover").orEmpty()
+        val rawDurationSec = cidKey?.let { raw.optJSONObject("durations")?.optInt(it, 0) } ?: 0
+        val explicitCid = song.biliCidOrNull()
+        val resolvedRootCid = if (explicitCid == null) cid else null
+        val fullName = when {
+            rawPart.isNotBlank() && rawTitle.isNotBlank() && raw.optJSONObject("parts")?.length() == 1 &&
+                rawPart.length < rawTitle.length / 2 -> rawTitle
+            rawPart.isNotBlank() -> rawPart
+            rawTitle.isNotBlank() -> rawTitle
+            else -> song.name
+        }
+        val upgradedAlbum = buildBiliSongAlbum(
+            cid = explicitCid,
+            bvid = bvid,
+            videoTitle = rawTitle.ifBlank { song.biliVideoTitleOrNull() },
+            resolvedRootCid = resolvedRootCid,
+        )
+        return song.copy(
+            name = fullName,
+            artist = rawUploader.ifBlank { song.artist },
+            album = upgradedAlbum,
+            durationMs = if (song.durationMs > 0L) song.durationMs else rawDurationSec * 1000L,
+            coverUrl = song.coverUrl?.takeIf { it.isNotBlank() } ?: rawCover.takeIf { it.isNotBlank() },
+            channelId = "bilibili",
+            audioId = aid.takeIf { it > 0L }?.toString() ?: song.audioId,
+            subAudioId = explicitCid?.toString() ?: song.subAudioId,
+        )
+    }
+
+    fun hasFreshBiliEvidence(key: String): Boolean {
+        val raw = readRawBiliEvidence(key) ?: return false
+        if (raw.optInt("v", 0) < 2) return false
+        val positions = raw.optJSONObject("positions") ?: return false
+        val parts = raw.optJSONObject("parts") ?: return false
+        return parts.length() > 0 && parts.keys().asSequence().all { positions.optInt(it) > 0 }
     }
 
     fun source(song: SongItem, description: String): PlayableSource {
         val base = basicSource(song, description)
         if (!base.groupId.startsWith("bilibili:")) return base
-        val raw =
-            sources[base.groupId]
-                ?: db.read("bili-evidence", base.groupId)?.let {
-                    JSONObject(String(it, Charsets.UTF_8)).also { obj ->
-                        sources[base.groupId] = obj
-                    }
-                }
-                ?: return base
+        val raw = readRawBiliEvidence(base.groupId) ?: return base
         val cid = song.biliPlaybackCidOrNull()?.toString() ?: raw.str("first")
         val canonicalGroup = raw.str("bvid")?.let { "bilibili:$it" } ?: base.groupId
         val canonicalId = canonicalGroup + (cid?.takeIf { it.isNotBlank() }?.let { ":$it" } ?: "")
+        val index = cid?.let { raw.optJSONObject("positions")?.optInt(it) }?.takeIf { it > 0 }
+        val partTitle = cid?.let { raw.optJSONObject("parts")?.str(it) } ?: base.partTitle
         return base.copy(
             id = canonicalId,
             groupId = canonicalGroup,
             parentTitle = listOf(raw.str("title") ?: base.parentTitle, raw.str("seasonTitle").orEmpty())
                 .filter { it.isNotBlank() }.distinct().joinToString("\n").take(1024),
-            partTitle = cid?.let { raw.optJSONObject("parts")?.str(it) } ?: base.partTitle,
+            partTitle = partTitle,
             description = description.ifBlank { raw.str("desc").orEmpty() },
             uploader = raw.str("up").orEmpty(),
-            partIndex = cid?.let { raw.optJSONObject("positions")?.optInt(it) }?.takeIf { it > 0 },
+            partIndex = index,
+            partCatalogue = if (index == null) "" else biliPartCatalogue(partTitle, index) {
+                val positions = raw.optJSONObject("positions")
+                val parts = raw.optJSONObject("parts")
+                positions?.keys()?.asSequence()?.associate { key ->
+                    positions.optInt(key) to parts?.str(key).orEmpty()
+                }.orEmpty()
+            },
         )
     }
 
@@ -330,7 +439,7 @@ private class Runtime(private val app: Context) {
         val s = storeFor(base)
         val (seedVersion, seed) = seedInfo
         // The dictionary can stay byte-identical across a rules fix. Re-evaluate existing listening rows.
-        fun version() = "title-rules-6|" + seedVersion + "|" + base + "|" + (s?.stamp() ?: "local")
+        fun version() = "title-rules-8|" + seedVersion + "|" + base + "|" + (s?.stamp() ?: "local")
         val before = version()
         if (!network)
             results.find(source, before)?.let {
@@ -562,6 +671,36 @@ object ClassicalCatalog {
             saved
         }
     }
+
+    internal suspend fun readCachedBiliSubmission(
+        context: Context,
+        groupId: String,
+    ): CachedBiliSubmission? =
+        withContext(Dispatchers.IO) {
+            if (!enabled) return@withContext null
+            try {
+                runtime(context).readCachedSubmission(groupId)
+            } catch (_: android.database.SQLException) {
+                null
+            } catch (_: org.json.JSONException) {
+                null
+            }
+        }
+
+    internal suspend fun enrichSongWithBiliEvidence(
+        context: Context,
+        song: SongItem,
+    ): SongItem =
+        withContext(Dispatchers.IO) {
+            if (!enabled) return@withContext song
+            try {
+                runtime(context).enrichSong(song)
+            } catch (_: android.database.SQLException) {
+                song
+            } catch (_: org.json.JSONException) {
+                song
+            }
+        }
 
     suspend fun recognize(
         context: Context,

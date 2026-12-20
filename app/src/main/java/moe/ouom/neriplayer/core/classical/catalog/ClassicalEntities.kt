@@ -35,6 +35,8 @@ data class PlayableSource(
     /** Verified source-side performer credit, never a Bilibili uploader/channel display name. */
     val artistCredit: String = "",
     val partIndex: Int? = null,
+    /** Catalogue mark from a contiguous numbered sequence in the same Bili submission. */
+    val partCatalogue: String = "",
 )
 
 enum class ContentKind {

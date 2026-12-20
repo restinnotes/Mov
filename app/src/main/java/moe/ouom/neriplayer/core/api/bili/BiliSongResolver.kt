@@ -95,9 +95,19 @@ fun buildBiliPartSong(
 }
 
 internal fun buildBiliPartSong(
-    page: BiliClient.VideoPage, aid: Long, bvid: String, videoTitle: String, ownerName: String, coverUrl: String
+    page: BiliClient.VideoPage,
+    aid: Long,
+    bvid: String,
+    videoTitle: String,
+    ownerName: String,
+    coverUrl: String,
+    preserveFullTitle: Boolean = false,
 ): SongItem {
-    val (title, artist) = parseBiliPartMetadata(page.part, ownerName)
+    val (title, artist) = parseBiliPartMetadata(
+        page.part,
+        ownerName,
+        preserveFullClassicalTitle = preserveFullTitle,
+    )
     return SongItem(
         id = aid,
         name = title,
@@ -116,8 +126,15 @@ internal fun buildBiliPartSong(
     )
 }
 
-private fun parseBiliPartMetadata(part: String, fallbackArtist: String): Pair<String, String> {
+internal fun parseBiliPartMetadata(
+    part: String,
+    fallbackArtist: String,
+    preserveFullClassicalTitle: Boolean = false
+): Pair<String, String> {
     val rawTitle = part.trim()
+    if (preserveFullClassicalTitle) {
+        return rawTitle to fallbackArtist
+    }
     val normalizedTitle = rawTitle.replace(biliPartPrefixRegex, "").trim().ifBlank { rawTitle }
     val separators = biliPartSeparatorRegex.findAll(normalizedTitle).toList()
     val separatorMatch = separators.singleOrNull() ?: return normalizedTitle to fallbackArtist

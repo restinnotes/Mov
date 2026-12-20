@@ -26,6 +26,7 @@ internal class RecognitionIndex(private val disk: BytesKv) {
                 s.description,
                 s.artistCredit,
                 s.partIndex.toString(),
+                s.partCatalogue,
             )
         return CatalogKeys.sha256(
             fields.joinToString("") { it.length.toString() + ":" + it }.toByteArray()
