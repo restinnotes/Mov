@@ -171,6 +171,31 @@ private fun StatMetric(
 }
 
 @Composable
+internal fun StatRankAndCover(rank: Int, coverUrl: String?, offlineMode: Boolean) {
+    val context = LocalContext.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "$rank",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = if (rank <= 3) FontWeight.Bold else FontWeight.Normal,
+            color = if (rank <= 3) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(32.dp)
+        )
+        Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
+            if (!coverUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = offlineCachedImageRequest(context = context, data = coverUrl, offlineMode = offlineMode),
+                    contentDescription = null, modifier = Modifier.matchParentSize(), contentScale = ContentScale.Crop
+                )
+            } else {
+                Icon(Icons.Filled.MusicNote, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
 internal fun StatTrackRow(
     rank: Int,
     stat: TrackStat,
@@ -178,7 +203,6 @@ internal fun StatTrackRow(
     metric: StatsSortMode? = null,
     onClick: () -> Unit
 ) {
-    val context = LocalContext.current
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
@@ -189,27 +213,7 @@ internal fun StatTrackRow(
         ListItem(
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             leadingContent = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "$rank",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = if (rank <= 3) FontWeight.Bold else FontWeight.Normal,
-                        color = if (rank <= 3) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.width(32.dp)
-                    )
-                    val coverUrl = stat.customCoverUrl ?: stat.coverUrl
-                    Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
-                        if (!coverUrl.isNullOrBlank()) {
-                            AsyncImage(
-                                model = offlineCachedImageRequest(context = context, data = coverUrl, offlineMode = offlineMode),
-                                contentDescription = null, modifier = Modifier.matchParentSize(), contentScale = ContentScale.Crop
-                            )
-                        } else {
-                            Icon(Icons.Filled.MusicNote, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
+                StatRankAndCover(rank, stat.customCoverUrl ?: stat.coverUrl, offlineMode)
             },
             headlineContent = {
                 Text(
