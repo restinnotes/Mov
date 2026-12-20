@@ -236,6 +236,7 @@ import moe.ouom.neriplayer.ui.screen.host.SettingsHostScreen
 import moe.ouom.neriplayer.ui.screen.host.rememberHomeHostRuntimeState
 import moe.ouom.neriplayer.ui.screen.tab.shouldShowHomeContinueSection
 import moe.ouom.neriplayer.ui.screen.playlist.BiliPlaylistDetailScreen
+import moe.ouom.neriplayer.ui.screen.playlist.SmartPlaylistDetailScreen
 import moe.ouom.neriplayer.ui.screen.playlist.LocalPlaylistDetailScreen
 import moe.ouom.neriplayer.ui.screen.playlist.NeteaseAlbumDetailScreen
 import moe.ouom.neriplayer.ui.screen.playlist.NeteasePlaylistDetailScreen
@@ -294,6 +295,7 @@ private val TRANSPARENT_MAIN_TAB_DETAIL_ROUTES = setOf(
     Destinations.YouTubeMusicCreatorDetail.route,
     Destinations.YouTubeMusicPlaylistDetail.route,
     Destinations.LocalPlaylistDetail.route,
+    Destinations.SmartPlaylistDetail.route,
     Destinations.Recent.route,
     Destinations.PlaybackStats.route,
     Destinations.DownloadManager.route,
@@ -2802,6 +2804,11 @@ private fun NeriAppContent(
 
                     Destinations.Explore.route -> ExploreHostScreen(
                         offlineMode = offlineMode,
+                        onOpenTopic = { topic ->
+                            navController.navigate(Destinations.SmartPlaylistDetail.createRoute(topic.key)) {
+                                launchSingleTop = true
+                            }
+                        },
                         onSongClick = ::playSongsAndOpenNowPlaying,
                         onSongClickWithSourceRoute = ::playSongsAndOpenNowPlaying,
                         neteasePlaylistSourceRoute = ::neteasePlaylistSourceRoute,
@@ -3875,6 +3882,28 @@ private fun NeriAppContent(
                                         mainTabExitTransition(coherentFeedbackEnabled)
                                     }
                                 ) {}
+
+                                composable(
+                                    route = Destinations.SmartPlaylistDetail.route,
+                                    arguments = listOf(navArgument("topicKey") { type = NavType.StringType }),
+                                    enterTransition = { transparentDetailEnterTransition(coherentFeedbackEnabled) },
+                                    exitTransition = { transparentDetailExitTransition(coherentFeedbackEnabled) },
+                                    popEnterTransition = { transparentDetailPopEnterTransition(coherentFeedbackEnabled) },
+                                    popExitTransition = { transparentDetailPopExitTransition(coherentFeedbackEnabled) },
+                                ) { entry ->
+                                    RenderNavHostScene(Destinations.SmartPlaylistDetail.route) {
+                                        SmartPlaylistDetailScreen(
+                                            topicKey = entry.arguments?.getString("topicKey").orEmpty(),
+                                            offlineMode = offlineMode,
+                                            onBack = { navController.popBackStack() },
+                                            onSongClick = ::playSongsAndOpenNowPlaying,
+                                            onSearchMore = { query ->
+                                                pendingExploreSearchQuery = query
+                                                navController.popBackStack()
+                                            },
+                                        )
+                                    }
+                                }
 
                                 composable(
                                     route = Destinations.LocalPlaylistDetail.route,

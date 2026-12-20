@@ -79,6 +79,13 @@ sealed class Destinations(val route: String, val labelResId: Int) {
     // 本地歌单详情路由
     data object LocalPlaylistDetail : Destinations("local_playlist_detail/{playlistId}", moe.ouom.neriplayer.R.string.playlist_local_detail)
 
+    data object SmartPlaylistDetail : Destinations(
+        "smart_playlist_detail/{topicKey}", moe.ouom.neriplayer.R.string.smart_pl_title
+    ) {
+        fun createRoute(topicKey: String): String =
+            "smart_playlist_detail/" + android.net.Uri.encode(topicKey)
+    }
+
     // 下载管理器路由
     data object DownloadManager : Destinations("download_manager", moe.ouom.neriplayer.R.string.download_manager)
 

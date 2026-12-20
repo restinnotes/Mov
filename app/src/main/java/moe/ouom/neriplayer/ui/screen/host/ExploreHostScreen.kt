@@ -151,8 +151,9 @@ internal fun resolveExploreSelectedDetailBackTarget(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ExploreHostScreen(
+internal fun ExploreHostScreen(
     offlineMode: Boolean = false,
+    onOpenTopic: ((moe.ouom.neriplayer.core.classical.playlists.HistoryTopic) -> Unit)? = null,
     onSongClick: (List<SongItem>, Int) -> Unit = { _, _ -> },
     onSongClickWithSourceRoute: (List<SongItem>, Int, String?) -> Unit = { songs, index, _ ->
         onSongClick(songs, index)
@@ -365,6 +366,7 @@ fun ExploreHostScreen(
                                     searchScrollContextKey = it
                                 },
                                 offlineMode = offlineMode,
+                                onOpenTopic = onOpenTopic,
                                 onPlay = { pl ->
                                     captureExploreScrollPosition()
                                     AppContainer.launchBackgroundIo {
