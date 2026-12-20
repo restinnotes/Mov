@@ -25,4 +25,7 @@
     <string name="smart_pl_remove_confirm">移除</string>
     <string name="smart_pl_removed_toast">已从媒体库移除「%1$s」</string>
     <string name="smart_pl_remove_failed_toast">移除歌单失败，请重试</string>
+    <string name="library_bili_hidden_non_classical">已隐藏 %1$d 个非古典收藏夹</string>
+    <string name="library_bili_show_hidden">展开</string>
+    <string name="library_bili_hide_hidden">收起</string>
 </resources>

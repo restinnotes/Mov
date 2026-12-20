@@ -40,6 +40,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
@@ -61,6 +64,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -72,9 +77,19 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -87,6 +102,8 @@ import moe.ouom.neriplayer.core.api.bili.buildBiliThumbnailUrl
 import moe.ouom.neriplayer.core.api.bili.resolveBiliVideoSkipTargetOptions
 import moe.ouom.neriplayer.core.api.bili.buildBiliSongAlbum
 import moe.ouom.neriplayer.core.classical.ClassicalLowPower
+import moe.ouom.neriplayer.core.classical.MovRecordingSource
+import moe.ouom.neriplayer.ui.component.classical.MovCoverSourceBadge
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.data.playlist.favorite.FavoritePlaylistRepository
 import moe.ouom.neriplayer.data.local.playlist.system.FavoritesPlaylist
@@ -197,6 +214,8 @@ fun BiliPlaylistDetailScreen(
         FavoritesPlaylist.firstOrNull(allLocalPlaylists, context)?.songs.orEmpty()
     }
     val movMode = ClassicalLowPower.enabled
+    val redesignedFavorites = movMode &&
+        (playlist.kind == BiliPlaylistKind.CREATED_FAVORITE || playlist.kind == BiliPlaylistKind.COLLECTED_FAVORITE)
     val playlistSource = "bili"
     val currentHeader = ui.header?.takeIf {
         it.mediaId == playlist.mediaId && it.kind == playlist.kind
@@ -373,6 +392,9 @@ fun BiliPlaylistDetailScreen(
             )
         }
     }
+    val showCompactTitle by remember(listState, redesignedFavorites) {
+        derivedStateOf { showBiliPlaylistCompactTitle(redesignedFavorites, listState.firstVisibleItemIndex) }
+    }
     val playlistChromeVisualProgress = resolvePlaylistEasedProgress(
         playlistChromeCollapseProgress
     )
@@ -496,11 +518,14 @@ fun BiliPlaylistDetailScreen(
                 if (!selectionMode) {
                     TopAppBar(
                         title = {
-                            Text(
-                                text = ui.header?.title ?: playlist.title,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            AnimatedVisibility(visible = showCompactTitle, enter = fadeIn(), exit = ExitTransition.None) {
+                                Text(
+                                    text = displayHeader.title,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.semantics { heading() }
+                                )
+                            }
                         },
                         navigationIcon = {
                             HapticIconButton(onClick = onBack) {
@@ -659,42 +684,61 @@ fun BiliPlaylistDetailScreen(
                             modifier = Modifier.fillMaxSize()
                         ) {
                             item {
-                                PlaylistModernHeroHeader(
-                                    displayName = displayHeader.title,
-                                    coverUrl = displayHeaderCoverUrl,
-                                    subtitle = pluralStringResource(
-                                        R.plurals.bili_content_count,
-                                        displayHeader.count,
-                                        displayHeader.count
-                                    ),
-                                    offlineMode = offlineMode,
-                                    height = playlistHeroHeight,
-                                    coverContentDescription = displayHeader.title,
-                                    actions = if (headerSearchVisible) {
-                                        {
-                                            Box(
-                                                modifier = Modifier.graphicsLayer {
-                                                    alpha = headerSearchAlpha
-                                                }
-                                            ) {
+                                val subtitle = pluralStringResource(
+                                    R.plurals.bili_content_count,
+                                    displayHeader.count,
+                                    displayHeader.count
+                                )
+                                val searchActions: (@Composable () -> Unit)? = if (headerSearchVisible) {
+                                    {
+                                        Box(
+                                            modifier = Modifier.graphicsLayer { alpha = headerSearchAlpha }
+                                        ) {
+                                            if (redesignedFavorites) {
+                                                OutlinedTextField(
+                                                    value = searchInputState.value,
+                                                    onValueChange = { searchInputState.value = it },
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .then(
+                                                            if (searchFieldFocusInHeader) Modifier.focusRequester(searchFocusRequester)
+                                                            else Modifier
+                                                        )
+                                                        .onFocusChanged { headerSearchFocused = it.isFocused },
+                                                    singleLine = true,
+                                                    label = { Text(stringResource(R.string.search_playlist)) }
+                                                )
+                                            } else {
                                                 PlaylistModernHeroSearchField(
                                                     query = searchQuery,
                                                     onQueryChange = { searchQuery = it },
                                                     placeholder = stringResource(R.string.search_playlist),
                                                     inputState = searchInputState,
                                                     onFocusChanged = { headerSearchFocused = it },
-                                                    focusRequester = if (searchFieldFocusInHeader) {
-                                                        searchFocusRequester
-                                                    } else {
-                                                        null
-                                                    }
+                                                    focusRequester = if (searchFieldFocusInHeader) searchFocusRequester else null
                                                 )
                                             }
                                         }
-                                    } else {
-                                        null
                                     }
-                                )
+                                } else null
+                                if (redesignedFavorites) {
+                                    BiliCollectionTitleHeader(
+                                        title = displayHeader.title,
+                                        subtitle = subtitle,
+                                        minHeight = playlistHeroHeight,
+                                        actions = searchActions
+                                    )
+                                } else {
+                                    PlaylistModernHeroHeader(
+                                        displayName = displayHeader.title,
+                                        coverUrl = displayHeaderCoverUrl,
+                                        subtitle = subtitle,
+                                        offlineMode = offlineMode,
+                                        height = playlistHeroHeight,
+                                        coverContentDescription = displayHeader.title,
+                                        actions = searchActions
+                                    )
+                                }
                             }
 
                         item(
@@ -778,7 +822,8 @@ fun BiliPlaylistDetailScreen(
                             else -> {
                                 itemsIndexed(
                                     displayedVideos,
-                                    key = { _, it -> it.bvid.ifBlank { it.id.toString() } }
+                                    key = { _, it -> it.bvid.ifBlank { it.id.toString() } },
+                                    contentType = { _, _ -> "bili_playlist_video" }
                                 ) { index, item ->
                                     val songItem = remember(item) { item.toSongItem() }
                                     val isFavoriteSong = favoriteSongs.any {
@@ -788,47 +833,56 @@ fun BiliPlaylistDetailScreen(
                                         coverUrl = displayHeaderCoverUrl,
                                         offlineMode = offlineMode
                                     ) {
-                                        VideoRow(
-                                            index = index + 1,
-                                            video = item,
-                                            songItem = songItem,
-                                            isFavorite = isFavoriteSong,
-                                            onFavoriteToggle = ::toggleSongFavorite,
-                                            isCurrentSong = activeSong?.album?.startsWith(PlayerManager.BILI_SOURCE_TAG) == true &&
-                                                activeSong.id == item.id,
-                                            animatePlayingIndicator = activeSong?.album?.startsWith(PlayerManager.BILI_SOURCE_TAG) == true &&
-                                                activeSong.id == item.id &&
-                                                isPlaying,
-                                            selectionMode = selectionMode,
-                                            selected = selectedIds.contains(item.bvid),
-                                            onToggleSelect = { toggleSelect(item.bvid) },
-                                            onLongPress = {
-                                                if (!selectionMode) {
-                                                    selectionMode = true
-                                                    selectedIds = setOf(item.bvid)
-                                                }
-                                            },
-                                            onClick = {
-                                                scope.launch {
-                                                    try {
-                                                        val info = vm.getVideoInfo(item.bvid)
-                                                        if (info.pages.size <= 1) {
-                                                            val fullList = ui.videos
-                                                            val originalIndex =
-                                                                fullList.indexOfFirst { it.bvid == item.bvid }
-                                                            onPlayAudio(fullList, originalIndex)
-                                                        } else {
-                                                            partsInfo = info
-                                                            showPartsSheet = true
-                                                        }
-                                                    } catch (e: Exception) {
-                                                        NPLogger.e("BiliPlaylistDetail", composeResources.getString(R.string.bili_get_parts_failed), e)
+                                        Column {
+                                            VideoRow(
+                                                video = item,
+                                                index = index + 1,
+                                                redesignedFavorites = redesignedFavorites,
+                                                songItem = songItem,
+                                                isFavorite = isFavoriteSong,
+                                                onFavoriteToggle = ::toggleSongFavorite,
+                                                isCurrentSong = activeSong?.album?.startsWith(PlayerManager.BILI_SOURCE_TAG) == true &&
+                                                    activeSong.id == item.id,
+                                                animatePlayingIndicator = activeSong?.album?.startsWith(PlayerManager.BILI_SOURCE_TAG) == true &&
+                                                    activeSong.id == item.id &&
+                                                    isPlaying,
+                                                selectionMode = selectionMode,
+                                                selected = selectedIds.contains(item.bvid),
+                                                onToggleSelect = { toggleSelect(item.bvid) },
+                                                onLongPress = {
+                                                    if (!selectionMode) {
+                                                        selectionMode = true
+                                                        selectedIds = setOf(item.bvid)
                                                     }
-                                                }
-                                            },
-                                            snackbarHostState = snackbarHostState,
-                                            offlineMode = offlineMode
-                                        )
+                                                },
+                                                onClick = {
+                                                    scope.launch {
+                                                        try {
+                                                            val info = vm.getVideoInfo(item.bvid)
+                                                            if (info.pages.size <= 1) {
+                                                                val fullList = ui.videos
+                                                                val originalIndex =
+                                                                    fullList.indexOfFirst { it.bvid == item.bvid }
+                                                                onPlayAudio(fullList, originalIndex)
+                                                            } else {
+                                                                partsInfo = info
+                                                                showPartsSheet = true
+                                                            }
+                                                        } catch (e: Exception) {
+                                                            NPLogger.e("BiliPlaylistDetail", composeResources.getString(R.string.bili_get_parts_failed), e)
+                                                        }
+                                                    }
+                                                },
+                                                snackbarHostState = snackbarHostState,
+                                                offlineMode = offlineMode
+                                            )
+                                            if (redesignedFavorites) {
+                                                HorizontalDivider(
+                                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.44f)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                                 if (
@@ -1201,11 +1255,43 @@ private fun BiliVideoItem.toSongItem(): SongItem {
     )
 }
 
+@Composable
+private fun BiliCollectionTitleHeader(
+    title: String,
+    subtitle: String,
+    minHeight: Dp,
+    actions: (@Composable () -> Unit)?
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = minHeight)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.headlineSmall.copy(
+                fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold
+            ),
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.semantics { heading() }
+        )
+        Text(
+            text = stringResource(R.string.bili_playlist_header_caption, subtitle),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        actions?.invoke()
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun VideoRow(
-    index: Int,
     video: BiliVideoItem,
+    index: Int,
+    redesignedFavorites: Boolean,
     songItem: SongItem,
     isFavorite: Boolean,
     onFavoriteToggle: (SongItem, Boolean) -> Unit,
@@ -1223,6 +1309,21 @@ private fun VideoRow(
     val composeResources = LocalResources.current
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
+    var showOriginalTitle by remember(video.bvid, video.id) { mutableStateOf(false) }
+    val line = remember(video.title, redesignedFavorites) {
+        if (redesignedFavorites) splitBiliPlaylistDisplayTitle(video.title) else BiliPlaylistDisplayTitle(video.title)
+    }
+    val uploader = video.uploader.takeIf { it.isNotBlank() }?.let {
+        stringResource(R.string.bili_playlist_row_uploader, it)
+    }
+    val duration = remember(video.durationSec) { formatDurationSec(video.durationSec) }
+    val sourceLine = listOfNotNull(uploader, duration).joinToString(" · ")
+    val nowPlaying = stringResource(R.string.player_now_playing)
+    val selectionState = stringResource(
+        if (selected) R.string.bili_playlist_item_selected else R.string.bili_playlist_item_not_selected
+    )
+    // Keep the existing CDN URL and cache key so cached thumbnails still show offline.
+    // The display crop is square; no extra padded thumbnail request is needed.
     val thumbnailUrl = remember(video.coverUrl) {
         buildBiliThumbnailUrl(
             imageUrl = video.coverUrl,
@@ -1239,78 +1340,158 @@ private fun VideoRow(
             offlineMode = offlineMode
         )
     }
+    if (showOriginalTitle) {
+        AlertDialog(
+            onDismissRequest = { showOriginalTitle = false },
+            title = { Text(stringResource(R.string.bili_playlist_original_title)) },
+            text = {
+                Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
+                    SelectionContainer { Text(video.title) }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showOriginalTitle = false
+                    scope.launch {
+                        val messageRes = when (
+                            val result = clipboard.copyPlainTextSafely("text", video.title)
+                        ) {
+                            is ClipboardCopyResult.Copied ->
+                                if (result.wasTruncated) R.string.toast_copy_truncated else R.string.toast_copied
+                            ClipboardCopyResult.TransactionTooLarge -> R.string.toast_copy_failed
+                        }
+                        snackbarHostState.showNeriSnackbar(composeResources.getString(messageRes))
+                    }
+                }) { Text(stringResource(R.string.bili_playlist_copy_original_title)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showOriginalTitle = false }) {
+                    Text(stringResource(R.string.bili_playlist_close_original_title))
+                }
+            }
+        )
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .semantics {
+                if (selectionMode) {
+                    role = Role.Checkbox
+                    toggleableState = if (selected) ToggleableState.On else ToggleableState.Off
+                    stateDescription = selectionState
+                } else if (isCurrentSong) {
+                    stateDescription = nowPlaying
+                }
+            }
             .combinedClickable(
                 onClick = {
                     context.performHapticFeedback()
                     if (selectionMode) onToggleSelect() else onClick()
                 },
-                onLongClick = onLongPress
+                onLongClick = if (selectionMode) null else onLongPress,
+                onLongClickLabel = stringResource(R.string.bili_playlist_start_selection)
             )
             .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(if (redesignedFavorites) 10.dp else 0.dp)
     ) {
-        Box(
-            modifier = Modifier.width(40.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            if (selectionMode) {
-                Checkbox(
-                    checked = selected,
-                    onCheckedChange = { onToggleSelect() }
+        if (!redesignedFavorites) {
+            Box(Modifier.width(40.dp), contentAlignment = Alignment.Center) {
+                if (selectionMode) {
+                    Checkbox(checked = selected, onCheckedChange = null)
+                } else {
+                    Text(
+                        text = index.toString(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = playlistModernListTertiaryContentColor(),
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+            AsyncImage(
+                model = coverRequest,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.size(width = 100.dp, height = 60.dp).clip(RoundedCornerShape(8.dp))
+            )
+            Spacer(Modifier.width(12.dp))
+        } else if (selectionMode) {
+            // The whole row handles toggling; the checkbox is its visual state, not a second TalkBack action.
+            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                Checkbox(checked = selected, onCheckedChange = null)
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                contentAlignment = Alignment.Center
+            ) {
+                if (thumbnailUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = coverRequest,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.matchParentSize()
+                    )
+                }
+                MovCoverSourceBadge(MovRecordingSource.BILIBILI, Modifier.align(Alignment.BottomEnd))
+            }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = line.title,
+                maxLines = if (redesignedFavorites) 3 else 2,
+                overflow = TextOverflow.Ellipsis,
+                style = if (redesignedFavorites) MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp)
+                    else MaterialTheme.typography.bodyLarge,
+                fontWeight = if (redesignedFavorites) FontWeight.Medium else null,
+                color = playlistModernListPrimaryContentColor()
+            )
+            if (line.credit != null) {
+                Text(
+                    text = line.credit,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                    color = playlistModernListSecondaryContentColor()
+                )
+            }
+            if (redesignedFavorites) Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                if (isCurrentSong) {
+                    PlayingIndicator(color = MaterialTheme.colorScheme.primary, animate = animatePlayingIndicator)
+                }
+                Text(
+                    text = sourceLine,
+                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 16.sp),
+                    color = playlistModernListSecondaryContentColor()
                 )
             } else {
                 Text(
-                    text = index.toString(),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = playlistModernListTertiaryContentColor(),
-                    textAlign = TextAlign.Center
+                    text = video.uploader,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = playlistModernListSecondaryContentColor(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        if (!redesignedFavorites) {
+            Spacer(Modifier.width(8.dp))
+            if (isCurrentSong) {
+                PlayingIndicator(color = MaterialTheme.colorScheme.primary, animate = animatePlayingIndicator)
+            } else {
+                Text(
+                    text = duration,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = playlistModernListSecondaryContentColor()
                 )
             }
         }
 
-        AsyncImage(
-            model = coverRequest,
-            contentDescription = video.title,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .size(width = 100.dp, height = 60.dp)
-                .clip(RoundedCornerShape(8.dp))
-        )
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = video.title,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyLarge,
-                color = playlistModernListPrimaryContentColor()
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = video.uploader,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodySmall,
-                color = playlistModernListSecondaryContentColor()
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        if (isCurrentSong) {
-            PlayingIndicator(
-                color = MaterialTheme.colorScheme.primary,
-                animate = animatePlayingIndicator
-            )
-        } else {
-            Text(
-                text = formatDurationSec(video.durationSec),
-                style = MaterialTheme.typography.bodySmall,
-                color = playlistModernListSecondaryContentColor()
-            )
-        }
-        
         // 更多操作菜单
         if (!selectionMode) {
             var showMoreMenu by remember { mutableStateOf(false) }
@@ -1394,6 +1575,13 @@ private fun VideoRow(
                         onClick = {
                             showMoreMenu = false
                             showVideoSkipSheet = true
+                        }
+                    )
+                    if (redesignedFavorites) DropdownMenuItem(
+                        text = { Text(stringResource(R.string.bili_playlist_original_title)) },
+                        onClick = {
+                            showMoreMenu = false
+                            showOriginalTitle = true
                         }
                     )
                     DropdownMenuItem(

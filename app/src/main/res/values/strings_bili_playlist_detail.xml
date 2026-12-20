@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bili_playlist_header_caption">B 站收藏 · %1$s</string>
+    <string name="bili_playlist_row_uploader">UP：%1$s</string>
+    <string name="bili_playlist_original_title">投稿原题</string>
+    <string name="bili_playlist_copy_original_title">复制原题</string>
+    <string name="bili_playlist_close_original_title">关闭</string>
+    <string name="bili_playlist_start_selection">进入多选</string>
+    <string name="bili_playlist_item_selected">已选择</string>
+    <string name="bili_playlist_item_not_selected">未选择</string>
+</resources>

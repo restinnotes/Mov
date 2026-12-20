@@ -25,4 +25,7 @@
     <string name="smart_pl_remove_confirm">Remove</string>
     <string name="smart_pl_removed_toast">Removed \"%1$s\" from Library</string>
     <string name="smart_pl_remove_failed_toast">Failed to remove playlist, please retry</string>
+    <string name="library_bili_hidden_non_classical">%1$d non-classical folders hidden</string>
+    <string name="library_bili_show_hidden">Show</string>
+    <string name="library_bili_hide_hidden">Hide</string>
 </resources>

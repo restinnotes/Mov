@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bili_playlist_header_caption">Bilibili favorites · %1$s</string>
+    <string name="bili_playlist_row_uploader">UP: %1$s</string>
+    <string name="bili_playlist_original_title">Original upload title</string>
+    <string name="bili_playlist_copy_original_title">Copy original title</string>
+    <string name="bili_playlist_close_original_title">Close</string>
+    <string name="bili_playlist_start_selection">Start multi-select</string>
+    <string name="bili_playlist_item_selected">Selected</string>
+    <string name="bili_playlist_item_not_selected">Not selected</string>
+</resources>

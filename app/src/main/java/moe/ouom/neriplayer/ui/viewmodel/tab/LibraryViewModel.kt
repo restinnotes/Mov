@@ -218,8 +218,16 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 }
 
                 if (moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog.enabled) {
+                    val classicalFolders = withContext(Dispatchers.IO) {
+                        mapped.filterNot { folder ->
+                            val cachedTitles = AppContainer.biliFavoriteFolderCacheRepo.read(folder.mediaId)
+                                ?.videos.orEmpty().map { it.title }
+                            moe.ouom.neriplayer.core.classical.catalog.ClassicalBiliFolderFilter
+                                .isObviouslyNonClassical(folder.title, cachedTitles)
+                        }
+                    }
                     moe.ouom.neriplayer.core.classical.catalog.rememberClassicalBiliFolders(
-                        getApplication<Application>(), mid, mapped.map { "${it.kind.name}:${it.mediaId}" }.toSet()
+                        getApplication<Application>(), mid, classicalFolders.map { "${it.kind.name}:${it.mediaId}" }.toSet()
                     )
                 }
                 NPLogger.d("LibraryViewModel-Bili", mapped)

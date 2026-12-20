@@ -67,7 +67,17 @@ internal suspend fun readClassicalLibrarySources(
     if (includeBili) {
         val folders = FavoritePlaylistRepository.getInstance(app).favorites.value
             .filter { !it.isDeleted && it.source == "bili" }
-            .map { it.toBiliPlaylist() }.map { "${it.kind.name}:${it.mediaId}" }.toMutableSet()
+            .map { it to it.toBiliPlaylist() }
+            .filterNot { (fav, bp) ->
+                val cachedTitles = when (bp.kind) {
+                    BiliPlaylistKind.CREATED_FAVORITE, BiliPlaylistKind.COLLECTED_FAVORITE ->
+                        AppContainer.biliFavoriteFolderCacheRepo.read(bp.mediaId)?.videos.orEmpty().map { it.title }
+                    BiliPlaylistKind.COLLECTION, BiliPlaylistKind.SERIES ->
+                        AppContainer.biliArchiveCacheRepo.read(bp.mediaId, bp.kind.name)?.videos.orEmpty().map { it.title }
+                }
+                ClassicalBiliFolderFilter.isObviouslyNonClassical(fav.name.ifBlank { bp.title }, cachedTitles)
+            }
+            .map { (_, bp) -> "${bp.kind.name}:${bp.mediaId}" }.toMutableSet()
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val cookies = AppContainer.biliCookieRepo.getCookiesOnce()
         val mid = cookies["DedeUserID"]?.toLongOrNull()

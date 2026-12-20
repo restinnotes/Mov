@@ -30,12 +30,14 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +55,8 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import moe.ouom.neriplayer.R
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalBiliFolderFilter
+import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.core.download.GlobalDownloadManager
 import moe.ouom.neriplayer.core.download.toPlaybackSongItem
 import moe.ouom.neriplayer.data.library.LibraryDownloadEvidence
@@ -176,7 +180,42 @@ internal fun MovAllCollections(
     val local = stringResource(R.string.library_tab_local)
     val bili = stringResource(R.string.mov_bili)
     val netease = stringResource(R.string.library_tab_netease)
-    val rows = buildList {
+    var showHiddenBili by rememberSaveable { mutableStateOf(false) }
+
+    val biliFolderCandidates = remember(ui.biliPlaylists, saved) {
+        buildList {
+            ui.biliPlaylists.forEach { p ->
+                add(Triple("bili:${p.kind}:${p.mediaId}", p.title, p.mediaId to p.kind))
+            }
+            saved.filterNot { it.isDeleted }.filter { it.source == "bili" }.forEach { f ->
+                val p = f.toBiliPlaylist()
+                add(Triple("bili:${p.kind}:${p.mediaId}", f.name, p.mediaId to p.kind))
+            }
+        }.distinctBy { it.first }
+    }
+    val excludedBiliKeys by produceState<Set<String>>(
+        initialValue = biliFolderCandidates
+            .filter { (_, title, _) -> ClassicalBiliFolderFilter.isObviouslyNonClassical(title) }
+            .mapTo(hashSetOf()) { it.first },
+        biliFolderCandidates
+    ) {
+        value = withContext(Dispatchers.IO) {
+            biliFolderCandidates.mapNotNull { (key, title, idAndKind) ->
+                val (mediaId, kind) = idAndKind
+                val cachedTitles = when (kind) {
+                    moe.ouom.neriplayer.ui.viewmodel.tab.BiliPlaylistKind.CREATED_FAVORITE,
+                    moe.ouom.neriplayer.ui.viewmodel.tab.BiliPlaylistKind.COLLECTED_FAVORITE ->
+                        AppContainer.biliFavoriteFolderCacheRepo.read(mediaId)?.videos.orEmpty().map { it.title }
+                    moe.ouom.neriplayer.ui.viewmodel.tab.BiliPlaylistKind.COLLECTION,
+                    moe.ouom.neriplayer.ui.viewmodel.tab.BiliPlaylistKind.SERIES ->
+                        AppContainer.biliArchiveCacheRepo.read(mediaId, kind.name)?.videos.orEmpty().map { it.title }
+                }
+                if (ClassicalBiliFolderFilter.isObviouslyNonClassical(title, cachedTitles)) key else null
+            }.toHashSet()
+        }
+    }
+
+    val allRows = buildList {
         ui.localPlaylists.filterNot { LocalFilesPlaylist.isSystemPlaylist(it, context) }.forEach { p ->
             val name = SystemLocalPlaylists.resolve(p.id, p.name, context)?.currentName ?: p.name
             add(ShelfRow("local:${p.id}", name, p.customCoverUrl ?: p.songs.firstOrNull()?.coverUrl, local, p.songs.size) { onLocal(p) })
@@ -211,13 +250,21 @@ internal fun MovAllCollections(
             else -> true
         }) && (query.isBlank() || it.title.contains(query.trim(), ignoreCase = true))
     }
+    val hiddenNonClassicalBili = remember(allRows, excludedBiliKeys, query) {
+        if (query.isNotBlank()) emptyList()
+        else allRows.filter { it.key in excludedBiliKeys }
+    }
+    val rows = remember(allRows, excludedBiliKeys, query) {
+        if (query.isNotBlank()) allRows
+        else allRows.filterNot { it.key in excludedBiliKeys }
+    }
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = LocalMiniPlayerHeight.current + 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        if (rows.isEmpty()) item {
+        if (rows.isEmpty() && hiddenNonClassicalBili.isEmpty()) item {
             val error = when (scope) {
                 LibraryTab.BILI -> ui.biliError
                 LibraryTab.NETEASE -> ui.neteaseError
@@ -249,6 +296,40 @@ internal fun MovAllCollections(
                 row.tag.takeIf { scope == LibraryTab.COLLECTION || countText == null }
             ).joinToString(" · ")
             CollectionRow(row.title, subtitle, row.cover, offlineMode, onClick = row.open)
+        }
+        if (scope == LibraryTab.BILI && hiddenNonClassicalBili.isNotEmpty()) {
+            item(key = "bili-hidden-non-classical-toggle") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = stringResource(R.string.library_bili_hidden_non_classical, hiddenNonClassicalBili.size),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    TextButton(onClick = { showHiddenBili = !showHiddenBili }) {
+                        Text(
+                            stringResource(
+                                if (showHiddenBili) R.string.library_bili_hide_hidden
+                                else R.string.library_bili_show_hidden
+                            )
+                        )
+                    }
+                }
+            }
+            if (showHiddenBili) {
+                items(hiddenNonClassicalBili, key = { "hidden:${it.key}" }) { row ->
+                    val countText = row.trackCount.takeIf { it > 0 }?.let {
+                        pluralStringResource(R.plurals.library_song_count, it, it)
+                    }
+                    val subtitle = listOfNotNull(countText, row.tag.takeIf { countText == null }).joinToString(" · ")
+                    CollectionRow(row.title, subtitle, row.cover, offlineMode, onClick = row.open)
+                }
+            }
         }
     }
 }
