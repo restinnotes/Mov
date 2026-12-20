@@ -191,4 +191,118 @@ class HistoryTopicsTest {
         ).single { it.dimension == ListeningDimension.WORK }
         assertEquals(listOf("m1", "m2", "m4"), topic.sourceKeys)
     }
+
+    @Test fun performerPlaylistAggregatesByComposerAndKeepsSameWorkMovementsAdjacentAcrossUploads() {
+        val bach = Composer("jsb", "Johann Sebastian Bach")
+        val fischer = Performer("ef", "Edwin Fischer", setOf("pianist"))
+        val ev = mapOf(
+            "op111-m2" to RecordingRecognition(
+                ContentKind.PERFORMANCE,
+                PlayableSource("op111-m2", "bilibili:BV_B", "Beethoven Op. 111", "II. Arietta: Adagio molto semplice e cantabile"),
+                beethoven, listOf(Work("op111", "Piano Sonata No. 32", "lvb")), listOf(fischer),
+            ),
+            "bach-wtc" to RecordingRecognition(
+                ContentKind.PERFORMANCE,
+                PlayableSource("bach-wtc", "bilibili:BV_C", "Bach WTC", "Prelude and Fugue in C major, BWV 846"),
+                bach, listOf(Work("bwv846", "Well-Tempered Clavier", "jsb")), listOf(fischer),
+            ),
+            "op111-m1" to RecordingRecognition(
+                ContentKind.PERFORMANCE,
+                PlayableSource("op111-m1", "bilibili:BV_A", "Beethoven Op. 111", "I. Maestoso - Allegro con brio"),
+                beethoven, listOf(Work("op111", "Piano Sonata No. 32", "lvb")), listOf(fischer),
+            ),
+            "op110" to RecordingRecognition(
+                ContentKind.PERFORMANCE,
+                PlayableSource("op110", "bilibili:BV_D", "Beethoven Op. 110", "Piano Sonata No. 31 in A-flat major"),
+                beethoven, listOf(Work("op110", "Piano Sonata No. 31", "lvb")), listOf(fischer),
+            ),
+        )
+        // Listening counts: op111-m2 (5), bach-wtc (4), op111-m1 (2), op110 (1).
+        // Beethoven total = 8 plays > Bach = 4 plays; inside Beethoven, Op.111 (7) > Op.110 (1),
+        // and Op.111's two movements sit adjacent in I -> II order even across separate uploads.
+        val topic = historyTopics(
+            listOf(
+                heard("op111-m2", 500, plays = 5),
+                heard("bach-wtc", 400, plays = 4),
+                heard("op111-m1", 200, plays = 2),
+                heard("op110", 100, plays = 1),
+            ),
+            ev, byCount = true,
+        ).single { it.dimension == ListeningDimension.PERFORMER }
+        assertEquals(listOf("op111-m1", "op111-m2", "op110", "bach-wtc"), topic.sourceKeys)
+    }
+
+    @Test fun composerThenSubmissionPreservesPublishedPagesEvenWhenAWorkReturns() {
+        val group = "bilibili:BV1"
+        val records = listOf(
+            result("32b", group = group, page = 4, workId = "111"),
+            result("brahms", brahms, group = group, page = 2, workId = "116"),
+            result("31", group = group, page = 3, workId = "110"),
+            result("32a", group = group, page = 1, workId = "111"),
+            result("other31", group = "bilibili:BV2", page = 2, workId = "110"),
+            result("other32", group = "bilibili:BV2", page = 1, workId = "111"),
+        )
+        val expected = listOf("32a", "31", "32b", "other32", "other31", "brahms")
+        val evidence = records.associateBy { it.source.id }
+        val topic = historyTopics(evidence.keys.map { heard(it) }, evidence, byCount = true)
+            .single { it.dimension == ListeningDimension.PERFORMER }
+        assertEquals(expected, topic.sourceKeys)
+        val expanded = orderPlaylistTracks(ListeningDimension.PERFORMER, records, { it },
+            { it.source.id }, { it.source.partTitle })
+        assertEquals(expected, expanded.map { it.source.id })
+    }
+
+    @Test fun onlyMultiPartBiliHistoryMissingPageNumbersNeedsOrderBackfill() {
+        val group = "bilibili:BV1w7421f7Vo"
+        val songs = (1L..3L).map { cid ->
+            cid.toString() to moe.ouom.neriplayer.data.model.SongItem(
+                999L, "test", "", "Bilibili|$cid|BV1w7421f7Vo", 0L, 60000L, null,
+                channelId = "bilibili", subAudioId = cid.toString())
+        }
+        val records = songs.associate { it.first to result(it.first, group = group, page = it.first.toInt()) }
+        assertTrue(missingSubmissionOrder(songs, records).isEmpty())
+        val missing = records + ("1" to result("1", group = group))
+        assertTrue(missingSubmissionOrder(songs.take(1), missing).isEmpty())
+        assertEquals(listOf(songs.first().second), missingSubmissionOrder(songs, missing))
+    }
+
+    @Test fun fischerBeethovenUsesPublishedPageNotListenCountDateOrCid() {
+        // BV1w7421f7Vo P14–20. The two Op.111 recordings follow both Op.110 recordings.
+        val group = "bilibili:BV1w7421f7Vo"
+        val ids = listOf("1560828549", "1562114397", "1564523198", "1625676337", "1559304885", "1562132210", "1562143537")
+        val works = listOf("109", "109", "110", "110", "111", "111", "77")
+        val mixed = listOf(5, 3, 4, 0, 6, 1, 2).map { i ->
+            result(ids[i], group = group, page = 14 + i, workId = works[i])
+        }
+        val sources = mixed.mapIndexed { i, r -> heard(r.source.id, plays = 10 - i) }
+        val topics = historyTopics(sources, mixed.associateBy { it.source.id }, byCount = true)
+        assertEquals(ids, topics.single { it.dimension == ListeningDimension.PERFORMER }.sourceKeys)
+        assertEquals(ids, topics.single { it.dimension == ListeningDimension.COMPOSER }.sourceKeys)
+        assertEquals(ids.slice(4..5), topics.single { it.key == "WORK:111" }.sourceKeys)
+    }
+
+    @Test fun wholeSubmissionExpansionIncludesSinglePerformerVideoAndSkipsAnthologies() {
+        val fischer = Performer("ef", "Edwin Fischer", setOf("pianist"))
+        val arrau = Performer("ca", "Claudio Arrau", setOf("pianist"))
+        val soloVideo = listOf(
+            result("p1", group = "bilibili:BV1", page = 1, workId = "op111", performers = listOf(fischer)),
+            result("p2", group = "bilibili:BV1", page = 2, workId = "op111", performers = listOf(fischer)),
+            result("p3", group = "bilibili:BV1", page = 3, workId = "op110", performers = listOf(fischer)),
+        )
+        assertTrue(shouldExpandWholeSubmission(ListeningDimension.PERFORMER, "ef", soloVideo))
+        assertTrue(shouldExpandWholeSubmission(ListeningDimension.COMPOSER, "lvb", soloVideo))
+        assertFalse(shouldExpandWholeSubmission(ListeningDimension.WORK, "op111", soloVideo))
+
+        val anthology = listOf(
+            result("a1", group = "bilibili:BV2", page = 1, workId = "op111", performers = listOf(fischer)),
+            result("a2", group = "bilibili:BV2", page = 2, workId = "op111", performers = listOf(arrau)),
+        )
+        assertFalse(shouldExpandWholeSubmission(ListeningDimension.PERFORMER, "ef", anthology))
+
+        val singleWorkVideo = listOf(
+            result("w1", group = "bilibili:BV3", page = 1, workId = "op111", performers = listOf(fischer)),
+            result("w2", group = "bilibili:BV3", page = 2, workId = "op111", performers = listOf(fischer)),
+        )
+        assertTrue(shouldExpandWholeSubmission(ListeningDimension.WORK, "op111", singleWorkVideo))
+    }
 }
