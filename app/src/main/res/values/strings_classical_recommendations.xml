@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="mov_recommendation_title">发现</string>
-    <string name="mov_recommendation_setting">在播放统计中显示常听的作曲家、演奏者和作品。</string>
-    <string name="history_pl_open">选择歌单</string>
-    <string name="history_pl_empty">这段时间还没有认出作曲家、演奏者或作品。</string>
+    <string name="mov_recommendation_setting">在探索页显示常听的作曲家、演奏者与作品发现，并预先生成智能歌单。</string>
+    <string name="history_pl_open">批量保存</string>
+    <string name="history_pl_empty">听歌后会自动认出常听的作曲家、演奏者与作品，并预先生成智能歌单。</string>
     <string name="history_pl_select_all">全选</string>
     <string name="history_pl_select_none">取消全选</string>
     <string name="history_pl_save_one">保存</string>
@@ -12,13 +12,15 @@
     <string name="history_pl_skipped">已有同名</string>
     <string name="history_pl_result">已保存 %1$d 个，同名跳过 %2$d 个，失败 %3$d 个。</string>
     <string name="history_pl_facts">%1$s · %2$d 首 · %3$s · %4$d 次</string>
-    <string name="history_discovery_heard">这段时间听过</string>
-    <string name="history_discovery_heard_count">这段时间听过（%1$d 首）</string>
+    <string name="history_discovery_heard">听过的录音</string>
+    <string name="history_discovery_heard_count">听过的录音（%1$d 首）</string>
     <string name="history_discovery_library">媒体库中的其他录音</string>
     <string name="history_discovery_library_count">媒体库中的其他录音（%1$d 首）</string>
     <string name="history_discovery_no_more">没有其他匹配的录音。</string>
-    <string name="history_discovery_search">去探索搜索</string>
+    <string name="history_discovery_search">直接搜索</string>
     <string name="history_discovery_save_playlist">存为歌单</string>
+    <string name="history_discovery_play_all">播放全部</string>
     <string name="history_pl_filter_all">全部</string>
-    <string name="history_pl_subtitle">按常听的作曲家、演奏者与作品自动归类，可勾选批量保存</string>
+    <string name="history_pl_subtitle">已按听歌历史预先生成，可直接点开播放或一键保存</string>
+    <string name="history_pl_batch_save">批量保存</string>
 </resources>

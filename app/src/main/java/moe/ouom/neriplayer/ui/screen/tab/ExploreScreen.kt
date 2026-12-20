@@ -222,6 +222,7 @@ import moe.ouom.neriplayer.ui.viewmodel.tab.SearchSource
 import moe.ouom.neriplayer.ui.viewmodel.tab.YouTubeExploreSearchType
 import moe.ouom.neriplayer.ui.viewmodel.tab.YouTubeMusicPlaylist
 import moe.ouom.neriplayer.ui.viewmodel.tab.shouldLoadExploreSearchMore
+import moe.ouom.neriplayer.ui.screen.ClassicalExploreDiscoveryPanel
 import moe.ouom.neriplayer.ui.util.currentWindowWidthDp
 import moe.ouom.neriplayer.ui.util.rememberSongDisplayCoverUrl
 import moe.ouom.neriplayer.core.classical.ClassicalLowPower
@@ -1061,7 +1062,18 @@ fun ExploreScreen(
             if (classical && ui.aggregateEnabled) {
                 val listModifier = Modifier.weight(1f).fillMaxWidth()
                 if (activeQuery.isBlank()) {
-                    Spacer(listModifier)
+                    ClassicalExploreDiscoveryPanel(
+                        offline = offlineMode,
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 6.dp,
+                            bottom = exploreSearchResultsBottomPadding(miniPlayerHeight)
+                        ),
+                        onSongClick = onSongClick,
+                        onSearchQuery = { q -> submitExploreSearch(q) },
+                        modifier = listModifier
+                    )
                 } else {
                     ClassicalAggregateSearchResults(
                         aggregate = ui.aggregate,
@@ -1317,7 +1329,19 @@ fun ExploreScreen(
                 } else {
                     when (currentSource) {
                         SearchSource.NETEASE -> {
-                            if (!classical) {
+                            if (classical) {
+                                ClassicalExploreDiscoveryPanel(
+                                    offline = offlineMode,
+                                    contentPadding = PaddingValues(
+                                        start = 16.dp,
+                                        end = 16.dp,
+                                        top = 6.dp,
+                                        bottom = exploreSearchResultsBottomPadding(miniPlayerHeight)
+                                    ),
+                                    onSongClick = onSongClick,
+                                    onSearchQuery = { q -> submitExploreSearch(q) }
+                                )
+                            } else {
                                 NeteaseDefaultContent(
                                     gridState = gridState,
                                     ui = ui,
@@ -1334,7 +1358,19 @@ fun ExploreScreen(
                             }
                         }
                         SearchSource.BILIBILI -> {
-                            if (!classical) {
+                            if (classical) {
+                                ClassicalExploreDiscoveryPanel(
+                                    offline = offlineMode,
+                                    contentPadding = PaddingValues(
+                                        start = 16.dp,
+                                        end = 16.dp,
+                                        top = 6.dp,
+                                        bottom = exploreSearchResultsBottomPadding(miniPlayerHeight)
+                                    ),
+                                    onSongClick = onSongClick,
+                                    onSearchQuery = { q -> submitExploreSearch(q) }
+                                )
+                            } else {
                                 Box(Modifier.fillMaxSize(), Alignment.Center) {
                                     Text(stringResource(R.string.explore_bili_desc), style = MaterialTheme.typography.bodyLarge)
                                 }

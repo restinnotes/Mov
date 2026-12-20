@@ -3956,11 +3956,7 @@ private fun NeriAppContent(
                                         PlaybackStatsScreen(
                                             onBack = { navController.popBackStack() },
                                             onSongClick = ::playSongsAndOpenNowPlaying,
-                                            offlineMode = offlineMode,
-                                            onSearchQuery = { query ->
-                                                pendingExploreSearchQuery = query
-                                                navigateToMainTab(Destinations.Explore.route)
-                                            }
+                                            offlineMode = offlineMode
                                         )
                                     }
                                 }

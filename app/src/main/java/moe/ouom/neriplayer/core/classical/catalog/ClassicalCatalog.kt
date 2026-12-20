@@ -3,6 +3,8 @@ package moe.ouom.neriplayer.core.classical.catalog
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import java.io.File
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
@@ -95,20 +97,130 @@ private class StaticHttpsTransport : FileTransport {
     }
 }
 
+/** Read-only full offline classical catalog backed by prebuilt SQLite + Bloom filter in APK assets. */
+private class OfflineCatalogDb(
+    private val db: SQLiteDatabase,
+    private val filter: BloomFilter,
+) : Dictionary {
+    private val aliasCache = Lru<String, List<AliasRef>>(1024)
+    private val composerCache = Lru<String, Composer>(512)
+    private val performerCache = Lru<String, Performer>(1024)
+    private val workCache = Lru<String, Work>(1024)
+    private val recordingCache = Lru<String, List<HistoricalRecording>>(256)
+    private val publishedSetCache = Lru<Pair<String, String>, List<PublishedSet>>(128)
+
+    override fun possible(key: String): Boolean = filter.contains(key)
+
+    override fun alias(key: String): List<AliasRef> {
+        if (!filter.contains(key)) return emptyList()
+        aliasCache[key]?.let { return it }
+        val out = ArrayList<AliasRef>()
+        db.rawQuery("SELECT kind,id FROM alias WHERE k=?", arrayOf(key)).use { c ->
+            while (c.moveToNext()) out += AliasRef(c.getString(1), c.getString(0))
+        }
+        aliasCache[key] = out
+        return out
+    }
+
+    override fun composer(id: String): Composer? {
+        composerCache[id]?.let { return it }
+        val res = db.rawQuery("SELECT data FROM composer WHERE id=?", arrayOf(id)).use { c ->
+            if (c.moveToFirst()) composerOf(JSONObject(c.getString(0))) else null
+        }
+        if (res != null) composerCache[id] = res
+        return res
+    }
+
+    override fun performer(id: String): Performer? {
+        performerCache[id]?.let { return it }
+        val res = db.rawQuery("SELECT data FROM performer WHERE id=?", arrayOf(id)).use { c ->
+            if (c.moveToFirst()) performerOf(JSONObject(c.getString(0))) else null
+        }
+        if (res != null) performerCache[id] = res
+        return res
+    }
+
+    override fun work(id: String): Work? {
+        workCache[id]?.let { return it }
+        val res = db.rawQuery("SELECT data FROM work WHERE id=?", arrayOf(id)).use { c ->
+            if (c.moveToFirst()) workOf(JSONObject(c.getString(0))) else null
+        }
+        if (res != null) workCache[id] = res
+        return res
+    }
+
+    override fun publishedSets(genre: String, catalogue: String): List<PublishedSet> {
+        val k = genre to catalogue
+        publishedSetCache[k]?.let { return it }
+        val out = ArrayList<PublishedSet>()
+        db.rawQuery(
+            "SELECT work_id,count FROM published_set WHERE genre=? AND cat=?",
+            arrayOf(genre, catalogue),
+        ).use { c ->
+            while (c.moveToNext()) {
+                val w = work(c.getString(0)) ?: continue
+                out += PublishedSet(w, c.getInt(1))
+            }
+        }
+        publishedSetCache[k] = out
+        return out
+    }
+
+    override fun recordings(workId: String): List<HistoricalRecording> {
+        recordingCache[workId]?.let { return it }
+        val out = ArrayList<HistoricalRecording>()
+        db.rawQuery("SELECT data FROM recording WHERE work_id=?", arrayOf(workId)).use { c ->
+            while (c.moveToNext()) recordingOf(JSONObject(c.getString(0)))?.let(out::add)
+        }
+        recordingCache[workId] = out
+        return out
+    }
+}
+
 private class Runtime(private val app: Context) {
     val db = PrivateCatalogDb(app)
     val transport = StaticHttpsTransport()
-    private val seedInfo by lazy {
-        // Android AAPT2 decompresses and strips .gz from assets/, so package plain files (APK ZIP compresses them).
-        val blob = asset("bootstrap.json")
-        CatalogKeys.sha256(blob) to Bootstrap(blob, asset("bloom.bin"))
+    private val seedInfo: Pair<String, Dictionary> by lazy {
+        loadFullOfflineDb() ?: run {
+            // Android AAPT2 decompresses and strips .gz from assets/, so package plain files (APK ZIP compresses them).
+            val blob = asset("bootstrap.json")
+            CatalogKeys.sha256(blob) to Bootstrap(blob, asset("bloom.bin"))
+        }
     }
     private val sources = Lru<String, JSONObject>(32)
     private val results = RecognitionIndex(db)
     @Volatile private var store: CatalogStore? = null
 
-    private fun asset(name: String) =
-        app.assets.open("classical/v1/" + name).use { it.readLimited(1_000_000) }
+    private fun asset(name: String, limit: Int = 1_000_000) =
+        app.assets.open("classical/v1/" + name).use { it.readLimited(limit) }
+
+    private fun loadFullOfflineDb(): Pair<String, Dictionary>? =
+        try {
+            val bloomBytes = asset("catalog_bloom.bin", limit = 8 * 1024 * 1024)
+            val bloomSha = CatalogKeys.sha256(bloomBytes)
+            val dir = app.noBackupFilesDir ?: app.filesDir
+            val dbName = "classical_catalog_${bloomSha.take(12)}.db"
+            val target = File(dir, dbName)
+            if (!target.isFile || target.length() == 0L) {
+                val tmp = File(dir, "$dbName.tmp")
+                app.assets.open("classical/v1/catalog.db").use { input ->
+                    tmp.outputStream().use { output -> input.copyTo(output, bufferSize = 64 * 1024) }
+                }
+                if (!tmp.renameTo(target)) {
+                    target.delete()
+                    if (!tmp.renameTo(target)) throw IOException("Cannot finalize offline catalog DB")
+                }
+                dir.listFiles()?.forEach { f ->
+                    if (f.name.startsWith("classical_catalog_") && f.name != dbName && !f.name.startsWith("$dbName-")) {
+                        f.delete()
+                    }
+                }
+            }
+            val sqlDb = SQLiteDatabase.openDatabase(target.path, null, SQLiteDatabase.OPEN_READONLY)
+            ("full-db:" + bloomSha) to OfflineCatalogDb(sqlDb, BloomFilter.read(bloomBytes))
+        } catch (_: Exception) {
+            null
+        }
 
     @Synchronized
     fun storeFor(base: String): CatalogStore? {
@@ -178,7 +290,7 @@ private class Runtime(private val app: Context) {
         val s = storeFor(base)
         val (seedVersion, seed) = seedInfo
         // The dictionary can stay byte-identical across a rules fix. Re-evaluate existing listening rows.
-        fun version() = "title-rules-3|" + seedVersion + "|" + base + "|" + (s?.stamp() ?: "local")
+        fun version() = "title-rules-4|" + seedVersion + "|" + base + "|" + (s?.stamp() ?: "local")
         val before = version()
         if (!network)
             results.find(source, before)?.let {

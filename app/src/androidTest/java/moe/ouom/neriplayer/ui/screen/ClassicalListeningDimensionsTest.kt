@@ -37,16 +37,6 @@ class ClassicalListeningDimensionsTest {
         } }
         val list = compose.onNodeWithTag("stats-list")
         fun node(tag: String) = compose.onNode(hasTestTag(tag) and hasAnyAncestor(hasTestTag("stats-list")))
-        list.performScrollToKey("classical-history-tools")
-        compose.waitUntil(timeoutMillis = 8_000) {
-            compose.onAllNodes(hasTestTag("history-playlists-open") and isEnabled() and
-                hasAnyAncestor(hasTestTag("stats-list"))).fetchSemanticsNodes().isNotEmpty()
-        }
-        node("history-playlists-open").performClick()
-        compose.onNodeWithTag("history-pl-select-all").assertIsEnabled()
-        compose.onNodeWithTag("history-pl-save-selection").assertIsNotEnabled()
-        compose.runOnIdle { assertEquals(emptyList<Long>(), played) }
-        androidx.test.espresso.Espresso.pressBack()
         list.performScrollToKey("classical-dimension")
         node("classical-stats-PERFORMER").performClick()
         list.performScrollToKey("classical:PERFORMER:id:cf")

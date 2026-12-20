@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="mov_recommendation_title">Discover</string>
-    <string name="mov_recommendation_setting">Show frequently heard composers, performers and works in listening statistics.</string>
-    <string name="history_pl_open">Choose playlists</string>
-    <string name="history_pl_empty">No composers, performers or works identified in this period.</string>
+    <string name="mov_recommendation_setting">Show frequently heard composers, performers and works with pre-generated smart playlists in Explore.</string>
+    <string name="history_pl_open">Batch save</string>
+    <string name="history_pl_empty">Listen to classical recordings to unlock composer, performer and work discovery and smart playlists.</string>
     <string name="history_pl_select_all">Select all</string>
     <string name="history_pl_select_none">Clear selection</string>
     <string name="history_pl_save_one">Save</string>
@@ -12,13 +12,15 @@
     <string name="history_pl_skipped">Name exists</string>
     <string name="history_pl_result">Saved %1$d · Same name skipped %2$d · Failed %3$d</string>
     <string name="history_pl_facts">%1$s · %2$d tracks · %3$s · %4$d plays</string>
-    <string name="history_discovery_heard">Heard in this period</string>
-    <string name="history_discovery_heard_count">Heard in this period (%1$d)</string>
+    <string name="history_discovery_heard">Heard recordings</string>
+    <string name="history_discovery_heard_count">Heard recordings (%1$d)</string>
     <string name="history_discovery_library">Other recordings in your library</string>
     <string name="history_discovery_library_count">Other recordings in your library (%1$d)</string>
     <string name="history_discovery_no_more">No other matching recordings.</string>
-    <string name="history_discovery_search">Search in Explore</string>
+    <string name="history_discovery_search">Search</string>
     <string name="history_discovery_save_playlist">Save playlist</string>
+    <string name="history_discovery_play_all">Play all</string>
     <string name="history_pl_filter_all">All</string>
-    <string name="history_pl_subtitle">Grouped by your top composers, performers and works for quick batch saving</string>
+    <string name="history_pl_subtitle">Pre-generated from your listening history; tap to browse, play or save</string>
+    <string name="history_pl_batch_save">Batch save</string>
 </resources>

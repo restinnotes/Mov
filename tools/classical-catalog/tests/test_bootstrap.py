@@ -20,7 +20,9 @@ class PackagedCore(unittest.TestCase):
         return {r["id"] for r in self.catalog["alias"].get(norm(label), []) if r["kind"] == kind}
 
     def test_exact_reproducible_plain_assets_under_budget(self):
-        self.assertEqual({"bootstrap.json", "bloom.bin"}, {p.name for p in bootstrap.ASSETS.iterdir()})
+        names = {p.name for p in bootstrap.ASSETS.iterdir()}
+        self.assertTrue({"bootstrap.json", "bloom.bin"}.issubset(names))
+        self.assertTrue(names.issubset({"bootstrap.json", "bloom.bin", "catalog.db", "catalog_bloom.bin"}))
         self.assertLess(sum(map(len, self.data.values())), 1_000_000)
         self.assertTrue(self.data["bootstrap.json"].startswith(b"{"))
         self.assertTrue(self.data["bloom.bin"].startswith(b"MVB1"))

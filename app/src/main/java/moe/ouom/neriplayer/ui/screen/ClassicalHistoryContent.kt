@@ -10,6 +10,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -23,11 +24,13 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.classical.listening.ListeningDimension
 import moe.ouom.neriplayer.core.classical.playlists.*
+import moe.ouom.neriplayer.data.local.playlist.LocalPlaylistRepository
 import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.data.model.stableKey
 import moe.ouom.neriplayer.ui.component.overlay.DensityScaledAlertDialog as AlertDialog
@@ -47,6 +50,313 @@ private val batchFilterDimensions = listOf(
     ListeningDimension.PERFORMER,
     ListeningDimension.WORK,
 )
+
+private fun isAlreadySaved(topic: HistoryTopic, existingNames: Set<String>): Boolean {
+    if (existingNames.isEmpty()) return false
+    val short = historyPlaylistName(topic.playlistTitle(), LocalPlaylistRepository.MAX_PLAYLIST_NAME_LENGTH)
+        .lowercase(Locale.ROOT)
+    val full = topic.playlistTitle().trim().lowercase(Locale.ROOT)
+    return short in existingNames || full in existingNames
+}
+
+/** Full-page classical Discovery + pre-generated Smart Playlists shown on the Explore landing tab. */
+@Composable
+internal fun ExploreDiscoveryContent(
+    topics: List<HistoryTopic>?,
+    discover: Boolean,
+    offline: Boolean,
+    songs: Map<String, SongItem>,
+    existingPlaylistNames: Set<String>,
+    contentPadding: PaddingValues,
+    browse: suspend (HistoryTopic) -> HistoryBrowseResults,
+    save: suspend (List<HistorySaveRequest<SongItem>>) -> HistorySaveResult,
+    onSongClick: (List<SongItem>, Int) -> Unit,
+    onSearchQuery: ((String) -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val scope = rememberCoroutineScope()
+    var showBatchDialog by rememberSaveable { mutableStateOf(false) }
+    var browseKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var filterDim by rememberSaveable { mutableStateOf<ListeningDimension?>(null) }
+    var savingKeys by remember { mutableStateOf(emptySet<String>()) }
+    var savedKeys by remember { mutableStateOf(emptySet<String>()) }
+    var skippedKeys by remember { mutableStateOf(emptySet<String>()) }
+    var failedKeys by remember { mutableStateOf(emptySet<String>()) }
+
+    val visiblePlaylists = remember(topics, filterDim) {
+        val list = topics.orEmpty()
+        if (filterDim == null) list else list.filter { it.dimension == filterDim }
+    }
+    val dimCounts = remember(topics) {
+        val list = topics.orEmpty()
+        mapOf(
+            null to list.size,
+            ListeningDimension.COMPOSER to list.count { it.dimension == ListeningDimension.COMPOSER },
+            ListeningDimension.PERFORMER to list.count { it.dimension == ListeningDimension.PERFORMER },
+            ListeningDimension.WORK to list.count { it.dimension == ListeningDimension.WORK },
+        )
+    }
+
+    fun saveSingle(t: HistoryTopic) {
+        if (t.key in savingKeys) return
+        savingKeys = savingKeys + t.key
+        failedKeys = failedKeys - t.key
+        scope.launch {
+            try {
+                val r = try {
+                    save(listOf(HistorySaveRequest(t.key, t.playlistTitle(), t.sourceKeys.mapNotNull(songs::get))))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    HistorySaveResult(emptyMap(), emptySet(), setOf(t.key))
+                }
+                if (t.key in r.saved) savedKeys = savedKeys + t.key
+                if (t.key in r.skipped) skippedKeys = skippedKeys + t.key
+                if (t.key in r.failed) failedKeys = failedKeys + t.key
+            } finally {
+                savingKeys = savingKeys - t.key
+            }
+        }
+    }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize().testTag("explore-classical-discovery"),
+        contentPadding = contentPadding,
+    ) {
+        if (discover) {
+            item(key = "explore-discover-card") {
+                val baseColor = MaterialTheme.colorScheme.secondaryContainer
+                AdvancedGlassSurface(
+                    role = AdvancedGlassRole.SemanticCard,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    fallbackColor = baseColor.copy(alpha = 0.25f),
+                    tintColor = baseColor,
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
+                        Text(
+                            stringResource(R.string.mov_recommendation_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        if (topics == null) {
+                            Spacer(Modifier.height(8.dp))
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                        } else if (topics.isEmpty()) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                stringResource(R.string.history_pl_empty),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            Spacer(Modifier.height(6.dp))
+                            val tags = remember(topics) {
+                                historyDiscoveryTags(topics, perDimension = 10).groupBy { it.dimension }
+                            }
+                            tags.values.forEach { row ->
+                                Row(
+                                    Modifier.fillMaxWidth().padding(vertical = 1.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        stringResource(row.first().category),
+                                        modifier = Modifier.width(48.dp),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Row(
+                                        Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        row.forEach { tag ->
+                                            SuggestionChip(
+                                                onClick = { browseKey = tag.key },
+                                                modifier = Modifier.testTag("discover:${tag.key}"),
+                                                label = {
+                                                    Text(
+                                                        tag.displayLabel(),
+                                                        Modifier.widthIn(max = 220.dp),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "explore-smart-pl-header") {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            stringResource(R.string.smart_pl_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            stringResource(R.string.history_pl_subtitle),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    FilledTonalButton(
+                        onClick = { showBatchDialog = true },
+                        modifier = Modifier.testTag("history-playlists-open"),
+                        enabled = !topics.isNullOrEmpty(),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Outlined.PlaylistAdd,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.history_pl_batch_save))
+                    }
+                }
+                if (!topics.isNullOrEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        batchFilterDimensions.forEach { dim ->
+                            val labelId = when (dim) {
+                                null -> R.string.history_pl_filter_all
+                                ListeningDimension.COMPOSER -> R.string.classical_stat_composer
+                                ListeningDimension.PERFORMER -> R.string.classical_stat_performer
+                                ListeningDimension.WORK -> R.string.classical_stat_work
+                                ListeningDimension.RECORDING -> R.string.classical_stat_recording
+                            }
+                            val count = dimCounts[dim] ?: 0
+                            FilterChip(
+                                selected = filterDim == dim,
+                                onClick = { filterDim = dim },
+                                label = { Text("${stringResource(labelId)} ($count)") },
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+            }
+        }
+
+        if (topics == null) {
+            item(key = "explore-smart-pl-loading") {
+                LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp))
+            }
+        } else if (topics.isEmpty()) {
+            if (!discover) {
+                item(key = "explore-smart-pl-empty") {
+                    Text(
+                        stringResource(R.string.history_pl_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 12.dp),
+                    )
+                }
+            }
+        } else {
+            itemsIndexed(visiblePlaylists, key = { _, t -> "smartpl:${t.key}" }) { idx, t ->
+                val alreadySaved = t.key in savedKeys || isAlreadySaved(t, existingPlaylistNames)
+                val skipped = t.key in skippedKeys
+                val failed = t.key in failedKeys
+                val busy = t.key in savingKeys
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { browseKey = t.key }
+                        .padding(horizontal = 4.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            t.displayLabel(),
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            stringResource(
+                                R.string.history_pl_facts,
+                                stringResource(t.category),
+                                t.sourceKeys.size,
+                                statsListenDuration(t.milliseconds),
+                                t.plays,
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(
+                        enabled = !busy && !alreadySaved && !skipped,
+                        onClick = { saveSingle(t) },
+                        modifier = Modifier.testTag("explore-pl-save:${t.key}"),
+                    ) {
+                        Text(
+                            stringResource(
+                                when {
+                                    alreadySaved -> R.string.history_pl_saved
+                                    skipped -> R.string.history_pl_skipped
+                                    failed -> R.string.smart_pl_retry
+                                    else -> R.string.history_pl_save_one
+                                }
+                            )
+                        )
+                    }
+                }
+                if (idx < visiblePlaylists.lastIndex) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+                }
+            }
+        }
+    }
+
+    if (showBatchDialog) {
+        HistoryBatchDialog(
+            topics = topics,
+            onSave = { picked ->
+                save(picked.map { t ->
+                    HistorySaveRequest(t.key, t.playlistTitle(), t.sourceKeys.mapNotNull(songs::get))
+                })
+            },
+            onDismiss = { showBatchDialog = false },
+        )
+    }
+    if (browseKey != null) {
+        val selected = topics?.firstOrNull { it.key == browseKey }
+        if (selected != null) key(selected.key, offline) {
+            HistoryBrowseDialog(
+                topic = selected,
+                songs = songs,
+                offline = offline,
+                alreadySaved = selected.key in savedKeys || isAlreadySaved(selected, existingPlaylistNames),
+                browse = browse,
+                onSaveOne = {
+                    val res = save(listOf(
+                        HistorySaveRequest(selected.key, selected.playlistTitle(), selected.sourceKeys.mapNotNull(songs::get))
+                    ))
+                    if (selected.key in res.saved) savedKeys = savedKeys + selected.key
+                    if (selected.key in res.skipped) skippedKeys = skippedKeys + selected.key
+                    res
+                },
+                onSongClick = onSongClick,
+                onSearchQuery = onSearchQuery,
+                onDismiss = { browseKey = null },
+            )
+        } else if (topics != null) LaunchedEffect(browseKey) { browseKey = null }
+    }
+}
 
 @Composable
 internal fun HistoryToolsContent(
@@ -138,8 +448,6 @@ internal fun HistoryToolsContent(
             }
         }
     }
-    // Periods are separate pager pages. Counters can update while this dialog is open; choose IDs,
-    // not row indexes, and materialize only from the same current snapshot on the save tap.
     if (showPlaylists) HistoryBatchDialog(topics, onSave = { picked ->
         save(picked.map { t -> HistorySaveRequest(t.key, t.playlistTitle(), t.sourceKeys.mapNotNull(songs::get)) })
     }, onDismiss = { showPlaylists = false })
@@ -150,6 +458,7 @@ internal fun HistoryToolsContent(
                 topic = selected,
                 songs = songs,
                 offline = offline,
+                alreadySaved = false,
                 browse = browse,
                 onSaveOne = {
                     save(listOf(HistorySaveRequest(selected.key, selected.playlistTitle(), selected.sourceKeys.mapNotNull(songs::get))))
@@ -165,6 +474,7 @@ internal fun HistoryToolsContent(
 @Composable
 private fun HistoryBrowseDialog(
     topic: HistoryTopic, songs: Map<String, SongItem>, offline: Boolean,
+    alreadySaved: Boolean,
     browse: suspend (HistoryTopic) -> HistoryBrowseResults,
     onSaveOne: suspend () -> HistorySaveResult,
     onSongClick: (List<SongItem>, Int) -> Unit,
@@ -176,7 +486,7 @@ private fun HistoryBrowseDialog(
     var retry by remember { mutableIntStateOf(0) }
     var failed by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
-    var saveStatus by remember { mutableStateOf<String?>(null) }
+    var saveStatus by remember(alreadySaved) { mutableStateOf(if (alreadySaved) "saved" else null) }
     val latestBrowse by rememberUpdatedState(browse)
     LaunchedEffect(topic.key, topic.allHeardKeys, retry) {
         extra = null; failed = false
@@ -185,6 +495,7 @@ private fun HistoryBrowseDialog(
         catch (_: Exception) { failed = true }
     }
     val heard = topic.sourceKeys.mapNotNull { key -> songs[key]?.let { key to it } }
+    val playableHeard = heard.mapNotNull { (k, s) -> if (offline) extra?.localHeard?.get(k) else s }
     fun title(s: SongItem) = s.customName?.takeIf { it.isNotBlank() } ?: s.name
     fun subtitle(s: SongItem) = s.customArtist?.takeIf { it.isNotBlank() }
         ?: s.artist.takeIf { it.isNotBlank() && it != title(s) }
@@ -210,9 +521,20 @@ private fun HistoryBrowseDialog(
         text = {
             Column(Modifier.fillMaxWidth()) {
                 Row(
-                    Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    if (playableHeard.isNotEmpty()) {
+                        FilledTonalButton(
+                            onClick = { onDismiss(); onSongClick(playableHeard, 0) },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.testTag("browse-play-all"),
+                        ) {
+                            Icon(Icons.Outlined.PlayArrow, null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(stringResource(R.string.history_discovery_play_all))
+                        }
+                    }
                     val savedDone = saveStatus == "saved" || saveStatus == "skipped"
                     FilledTonalButton(
                         onClick = {

@@ -91,8 +91,7 @@ private val PlaybackStatsPeriods = listOf(
 fun PlaybackStatsScreen(
     onBack: () -> Unit = {},
     onSongClick: (List<SongItem>, Int) -> Unit = { _, _ -> },
-    offlineMode: Boolean = false,
-    onSearchQuery: ((String) -> Unit)? = null
+    offlineMode: Boolean = false
 ) {
     val stats by AppContainer.playbackStatsRepo.statsFlow.collectAsStateWithLifecycle()
     val dailyStats by AppContainer.playbackStatsRepo.dailyStatsFlow.collectAsStateWithLifecycle()
@@ -125,8 +124,7 @@ fun PlaybackStatsScreen(
         offlineMode,
         onClear = { AppContainer.playbackStatsRepo.clearAll() },
         classicalEvidence = if (useClassicalStats) classicalEvidence.orEmpty() else null,
-        classicalEvidenceLoading = useClassicalStats && classicalEvidence == null,
-        onSearchQuery = onSearchQuery
+        classicalEvidenceLoading = useClassicalStats && classicalEvidence == null
     )
 }
 
@@ -142,8 +140,7 @@ internal fun PlaybackStatsContent(
     offlineMode: Boolean,
     onClear: () -> Unit,
     classicalEvidence: Map<String, RecordingRecognition>? = null,
-    classicalEvidenceLoading: Boolean = false,
-    onSearchQuery: ((String) -> Unit)? = null
+    classicalEvidenceLoading: Boolean = false
 ) {
     val initialPage = remember { PlaybackStatsPeriods.indexOf(PlaybackStatsPeriod.WEEK).coerceAtLeast(0) }
     val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { PlaybackStatsPeriods.size })
@@ -293,10 +290,6 @@ internal fun PlaybackStatsContent(
                     contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 4.dp, bottom = mini + 8.dp)
                 ) {
                     if (sorted.isEmpty()) {
-                        if (classicalEvidence != null) item("classical-history-tools") {
-                            ClassicalHistoryTools(panel.tracks, classicalEvidence, classicalEvidenceLoading,
-                                sortMode == StatsSortMode.PLAY_COUNT, offlineMode, onSongClick, onSearchQuery)
-                        }
                         item("empty") {
                             Box(Modifier.fillMaxWidth().height(320.dp), contentAlignment = Alignment.Center) {
                                 StatsEmptyContent(
@@ -339,10 +332,6 @@ internal fun PlaybackStatsContent(
                             }
                         }
                         if (classicalEvidence != null) {
-                            item("classical-history-tools") {
-                                ClassicalHistoryTools(panel.tracks, classicalEvidence, classicalEvidenceLoading,
-                                    sortMode == StatsSortMode.PLAY_COUNT, offlineMode, onSongClick, onSearchQuery)
-                            }
                             item("classical-dimension") {
                                 ClassicalStatsDimensionSelector(dimension) { dimension = it }
                             }
