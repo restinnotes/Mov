@@ -7,6 +7,11 @@ import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import moe.ouom.neriplayer.BuildConfig
@@ -238,7 +243,8 @@ private class Runtime(private val app: Context) {
             JSONObject()
                 .put("title", info.title.take(1024))
                 .put("up", info.ownerName.take(256))
-                .put("desc", info.desc.take(4096))
+                .put("desc", info.desc.take(16384))
+                .put("seasonTitle", info.ugcSeason?.title.orEmpty().take(1024))
         val parts = JSONObject()
         val positions = JSONObject()
         info.pages.take(1000).forEach { p ->
@@ -260,6 +266,9 @@ private class Runtime(private val app: Context) {
         }
     }
 
+    fun hasBiliEvidence(bvid: String): Boolean =
+        db.read("bili-evidence", "bilibili:$bvid") != null
+
     fun source(song: SongItem, description: String): PlayableSource {
         val base = basicSource(song, description)
         if (!base.groupId.startsWith("bilibili:")) return base
@@ -273,7 +282,8 @@ private class Runtime(private val app: Context) {
                 ?: return base
         val cid = song.biliPlaybackCidOrNull()?.toString() ?: raw.str("first")
         return base.copy(
-            parentTitle = raw.str("title") ?: base.parentTitle,
+            parentTitle = listOf(raw.str("title") ?: base.parentTitle, raw.str("seasonTitle").orEmpty())
+                .filter { it.isNotBlank() }.distinct().joinToString("\n").take(1024),
             partTitle = cid?.let { raw.optJSONObject("parts")?.str(it) } ?: base.partTitle,
             description = description.ifBlank { raw.str("desc").orEmpty() },
             uploader = raw.str("up").orEmpty(),
@@ -290,7 +300,7 @@ private class Runtime(private val app: Context) {
         val s = storeFor(base)
         val (seedVersion, seed) = seedInfo
         // The dictionary can stay byte-identical across a rules fix. Re-evaluate existing listening rows.
-        fun version() = "title-rules-4|" + seedVersion + "|" + base + "|" + (s?.stamp() ?: "local")
+        fun version() = "title-rules-5|" + seedVersion + "|" + base + "|" + (s?.stamp() ?: "local")
         val before = version()
         if (!network)
             results.find(source, before)?.let {
@@ -424,6 +434,45 @@ object ClassicalCatalog {
             try {
                 runtime(context).remember(info)
             } catch (_: android.database.SQLException) {}
+    }
+
+    private val backfillMutex = Mutex()
+    private val backfillGeneration = AtomicLong()
+    internal fun listeningEvidenceGeneration(): Long = backfillGeneration.get()
+
+    /**
+     * Explicit user-initiated evidence backfill. No startup task or periodic work calls this.
+     * Returns the number of newly persisted videos. Call existing recognition again afterwards.
+     */
+    suspend fun backfillBiliEvidence(
+        context: Context,
+        songs: Iterable<SongItem>,
+        client: BiliClient,
+        limit: Int = 20,
+    ): Int = withContext(Dispatchers.IO) {
+        if (!enabled || limit <= 0) return@withContext 0
+        backfillMutex.withLock {
+            val catalog = runtime(context)
+            val missing = songs.asSequence().mapNotNull { it.biliBvidOrNull() }.distinct()
+                .filterNot(catalog::hasBiliEvidence).take(limit.coerceAtMost(50)).toList()
+            var saved = 0
+            for ((index, bvid) in missing.withIndex()) {
+                if (index > 0) delay(500)
+                try {
+                    val info = client.getVideoBasicInfoByBvid(bvid)
+                    if (info.bvid == bvid && info.aid > 0L) {
+                        catalog.remember(info)
+                        saved++
+                        backfillGeneration.incrementAndGet()
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // An unavailable video does not abort the remaining explicit requests.
+                }
+            }
+            saved
+        }
     }
 
     suspend fun recognize(

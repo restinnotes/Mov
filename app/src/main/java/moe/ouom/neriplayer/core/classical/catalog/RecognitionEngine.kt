@@ -50,26 +50,13 @@ internal class RecognitionEngine(private val records: Dictionary) {
     }
 
     fun recognize(source: PlayableSource): RecordingRecognition {
-        val part = source.partTitle.take(512)
-        val parent = source.parentTitle.take(512).takeUnless { it == part }.orEmpty()
+        val printedPart = source.partTitle.take(512)
+        val part = listOf(printedPart, biliPartDescriptionHeading(source.description, source.partIndex))
+            .filter { it.isNotBlank() }.distinct().joinToString("\n")
+        val parent = source.parentTitle.take(2048).takeUnless { it == printedPart }.orEmpty()
         val headings =
-            listOfNotNull(part.ifBlank { null }, parent.ifBlank { null }).joinToString("\n")
-        // A global collection description may describe all 200 movements; do not import its whole
-        // cast.
-        val lines = source.description.take(8192).lineSequence().take(60).toList()
-        val scoped =
-            if (lines.any { partHeader.containsMatchIn(it) }) {
-                var section: Int? = null
-                lines.mapNotNull { line ->
-                    val marker = partHeader.find(line)
-                    if (marker != null) section = marker.groupValues[1].toIntOrNull()
-                    if (source.partIndex != null && section == source.partIndex)
-                        line.substring(marker?.range?.last?.plus(1) ?: 0).trim()
-                    else null
-                }
-            } else lines
-        val desc =
-            scoped.filter { creditLine.containsMatchIn(it) }.take(6).joinToString("\n").take(1000)
+            listOfNotNull(printedPart.ifBlank { null }, parent.ifBlank { null }).joinToString("\n")
+        val desc = biliDescriptionCredits(source.description, source.partIndex)
         if (lecture.containsMatchIn(headings))
             return RecordingRecognition(ContentKind.LECTURE, source)
         if (nonClassical.containsMatchIn(headings))
@@ -79,13 +66,31 @@ internal class RecognitionEngine(private val records: Dictionary) {
                 Field(s, i)
             }
         val byField = fields.map(::matches)
-        val partMention = byField[0].isNotEmpty()
-        val sharedParent =
-            !partMention ||
-                collection.containsMatchIn(parent) ||
-                part.trim().matches(movement) ||
-                (!hasWorkMarker(parent) &&
-                    byField[1].none { m -> m.refs.any { it.kind == "work" } })
+        val partHasUniqueWork = byField[0].any { hit ->
+            hit.key !in genericGenres &&
+                hit.refs
+                    .filter { it.kind == "work" }
+                    .mapNotNull { records.work(it.id)?.composerId }
+                    .distinct()
+                    .size == 1
+        }
+        val partHasComposer = byField[0].any { hit -> hit.refs.any { it.kind == "composer" } }
+        val partHasWork = !part.trim().matches(movement) && (
+            (catalogNumber.containsMatchIn(part) && (partHasComposer || partHasUniqueWork)) ||
+                (workCue.containsMatchIn(part) && (partHasComposer || partHasUniqueWork)) ||
+                byField[0].any { hit ->
+                    hit.key !in genericGenres &&
+                        hit.refs.any { it.kind == "work" } &&
+                        (partHasComposer ||
+                            hit.refs.filter { it.kind == "work" }
+                                .mapNotNull { records.work(it.id)?.composerId }
+                                .distinct().size == 1) &&
+                        part.substring(hit.start, hit.end).trim().let {
+                            it.count(Char::isLetter) >= 10 || it.count { ch -> ch in '\u4e00'..'\u9fff' } >= 4
+                        }
+                }
+            )
+        val sharedParent = !partHasWork || collection.containsMatchIn(parent)
         val parentPeople = byField[1].filter { m -> m.refs.any { it.kind == "performer" } }
 
         // Bilingual/transliterated credits for the SAME conductor aren't two anthology guests.
@@ -208,7 +213,6 @@ internal class RecognitionEngine(private val records: Dictionary) {
             if (!unique) candidates += fields[h.field].text.substring(h.start,h.end)
             unique
         }
-        val partHasWork = hasWorkMarker(part) || byField[0].any { h -> h.refs.any { it.kind == "work" } }
         val resolved = TitleWorkResolver(records).resolve(fields.map { it.text }, all, selected,
             sharedParent && !partHasWork, candidates)
         val works = resolved.associateByTo(linkedMapOf()) { it.id }
@@ -424,10 +428,9 @@ internal class RecognitionEngine(private val records: Dictionary) {
                 "全集|合集|[曲選选]集|合[辑輯]|[选選]集|全[录錄]音|演奏集|\\b(?:collection|edition|complete|recordings|plays?)\\b",
                 RegexOption.IGNORE_CASE,
             )
-        private val movement =
-            Regex(
-                "(?i)\\s*(?:P\\d+\\s*)?(?:(?:[IVX]+|\\d+)(?:[ .-]|:|：)*)?(?:第.{1,4}[乐樂]章|allegro|largo|adagio|andante|scherzo|presto|finale).*"
-            )
+        private val movement = Regex(
+            """(?i)\s*(?:(?:(?:CD|Disc|Track|Part|分?P)\s*)?\d{1,4}[.、]?|[IVX]+[.、]?|(?:(?:P\d+\s*)?(?:[IVX]+|\d+)?[\s.:\-：]*(?:第.{1,4}[乐樂]章|allegro|largo|adagio|andante|scherzo|presto|finale).*))\s*"""
+        )
         private val workCue =
             Regex(
                 "奏[鸣鳴]|交[响響]|[协協]奏|四重奏|序曲|[变變]奏|\\b(?:symphony|concerto|sonata|quartet|overture|variations)\\b",
@@ -437,12 +440,6 @@ internal class RecognitionEngine(private val records: Dictionary) {
         private fun hasWorkMarker(s: String) =
             workCue.containsMatchIn(s) || catalogNumber.containsMatchIn(s)
 
-        private val partHeader = Regex("(?i)^\\s*(?:P|分[Pp]|第)\\s*(\\d{1,4})(?:[Pp段集\\s.-]|:|：)+")
-        private val creditLine =
-            Regex(
-                "^\\s*(?:(?:演奏(?:者)?|指[挥揮]|[录錄]音|作曲|改[编編]|[钢鋼]琴|来源|來源|原始[录錄]音|原始演出[档檔]案[号號])\\s*(?::|：)|matrix|take|recording|rec(?:\\.|:)|performer|pianist|conductor|orchestra|violin|cello|source\\s*:)",
-                RegexOption.IGNORE_CASE,
-            )
         private val ensembleCue = Regex("(?i)指[挥揮]|[乐樂][团團]|改[编編]|合奏|orchestr|conduct|arrang|transcri")
         private val concerto = Regex("协奏|協奏|concerto", RegexOption.IGNORE_CASE)
         private val orchestral =

@@ -44,12 +44,17 @@ internal fun listeningSources(stats: List<TrackStat>, dailyStats: List<PlaybackS
 
 /** Scoped to the open screen or explicit request; stale sources are discarded along with private history. */
 internal class LocalListeningEvidence {
-    @Volatile private var last = emptyMap<String, Pair<SongItem, RecordingRecognition?>>()
+    private data class Snapshot(
+        val generation: Long,
+        val entries: Map<String, Pair<SongItem, RecordingRecognition?>>,
+    )
+    @Volatile private var last = Snapshot(-1, emptyMap())
 
     suspend fun resolve(context: Context, sources: Map<String, SongItem>): Map<String, RecordingRecognition> =
         withContext(Dispatchers.IO) {
             if (!ClassicalCatalog.enabled) return@withContext emptyMap()
-            val previous = last
+            val generation = ClassicalCatalog.listeningEvidenceGeneration()
+            val previous = last.takeIf { it.generation == generation }?.entries.orEmpty()
             val next = linkedMapOf<String, Pair<SongItem, RecordingRecognition?>>()
             for ((key, song) in sources) {
                 currentCoroutineContext().ensureActive()
@@ -76,7 +81,7 @@ internal class LocalListeningEvidence {
                 }
             }
             currentCoroutineContext().ensureActive()
-            last = next
+            last = Snapshot(generation, next)
             next.mapNotNull { (key, value) -> value.second?.let { key to it } }.toMap()
         }
 }
