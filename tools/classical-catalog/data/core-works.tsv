@@ -2,7 +2,7 @@ id	composer	title	catalog	genre	aliases	member_count	openopus_id
 bach-bwv1001	local:bach	Sonata no. 1 for Solo Violin in G minor, BWV.1001	BWV 1001	sonata			oo:work-1daa3cfda1025d5f3bd0aed18b3051a9
 bach-bwv1002	local:bach	Partita no. 1 for Solo Violin in B minor, BWV.1002	BWV 1002	partita	Partita No. 1;第1帕蒂塔;第一帕蒂塔;Partita no. 1 for Solo Violin in B minor		oo:work-4171d8aaf144e192e90eaefde4057666
 bach-bwv1003	local:bach	Sonata no. 2 for Solo Violin in A minor, BWV.1003	BWV 1003	sonata			oo:work-70cb8e9f8835522f6846ff9e65192525
-bach-bwv1004	local:bach	Partita no. 2 for Solo Violin in D minor, BWV.1004	BWV 1004	partita	Partita No. 2;第2帕蒂塔;第二帕蒂塔;Partita no. 2 for Solo Violin in D minor		oo:work-c3e822168b8392fd1fa751e741c79085
+bach-bwv1004	local:bach	Partita no. 2 for Solo Violin in D minor, BWV.1004	BWV 1004	partita	Partita No. 2;第2帕蒂塔;第二帕蒂塔;Partita no. 2 for Solo Violin in D minor;Chaconne;恰空;恰空舞曲		oo:work-c3e822168b8392fd1fa751e741c79085
 bach-bwv1005	local:bach	Sonata no. 3 for Solo Violin in C major, BWV.1005	BWV 1005	sonata			oo:work-40dd4cbb175d4a310a01c93175daa769
 bach-bwv1006	local:bach	Partita no. 3 for Solo Violin in E major, BWV.1006	BWV 1006	partita	Partita No. 3;第3帕蒂塔;第三帕蒂塔;Partita no. 3 for Solo Violin in E major		oo:work-ce0d98b1941372bf75d7f158c2b03dbd
 bach-bwv1007	local:bach	Cello Suite no. 1 in G major, BWV.1007	BWV 1007	chamber	Cello Suite No. 1;第1无伴奏大提琴组曲;第一无伴奏大提琴组曲;Cello Suite no. 1 in G major		oo:work-fb066e3c3b3fb49a61bafe04818ab8c2
@@ -23,7 +23,7 @@ bach-bwv1051	local:bach	Brandenburg Concerto no. 6 in B flat major, BWV.1051	BWV
 bach-bwv1052	local:bach	Keyboard Concerto in D minor, BWV.1052	BWV 1052	concerto	Keyboard Concerto No. 1;Harpsichord Concerto No. 1;第一键盘协奏曲		oo:work-a9e5f06fa01a5ee30ff7145cbcab13de
 bach-bwv1053	local:bach	Keyboard Concerto in E major, BWV.1053	BWV 1053	concerto	Keyboard Concerto No. 2;Harpsichord Concerto No. 2;第二键盘协奏曲		oo:work-2cd66130afdb462b10a38b2c6be693c8
 bach-bwv1055	local:bach	Keyboard Concerto in A major, BWV.1055	BWV 1055	concerto	Keyboard Concerto No. 4;Harpsichord Concerto No. 4;第四键盘协奏曲		oo:work-97090a64337b62e92bc394c68a095f14
-bach-bwv1056	local:bach	Keyboard Concerto in F minor, BWV.1056	BWV 1056	concerto	Keyboard Concerto No. 5;Harpsichord Concerto No. 5;第五键盘协奏曲		oo:work-54b6da7cfac524e729794deb024dcf95
+bach-bwv1056	local:bach	Keyboard Concerto in F minor, BWV.1056	BWV 1056	concerto	Keyboard Concerto No. 5;Harpsichord Concerto No. 5;第五键盘协奏曲;f小调钢协;F小调钢琴协奏曲;F小调键盘协奏曲		oo:work-54b6da7cfac524e729794deb024dcf95
 bach-bwv1057	local:bach	Keyboard Concerto in F major, BWV.1057	BWV 1057	concerto	Keyboard Concerto No. 6;Harpsichord Concerto No. 6;第六键盘协奏曲		oo:work-c5290cf29db27d41a264bb8f0a5d5313
 bach-bwv1060	local:bach	Concerto in C minor for 2 Harpsichords, BWV.1060	BWV 1060	concerto			oo:work-27d2901570ade9b593dea1b0e2cf9485
 bach-bwv1061	local:bach	Concerto in C for 2 Harpsichords, BWV.1061	BWV 1061	concerto			oo:work-7133331142da220582b5684eac6fc72f
@@ -73,10 +73,10 @@ beethoven-op10sub3	wd:Q255	Piano Sonata no. 7 in D major, op. 10 no. 3	Op.10 no.
 beethoven-op110	wd:Q255	Piano Sonata no. 31 in A flat major, op. 110	Op.110	sonata	Piano Sonata No. 31;第31钢琴奏鸣曲;第三十一钢琴奏鸣曲;Piano Sonata no. 31 in A flat major		oo:work-933f493a0f7d2d76ba1b027bd2915ac6
 beethoven-op111	wd:Q255	Piano Sonata no. 32 in C minor, op. 111	Op.111	sonata	Piano Sonata No. 32;第32钢琴奏鸣曲;第三十二钢琴奏鸣曲;Piano Sonata no. 32 in C minor		oo:work-1d1b1d0e2ae73f415bf84494fd3ae13c
 beethoven-op120	wd:Q255	Variations on a Waltz by Diabelli, op. 120	Op.120	keyboard			oo:work-4674f768ebd4696cba88465c58413e4f
-beethoven-op123	wd:Q255	Missa Solemnis, op. 123	Op.123	vocal			oo:work-03d4016b53be12a53e5d888b8c98a5d0
-beethoven-op125	wd:Q255	"Symphony no. 9 in D minor, op. 125, ""Choral"""	Op.125	symphony	Symphony No. 9;第9交响曲;第九交响曲;Symphony no. 9 in D minor		oo:work-fdbe0b841d3cdf8d2fa4b22dcc1077fd
+beethoven-op123	wd:Q255	Missa Solemnis, op. 123	Op.123	vocal	Missa solemnis;庄严弥撒;庄严弥散		oo:work-03d4016b53be12a53e5d888b8c98a5d0
+beethoven-op125	wd:Q255	"Symphony no. 9 in D minor, op. 125, ""Choral"""	Op.125	symphony	Symphony No. 9;第9交响曲;第九交响曲;Symphony no. 9 in D minor;贝九;贝多芬第九交响曲		oo:work-fdbe0b841d3cdf8d2fa4b22dcc1077fd
 beethoven-op127	wd:Q255	String Quartet no. 12 in E flat major, op. 127	Op.127	chamber	String Quartet No. 12;第12弦乐四重奏;第十二弦乐四重奏;String Quartet no. 12 in E flat major		oo:work-d88dc0caa314c2227d1be51e19368ed5
-beethoven-op13	wd:Q255	"Piano Sonata no. 8 in C minor, op. 13, ""Pathétique"""	Op.13	sonata	Piano Sonata No. 8;第8钢琴奏鸣曲;第八钢琴奏鸣曲;Piano Sonata no. 8 in C minor		oo:work-e2971ae3ca8474b0c6b767cd7a5a9974
+beethoven-op13	wd:Q255	"Piano Sonata no. 8 in C minor, op. 13, ""Pathétique"""	Op.13	sonata	Piano Sonata No. 8;第8钢琴奏鸣曲;第八钢琴奏鸣曲;Piano Sonata no. 8 in C minor;Pathétique;Pathetique;悲怆;悲怆奏鸣曲		oo:work-e2971ae3ca8474b0c6b767cd7a5a9974
 beethoven-op130	wd:Q255	String Quartet no. 13 in B flat major, op. 130	Op.130	chamber	String Quartet No. 13;第13弦乐四重奏;第十三弦乐四重奏;String Quartet no. 13 in B flat major		oo:work-47a3c02812c864a39e62075ebab43848
 beethoven-op131	wd:Q255	String Quartet no. 14 in C sharp minor, op. 131	Op.131	chamber	String Quartet No. 14;第14弦乐四重奏;第十四弦乐四重奏;String Quartet no. 14 in C sharp minor		oo:work-08950e9adddf129e1ddb11db561aa209
 beethoven-op132	wd:Q255	String Quartet no. 15 in A minor, op. 132	Op.132	chamber	String Quartet No. 15;第15弦乐四重奏;第十五弦乐四重奏;String Quartet no. 15 in A minor		oo:work-16cebce19bf5725b4e664151c4fe6f6e
@@ -114,7 +114,7 @@ beethoven-op50	wd:Q255	Romance for Violin and Orchestra no. 2 in F major, op. 50
 beethoven-op53	wd:Q255	"Piano Sonata no. 21 in C major, op. 53, ""Waldstein"""	Op.53	sonata	Piano Sonata No. 21;第21钢琴奏鸣曲;第二十一钢琴奏鸣曲;Piano Sonata no. 21 in C major		oo:work-ca05b3874cbc0c9652ca7acb3a95235b
 beethoven-op54	wd:Q255	Piano Sonata no. 22 in F major, op. 54	Op.54	sonata	Piano Sonata No. 22;第22钢琴奏鸣曲;第二十二钢琴奏鸣曲;Piano Sonata no. 22 in F major		oo:work-aa8bd324049f462ef1b5342b07a2f88e
 beethoven-op55	wd:Q255	"Symphony no. 3 in E flat major, op. 55, ""Eroica"""	Op.55	symphony	Symphony No. 3;第3交响曲;第三交响曲;Symphony no. 3 in E flat major		oo:work-7e0d0196f20cb634a3a44ff1871ed4f1
-beethoven-op57	wd:Q255	"Piano Sonata no. 23 in F minor, op. 57, ""Appassionata"""	Op.57	sonata	Piano Sonata No. 23;第23钢琴奏鸣曲;第二十三钢琴奏鸣曲;Piano Sonata no. 23 in F minor		oo:work-834b8a4b7bb711c3f2aa9d83a0c2acbe
+beethoven-op57	wd:Q255	"Piano Sonata no. 23 in F minor, op. 57, ""Appassionata"""	Op.57	sonata	Piano Sonata No. 23;第23钢琴奏鸣曲;第二十三钢琴奏鸣曲;Piano Sonata no. 23 in F minor;Appassionata;热情;热情奏鸣曲		oo:work-834b8a4b7bb711c3f2aa9d83a0c2acbe
 beethoven-op58	wd:Q255	Piano Concerto no. 4 in G major, op. 58	Op.58	concerto	Piano Concerto No. 4;第4钢琴协奏曲;第四钢琴协奏曲;Piano Concerto no. 4 in G major		oo:work-bca026f0f8c69d60fcdc26e889575588
 beethoven-op59sub1	wd:Q255	"String Quartet no. 7 in F major, op. 59 no. 1, ""Razumovsky"""	Op.59 no.1	chamber	String Quartet No. 7;第7弦乐四重奏;第七弦乐四重奏;String Quartet no. 7 in F major		oo:work-e71ca3774a89512bb5228b22a6db2f69
 beethoven-op59sub2	wd:Q255	"String Quartet no. 8 in E minor, op. 59 no. 2, ""Razumovsky"""	Op.59 no.2	chamber	String Quartet No. 8;第8弦乐四重奏;第八弦乐四重奏;String Quartet no. 8 in E minor		oo:work-7410c2de781193e82105a14063fcbcd3
@@ -151,7 +151,7 @@ brahms-op116	wd:Q7294	Fantasias, op. 116	Op.116	keyboard			oo:work-0e28c159c8410
 brahms-op117	wd:Q7294	Intermezzos, op. 117	Op.117	keyboard			oo:work-e04cd6fd896c52af8f7d56ae5f29df2d
 brahms-op118	wd:Q7294	Klavierstücke, op. 118	Op.118	keyboard			oo:work-ffa3a4493ab3dfb2348355c2fdfd788d
 brahms-op119	wd:Q7294	Klavierstücke, op. 119	Op.119	keyboard			oo:work-7d0920ef434cee985879f4bddcbfed56
-brahms-op121	wd:Q7294	Four Serious Songs, op. 121	Op.121	vocal			oo:work-97f3aac534039fb7f5cf4ff67ec48b65
+brahms-op121	wd:Q7294	Four Serious Songs, op. 121	Op.121	vocal	Vier ernste Gesänge;四首严肃歌;四首严肃的歌		oo:work-97f3aac534039fb7f5cf4ff67ec48b65
 brahms-op15	wd:Q7294	Piano Concerto no. 1 in D minor, op. 15	Op.15	concerto	Piano Concerto No. 1;第1钢琴协奏曲;第一钢琴协奏曲;Piano Concerto no. 1 in D minor		oo:work-79bb3e6393ccb329bc7832f4673e3eff
 brahms-op2	wd:Q7294	Piano Sonata no. 2 in F sharp minor, op. 2	Op.2	sonata	Piano Sonata No. 2;第2钢琴奏鸣曲;第二钢琴奏鸣曲;Piano Sonata no. 2 in F sharp minor		oo:work-a3c297cf6d572ebafa02bbd7c331abae
 brahms-op24	wd:Q7294	Variations and Fugue on a Theme by Handel, op. 24	Op.24	keyboard			oo:work-ad4c94408e13f33ff44aad0302f87b99
@@ -159,7 +159,7 @@ brahms-op25	wd:Q7294	Piano Quartet no. 1 in G minor, op. 25	Op.25	chamber			oo:w
 brahms-op26	wd:Q7294	Piano Quartet no. 2 in A major, op. 26	Op.26	chamber			oo:work-76862c47c7404886cc5d3b0f3cccd640
 brahms-op34	wd:Q7294	Piano Quintet in F minor, op. 34	Op.34	chamber			oo:work-c0e4c0f1a944c9793807b02e8d8cc06b
 brahms-op35	wd:Q7294	Variations on a Theme by Paganini, op. 35	Op.35	keyboard			oo:work-212aba05c60d297285ce6267d0cb8fb2
-brahms-op45	wd:Q7294	Ein deutsches Requiem, op. 45	Op.45	vocal			oo:work-04dfed6fb2cb7f99ef737eec627fa588
+brahms-op45	wd:Q7294	Ein deutsches Requiem, op. 45	Op.45	vocal	A German Requiem;德意志安魂曲;德国安魂曲		oo:work-04dfed6fb2cb7f99ef737eec627fa588
 brahms-op5	wd:Q7294	Piano Sonata no. 3 in F minor, op. 5	Op.5	sonata	Piano Sonata No. 3;第3钢琴奏鸣曲;第三钢琴奏鸣曲;Piano Sonata no. 3 in F minor		oo:work-924057f4fe3610438ace4172418f1ebc
 brahms-op51sub1	wd:Q7294	String Quartet no. 1 in C minor, op. 51 no. 1	Op.51 no.1	chamber	String Quartet No. 1;第1弦乐四重奏;第一弦乐四重奏;String Quartet no. 1 in C minor		oo:work-8a0cd7fc997edabaa2dcee1006cfc254
 brahms-op51sub2	wd:Q7294	String Quartet no. 2 in A minor, op. 51 no. 2	Op.51 no.2	chamber	String Quartet No. 2;第2弦乐四重奏;第二弦乐四重奏;String Quartet no. 2 in A minor		oo:work-60a0e7082a51bd2cc7946a3c09cf4846
@@ -297,7 +297,7 @@ mozart-k201	wd:Q254	Symphony no. 29 in A major, K.201	K.201	symphony	Symphony No
 mozart-k238	wd:Q254	Piano Concerto no. 6 in B flat major, K.238	K.238	concerto	Piano Concerto No. 6;第6钢琴协奏曲;第六钢琴协奏曲;Piano Concerto no. 6 in B flat major		oo:work-00c7186b9be836b3bcb543eea317f4d9
 mozart-k242	wd:Q254	"Piano Concerto no. 7 in F major, K.242, ""Lodron"""	K.242	concerto	Piano Concerto No. 7;第7钢琴协奏曲;第七钢琴协奏曲;Piano Concerto no. 7 in F major		oo:work-7c2619a69e2e85f9fa2f84a352c4eb1f
 mozart-k246	wd:Q254	"Piano Concerto no. 8 in C major, K.246, ""Lützow"""	K.246	concerto	Piano Concerto No. 8;第8钢琴协奏曲;第八钢琴协奏曲;Piano Concerto no. 8 in C major		oo:work-44f8a8697af1b8fdc1cfa89e7c6d6220
-mozart-k265	wd:Q254	Variations on Ah vous dirais-je, Maman, K.265	K.265	keyboard			oo:work-8073d31d0c322fbf07de99df45867634
+mozart-k265	wd:Q254	Variations on Ah vous dirais-je, Maman, K.265	K.265	keyboard	小星星;小星星变奏曲;Ah vous dirai-je, Maman		oo:work-8073d31d0c322fbf07de99df45867634
 mozart-k271	wd:Q254	"Piano Concerto no. 9 in E flat major, K.271, ""Jeunehomme"""	K.271	concerto	Piano Concerto No. 9;第9钢琴协奏曲;第九钢琴协奏曲;Piano Concerto no. 9 in E flat major		oo:work-a397196b2a24b9e9d9d9b8f1bb20fdfd
 mozart-k279	wd:Q254	Piano Sonata no. 1 in C major, K.279	K.279	sonata	Piano Sonata No. 1;第1钢琴奏鸣曲;第一钢琴奏鸣曲;Piano Sonata no. 1 in C major		oo:work-a68e2e53a89498594c422d9dd5f489f6
 mozart-k280	wd:Q254	Piano Sonata no. 2 in F major, K.280	K.280	sonata	Piano Sonata No. 2;第2钢琴奏鸣曲;第二钢琴奏鸣曲;Piano Sonata no. 2 in F major		oo:work-d467713cbefbe2bb8a79f643815d61f7

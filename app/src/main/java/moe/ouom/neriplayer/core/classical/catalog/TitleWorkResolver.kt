@@ -77,7 +77,11 @@ internal class TitleWorkResolver(private val dict: Dictionary) {
                 val (range, tag, number) = mark
                 val scoped = broadScope(field, range.first)
                 val prefixOwner = owner(tag)
-                val owner = scoped ?: prefixOwner?.takeIf { global.isEmpty() }
+                val sameFieldScoped = composers.any { it.field == field && it.end <= range.first }
+                val owner = when {
+                    prefixOwner != null && (scoped == null || (!sameFieldScoped && field == 0)) -> prefixOwner
+                    else -> scoped ?: prefixOwner
+                }
                 if (owner != null && prefixOwner != null && prefixOwner != owner) {
                     contradictions += range
                     continue
@@ -122,13 +126,13 @@ internal class TitleWorkResolver(private val dict: Dictionary) {
                     val suffix = subNumber.find(text.substring(range.last + 1))?.groupValues?.get(1)
                     val fullSetOnly = family.singleOrNull()?.let(::canonical)?.let { it.catalogue != null &&
                         CatalogKeys.normalize(it.catalogue) == tag + number } == true
-                    if (scoped != null && preferredFamily(scoped, tag) && dict.composer(scoped) != null &&
+                    if ((scoped != null || prefixOwner != null) && preferredFamily(owner, tag) && dict.composer(owner) != null &&
                         (family.isEmpty() || suffix != null && fullSetOnly)) {
                         val code = prettyTag(tag) + " " + number + (suffix?.let { " No. " + it } ?: "")
                         val label = near?.let { it.name + " No. " + it.number + ", " + code } ?: code
                         val claimId = "$tag$number" + (suffix?.let { "no" + it } ?: "")
-                        record(Work("title:$scoped:$claimId" + (near?.let { ":" + CatalogKeys.normalize(it.name) + it.number } ?: ""),
-                            label, scoped, near?.genre ?: "catalogue", catalogue = code), range)
+                        record(Work("title:$owner:$claimId" + (near?.let { ":" + CatalogKeys.normalize(it.name) + it.number } ?: ""),
+                            label, owner, near?.genre ?: "catalogue", catalogue = code), range)
                         if (near != null) usedPositions += near.range
                     }
                 } else if (global.isEmpty() && near != null && tonalKey(text) != null && prefixOwner == null) {
@@ -150,7 +154,17 @@ internal class TitleWorkResolver(private val dict: Dictionary) {
                 if (contradictions.any { sameClause(text, it, h.start until h.end) }) continue
                 val scope = broadScope(field, h.start) ?: out.values.map { it.composerId }.distinct().singleOrNull()
                     ?.takeIf { global.isEmpty() }
-                if (scope == null) continue
+                if (scope == null) {
+                    if (global.isEmpty() && h.key !in genericGenres && h.key !in ambiguousSoloWorkAliases &&
+                        h.refs.none { it.kind == "composer" || it.kind == "performer" } &&
+                        !genericNumberedAlias.matches(h.key)) {
+                        val unique = h.refs.filter { it.kind == "work" }.mapNotNull(::canonical).distinctBy { it.id }
+                        if (unique.size == 1 && !unique.single().id.startsWith("title:")) {
+                            record(unique.single(), h.start until h.end)
+                        }
+                    }
+                    continue
+                }
                 val alias = if (h.key in genericGenres)
                     lookup(CatalogKeys.normalize(scope + "|title|" + h.key))
                 else h.refs.filter { it.kind == "work" }
@@ -168,6 +182,16 @@ internal class TitleWorkResolver(private val dict: Dictionary) {
                 if (confirmed.size == 1) {
                     record(confirmed.single(), head.range); continue
                 }
+                if (head.name == "Sonata") {
+                    val instrumentFits = listOf("Piano Sonata", "Violin Sonata", "Cello Sonata").flatMap { inst ->
+                        lookup(CatalogKeys.normalize(inst + " No. " + head.number))
+                            .mapNotNull(::canonical)
+                            .filter { it.composerId == scoped }
+                    }.distinctBy { it.id }
+                    if (instrumentFits.size == 1) {
+                        record(instrumentFits.single(), head.range); continue
+                    }
+                }
                 if (ref.any { canonical(it) == null } || confirmed.isNotEmpty() ||
                     marks.any { sameClause(text, it.range, head.range) }) continue
                 // Distinct only within the explicitly attributed composer. "Symphony No.3" alone
@@ -184,6 +208,16 @@ internal class TitleWorkResolver(private val dict: Dictionary) {
     companion object {
         private val genericGenres = setOf("钢琴协奏曲", "钢琴奏鸣曲", "交响曲", "奏鸣曲", "协奏曲",
             "symphony", "concerto", "sonata", "pianoconcerto", "pianosonata")
+        private val ambiguousSoloWorkAliases = setOf(
+            "requiem", "安魂曲", "chaconne", "恰空", "恰空舞曲", "热情", "悲怆", "小星星",
+            "ballade", "叙事曲", "nocturne", "夜曲", "intermezzo", "间奏曲", "scherzo", "诙谐曲",
+            "impromptu", "即兴曲", "overture", "序曲", "fantasia", "幻想曲", "prelude", "前奏曲",
+            "partita", "帕蒂塔", "suite", "组曲", "mass", "弥撒", "cantata", "康塔塔",
+            "carnaval", "狂欢节", "彩叶", "siegfried", "齐格弗里德", "parsifal", "帕西法尔",
+        )
+        private val genericNumberedAlias = Regex(
+            "^(?:symphony|concerto|pianoconcerto|violinconcerto|celloconcerto|keyboardconcerto|harpsichordconcerto|sonata|pianosonata|violinsonata|cellosonata|stringquartet|partita|suite|cellosuite|englishsuite|frenchsuite|brandenburgconcerto|nocturne|ballade|第[0-9一二三四五六七八九十百]+).*"
+        )
         private val joinedPeople = Regex("(?i)\\s*(?:[/、&]|and|和|与|與)\\s*")
         internal val catalogNumber = Regex(
             "(?<![a-z])(op(?:us)?|kv?|bwv|hob(?:[.\\s]*[ivxlcdm]+(?=\\s*(?:\\.|:|：)))?|woo|wab|hwv|rv|d|作品)\\s*(?:\\.|:|：)?\\s*(\\d{1,4}[a-z]?)(?![a-z0-9])",
@@ -240,19 +274,24 @@ internal class TitleWorkResolver(private val dict: Dictionary) {
             }
         }
         private val forms = linkedMapOf(
-            "piano sonata" to ("Piano Sonata" to "sonata"), "钢琴奏鸣曲" to ("Piano Sonata" to "sonata"),
-            "violin sonata" to ("Violin Sonata" to "sonata"), "小提琴奏鸣曲" to ("Violin Sonata" to "sonata"),
-            "string quartet" to ("String Quartet" to "chamber"), "弦乐四重奏" to ("String Quartet" to "chamber"),
-            "keyboard concerto" to ("Keyboard Concerto" to "concerto"), "piano concerto" to ("Piano Concerto" to "concerto"),
-            "钢琴协奏曲" to ("Piano Concerto" to "concerto"), "violin concerto" to ("Violin Concerto" to "concerto"),
-            "小提琴协奏曲" to ("Violin Concerto" to "concerto"), "cello concerto" to ("Cello Concerto" to "concerto"),
-            "大提琴协奏曲" to ("Cello Concerto" to "concerto"), "symphony" to ("Symphony" to "symphony"),
-            "交响曲" to ("Symphony" to "symphony"), "ballade" to ("Ballade" to "piano"), "叙事曲" to ("Ballade" to "piano"),
-            "nocturne" to ("Nocturne" to "piano"), "夜曲" to ("Nocturne" to "piano"),
+            "piano sonatas" to ("Piano Sonata" to "sonata"), "piano sonata" to ("Piano Sonata" to "sonata"), "钢琴奏鸣曲" to ("Piano Sonata" to "sonata"),
+            "violin sonatas" to ("Violin Sonata" to "sonata"), "violin sonata" to ("Violin Sonata" to "sonata"), "小提琴奏鸣曲" to ("Violin Sonata" to "sonata"),
+            "sonatas" to ("Sonata" to "sonata"), "sonata" to ("Sonata" to "sonata"),
+            "string quartets" to ("String Quartet" to "chamber"), "string quartet" to ("String Quartet" to "chamber"), "弦乐四重奏" to ("String Quartet" to "chamber"),
+            "keyboard concertos" to ("Keyboard Concerto" to "concerto"), "keyboard concerto" to ("Keyboard Concerto" to "concerto"),
+            "piano concertos" to ("Piano Concerto" to "concerto"), "piano concerto" to ("Piano Concerto" to "concerto"),
+            "钢琴协奏曲" to ("Piano Concerto" to "concerto"), "violin concertos" to ("Violin Concerto" to "concerto"), "violin concerto" to ("Violin Concerto" to "concerto"),
+            "小提琴协奏曲" to ("Violin Concerto" to "concerto"), "cello concertos" to ("Cello Concerto" to "concerto"), "cello concerto" to ("Cello Concerto" to "concerto"),
+            "大提琴协奏曲" to ("Cello Concerto" to "concerto"), "symphony" to ("Symphony" to "symphony"), "sym" to ("Symphony" to "symphony"),
+            "交响曲" to ("Symphony" to "symphony"), "ballades" to ("Ballade" to "piano"), "ballade" to ("Ballade" to "piano"), "叙事曲" to ("Ballade" to "piano"),
+            "nocturnes" to ("Nocturne" to "piano"), "nocturne" to ("Nocturne" to "piano"), "夜曲" to ("Nocturne" to "piano"),
         )
         private val spaces = Regex("\\s+")
-        private val en = Regex("(?i)\\b(" + forms.keys.filter { it.first() < '\u0080' }
-            .joinToString("|") { it.replace(" ", "\\s+") } + ")\\s*(?:No|Nr|N°|n\\.)\\.?\\s*(\\d{1,3})(?!\\d)")
+        private val en = Regex(
+            "(?i)\\b(" + forms.keys.filter { it.first() < '\u0080' }
+                .joinToString("|") { it.replace(" ", "\\s+") } +
+                ")(?:\\.?\\s*(?:No|Nr|N°|n\\.)\\.?\\s*(\\d{1,3})|\\s+(\\d{1,2}))(?![\\d]|\\.\\d|\\s*(?:st|nd|rd|th)\\b)"
+        )
         private val cnForm = forms.keys.filter { it.first() >= '\u0080' }.joinToString("|")
         private const val n = "([0-9一二两三四五六七八九十百零〇]{1,5})"
         private val countedSet = Regex("(?i)(?:夜曲\\s*$n\\s*首|(?:^|\\b)$n\\s*nocturnes\\b)")
@@ -279,7 +318,10 @@ internal class TitleWorkResolver(private val dict: Dictionary) {
                     val hit = forms[k.replace(spaces, " ").lowercase()] ?: return
                     if (number != null && number in 1..999) add(Ordinal(m.range, hit.first, hit.second, number))
                 }
-                en.findAll(t).forEach { addOne(it, it.groupValues[1], it.groupValues[2].toIntOrNull()) }
+                en.findAll(t).forEach {
+                    val rawNum = it.groupValues[2].ifEmpty { it.groupValues[3] }
+                    addOne(it, it.groupValues[1], rawNum.toIntOrNull())
+                }
                 cnBefore.findAll(folded).forEach { addOne(it, it.groupValues[2], chineseNumber(it.groupValues[1])) }
                 cnAfter.findAll(folded).forEach { addOne(it, it.groupValues[1], chineseNumber(it.groupValues[2])) }
             }

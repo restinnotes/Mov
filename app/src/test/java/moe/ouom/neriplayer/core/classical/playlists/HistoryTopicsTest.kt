@@ -124,4 +124,26 @@ class HistoryTopicsTest {
             fail("cancel was swallowed")
         } catch (_: CancellationException) {}
     }
+
+    @Test fun workTopicsDisambiguateDisplayAndPlaylistNamesUsingComposerSurname() {
+        val ev = mapOf(
+            "a" to RecordingRecognition(
+                ContentKind.PERFORMANCE,
+                PlayableSource("a", "a", "", "Brahms Symphony No. 3"),
+                Composer("jb", "Johannes Brahms"),
+                listOf(Work("local:brahms-op90", "Symphony No. 3", "jb")),
+            ),
+            "b" to RecordingRecognition(
+                ContentKind.PERFORMANCE,
+                PlayableSource("b", "b", "", "Beethoven Symphony No. 3"),
+                Composer("lvb", "Ludwig van Beethoven"),
+                listOf(Work("local:beethoven-op55", "Symphony No. 3", "lvb")),
+            ),
+        )
+        val works = historyTopics(listOf(heard("a", 200), heard("b", 100)), ev, false)
+            .filter { it.dimension == ListeningDimension.WORK }
+        assertEquals(listOf("Brahms · Symphony No. 3", "Beethoven · Symphony No. 3"), works.map { it.displayLabel() })
+        assertEquals(listOf("Brahms - Symphony No. 3", "Beethoven - Symphony No. 3"), works.map { it.playlistTitle() })
+        assertEquals(listOf("Brahms Symphony No. 3", "Beethoven Symphony No. 3"), works.map { it.searchQuery() })
+    }
 }

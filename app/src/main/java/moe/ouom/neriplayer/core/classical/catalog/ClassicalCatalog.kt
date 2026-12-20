@@ -178,7 +178,7 @@ private class Runtime(private val app: Context) {
         val s = storeFor(base)
         val (seedVersion, seed) = seedInfo
         // The dictionary can stay byte-identical across a rules fix. Re-evaluate existing listening rows.
-        fun version() = "title-rules-2|" + seedVersion + "|" + base + "|" + (s?.stamp() ?: "local")
+        fun version() = "title-rules-3|" + seedVersion + "|" + base + "|" + (s?.stamp() ?: "local")
         val before = version()
         if (!network)
             results.find(source, before)?.let {

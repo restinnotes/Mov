@@ -43,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
@@ -161,6 +162,8 @@ fun ExploreHostScreen(
     onSongPlayNext: (SongItem) -> Unit = {},
     onSongAddToQueueEnd: (SongItem) -> Unit = {},
     onPlayParts: (BiliClient.VideoBasicInfo, Int, String) -> Unit = { _, _, _ -> },
+    pendingSearchQuery: String? = null,
+    onPendingSearchConsumed: () -> Unit = {},
     coherentFeedbackEnabled: Boolean = false,
     renderScene: @Composable (
         revealTopFraction: Float,
@@ -247,6 +250,14 @@ fun ExploreHostScreen(
     val topAppBarState = rememberTopAppBarState()
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var searchScrollContextKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val latestOnPendingSearchConsumed by rememberUpdatedState(onPendingSearchConsumed)
+    LaunchedEffect(pendingSearchQuery) {
+        val q = pendingSearchQuery?.trim()?.takeIf { it.isNotEmpty() } ?: return@LaunchedEffect
+        cancelPendingNeteaseCoverWarmup()
+        selected = null
+        searchQuery = q
+        latestOnPendingSearchConsumed()
+    }
     var pendingGridRestoreIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     var pendingGridRestoreOffset by rememberSaveable { mutableIntStateOf(0) }
     var pendingTopAppBarHeightOffset by rememberSaveable { mutableFloatStateOf(Float.NaN) }

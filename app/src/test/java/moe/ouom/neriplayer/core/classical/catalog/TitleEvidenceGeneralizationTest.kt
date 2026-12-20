@@ -100,4 +100,74 @@ class TitleEvidenceGeneralizationTest {
         assertEquals(Unlabelled.MULTIPLE_WORKS,works.single().unlabelled)
         assertEquals(60_000L,works.single().ms)
     }
+
+    @Test fun realDeviceGapsRecognizePerformersWorksUnderscoresAndLectures() {
+        val klempererRequiem = title("【Hi-Res 24bit/96kHz】传世经典：奥托·克伦佩勒指挥《勃拉姆斯：德意志安魂曲》(1961首发/2023纪念大师逝世50周年重制发行)")
+        assertEquals("wd:Q7294", klempererRequiem.composer?.id)
+        assertEquals(listOf("local:brahms-op45"), klempererRequiem.works.map { it.id })
+        assertTrue(klempererRequiem.performers.any { it.id == "local:klemperer" })
+
+        val chaconne = title("Bach_Chaconne_Gerhard_Taschner_1943")
+        assertEquals("local:bach", chaconne.composer?.id)
+        assertEquals(listOf("local:bach-bwv1004"), chaconne.works.map { it.id })
+        assertTrue(chaconne.performers.any { it.id == "local:taschner" })
+
+        val cutner = title("cutner brahms piano concerto 1")
+        assertEquals("wd:Q7294", cutner.composer?.id)
+        assertEquals(listOf("local:brahms-op15"), cutner.works.map { it.id })
+        assertTrue(cutner.performers.any { it.id == "local:solomon" })
+
+        val sonata30 = title("Beethoven Sonatas n.30 1952.6.18")
+        assertEquals("wd:Q255", sonata30.composer?.id)
+        assertEquals(listOf("local:beethoven-op109"), sonata30.works.map { it.id })
+
+        val sonata23 = title("08 Beethoven Piano Sonata 23 - 3rd Mvt. - Allegro Ma Non Troppo - Presto")
+        assertEquals(listOf("local:beethoven-op57"), sonata23.works.map { it.id })
+
+        val sym1 = title("no.1(Brahms)- II. Andante Sostenuto -Sym no.1(Brahms,Concertgebouw,1940.10.13)")
+        assertEquals("wd:Q7294", sym1.composer?.id)
+        assertEquals(listOf("local:brahms-op68"), sym1.works.map { it.id })
+        assertTrue(sym1.performers.any { it.id == "local:concertgebouw" })
+
+        val dieskau = title("Dietrich Fischer-Dieskau sings Schubert 'Schwanengesang'")
+        assertEquals("local:schubert", dieskau.composer?.id)
+        assertEquals(listOf("local:schubert-d957"), dieskau.works.map { it.id })
+        assertTrue(dieskau.performers.any { it.id == "local:fischer-dieskau" })
+
+        val meng = title("【Willem Mengelberg】马勒 - 旅行者之歌")
+        assertEquals("local:mahler", meng.composer?.id)
+        assertEquals(listOf("local:mahler-fahrenden"), meng.works.map { it.id })
+        assertTrue(meng.performers.any { it.id == "local:mengelberg" })
+
+        val busch = title("【Fritz Busch】理查·施特劳斯 最后四首歌")
+        assertEquals("local:strauss-r", busch.composer?.id)
+        assertEquals(listOf("local:strauss-r-four-last-songs"), busch.works.map { it.id })
+        assertTrue(busch.performers.any { it.id == "local:fritz-busch" })
+
+        val wagner = title("黄昏Artur Bodanzky Götterdämmerung(R.11-01-1936live)")
+        assertEquals("local:wagner", wagner.composer?.id)
+        assertEquals(listOf("local:wagner-gotterdammerung"), wagner.works.map { it.id })
+        assertTrue(wagner.performers.any { it.id == "local:bodanzky" })
+
+        val vegh = title("【神】维格四重奏 莫扎特弦乐四重奏K.387 421 458")
+        assertTrue(vegh.performers.any { it.id == "local:vegh-quartet" })
+
+        val maazel = title("Lorin Maazel指挥西贝柳斯第五交响曲，贝多芬，巴托克和拉威尔（1971）")
+        assertTrue(maazel.performers.any { it.id == "local:lorin-maazel" })
+
+        val bei9 = title("【贝九200版】克伦佩勒指挥爱乐乐团（1957.11.15现场）")
+        assertEquals("wd:Q255", bei9.composer?.id)
+        assertEquals(listOf("local:beethoven-op125"), bei9.works.map { it.id })
+        assertTrue(bei9.performers.any { it.id == "local:klemperer" })
+        assertTrue(bei9.performers.any { it.id == "local:philharmonia" })
+
+        val bwv1043WithOtherParent = title(
+            "Concerto for Two Violins in D Minor Double Concerto, BWV 1043",
+            parent = "Oistrakh plays Vivaldi & Mozart",
+        )
+        assertEquals(listOf("local:bach-bwv1043"), bwv1043WithOtherParent.works.map { it.id })
+
+        assertEquals(ContentKind.LECTURE, title("希蒙·哥德堡 小提琴大师课 Open Lesson with Szymon Goldberg").kind)
+        assertEquals(ContentKind.LECTURE, title("【版本推荐】马勒全交响曲最佳版本之选！（看简介喵）").kind)
+    }
 }

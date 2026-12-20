@@ -13,6 +13,12 @@
     <string name="history_pl_result">Saved %1$d · Same name skipped %2$d · Failed %3$d</string>
     <string name="history_pl_facts">%1$s · %2$d tracks · %3$s · %4$d plays</string>
     <string name="history_discovery_heard">Heard in this period</string>
+    <string name="history_discovery_heard_count">Heard in this period (%1$d)</string>
     <string name="history_discovery_library">Other recordings in your library</string>
+    <string name="history_discovery_library_count">Other recordings in your library (%1$d)</string>
     <string name="history_discovery_no_more">No other matching recordings.</string>
+    <string name="history_discovery_search">Search in Explore</string>
+    <string name="history_discovery_save_playlist">Save playlist</string>
+    <string name="history_pl_filter_all">All</string>
+    <string name="history_pl_subtitle">Grouped by your top composers, performers and works for quick batch saving</string>
 </resources>

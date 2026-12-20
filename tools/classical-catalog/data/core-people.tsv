@@ -36,7 +36,7 @@ celli	Sergiu Celibidache	D	Celibidache;切利比达克;柴利比达克;謝爾蓋
 chicago-symphony	Chicago Symphony Orchestra	O	芝加哥交响乐团;芝加哥交響樂團	509c772e-1164-4457-8d09-0553cfa77d64					Q1050470
 clementi	Muzio Clementi	C	Clementi;克莱门蒂;穆齊奧·克萊門蒂;穆齐奥·克莱门蒂	25f46ed2-ac8a-4428-ad09-5a3fa5162086			1752	1832	Q193673
 cleveland-orchestra	Cleveland Orchestra	O	克利夫兰交响乐团;克利夫兰管弦乐团;克利夫蘭管弦樂團	f33b188e-b80f-4058-92ca-0e30c04ad2fa					Q875248
-concertgebouw	Royal Concertgebouw Orchestra	O	Concertgebouw Orchestra;Concertgebouworkest;王家音乐厅管弦乐团;王家音樂廳管弦樂團;皇家音乐厅管弦乐团;阿姆斯特丹皇家音乐厅管弦乐团;阿姆斯特丹音乐厅管弦乐团	ad8260b2-2767-4e9b-9ece-7977fbcedadf					Q827768
+concertgebouw	Royal Concertgebouw Orchestra	O	Concertgebouw;Concertgebouw Orchestra;Concertgebouworkest;RCO;王家音乐厅管弦乐团;王家音樂廳管弦樂團;皇家音乐厅管弦乐团;阿姆斯特丹皇家音乐厅管弦乐团;阿姆斯特丹音乐厅管弦乐团	ad8260b2-2767-4e9b-9ece-7977fbcedadf					Q827768
 copland	Aaron Copland	C	Copland;亞倫·柯普蘭;柯普蘭;科普兰;艾倫·柯普蘭;阿隆·科普兰	aad3af83-5b59-4b86-a569-1a8409149b09	oo:composer-da11b41ce0a14f64a761f2dfc18773fb	20th Century	1900	1990	Q192185
 corelli	Arcangelo Corelli	C	Corelli;柯瑞里;科雷利;阿尔坎杰罗·科雷利;阿爾坎傑羅·柯賴里;阿爾坎傑羅·科雷利	a3546087-fe59-47d3-a3a8-42d58e2573c7	oo:composer-fd1fe6b13dc938b819ba002e28ca11a1	Baroque	1653	1713	Q164475
 cortot	Alfred Cortot	P	Cortot;柯尔托;柯爾托;科尔托;科托;阿尔弗雷德·科尔托;阿爾弗雷德·科爾托	c063351f-8877-415f-b4bd-c65f60cedb66			1877	1962	Q116057
@@ -47,7 +47,7 @@ czech-philharmonic	Czech Philharmonic	O	Česká filharmonie;捷克愛樂;捷克�
 debussy	Claude Debussy	C	Debussy;克勞德·德布西;德布西;德彪西;阿希尔-克洛德·德彪西	be50643c-0377-4968-b48c-47e06b2e2a3b	oo:composer-64de89b0df63a1f9a7eff867a1a7d4ad	Late Romantic	1862	1918	Q4700
 delius	Frederick Delius	C	Delius;弗雷德里克·戴留斯;戴留斯;菲德列克·戴流士	2a006dfe-a7af-46d1-b38f-8c1d90dd230d	oo:composer-3c7e3ea001a3ab145a71d2b959ecf1c9	Late Romantic	1862	1934	Q312698
 donizetti	Gaetano Donizetti	C	Donizetti;多尼采蒂;葛塔諾·多尼采蒂;葛塔諾·董尼采第;葛塔诺·多尼采蒂	b8ecf204-6be8-4041-ab11-6d9971ea2711	oo:composer-d2b5d2cf85102d5d07eb47a524909603	Early Romantic	1797	1848	Q101698
-dresden-staatskapelle	Sächsische Staatskapelle Dresden	O	Staatskapelle Dresden;德累斯顿国家管弦乐团;德累斯顿国立管弦乐团;萨克森德累斯顿国立乐团	62250633-e888-49bb-ab9f-d6f14ef21012					Q584017
+dresden-staatskapelle	Sächsische Staatskapelle Dresden	O	Staatskapelle Dresden;SKD;德累斯顿国家管弦乐团;德累斯顿国立管弦乐团;萨克森德累斯顿国立乐团	62250633-e888-49bb-ab9f-d6f14ef21012					Q584017
 du-pre	Jacqueline du Pré	L	杜普蕾;杜普雷;杰奎琳·杜·普蕾;賈桂琳·杜·普蕾	6e26a58f-63e8-4397-8cb7-b9f46aedfd32			1945	1987	Q228888
 dutoit	Charles Dutoit	D	Dutoit;夏尔·迪图瓦;夏爾·杜特華;杜托華;杜特華;迪图瓦	64a7dc4d-79b0-4033-9b9a-6c64671de8b7			1936		Q116995
 dvorak	Antonín Dvořák	C	Dvorak;Dvořák;安东宁·德沃夏克;安東寧·德弗札克;德伏扎克;德弗札克;德沃夏克	819eaeb2-8dd8-48a5-ad07-0bcd137985ef	oo:composer-1d17b12b8a12d0753358430cf4e1783b	Romantic	1841	1904	Q7298
@@ -135,7 +135,7 @@ palestrina	Giovanni Pierluigi da Palestrina	C	Palestrina;乔瓦尼·皮耶路易
 perahia	Murray Perahia	P	Perahia;佩拉希亚;穆雷·佩拉西亚;穆雷·佩拉西亞	71131221-cda2-4d28-8348-4574412d9c9f			1947		Q326221
 perlman	Itzhak Perlman	V	Perlman;以撒·普爾文;伊扎克·帕尔曼;伊扎克·帕爾曼;伊薩克·帕爾曼;帕尔曼	5e85f4f1-a491-4e63-9103-6065c5e997d4			1945		Q215905
 philadelphia-orchestra	Philadelphia Orchestra	O	費城管弦樂團;费城交响乐团;费城管弦乐团	ff3fcff7-6c85-49d6-b954-ed7011a44e5a					Q659181
-philharmonia	Philharmonia Orchestra	O	Philharmonia Orchestra London;愛樂管弦樂團;爱乐管弦乐团	5610302e-bfd9-421c-80e2-03d790a0f5e5					Q1046309
+philharmonia	Philharmonia Orchestra	O	Philharmonia Orchestra London;爱乐乐团;愛樂樂團;愛樂管弦樂團;爱乐管弦乐团	5610302e-bfd9-421c-80e2-03d790a0f5e5					Q1046309
 pires	Maria João Pires	P	Pires;玛利亚·胡奥·皮尔斯;玛利亚·若昂·皮雷斯;瑪利亞·胡奧·皮爾斯;皮蕾斯;皮雷斯	64cf3646-fde3-4f5e-8741-8b4d21917785			1944		Q235650
 pollini	Maurizio Pollini	P	Pollini;毛里齊奧·波利尼;毛里齐奥·波利尼;波利尼;波里尼	afdfd1f3-e3c2-47e7-b861-465678a3dbc2			1942	2024	Q160058
 poulenc	Francis Poulenc	C	Poulenc;弗朗西斯·普朗克;普朗克;法蘭西斯·普朗克;浦朗克	5e1ef22b-310a-46ad-885b-4897b8c9c85a	oo:composer-cecfc3a11ee2c126d4918c04763795c0	20th Century	1899	1963	Q191408
@@ -191,3 +191,17 @@ yo-yo-ma	Yo-Yo Ma	L	馬友友;马友友	62fe877d-b7a5-43e8-952e-2610d7614bff			1
 yuja-wang	Yuja Wang	P	王羽佳	841236a2-176d-4032-a371-b2539f18ddca			1987		Q465311
 yundi	Yundi	P	Li Yundi;Yundi Li;李云迪;李雲迪	30112b10-43cc-40bc-a6fc-537f09413eb6			1982		Q557244
 zimerman	Krystian Zimerman	P	Zimerman;克里斯提安·齊瑪曼;克里斯蒂安·齐默尔曼;季默曼;齐默尔曼;齐默曼	87195fff-2f31-4503-b7c3-76b39c60d89b			1956		Q353461
+lorin-maazel	Lorin Maazel	D	Maazel;洛林·马泽尔;洛林·馬澤爾;马泽尔;馬澤爾	512c09f9-b044-4c60-95b3-753e04877772			1930	2014	Q152267
+vegh-quartet	Végh Quartet	E	Vegh Quartet;Quatuor Végh;维格四重奏;维格弦乐四重奏;維格四重奏						Q475060
+mengelberg	Willem Mengelberg	D	Mengelberg;威廉·门格尔贝格;威廉·门盖尔贝格;门格尔贝格;门盖尔贝格;門蓋爾貝格;門格爾貝格	6a6d0e3c-4f2b-4729-b2e3-3bc502e479b6			1871	1951	Q168186
+fritz-busch	Fritz Busch	D	弗里茨·布施;弗里茨·布什;布施				1890	1951	Q76887
+bodanzky	Artur Bodanzky	D	Bodanzky;阿图尔·博丹茨基;博丹茨基				1877	1939	Q213789
+goodall	Reginald Goodall	D	Sir Reginald Goodall;Goodall;雷金纳德·古多尔;古多尔;古多尔爵士				1901	1990	Q3423523
+taschner	Gerhard Taschner	V	Taschner;格哈德·塔施纳;塔施纳				1922	1976	Q87518
+solomon	Solomon	P	Solomon Cutner;Cutner;所罗门;所罗门·卡特纳				1902	1988	Q1348573
+nussio	Otmar Nussio	D	Nussio;奥特马尔·努西奥;努西奥				1902	1990	Q124683
+clemens-krauss	Clemens Krauss	D	克莱门斯·克劳斯;克萊門斯·克勞斯				1893	1954	Q78636
+szymon-goldberg	Szymon Goldberg	V,D	希蒙·哥德堡;希蒙·戈德堡;西蒙·哥德堡				1909	1993	Q553874
+barshai	Rudolf Barshai	D	Barshai;鲁道夫·巴尔沙伊;巴尔沙伊;巴爾沙伊				1924	2010	Q319784
+fischer-dieskau	Dietrich Fischer-Dieskau	S	Fischer-Dieskau;迪特里希·菲舍尔-迪斯考;菲舍尔-迪斯考;菲舍尔·迪斯考;迪斯考;費雪迪斯考				1925	2012	Q76895
+wassenaer	Unico Wilhelm van Wassenaer	C	Wassenaer;瓦塞纳尔			Baroque	1692	1766	Q708681

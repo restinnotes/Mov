@@ -12,8 +12,32 @@ internal data class HistoryTopic(
     val plays: Long,
     val sourceKeys: List<String>,
     val allHeardKeys: Set<String>,
+    val composerName: String? = null,
 ) {
     val key = "${dimension.name}:$entityId"
+
+    fun displayLabel(): String {
+        val comp = shortComposerLabel() ?: return name
+        return "$comp · $name"
+    }
+
+    fun playlistTitle(): String {
+        val comp = shortComposerLabel() ?: return name
+        return "$comp - $name"
+    }
+
+    fun searchQuery(): String {
+        val comp = shortComposerLabel() ?: return name
+        return "$comp $name"
+    }
+
+    private fun shortComposerLabel(): String? {
+        if (dimension != ListeningDimension.WORK) return null
+        val comp = composerName?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val surname = comp.substringAfterLast(' ').trim().takeIf { it.length >= 3 } ?: comp
+        return if (name.contains(surname, ignoreCase = true) || name.contains(comp, ignoreCase = true)) null
+        else surname
+    }
 }
 
 private val historyDimensions = listOf(ListeningDimension.COMPOSER, ListeningDimension.PERFORMER, ListeningDimension.WORK)
@@ -29,8 +53,13 @@ internal fun historyTopics(
             val name = r.label?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             if (r.unlabelled != Unlabelled.NONE || !r.key.startsWith("id:")) return@mapNotNull null
             val id = r.key.removePrefix("id:").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val composerName = if (dim == ListeningDimension.WORK) {
+                r.sources.mapNotNull { s -> evidence[s.key]?.composer?.name?.takeIf { it.isNotBlank() } }
+                    .distinct()
+                    .singleOrNull()
+            } else null
             HistoryTopic(dim, id, name, r.ms, r.plays, orderedHistorySources(r.sources, evidence),
-                r.sources.mapTo(hashSetOf()) { it.key })
+                r.sources.mapTo(hashSetOf()) { it.key }, composerName)
         }
     }.sortedWith(
         (if (byCount) compareByDescending<HistoryTopic> { it.plays }.thenByDescending { it.milliseconds }
@@ -64,5 +93,5 @@ private fun orderedHistorySources(sources: List<SourceMeasure>, evidence: Map<St
     }
 }
 
-internal fun historyDiscoveryTags(topics: List<HistoryTopic>): List<HistoryTopic> =
-    historyDimensions.flatMap { dim -> topics.asSequence().filter { it.dimension == dim }.take(2).toList() }
+internal fun historyDiscoveryTags(topics: List<HistoryTopic>, perDimension: Int = 2): List<HistoryTopic> =
+    historyDimensions.flatMap { dim -> topics.asSequence().filter { it.dimension == dim }.take(perDimension).toList() }

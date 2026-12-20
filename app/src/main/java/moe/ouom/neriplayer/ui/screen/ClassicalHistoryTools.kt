@@ -17,6 +17,7 @@ import moe.ouom.neriplayer.ui.component.classical.rememberRecommendationSwitch
 internal fun ClassicalHistoryTools(
     tracks: List<TrackStat>, evidence: Map<String, RecordingRecognition>, loading: Boolean,
     byCount: Boolean, offline: Boolean, onSongClick: (List<SongItem>, Int) -> Unit,
+    onSearchQuery: ((String) -> Unit)? = null,
 ) {
     val app = LocalContext.current.applicationContext
     val sourceIds = remember(tracks) { tracks.mapTo(hashSetOf()) { it.identityKey } }
@@ -35,5 +36,6 @@ internal fun ClassicalHistoryTools(
     HistoryToolsContent(topics, rememberRecommendationSwitch().enabled, offline, songs,
         browse = { topic -> browseHistoryLibrary(app, offline, topic) },
         save = { req -> saveHistoryPlaylists(app, req) },
-        onSongClick = onSongClick)
+        onSongClick = onSongClick,
+        onSearchQuery = onSearchQuery)
 }

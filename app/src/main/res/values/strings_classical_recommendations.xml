@@ -13,6 +13,12 @@
     <string name="history_pl_result">已保存 %1$d 个，同名跳过 %2$d 个，失败 %3$d 个。</string>
     <string name="history_pl_facts">%1$s · %2$d 首 · %3$s · %4$d 次</string>
     <string name="history_discovery_heard">这段时间听过</string>
+    <string name="history_discovery_heard_count">这段时间听过（%1$d 首）</string>
     <string name="history_discovery_library">媒体库中的其他录音</string>
+    <string name="history_discovery_library_count">媒体库中的其他录音（%1$d 首）</string>
     <string name="history_discovery_no_more">没有其他匹配的录音。</string>
+    <string name="history_discovery_search">去探索搜索</string>
+    <string name="history_discovery_save_playlist">存为歌单</string>
+    <string name="history_pl_filter_all">全部</string>
+    <string name="history_pl_subtitle">按常听的作曲家、演奏者与作品自动归类，可勾选批量保存</string>
 </resources>

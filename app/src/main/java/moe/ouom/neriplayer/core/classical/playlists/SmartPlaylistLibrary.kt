@@ -43,7 +43,7 @@ internal suspend fun browseHistoryLibrary(context: Context, offline: Boolean, to
             if (key in topic.allHeardKeys) return@mapNotNull null
             val rec = ClassicalCatalog.recognize(context, song, allowNetwork = false)
             val matches = rec.kind == ContentKind.PERFORMANCE && when (topic.dimension) {
-                ListeningDimension.COMPOSER -> rec.composer?.id == topic.entityId || rec.works.any { it.composerId == topic.entityId }
+                ListeningDimension.COMPOSER -> rec.composers.any { it.id == topic.entityId } || rec.works.any { it.composerId == topic.entityId }
                 ListeningDimension.PERFORMER -> rec.performers.any { it.id == topic.entityId }
                 ListeningDimension.WORK -> rec.works.any { it.id == topic.entityId }
                 ListeningDimension.RECORDING -> false

@@ -2403,6 +2403,7 @@ private fun NeriAppContent(
                     setOf(MainTabGlassOwner(navHostStartDestination))
                 )
             }
+            var pendingExploreSearchQuery by rememberSaveable { mutableStateOf<String?>(null) }
             val activeAdvancedGlassOwners: Set<Any> = remember(
                 visibleNavigationOwners,
                 visibleMainTabGlassOwners,
@@ -2810,6 +2811,8 @@ private fun NeriAppContent(
                         onSongPlayNext = ::addSongToQueueNextFromSearch,
                         onSongAddToQueueEnd = ::addSongToQueueEndFromSearch,
                         onPlayParts = ::playBiliPartsAndOpenNowPlaying,
+                        pendingSearchQuery = pendingExploreSearchQuery,
+                        onPendingSearchConsumed = { pendingExploreSearchQuery = null },
                         coherentFeedbackEnabled = coherentFeedbackEnabled,
                         renderScene = { revealTop, translationY, scale, sceneDepth, sceneContent ->
                             RenderMainTabNavigationScene(
@@ -3953,7 +3956,11 @@ private fun NeriAppContent(
                                         PlaybackStatsScreen(
                                             onBack = { navController.popBackStack() },
                                             onSongClick = ::playSongsAndOpenNowPlaying,
-                                            offlineMode = offlineMode
+                                            offlineMode = offlineMode,
+                                            onSearchQuery = { query ->
+                                                pendingExploreSearchQuery = query
+                                                navigateToMainTab(Destinations.Explore.route)
+                                            }
                                         )
                                     }
                                 }
