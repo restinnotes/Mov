@@ -18,7 +18,7 @@ class BiliPlaylistDetailRowPresentationTest {
     fun explicitConductorCreditMovesWithoutChangingItsMeaning() {
         val title = "Ferdinand Grossmann指挥莫扎特《安魂曲》 (1957)"
         assertEquals(
-            BiliPlaylistDisplayTitle("莫扎特 · 安魂曲", "Ferdinand Grossmann 指挥 · 1957"),
+            BiliPlaylistDisplayTitle("莫扎特 · 安魂曲", "Ferdinand Grossmann 指挥", "1957"),
             splitBiliPlaylistDisplayTitle(title)
         )
         assertEquals(
@@ -30,7 +30,7 @@ class BiliPlaylistDetailRowPresentationTest {
     @Test
     fun delimitedBachWorkKeepsUnclassifiedArchiveNoteAndCredit() {
         assertEquals(
-            BiliPlaylistDisplayTitle("巴赫：B小调弥撒", "汉斯·施密特-伊塞尔施泰特/NDR · 1950 tahra"),
+            BiliPlaylistDisplayTitle("巴赫：B小调弥撒", "汉斯·施密特-伊塞尔施泰特/NDR", "1950 tahra"),
             splitBiliPlaylistDisplayTitle("【汉斯·施密特-伊塞尔施泰特/NDR】巴赫：B小调弥撒 | 1950 tahra")
         )
     }
@@ -42,8 +42,22 @@ class BiliPlaylistDetailRowPresentationTest {
             splitBiliPlaylistDisplayTitle("【Vladimir Sofronitsky】舒伯特-李斯特  10首艺术歌曲  合集")
         )
         assertEquals(
-            BiliPlaylistDisplayTitle("勃拉姆斯四部交响曲历史录音选集", "1920s-40s历史录音"),
+            BiliPlaylistDisplayTitle("勃拉姆斯四部交响曲历史录音选集", recordingNote = "1920s-40s历史录音"),
             splitBiliPlaylistDisplayTitle("【1920s-40s历史录音】勃拉姆斯四部交响曲历史录音选集")
+        )
+    }
+
+    @Test
+    fun longPerformerAndOrchestraBylineStaysSeparateFromTheArchivalAnnotation() {
+        val byline = "Hans Schmidt-Isserstedt / Norddeutscher Rundfunk Sinfonieorchester / Chor"
+        val original = "【$byline】巴赫：B小调弥撒 | 1950 tahra"
+        assertEquals(
+            BiliPlaylistDisplayTitle(
+                title = "巴赫：B小调弥撒",
+                credit = byline,
+                recordingNote = "1950 tahra"
+            ),
+            splitBiliPlaylistDisplayTitle(original)
         )
     }
 

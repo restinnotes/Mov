@@ -46,4 +46,62 @@ class SmartPlaylistDetailRowMetadataTest {
             ),
         )
     }
+
+    @Test fun separatesDatesAndFileExtensionsWithoutChangingTheSourceTitle() {
+        assertEquals(
+            SmartTrackDisplay("纸带 Sonate Nr. 31 As-Dur op. 110", "1923(1909?)", 16),
+            smartTrackDisplay("P16 纸带 Sonate Nr. 31 As-Dur op. 110 1923(1909?).wav"),
+        )
+        assertEquals(
+            SmartTrackDisplay("Historical recordings", "1931-1939"),
+            smartTrackDisplay("Historical recordings (1931-1939).m4a"),
+        )
+        assertEquals(
+            SmartTrackDisplay("Piano Sonata Op. 111", "1954.5.18-20"),
+            smartTrackDisplay("Piano Sonata Op. 111 | 1954.5.18-20.FLAC"),
+        )
+        assertEquals(SmartTrackDisplay("Piano Sonata Op. 111"), smartTrackDisplay("Piano Sonata Op. 111.wav"))
+        assertEquals(SmartTrackDisplay("Keyboard Concerto BWV 1954"), smartTrackDisplay("Keyboard Concerto BWV 1954"))
+        assertEquals(SmartTrackDisplay("Sonata Op. 111 (1821-1822)"), smartTrackDisplay("Sonata Op. 111 (1821-1822)"))
+        assertEquals(SmartTrackDisplay("Anthology remastered 2016"), smartTrackDisplay("Anthology remastered 2016"))
+    }
+
+    @Test fun comparesOp111MayAndJulyWithoutTouchingPositionsOrCrossingSections() {
+        val may = SmartVersionCandidate(
+            smartTrackDisplay("Piano Sonata No. 32 in C minor, Op. 111 1954.5.18-20"),
+            submission = "BV1w7421f7Vo",
+        )
+        val july = may.copy(display = smartTrackDisplay("Piano Sonata No. 32 In C Minor, Op. 111 1954.7.28"))
+        val normal = SmartVersionRow.NORMAL
+        assertEquals(
+            listOf(SmartVersionRow.FIRST, SmartVersionRow.CONTINUATION, normal, normal, normal),
+            smartVersionRows(listOf(may, july, null, may, july.copy(section = 1))),
+        )
+        assertEquals(listOf(normal, normal), smartVersionRows(listOf(may, july.copy(workScope = "Other composer"))))
+        assertEquals(listOf(normal, normal), smartVersionRows(listOf(may.copy(submission = null), july)))
+    }
+
+    @Test fun differentTitleMovementPartsOrDurationAloneCannotCauseGrouping() {
+        val namesAndDurations = listOf("Carl Friedberg 演奏选集.wav" to "48:57", "Carl Friedberg 演奏选集.flac" to "449:11")
+        val rows = smartVersionRows(namesAndDurations.map { (name, _) ->
+            SmartVersionCandidate(smartTrackDisplay(name), submission = "same-source")
+        })
+        assertEquals(listOf(SmartVersionRow.NORMAL, SmartVersionRow.NORMAL), rows)
+        assertEquals(listOf("48:57", "449:11"), namesAndDurations.zip(rows).map { it.first.second })
+        val p1 = SmartVersionCandidate(smartTrackDisplay("P1 Sonata Op. 111 I. Maestoso"), submission = "same-source")
+        val p2 = p1.copy(display = smartTrackDisplay("P2 Sonata Op. 111 II. Arietta"))
+        assertEquals(listOf(SmartVersionRow.NORMAL, SmartVersionRow.NORMAL), smartVersionRows(listOf(p1, p2)))
+        val cSharp = p1.copy(display = smartTrackDisplay("Sonata in C# minor, Op. 111 1954"))
+        val c = p1.copy(display = smartTrackDisplay("Sonata in C minor, Op. 111 1955"))
+        assertEquals(listOf(SmartVersionRow.NORMAL, SmartVersionRow.NORMAL), smartVersionRows(listOf(cSharp, c)))
+        val piece = p1.copy(display = smartTrackDisplay("Prelude Op.10-1 1954"))
+        val otherPiece = p1.copy(display = smartTrackDisplay("Prelude Op.101 1955"))
+        assertEquals(listOf(SmartVersionRow.NORMAL, SmartVersionRow.NORMAL), smartVersionRows(listOf(piece, otherPiece)))
+        val sharedName = p1.copy(display = smartTrackDisplay("P18 Sonata Op. 111"))
+        val sharedName2 = sharedName.copy(display = smartTrackDisplay("P19 Sonata Op. 111"))
+        assertEquals(
+            listOf(SmartVersionRow.FIRST, SmartVersionRow.CONTINUATION),
+            smartVersionRows(listOf(sharedName, sharedName2)),
+        )
+    }
 }

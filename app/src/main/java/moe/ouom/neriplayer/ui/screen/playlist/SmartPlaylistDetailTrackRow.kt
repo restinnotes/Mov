@@ -1,7 +1,8 @@
 package moe.ouom.neriplayer.ui.screen.playlist
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,22 +10,30 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -33,7 +42,6 @@ import moe.ouom.neriplayer.core.api.bili.biliVideoTitleOrNull
 import moe.ouom.neriplayer.core.classical.movRecordingSource
 import moe.ouom.neriplayer.data.local.media.displayAlbum
 import moe.ouom.neriplayer.data.model.SongItem
-import moe.ouom.neriplayer.data.model.displayName
 import moe.ouom.neriplayer.ui.component.classical.MovCoverSourceBadge
 import moe.ouom.neriplayer.ui.haptic.performHapticFeedback
 import moe.ouom.neriplayer.ui.screen.tab.classicalRecordingCredit
@@ -41,9 +49,12 @@ import moe.ouom.neriplayer.ui.util.rememberSongDisplayCoverUrl
 import moe.ouom.neriplayer.util.format.formatDuration
 import moe.ouom.neriplayer.util.media.fastScrollableImageRequest
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun SmartPlaylistDetailTrackRow(
     song: SongItem,
+    trackDisplay: SmartTrackDisplay,
+    versionRow: SmartVersionRow,
     offlineMode: Boolean,
     playlistLabel: String,
     playlistName: String?,
@@ -55,10 +66,17 @@ internal fun SmartPlaylistDetailTrackRow(
     // Same cache-backed cover path as before. No per-row provider metadata or recognition calls.
     val cover = rememberSongDisplayCoverUrl(song)
     val biliParent = remember(song) { song.biliVideoTitleOrNull() }
-    val displayTitle = smartPlaylistTrackTitle(song.displayName(), biliParent, song.customName)
+    val grouped = versionRow != SmartVersionRow.NORMAL
     val title = if (partCatalogue != null && song.customName.isNullOrBlank()) {
-        "$partCatalogue · $displayTitle"
-    } else displayTitle
+        "$partCatalogue · ${trackDisplay.title}"
+    } else trackDisplay.title
+    val dateAndPart = listOfNotNull(
+        trackDisplay.recordingDate,
+        trackDisplay.explicitPart?.let { "P$it" },
+    ).joinToString(" · ")
+    val originalTitle = song.originalName ?: song.name
+    val showOriginalLabel = stringResource(R.string.mov_smart_playlist_original_title)
+    var showOriginal by remember(song) { mutableStateOf(false) }
     val credit = remember(song) { classicalRecordingCredit(song) }
     val platform = credit.platform?.let { stringResource(R.string.explore_classical_platform_credit, it) }
     val album = when {
@@ -78,16 +96,29 @@ internal fun SmartPlaylistDetailTrackRow(
     val duration = remember(song.durationMs) {
         song.durationMs.takeIf { it > 0 }?.let { formatDuration(it) }
     }
-    val subline = remember(metadata, duration) { (metadata + listOfNotNull(duration)).joinToString(" · ") }
+    val creditLine = remember(metadata) { metadata.joinToString(" · ") }
+    val dateStyle = MaterialTheme.typography.bodySmall.copy(
+        lineHeight = 16.sp,
+        fontFeatureSettings = "tnum",
+    )
+    val durationColumnWidth = with(LocalDensity.current) { 64.sp.toDp() }
     val playLabel = stringResource(R.string.explore_classical_play_result)
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClickLabel = playLabel) {
-                context.performHapticFeedback()
-                onClick()
-            }
+            .combinedClickable(
+                onClickLabel = playLabel,
+                onLongClickLabel = showOriginalLabel,
+                onLongClick = {
+                    context.performHapticFeedback()
+                    showOriginal = true
+                },
+                onClick = {
+                    context.performHapticFeedback()
+                    onClick()
+                },
+            )
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -121,19 +152,54 @@ internal fun SmartPlaylistDetailTrackRow(
             MovCoverSourceBadge(song.movRecordingSource(), Modifier.align(Alignment.BottomEnd))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp),
-                fontWeight = FontWeight.Medium,
-                softWrap = true,
-            )
-            if (subline.isNotEmpty()) {
+            if (!grouped) {
                 Text(
-                    text = subline,
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp),
+                    fontWeight = FontWeight.Medium,
+                    softWrap = true,
+                )
+            }
+            if (dateAndPart.isNotEmpty()) {
+                Text(
+                    text = dateAndPart,
+                    style = if (grouped) MaterialTheme.typography.bodyLarge.copy(
+                        fontFeatureSettings = "tnum",
+                    ) else dateStyle,
+                    color = if (grouped) MaterialTheme.colorScheme.onSurface
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (creditLine.isNotEmpty()) {
+                Text(
+                    text = creditLine,
                     style = MaterialTheme.typography.bodySmall.copy(lineHeight = 16.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
+        Box(Modifier.width(durationColumnWidth), contentAlignment = Alignment.CenterEnd) {
+            if (duration != null) {
+                Text(
+                    text = duration,
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.End,
+                    style = dateStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+    }
+    if (showOriginal) {
+        AlertDialog(
+            onDismissRequest = { showOriginal = false },
+            title = { Text(showOriginalLabel) },
+            text = { Text(originalTitle) },
+            confirmButton = {
+                TextButton(onClick = { showOriginal = false }) { Text(stringResource(R.string.action_close)) }
+            },
+        )
     }
 }
