@@ -6,6 +6,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
 import moe.ouom.neriplayer.R
+import moe.ouom.neriplayer.core.classical.playlists.PlaylistPreview
+import moe.ouom.neriplayer.core.classical.playlists.persistSmartPlaylist
 import moe.ouom.neriplayer.core.api.search.MusicPlatform
 import moe.ouom.neriplayer.core.download.DownloadedSong
 import moe.ouom.neriplayer.core.download.toPlaybackSongItem
@@ -52,6 +54,27 @@ class LocalPlaylistRepositoryTest {
     @After
     fun tearDownCoverMapper() {
         CoverUrlMapper.installForTest(null)
+    }
+
+    @Test
+    fun `smart playlist is a normal editable playlist after restart with original source identity and order`() = runTest {
+        val file = File(tempFolder.root, "smart_round_trip.json")
+        fun open() = LocalPlaylistRepository.createForTest(context = mockContext(), file = file,
+            normalizePlaylists = { it }, autoSyncEnabled = false)
+        val first = open()
+        fun song(id: Long, title: String) = SongItem(id = id, name = title, artist = "平台署名",
+            album = "NetEase", albumId = 20L, durationMs = 120_000L, coverUrl = null,
+            audioId = id.toString(), channelId = "netease")
+        val songs = listOf(song(71, "Op.22 第二段"), song(52, "Op.22 第一段"))
+        assertNull(persistSmartPlaylist(first, "空", PlaylistPreview(emptyList(), 0)))
+        assertEquals("同曲两版", persistSmartPlaylist(first, " 同曲两版 ", PlaylistPreview(songs, 2)))
+        val entry = first.playlists.value.single { it.name == "同曲两版" }
+        first.renamePlaylist(entry.id, "我的两个版本")
+        val reopened = open().playlists.value.single { it.id == entry.id }
+        assertEquals("我的两个版本", reopened.name)
+        assertEquals(songs.map { it.stableKey() }, reopened.songs.map { it.stableKey() })
+        assertEquals(songs.map { it.name }, reopened.songs.map { it.name })
+        assertTrue(reopened.songs.all { it.artist == "平台署名" })
     }
 
     @Test

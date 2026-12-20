@@ -61,6 +61,7 @@ import moe.ouom.neriplayer.core.classical.listening.LocalListeningEvidence
 import moe.ouom.neriplayer.core.classical.listening.classicalListeningRows
 import moe.ouom.neriplayer.core.classical.listening.listeningMeasure
 import moe.ouom.neriplayer.core.classical.listening.listeningSources
+import moe.ouom.neriplayer.ui.classical.SmartPlaylistAction
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.data.stats.PlaybackStatBucket
@@ -217,6 +218,7 @@ internal fun PlaybackStatsContent(
                     }
                 },
                 actions = {
+                    SmartPlaylistAction(offlineMode)
                     HapticIconButton(onClick = { showInfo = true }) {
                         Icon(Icons.Outlined.Info, stringResource(R.string.stats_about_title))
                     }
