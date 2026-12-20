@@ -125,6 +125,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.ouom.neriplayer.R
+import moe.ouom.neriplayer.ui.classical.SmartPlaylistAction
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.core.classical.ClassicalLowPower
 import moe.ouom.neriplayer.util.format.formatTotalDuration
@@ -460,6 +461,9 @@ fun LibraryScreen(
             title = { Text(stringResource(R.string.library_title)) },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
             actions = {
+                if (currentTab == LibraryTab.LOCAL || currentTab == LibraryTab.COLLECTION) {
+                    SmartPlaylistAction(offlineMode)
+                }
                 if (currentTab.isRefreshable()) {
                     HapticIconButton(onClick = refreshCurrentSource) {
                         Icon(Icons.Filled.Refresh, stringResource(R.string.action_refresh))

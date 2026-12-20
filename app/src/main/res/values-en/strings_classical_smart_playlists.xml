@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="smart_pl_title">Smart playlists</string>
+    <string name="smart_pl_composer">By composer</string>
+    <string name="smart_pl_performer">By performer, conductor or ensemble</string>
+    <string name="smart_pl_compare">Compare performances</string>
+    <string name="smart_pl_discover">From your recent listening</string>
+    <string name="smart_pl_unheard">Unheard recordings only</string>
+    <string name="smart_pl_find_topic">Find a name or title</string>
+    <string name="smart_pl_no_match">No matching name or title</string>
+    <string name="smart_pl_empty">No matching recordings in your library.</string>
+    <string name="smart_pl_empty_compare">No work has two confirmed interpretations yet.</string>
+    <string name="smart_pl_empty_discover">No unheard recordings match your listening history yet.</string>
+    <string name="smart_pl_preview">Tracks to add: %1$d</string>
+    <string name="smart_pl_fill">Look up missing catalogue details</string>
+    <string name="smart_pl_create">Save as local playlist</string>
+    <string name="smart_pl_load_error">Could not read your library.</string>
+    <string name="smart_pl_save_error">Could not save the playlist. Try again.</string>
+    <string name="smart_pl_retry">Try again</string>
+    <string name="smart_pl_name_unheard">%1$s · Unheard</string>
+    <string name="smart_pl_name_compare">%1$s · Interpretations</string>
+    <string name="smart_pl_saved">Saved “%1$s”</string>
+</resources>
