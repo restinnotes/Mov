@@ -6,6 +6,42 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BiliPartRecognitionTest {
+    @Test fun numberedPiecesFollowTheirOwnOpusAndDoNotBorrowAnotherComposer() {
+        val seed = bootstrapFixture()
+        // The full on-device DB also lists Frescobaldi's "Capriccio in G".
+        val dict = object : Dictionary by seed {
+            override fun possible(key: String) = key == "capriccioing" || seed.possible(key)
+            override fun alias(key: String) = if (key == "capriccioing") listOf(AliasRef("cap", "work")) else seed.alias(key)
+            override fun work(id: String) = if (id == "cap") Work(id, "Capriccio in G", "gf") else seed.work(id)
+            override fun composer(id: String) = if (id == "gf") Composer("gf", "Girolamo Frescobaldi") else seed.composer(id)
+        }
+        val engine = RecognitionEngine(dict)
+        val parent = "Kempff-Brahms: Fantasias (Seven Piano Pieces), Op. 116; Four Piano Pieces, Op119"
+        val titles = mapOf(
+            1 to "Fantasias (Seven Piano Pieces), Op. 116  No. 1, Capriccio in D Minor",
+            2 to "No. 2, Intermezzo in A Minor",
+            3 to "No. 3, Capriccio in G Minor",
+            8 to "Four Piano Pieces, Op. 119 No. 1, Intermezzo in B Minor",
+            9 to "No. 2, Intermezzo in E Minor",
+            10 to "No. 3, Intermezzo in C Major",
+            11 to "No. 4, Rhapsody in E-Flat Major",
+        )
+        for ((index, title) in titles) {
+            val mark = biliPartCatalogue(title, index) { titles }
+            val rec = engine.recognize(PlayableSource("bv:$index", "bv", parent, title, partIndex = index, partCatalogue = mark))
+            assertEquals(title, listOf(if (index < 8) "local:brahms-op116" else "local:brahms-op119"), rec.works.map { it.id })
+            assertEquals("wd:Q7294", rec.composer?.id)
+            assertTrue(rec.performers.any { it.id == "local:kempff" })
+            assertEquals(title, rec.source.partTitle)
+        }
+        assertEquals("", biliPartCatalogue(titles.getValue(3), 3) { titles - 2 })
+        assertEquals("", biliPartCatalogue("No. 3, Op. 118", 3) { titles })
+        assertTrue(engine.recognize(PlayableSource("x", "x", "", titles.getValue(3))).composers.isEmpty())
+        assertTrue(engine.recognize(PlayableSource("x", "x", parent, titles.getValue(3))).works.isEmpty())
+        assertEquals((116..119).map { "local:brahms-op$it" },
+            engine.recognize(PlayableSource("r", "r", "", "Brahms Op. 116–119")).works.map { it.id })
+    }
+
     @Test fun mixedNumberingKeepsCommonCreditsAndTheSelectedHeaderWithoutColon() {
         val description = """
             Berlin Philharmonic / Wilhelm Furtwängler

@@ -50,7 +50,9 @@ internal class TitleWorkResolver(private val dict: Dictionary) {
 
         for (field in 0..1) {
             val text = texts[field]
-            if (text.isEmpty() || field == 1 && !includeParentWorks) continue
+            if (text.isEmpty()) continue
+            if (field == 1 && (!includeParentWorks || out.isNotEmpty() ||
+                    (numberedPiece.containsMatchIn(texts[0]) && marks(text).size > 1))) continue
             val heads = ordinals(text)
             val marks = marks(text)
             val usedPositions = mutableListOf<IntRange>()
@@ -101,6 +103,12 @@ internal class TitleWorkResolver(private val dict: Dictionary) {
                         // No reconstructed parent need be present to look up an explicitly named child.
                         val detail = forNum(cid, tag, number + "no" + suffix)
                         if (detail.size == 1) canonical(detail.single())?.takeIf { it.composerId == cid }?.let { return listOf(it) }
+                        // A catalogued set is a valid grouping for its numbered pieces when the
+                        // dictionary carries only the publication, never a different child.
+                        if (detail.isEmpty()) {
+                            return all.filter { it.catalogue?.let(CatalogKeys::normalize) == tag + number }
+                                .takeIf { all.size == 1 }.orEmpty()
+                        }
                         return emptyList()
                     }
                     // A sole cached/seeded member is still a member, not the whole opus.
@@ -157,7 +165,7 @@ internal class TitleWorkResolver(private val dict: Dictionary) {
                 if (scope == null) {
                     if (global.isEmpty() && h.key !in genericGenres && h.key !in ambiguousSoloWorkAliases &&
                         h.refs.none { it.kind == "composer" || it.kind == "performer" } &&
-                        !genericNumberedAlias.matches(h.key)) {
+                        !genericNumberedAlias.matches(h.key) && !isGenericForm(h.key)) {
                         val unique = h.refs.filter { it.kind == "work" }.mapNotNull(::canonical).distinctBy { it.id }
                         if (unique.size == 1 && !unique.single().id.startsWith("title:")) {
                             record(unique.single(), h.start until h.end)
@@ -218,6 +226,12 @@ internal class TitleWorkResolver(private val dict: Dictionary) {
         private val genericNumberedAlias = Regex(
             "^(?:symphony|concerto|pianoconcerto|violinconcerto|celloconcerto|keyboardconcerto|harpsichordconcerto|sonata|pianosonata|violinsonata|cellosonata|stringquartet|partita|suite|cellosuite|englishsuite|frenchsuite|brandenburgconcerto|nocturne|ballade|第[0-9一二三四五六七八九十百]+).*"
         )
+        // Generic standalone musical forms/movements (with or without key, number, Italian ordinal,
+        // or instrument) must never invent a composer when no composer is in scope.
+        internal fun isGenericForm(key: String) = genericFormAlias.matches(key)
+        private val genericFormAlias = Regex(
+            "^(?:\\d{1,2})?(?:fuga|fugue|capricci[oi]?|toccata|toccate|canzona|canzonas|corrente|correntes|courante|sarabande|allemande|gigue|minuet|menuet|gavotte|bourree|aria|arie|balletto|ricercar[e]?|passacaglia|ciaccona|gagliarda|preludio|praeludium|prelude|adagio|allegro|andante|largo|lento|presto|vivace|rhapsody|rhapsodie|romanze|romance|etude|etudes|waltz|valse|mazurka|polonaise|elegie|elegy|berceuse|barcarolle|humoresque|bagatelle|variation|variations|fantasia|fantasias|fantasien|fantasie|klavierstucke|intermezzo|intermezzi|intermezzos|sonatina|sinfonia|serenade|divertimento|cassation|notturno|messa|motet|madrigali?|pezzo|piece|pieces)(?:(?:in[a-g](?:flat|sharp)?(?:major|minor)?)|(?:nos?\\d+(?:\\d+)?)|(?:book\\d+)|(?:prima|seconda|terza|quarta|quinta|sesta|settima|ottava|nona|decima|undecima|primo|secondo|terzo|quarto)|(?:for.+|per.+))?$"
+        )
         private val joinedPeople = Regex("(?i)\\s*(?:[/、&]|and|和|与|與)\\s*")
         internal val catalogNumber = Regex(
             "(?<![a-z])(op(?:us)?|kv?|bwv|hob(?:[.\\s]*[ivxlcdm]+(?=\\s*(?:\\.|:|：)))?|woo|wab|hwv|rv|d|作品)\\s*(?:\\.|:|：)?\\s*(\\d{1,4}[a-z]?)(?![a-z0-9])",
@@ -225,6 +239,8 @@ internal class TitleWorkResolver(private val dict: Dictionary) {
         )
         private val subSlash = Regex("(?<=\\d)\\s*/\\s*(?=\\d)")
         private val subNumber = Regex("(?i)^\\s*[,，]?\\s*(?:no\\.?|nr\\.?|number|/)\\s*(\\d+)")
+        private val numberedPiece = Regex("""(?i)^\s*(?:no|nr)\.?\s*\d+\b""")
+        private val opusRange = Regex("^\\s*[-–—~]\\s*(\\d{1,4})(?![a-zA-Z0-9])")
         private val continued = Regex("^(?:(?:\\s*[,&、;或和]\\s*|\\s+)\\d{1,4}(?![a-zA-Z0-9]))+")
         private val slashSet = Regex("^(?:\\s*/\\s*\\d{1,3}){2,}(?!\\d)")
         private val digits = Regex("\\d+")
@@ -263,8 +279,21 @@ internal class TitleWorkResolver(private val dict: Dictionary) {
         private fun marks(t: String): List<Mark> = buildList {
             for (m in catalogNumber.findAll(t)) {
                 val tag = canonicalTag(m.groupValues[1])
-                add(Mark(m.range, tag, m.groupValues[2].lowercase()))
+                val startNumStr = m.groupValues[2].lowercase()
+                add(Mark(m.range, tag, startNumStr))
                 val tail = t.substring(m.range.last + 1)
+                val rangeMatch = if (tag == "op") opusRange.find(tail) else null
+                val startInt = startNumStr.toIntOrNull()
+                val endInt = rangeMatch?.groupValues?.get(1)?.toIntOrNull()
+                if (rangeMatch != null && startInt != null && endInt != null &&
+                    endInt > startInt && endInt - startInt <= 6 && endInt !in 1500..2100) {
+                    val st = m.range.last + 1 + rangeMatch.range.first
+                    val en = m.range.last + 1 + rangeMatch.range.last
+                    for (num in (startInt + 1)..endInt) {
+                        add(Mark(st..en, tag, num.toString()))
+                    }
+                    continue
+                }
                 val cont = slashSet.find(tail) ?: continued.find(tail) ?: continue
                 for (n in digits.findAll(cont.value)) {
                     if (n.value.toInt() in 1500..2100) break

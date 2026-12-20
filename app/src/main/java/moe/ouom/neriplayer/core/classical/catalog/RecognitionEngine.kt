@@ -51,7 +51,8 @@ internal class RecognitionEngine(private val records: Dictionary) {
 
     fun recognize(source: PlayableSource): RecordingRecognition {
         val printedPart = source.partTitle.take(512)
-        val part = listOf(printedPart, biliPartDescriptionHeading(source.description, source.partIndex))
+        val scopedPart = listOf(source.partCatalogue, printedPart).filter(String::isNotBlank).joinToString(" ")
+        val part = listOf(scopedPart, biliPartDescriptionHeading(source.description, source.partIndex))
             .filter { it.isNotBlank() }.distinct().joinToString("\n")
         val parent = source.parentTitle.take(2048).takeUnless { it == printedPart }.orEmpty()
         val headings =
@@ -67,7 +68,7 @@ internal class RecognitionEngine(private val records: Dictionary) {
             }
         val byField = fields.map(::matches)
         val partHasUniqueWork = byField[0].any { hit ->
-            hit.key !in genericGenres &&
+            hit.key !in genericGenres && !TitleWorkResolver.isGenericForm(hit.key) &&
                 hit.refs
                     .filter { it.kind == "work" }
                     .mapNotNull { records.work(it.id)?.composerId }
@@ -79,7 +80,7 @@ internal class RecognitionEngine(private val records: Dictionary) {
             (catalogNumber.containsMatchIn(part) && (partHasComposer || partHasUniqueWork)) ||
                 (workCue.containsMatchIn(part) && (partHasComposer || partHasUniqueWork)) ||
                 byField[0].any { hit ->
-                    hit.key !in genericGenres &&
+                    hit.key !in genericGenres && !TitleWorkResolver.isGenericForm(hit.key) &&
                         hit.refs.any { it.kind == "work" } &&
                         (partHasComposer ||
                             hit.refs.filter { it.kind == "work" }
@@ -90,7 +91,8 @@ internal class RecognitionEngine(private val records: Dictionary) {
                         }
                 }
             )
-        val sharedParent = !partHasWork || collection.containsMatchIn(parent)
+        val sharedParent = !partHasWork || collection.containsMatchIn(parent) ||
+            (!partHasComposer && catalogNumber.containsMatchIn(part))
         val parentPeople = byField[1].filter { m -> m.refs.any { it.kind == "performer" } }
 
         // Bilingual/transliterated credits for the SAME performer/ensemble aren't two anthology
