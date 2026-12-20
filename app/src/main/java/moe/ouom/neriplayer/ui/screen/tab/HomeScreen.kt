@@ -127,6 +127,8 @@ import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.core.classical.ClassicalLowPower
 import moe.ouom.neriplayer.core.classical.classicalRecentWorks
 import moe.ouom.neriplayer.data.history.toSongItem
+import moe.ouom.neriplayer.ui.component.classical.ClassicalHomeRecommendationShelf
+import moe.ouom.neriplayer.ui.component.classical.rememberHomeShelf
 import moe.ouom.neriplayer.ui.component.classical.ClassicalPlaylistShelf
 import moe.ouom.neriplayer.ui.component.classical.ClassicalRecentShelf
 import moe.ouom.neriplayer.ui.screen.visibleLibraryUsageEntries
@@ -369,6 +371,10 @@ fun HomeScreen(
     )
 
     val snackbarHostState = remember { SnackbarHostState() }
+    val recommendations = if (classical && localPlaylistsReady &&
+        moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog.enabled) rememberHomeShelf(
+        offlineMode, localPlaylists, localPlaylistRepo, snackbarHostState, onSongPlayPreservingQueue
+    ) else null
     val guessYouLikeTitle = stringResource(R.string.home_ytmusic_guess_you_like)
     val dailyDiscoverTitle = stringResource(R.string.home_ytmusic_daily_discover)
     val moreRecommendationsTitle = stringResource(R.string.home_ytmusic_more_recommendations)
@@ -597,6 +603,12 @@ fun HomeScreen(
                                 ClassicalRecentShelf(recentWorks, offlineMode) { song ->
                                     onSongPlayPreservingQueue(song)
                                 }
+                            }
+                        }
+                        if (recommendations != null) {
+                            item(key = registerGridItemKey("home:classical:recommendations"),
+                                span = { GridItemSpan(maxLineSpan) }) {
+                                ClassicalHomeRecommendationShelf(recommendations)
                             }
                         }
                         item(

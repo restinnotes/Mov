@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mov_recommendation_title">Listen next</string>
+    <string name="mov_recommendation_setting">Pick a few playable recordings from your library based on what you actually listened to.</string>
+    <string name="mov_recommendation_refresh">More</string>
+    <string name="mov_recommendation_unavailable">This recording is unavailable right now and was removed.</string>
+</resources>
