@@ -66,14 +66,25 @@ internal class RecognitionEngine(private val records: Dictionary) {
                 Field(s, i)
             }
         val byField = fields.map(::matches)
+        val partHasUniqueWork = byField[0].any { hit ->
+            hit.key !in genericGenres &&
+                hit.refs
+                    .filter { it.kind == "work" }
+                    .mapNotNull { records.work(it.id)?.composerId }
+                    .distinct()
+                    .size == 1
+        }
+        val partHasComposer = byField[0].any { hit -> hit.refs.any { it.kind == "composer" } }
         val partHasWork = !part.trim().matches(movement) && (
-            (catalogNumber.containsMatchIn(part) &&
-                byField[0].any { hit -> hit.refs.any { it.kind == "composer" || it.kind == "work" } }) ||
-                (workCue.containsMatchIn(part) &&
-                    (numberedGenre.containsMatchIn(part) ||
-                        byField[0].any { hit -> hit.refs.any { it.kind == "composer" || it.kind == "work" } })) ||
+            (catalogNumber.containsMatchIn(part) && (partHasComposer || partHasUniqueWork)) ||
+                (workCue.containsMatchIn(part) && (partHasComposer || partHasUniqueWork)) ||
                 byField[0].any { hit ->
-                    hit.key !in genericGenres && hit.refs.any { it.kind == "work" } &&
+                    hit.key !in genericGenres &&
+                        hit.refs.any { it.kind == "work" } &&
+                        (partHasComposer ||
+                            hit.refs.filter { it.kind == "work" }
+                                .mapNotNull { records.work(it.id)?.composerId }
+                                .distinct().size == 1) &&
                         part.substring(hit.start, hit.end).trim().let {
                             it.count(Char::isLetter) >= 10 || it.count { ch -> ch in '\u4e00'..'\u9fff' } >= 4
                         }
@@ -419,9 +430,6 @@ internal class RecognitionEngine(private val records: Dictionary) {
             )
         private val movement = Regex(
             """(?i)\s*(?:(?:(?:CD|Disc|Track|Part|分?P)\s*)?\d{1,4}[.、]?|[IVX]+[.、]?|(?:(?:P\d+\s*)?(?:[IVX]+|\d+)?[\s.:\-：]*(?:第.{1,4}[乐樂]章|allegro|largo|adagio|andante|scherzo|presto|finale).*))\s*"""
-        )
-        private val numberedGenre = Regex(
-            """(?i)(?:第[一二三四五六七八九十百\d]+|(?:no\.?\s*)?\d+)"""
         )
         private val workCue =
             Regex(

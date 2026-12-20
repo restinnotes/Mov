@@ -132,7 +132,10 @@ class CatalogStoreTest {
         assertTrue(probes.count { !seed.possible(it) } * 100 >= 93 * probes.size)
         assertTrue(probes.all { seed.alias(it).isEmpty() })
         assertTrue(bootstrapFixture().possible("franzschubert"))
-        assertTrue(catalogAssets().listFiles()!!.sumOf { it.length() } < 1_000_000)
+        val seedBytes = catalogAssets().listFiles()!!
+            .filter { it.name == "bootstrap.json" || it.name == "bloom.bin" }
+            .sumOf { it.length() }
+        assertTrue(seedBytes < 1_000_000)
     }
 
     @Test

@@ -5,7 +5,7 @@ private val partHeading = Regex(
 )
 
 private val credit = Regex(
-    """(?ix)(?:作曲|演奏|指[挥揮]|[录錄]音|改[编編]|[钢鋼]琴|來源|来源|小提琴|大提琴|中提琴|羽管[键鍵]琴|管[风風]琴|[长長]笛|雙簧管|双簧管|[单單]簧管|[圆圓]号|[乐樂][团團]|[团團](?=\s*$|[\s:：/])|[独獨]奏|[男女][高中低]音|合唱|\b(?:matrix|take|recording|rec|performer|piano|pianist|conductor|orchestra|philharmonic|symphony|violin|cello|source|soprano|baritone|tenor|bass|alto|quartet|ensemble|choir|chorus|harpsichord|organ|viola|flute|oboe|clarinet|horn|trumpet|dir|cond|pf|vn|vc|vla|live|recorded|venue|label|album|cd|disc|track)\b)"""
+    """(?ix)(?:作曲(?!家)|演奏|指[挥揮]|[录錄]音|改[编編]|[钢鋼]琴|來源|来源|原始[录錄]音|原始演出[档檔]案[号號]|档案号|檔案號|录音编号|錄音編號|矩阵号|矩陣號|小提琴|大提琴|中提琴|羽管[键鍵]琴|管[风風]琴|[长長]笛|雙簧管|双簧管|[单單]簧管|[圆圓]号|[乐樂][团團]|[团團](?=\s*$|[\s:：/])|[独獨]奏|[男女][高中低]音|合唱|\b(?:matrix|take|recording|rec|performer|piano|pianist|conductor|orchestra|philharmonic|philharmoniker|symphony|violin|cello|source|soprano|baritone|tenor|bass|alto|quartet|ensemble|choir|chorus|harpsichord|organ|viola|flute|oboe|clarinet|horn|trumpet|dir|cond|pf|vn|vc|vla|live|recorded|venue|label|album|cd|disc|track)\b)"""
 )
 
 internal fun biliPartDescriptionHeading(description: String, partIndex: Int?): String {
