@@ -383,7 +383,7 @@ private fun youtubeSearchTypeIcon(type: YouTubeExploreSearchType): ImageVector {
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 @Suppress("AssignedValueIsNeverRead")
-fun ExploreScreen(
+internal fun ExploreScreen(
     gridState: LazyGridState,
     topAppBarState: TopAppBarState,
     searchQuery: String,
@@ -392,6 +392,7 @@ fun ExploreScreen(
     searchScrollContextKey: String?,
     onSearchScrollContextKeyChange: (String?) -> Unit,
     offlineMode: Boolean = false,
+    onOpenTopic: ((moe.ouom.neriplayer.core.classical.playlists.HistoryTopic) -> Unit)? = null,
     onPlay: (PlaylistSummary) -> Unit,
     onBiliPlaylistClick: (BiliPlaylist) -> Unit = {},
     onYouTubeMusicPlaylistClick: (YouTubeMusicPlaylist) -> Unit = {},
@@ -1071,6 +1072,7 @@ fun ExploreScreen(
                             bottom = exploreSearchResultsBottomPadding(miniPlayerHeight)
                         ),
                         onSongClick = onSongClick,
+                        onOpenTopic = onOpenTopic,
                         onSearchQuery = { q -> submitExploreSearch(q) },
                         modifier = listModifier
                     )
@@ -1339,6 +1341,7 @@ fun ExploreScreen(
                                         bottom = exploreSearchResultsBottomPadding(miniPlayerHeight)
                                     ),
                                     onSongClick = onSongClick,
+                                    onOpenTopic = onOpenTopic,
                                     onSearchQuery = { q -> submitExploreSearch(q) }
                                 )
                             } else {
@@ -1368,6 +1371,7 @@ fun ExploreScreen(
                                         bottom = exploreSearchResultsBottomPadding(miniPlayerHeight)
                                     ),
                                     onSongClick = onSongClick,
+                                    onOpenTopic = onOpenTopic,
                                     onSearchQuery = { q -> submitExploreSearch(q) }
                                 )
                             } else {
