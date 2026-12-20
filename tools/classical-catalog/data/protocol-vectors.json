@@ -1,0 +1,122 @@
+[
+  {
+    "raw": "瑪莎·阿格麗希",
+    "key": "玛莎阿格丽希",
+    "alias_shard": "a7",
+    "work_shard": "27",
+    "bits_at_m1024_k7": [
+      686,
+      21,
+      380,
+      739,
+      74,
+      433,
+      792
+    ]
+  },
+  {
+    "raw": "Bronisław Huberman",
+    "key": "bronisławhuberman",
+    "alias_shard": "1d",
+    "work_shard": "1d",
+    "bits_at_m1024_k7": [
+      804,
+      93,
+      406,
+      719,
+      8,
+      321,
+      634
+    ]
+  },
+  {
+    "raw": "Frédéric Chopin",
+    "key": "fredericchopin",
+    "alias_shard": "91",
+    "work_shard": "11",
+    "bits_at_m1024_k7": [
+      451,
+      166,
+      905,
+      620,
+      335,
+      50,
+      789
+    ]
+  },
+  {
+    "raw": "wd:Q255|Op. 111",
+    "key": "wdq255op111",
+    "alias_shard": "41",
+    "work_shard": "01",
+    "bits_at_m1024_k7": [
+      732,
+      779,
+      826,
+      873,
+      920,
+      967,
+      1014
+    ]
+  },
+  {
+    "raw": "Mieczysław Horszowski",
+    "key": "mieczysławhorszowski",
+    "alias_shard": "9b",
+    "work_shard": "1b",
+    "bits_at_m1024_k7": [
+      378,
+      19,
+      684,
+      325,
+      990,
+      631,
+      272
+    ]
+  },
+  {
+    "raw": "ＢＷＶ １００４",
+    "key": "bwv1004",
+    "alias_shard": "59",
+    "work_shard": "19",
+    "bits_at_m1024_k7": [
+      798,
+      481,
+      164,
+      871,
+      554,
+      237,
+      944
+    ]
+  },
+  {
+    "raw": "漢斯·施密特-伊塞爾施泰特",
+    "key": "汉斯施密特伊塞尔施泰特",
+    "alias_shard": "9a",
+    "work_shard": "1a",
+    "bits_at_m1024_k7": [
+      604,
+      477,
+      350,
+      223,
+      96,
+      993,
+      866
+    ]
+  },
+  {
+    "raw": "鋼琴協奏曲與樂團",
+    "key": "钢琴协奏曲与乐团",
+    "alias_shard": "93",
+    "work_shard": "13",
+    "bits_at_m1024_k7": [
+      351,
+      720,
+      65,
+      434,
+      803,
+      148,
+      517
+    ]
+  }
+]
