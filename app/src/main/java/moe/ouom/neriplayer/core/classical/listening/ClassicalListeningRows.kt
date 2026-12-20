@@ -37,7 +37,7 @@ internal fun classicalListeningRows(
         val raw = evidence[s.key]
         val rec = raw?.takeIf { it.kind == ContentKind.PERFORMANCE }
         val other = raw?.kind == ContentKind.LECTURE || raw?.kind == ContentKind.NON_CLASSICAL
-        val work = rec?.works?.distinctBy { it.id }?.singleOrNull()
+        val work = rec?.works?.distinctBy { it.id }?.singleOrNull()?.takeIf { rec.composers.size <= 1 }
         val missing = if (other) Unlabelled.NON_PERFORMANCE else Unlabelled.UNKNOWN
         val ids = when (dimension) {
             ListeningDimension.RECORDING -> {
@@ -46,11 +46,20 @@ internal fun classicalListeningRows(
                 val key = proven?.let { "pair:${it.first.length}:${it.first}${it.second}" } ?: "source:${s.key}"
                 listOf(RowIdentity(key, work?.name?.takeIf(String::isNotBlank) ?: s.title.takeIf(String::isNotBlank), if (other) missing else Unlabelled.NONE))
             }
-            ListeningDimension.COMPOSER -> rec?.composer?.let { listOf(RowIdentity("id:${it.id}", it.name)) }.orEmpty()
+            ListeningDimension.COMPOSER -> {
+                val confirmed = rec?.composers.orEmpty().distinctBy { it.id }.sortedBy { it.id }
+                when (confirmed.size) {
+                    0 -> emptyList()
+                    1 -> confirmed.map { RowIdentity("id:" + it.id, it.name) }
+                    // No chapter-by-chapter timings: count this program once, not once PER composer.
+                    else -> listOf(RowIdentity("program:" + confirmed.joinToString("") { it.id.length.toString() + ":" + it.id },
+                        confirmed.joinToString(" / ") { it.name }))
+                }
+            }
             ListeningDimension.PERFORMER -> rec?.performers.orEmpty().distinctBy { it.id }.map { RowIdentity("id:${it.id}", it.name) }
             ListeningDimension.WORK -> when {
                 work != null -> listOf(RowIdentity("id:${work.id}", work.name))
-                rec != null && rec.works.distinctBy { it.id }.size > 1 -> listOf(RowIdentity("multiple", null, Unlabelled.MULTIPLE_WORKS))
+                rec != null && (rec.works.distinctBy { it.id }.size > 1 || rec.composers.size > 1) -> listOf(RowIdentity("multiple", null, Unlabelled.MULTIPLE_WORKS))
                 else -> emptyList()
             }
         }.ifEmpty { listOf(RowIdentity("missing:$missing", null, missing)) }

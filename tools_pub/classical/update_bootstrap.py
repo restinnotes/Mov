@@ -9,33 +9,12 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(sys.argv[1]) if len(sys.argv)>1 else root/'tools/classical-catalog'))
 import protocol
-import seed
+import bootstrap
 
-maps={k:{} for k in ('alias','composer','work','performer','recording')}
-for r in seed.rows():
-    kind, identity = r['kind'], r['id']
-    if kind == 'recording':
-        maps['recording'].setdefault(r['work_id'],[]).append(r)
-        continue
-    maps[kind][identity]=r
-    keys={protocol.norm(a) for a in [r['name']]+r.get('aliases',[])}
-    if kind == 'work':
-        keys.update(protocol.work_alias(r['composer_id'],n) for n in [r.get('catalog')]+r.get('catalogs',[]) if n)
-    for k in sorted(keys-{''}):
-        refs=maps['alias'].setdefault(k,[])
-        ref={'id':identity,'kind':kind}
-        if ref not in refs: refs.append(ref)
-for refs in maps['alias'].values():
-    refs.sort(key=lambda ref:(ref['kind'],ref['id']))
+# Keep this legacy maintenance entry point in lockstep with the authoritative static builder.
 dest=root/'app/src/main/assets/classical/v1'
-# Android AAPT2 automatically decompresses assets/*.gz and strips the .gz suffix when packaging APKs.
-# Store plain bootstrap.json and bloom.bin (APK ZIP deflates them identically) so source tree matches runtime assets.
-out={'bootstrap.json':protocol.canonical(maps), 'bloom.bin':protocol.bloom(maps['alias'])}
-assert sum(map(len,out.values())) < 1_000_000, 'bootstrap exceeds APK budget'
-for legacy in ('bootstrap.json.gz', 'bloom.bin.gz'):
-    (dest/legacy).unlink(missing_ok=True)
-for filename,data in out.items(): (dest/filename).write_bytes(data)
-print({k:len(v) for k,v in maps.items()},'bytes',sum(map(len,out.values())))
+for filename, data in bootstrap.payload().items():
+    (dest/filename).write_bytes(data)
 
 # Python source -> two UTF-8 strings; at runtime code points (not UTF-16 offsets) index both tables.
 from shutil import copyfile

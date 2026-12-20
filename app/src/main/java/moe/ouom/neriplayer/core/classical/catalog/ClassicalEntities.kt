@@ -18,6 +18,9 @@ data class Work(
     val composerId: String,
     val genre: String? = null,
     val period: String? = null,
+    /** Verified instrumentation only, for disambiguating explicitly named solo credits. */
+    val soloRole: String? = null,
+    val catalogue: String? = null,
 )
 
 data class PerformanceCluster(val id: String)
@@ -66,7 +69,11 @@ data class RecordingRecognition(
      * Fetches are bounded; an incomplete dictionary is not evidence that a person does not exist.
      */
     val catalogueIssues: Set<String> = emptySet(),
+    /** A whole recital may explicitly name two composers. Do not pick the first or double its listening time. */
+    val programComposers: List<Composer> = emptyList(),
 ) {
+    val composers: List<Composer> get() = composer?.let(::listOf) ?: programComposers
+
     /**
      * Unknown takes remain distinct by source; this fallback is not a positive cross-source match.
      */
@@ -88,7 +95,12 @@ internal data class HistoricalRecording(
     val end: String? = null,
 )
 
+/** A verified, complete numbered publication, not a count inferred from the local catalogue size. */
+internal data class PublishedSet(val work: Work, val count: Int)
+
 internal interface Dictionary {
+    fun publishedSets(genre: String, catalogue: String): List<PublishedSet> = emptyList()
+
     fun possible(key: String): Boolean
 
     fun alias(key: String): List<AliasRef>

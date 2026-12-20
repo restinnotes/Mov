@@ -141,6 +141,8 @@ internal fun workOf(obj: JSONObject): Work? {
         obj.str("composer_id") ?: return null,
         obj.str("genre"),
         obj.str("period"),
+        obj.str("solo_role"),
+        obj.str("catalog"),
     )
 }
 

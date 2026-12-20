@@ -177,7 +177,8 @@ private class Runtime(private val app: Context) {
     fun recognize(source: PlayableSource, base: String, network: Boolean): RecordingRecognition {
         val s = storeFor(base)
         val (seedVersion, seed) = seedInfo
-        fun version() = seedVersion + "|" + base + "|" + (s?.stamp() ?: "local")
+        // The dictionary can stay byte-identical across a rules fix. Re-evaluate existing listening rows.
+        fun version() = "title-rules-2|" + seedVersion + "|" + base + "|" + (s?.stamp() ?: "local")
         val before = version()
         if (!network)
             results.find(source, before)?.let {
@@ -242,7 +243,9 @@ internal fun basicSource(song: SongItem, description: String = ""): PlayableSour
     return PlayableSource(
         group + (song.subAudioId?.let { ":" + it } ?: ""),
         group,
-        "",
+        // A local album tag can supply the missing parent of "Symphony No. 3".
+        // A user playlist, file path or channel name is not an album credit.
+        if (provider.equals("local", true)) song.album.take(512) else "",
         recordingTitle,
         description = description,
         artistCredit = artist,

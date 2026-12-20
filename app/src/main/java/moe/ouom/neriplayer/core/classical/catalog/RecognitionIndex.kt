@@ -56,6 +56,7 @@ internal class RecognitionIndex(private val disk: BytesKv) {
                         YearEvidence(it.getInt("year"), YearKind.valueOf(it.getString("kind")))
                     },
                     obj.optJSONArray("catalogueIssues").texts().toSet(),
+                    obj.optJSONArray("composers").objects().mapNotNull(::composerOf).takeIf { it.size > 1 }.orEmpty(),
                 )
             recent[key] = value
             value
@@ -95,9 +96,14 @@ internal class RecognitionIndex(private val disk: BytesKv) {
                                 .put("composer_id", it.composerId)
                                 .put("genre", it.genre)
                                 .put("period", it.period)
+                                .put("solo_role", it.soloRole)
+                                .put("catalog", it.catalogue)
                         }
                     ),
                 )
+                .put("composers", JSONArray(r.composers.map {
+                    JSONObject().put("id", it.id).put("name", it.name).put("period", it.period)
+                }))
                 .put("performers", JSONArray(r.performers.map(::person)))
                 .put("arrangers", JSONArray(r.arrangers.map(::person)))
                 .put("cluster", r.performanceCluster?.id)

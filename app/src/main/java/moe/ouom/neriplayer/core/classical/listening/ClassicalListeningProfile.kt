@@ -24,7 +24,7 @@ internal data class SourceMeasure(val key: String, val title: String, val ms: Lo
 internal data class DayMeasure(val key: String, val dayStartAt: Long, val ms: Long)
 
 internal fun RecordingRecognition.recordingWork(): Pair<String, String>? {
-    if (kind != ContentKind.PERFORMANCE) return null
+    if (kind != ContentKind.PERFORMANCE || composers.size > 1) return null
     val cluster = performanceCluster?.id?.takeIf { it.isNotBlank() } ?: return null
     val work = works.distinctBy { it.id }.singleOrNull()?.id?.takeIf { it.isNotBlank() } ?: return null
     return cluster to work
@@ -83,7 +83,7 @@ internal fun buildClassicalListeningProfile(
     for ((sourceKey, total) in totals) {
         if (total <= 0) continue
         val rec = evidence[sourceKey]?.takeIf { it.kind == ContentKind.PERFORMANCE } ?: continue
-        val singleWork = rec.works.distinctBy { it.id }.singleOrNull()
+        val singleWork = rec.works.distinctBy { it.id }.singleOrNull()?.takeIf { rec.composers.size <= 1 }
         val workId = singleWork?.id
         if (workId != null) {
             val castByRole = rec.performers.flatMap { p -> p.roles.map { role -> role.lowercase() to p.id } }
@@ -99,7 +99,7 @@ internal fun buildClassicalListeningProfile(
         // parts of the same parent/work with the same credits share a unit rather than buying extra votes.
         val unitKey = knownKey?.let { PreferenceUnit(true, it.first, it.second, emptyList()) } ?: PreferenceUnit(
             false, rec.source.groupId.ifBlank { sourceKey }, workId,
-            listOf(rec.composer?.id.orEmpty()) + rec.performers.map { it.id }.distinct().sorted()
+            rec.composers.map { it.id }.distinct().sorted() + rec.performers.map { it.id }.distinct().sorted()
         )
         val unit = units.getOrPut(unitKey) { HeardUnit() }
         val days = datesBySource[sourceKey].orEmpty()
@@ -109,7 +109,7 @@ internal fun buildClassicalListeningProfile(
         unit.undatedMs += (total - datedMs).coerceAtLeast(0.0)
         days.forEach { (day, ms) -> unit.byDay[day] = unit.byDay.getOrDefault(day, 0.0) + ms * scale }
         workId?.let(unit.works::add)
-        rec.composer?.id?.let(unit.composers::add)
+        unit.composers += rec.composers.map { it.id }
         unit.performers += rec.performers.map { it.id }
         singleWork?.genre?.takeIf(String::isNotBlank)?.let(unit.genres::add)
         (singleWork?.period ?: rec.composer?.period)?.takeIf(String::isNotBlank)?.let(unit.periods::add)
