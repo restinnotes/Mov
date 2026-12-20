@@ -2237,6 +2237,16 @@ object PlayerManager {
             clockContinuous = snapshot.clockContinuous
         )
         if (snapshot.playCountIncrement > 0) {
+            // A real counted play can warm a user-selected static catalogue. Never block the stats
+            // commit, the player thread or shutdown on DNS; there is no timer or library crawler.
+            if (moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog.enabled &&
+                moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog.baseUrl(application).isNotEmpty()) {
+                ioScope.launch {
+                    moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog.recognize(
+                        application, snapshot.song, allowNetwork = true
+                    )
+                }
+            }
             snapshot.localPlaylistId?.let { playlistId ->
                 AppContainer.localPlaylistPlaybackStatsRepo.recordPlayNow(playlistId)
             }

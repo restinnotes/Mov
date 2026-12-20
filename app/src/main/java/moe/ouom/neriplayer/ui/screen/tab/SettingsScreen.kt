@@ -1700,6 +1700,11 @@ fun SettingsScreen(
                 }
 
                 SettingsPage.Network -> {
+                    if (moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog.enabled) {
+                        miuixSettingsSectionCardItem("network:classical_catalog") {
+                            moe.ouom.neriplayer.core.classical.catalog.CatalogNetworkSetting()
+                        }
+                    }
                     miuixSettingsSectionCardItem("${selectedPage.name}:content") {
                         AutoSettingsListItem(
                             setting = AutoSettingsMetadata.requireSetting(AutoSettingsKeys.BYPASS_PROXY),

@@ -217,6 +217,11 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                         .distinctBy { "${it.kind}:${it.mediaId}" }
                 }
 
+                if (moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog.enabled) {
+                    moe.ouom.neriplayer.core.classical.catalog.rememberClassicalBiliFolders(
+                        getApplication<Application>(), mid, mapped.map { "${it.kind.name}:${it.mediaId}" }.toSet()
+                    )
+                }
                 NPLogger.d("LibraryViewModel-Bili", mapped)
 
                 _uiState.value = _uiState.value.copy(biliPlaylists = mapped, biliError = null)
