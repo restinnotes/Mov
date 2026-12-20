@@ -93,10 +93,49 @@ internal class RecognitionEngine(private val records: Dictionary) {
         val sharedParent = !partHasWork || collection.containsMatchIn(parent)
         val parentPeople = byField[1].filter { m -> m.refs.any { it.kind == "performer" } }
 
-        // Bilingual/transliterated credits for the SAME conductor aren't two anthology guests.
-        val anthology = collection.containsMatchIn(parent) &&
-            parentPeople.flatMap { m -> m.refs.filter { it.kind == "performer" }.map { it.id } }.distinct().size > 1 &&
-            part.isNotBlank()
+        // Bilingual/transliterated credits for the SAME performer/ensemble aren't two anthology
+        // guests, nor is a conductor + orchestra pair, nor a single homonymous surname awaiting
+        // year disambiguation (e.g. "鲁宾斯坦" / "Rubinstein"). Disjoint same-role soloists ARE.
+        val ensembleRoles = setOf("orchestra", "ensemble", "institution")
+        val distinctParentCastGroups = parentPeople
+            .map { m -> m.refs.filter { it.kind == "performer" }.map { it.id }.toSet() }
+            .filter { it.isNotEmpty() }
+            .fold(mutableListOf<Set<String>>()) { acc, ids ->
+                if (acc.none { existing -> existing.any { it in ids } }) acc += ids
+                acc
+            }
+        val parentSoloistGroups = distinctParentCastGroups.filter { ids ->
+            ids.mapNotNull(records::performer).any { p -> p.roles.none { it in ensembleRoles } }
+        }
+        val hasCompetingParentSoloists = parentSoloistGroups
+            .flatMap { ids ->
+                ids.mapNotNull(records::performer)
+                    .filter { p -> p.roles.none { it in ensembleRoles } }
+                    .flatMap { it.roles }
+                    .distinct()
+                    .map { role -> role to ids }
+            }
+            .groupBy({ it.first }, { it.second })
+            .any { (_, groups) -> groups.size > 1 }
+        val anthology = part.isNotBlank() && (
+            hasCompetingParentSoloists ||
+                (collection.containsMatchIn(parent) && distinctParentCastGroups.size > 1 && parentSoloistGroups.size > 1)
+            )
+        val partHasSoloist = byField[0].any { m ->
+            val before = part.substring(0, m.start)
+            val prev = byField[0].lastOrNull { it.end <= m.start }
+            val isPartArranger =
+                (prev != null && prev.refs.any { it.kind == "composer" } &&
+                    betweenArranger.matches(part.substring(prev.end, m.start)) &&
+                    (m.key in wellKnownArrangers || arrangement.containsMatchIn(part))) ||
+                    arrangerPrefix.containsMatchIn(before.takeLast(28)) ||
+                    arrangerSuffix.containsMatchIn(part.substring(m.end).take(12))
+            !isPartArranger &&
+                m.refs.any { r ->
+                    r.kind == "performer" &&
+                        records.performer(r.id)?.roles?.none { it in ensembleRoles } == true
+                } && m.refs.none { r -> r.kind == "composer" }
+        }
         val parentHasManyComposers = byField[1].flatMap { m ->
             m.refs.filter { it.kind == "composer" && m.refs.none { a -> a.kind == "performer" } }.map { it.id }
         }.distinct().size > 1
@@ -104,8 +143,16 @@ internal class RecognitionEngine(private val records: Dictionary) {
 
         val all =
             byField[0] +
-                byField[1].filter { sharedParent && !(anthology && it in parentPeople) &&
-                    (canInheritPartComposer || it.refs.none { ref -> ref.kind == "composer" }) } +
+                byField[1].filter { hit ->
+                    val isParentPerformer = hit in parentPeople
+                    val inheritPerformerOnly = !sharedParent && isParentPerformer && !anthology &&
+                        (!partHasSoloist || hit.refs.any { r ->
+                            r.kind == "performer" && records.performer(r.id)?.roles?.any { it in ensembleRoles } == true
+                        })
+                    (sharedParent && !(anthology && isParentPerformer) &&
+                        (canInheritPartComposer || hit.refs.none { ref -> ref.kind == "composer" })) ||
+                        inheritPerformerOnly
+                } +
                 byField[2] +
                 byField[3]
         val evidenceText = fields.joinToString("\n") { it.text }
@@ -161,6 +208,7 @@ internal class RecognitionEngine(private val records: Dictionary) {
                     })
         fun validComposer(m: CatalogSpan): Boolean {
             if (m in arrangeHits || m.field == 3) return false
+            if (m.field == 1 && !sharedParent) return false
             if (
                 m.field == 1 &&
                     byField[0].any { h ->
@@ -411,7 +459,7 @@ internal class RecognitionEngine(private val records: Dictionary) {
         private val nameGap = Regex("[\\s_.·•’‘'‐–—-]*")
         private val lecture =
             Regex(
-                "分析|讲解|講解|讲座|講座|大师课|大師課|版本推荐|版本推薦|最佳版本|唱片推荐|唱片推薦|主[导導][动動][机機]|[访訪][谈談]|采[访訪]|[教教][学學]|[败敗][笔筆]|\\b(?:lecture|interview|tutorial|analysis|masterclass|open\\s+lesson)\\b",
+                "分析|讲解|講解|讲座|講座|大师课|大師課|版本推荐|版本推薦|版本[挑拣選选]|最佳版本|唱片推荐|唱片推薦|聆[听聽]指南|导赏|導賞|赏析|賞析|乐评|樂評|主[导導][动動][机機]|[访訪][谈談]|采[访訪]|[教教][学學]|[败敗][笔筆]|\\b(?:lecture|interview|tutorial|analysis|masterclass|open\\s+lesson)\\b",
                 RegexOption.IGNORE_CASE,
             )
         private val nonClassical =
@@ -467,11 +515,17 @@ internal class RecognitionEngine(private val records: Dictionary) {
         private val fourDigit = Regex("(?<!\\d)(1[5-9]\\d{2}|20\\d{2})(?!\\d)")
         private val datedRecording =
             Regex(
-                "(?i)(?:\\brec(?:orded|ording)?(?:\\s|\\.|:)*|\\bR\\.|录音[于]?(?::|：)?|錄音[於]?(?::|：)?)(?:\\d{1,2}[-./]){0,2}\\s*$"
+                "(?i)(?:\\brec(?:orded|ordings?)?(?:\\s|\\.|:)*|\\bR\\.|\\blive(?:\\s+in\\s+\\w+)?(?:\\s|\\.|:|\\[|\\()*|录音[于]?(?::|：)?|錄音[於]?(?::|：)?|现场(?:录音)?(?::|：)?|現場(?:錄音)?(?::|：)?)(?:\\d{1,2}[-./]){0,2}\\s*$"
+            )
+        private val datedRecordingAfter =
+            Regex(
+                "(?i)^(?:\\.\\d{1,2}\\.\\d{1,2}(?!\\d)|\\s*[\\]）)]?\\s*[\\[(（]?\\s*(?:live\\b|现场|現場|实况|實況|录音|錄音))"
             )
         private val datedComposition = Regex("(?i)(?:创作|創作|作曲于|composed|written)\\s*(?::|：)?\\s*$")
         private val datedIssue =
             Regex("(?i)(?:再版|重制|重製|remaster(?:ed)?|reissue(?:d)?|published)\\s*(?::|：)?\\s*$")
+        private val datedIssueAfter =
+            Regex("(?i)^\\s*(?:再版|重制|重製|remaster(?:ed)?|reissue(?:d)?)")
         private val yearRange =
             Regex("[(（]\\s*(1[5-9]\\d{2}|20\\d{2})\\s*[-–—]\\s*(1[5-9]\\d{2}|20\\d{2})\\s*[）)]")
 
@@ -489,13 +543,19 @@ internal class RecognitionEngine(private val records: Dictionary) {
                 .map { m ->
                     val y = m.value.toInt()
                     val before = raw.substring(0, m.range.first).takeLast(38)
+                    val after = raw.substring(m.range.last + 1).take(24)
                     val k =
                         when {
-                            datedRecording.containsMatchIn(before) ->
+                            datedIssue.containsMatchIn(before) ||
+                                datedIssueAfter.containsMatchIn(after) ||
+                                latestDeath != null && y > latestDeath -> YearKind.REISSUE
+                            datedRecording.containsMatchIn(before) ||
+                                (y in 1898..2099 &&
+                                    !datedComposition.containsMatchIn(before) &&
+                                    ranges.none { m.range.first in it } &&
+                                    datedRecordingAfter.containsMatchIn(after)) ->
                                 if (latestDeath != null && y > latestDeath) YearKind.REISSUE
                                 else YearKind.RECORDING
-                            datedIssue.containsMatchIn(before) ||
-                                latestDeath != null && y > latestDeath -> YearKind.REISSUE
                             datedComposition.containsMatchIn(before) ||
                                 ranges.any { m.range.first in it } -> YearKind.COMPOSITION
                             else -> YearKind.UNRESOLVED

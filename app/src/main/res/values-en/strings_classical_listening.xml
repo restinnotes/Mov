@@ -14,4 +14,6 @@
     <string name="classical_stat_sources">Show tracks (%1$d)</string>
     <string name="classical_stat_plays">%1$d plays</string>
     <string name="classical_stat_shared_credit">Each credited performer gets the actual time heard in a joint performance.</string>
+    <string name="classical_stat_backfill_action">Fetch Bilibili descriptions &amp; parts (%1$d)</string>
+    <string name="classical_stat_backfill_running">Fetching Bilibili info (%1$d/%2$d)…</string>
 </resources>

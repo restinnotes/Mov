@@ -966,13 +966,6 @@ private fun NowPlayingQueueRow(
                         } else Modifier
                     )
                 )
-                if (isCurrent && compactPart && !selectionMode) {
-                    Text(
-                        text = stringResource(R.string.nowplaying_queue_current_item),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
                 if (!compactPart || showPartArtist) {
                     Spacer(Modifier.height(2.dp))
                     Text(

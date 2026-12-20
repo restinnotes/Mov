@@ -38,7 +38,7 @@ internal suspend fun browseHistoryLibrary(context: Context, offline: Boolean, to
                 }
             }
         }
-        val other = songs.entries.mapNotNull { (key, song) ->
+        val matched = songs.entries.mapNotNull { (key, song) ->
             currentCoroutineContext().ensureActive()
             if (key in topic.allHeardKeys) return@mapNotNull null
             val rec = ClassicalCatalog.recognize(context, song, allowNetwork = false)
@@ -48,8 +48,18 @@ internal suspend fun browseHistoryLibrary(context: Context, offline: Boolean, to
                 ListeningDimension.WORK -> rec.works.any { it.id == topic.entityId }
                 ListeningDimension.RECORDING -> false
             }
-            song.takeIf { matches }
+            if (matches) song to rec else null
         }
+        val other = matched
+            .groupBy { (song, rec) -> rec.source.groupId.ifBlank { song.stableKey() } }
+            .values
+            .flatMap { items ->
+                orderSubmissionItems(
+                    items = items,
+                    partIndexOf = { (_, rec) -> rec.source.partIndex?.takeIf { it > 0 } },
+                    titleOf = { (song, rec) -> rec.source.partTitle.ifBlank { song.name } },
+                ).map { it.first }
+            }
         HistoryBrowseResults(other, localHeard)
     }
 

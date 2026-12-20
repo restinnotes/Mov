@@ -129,14 +129,26 @@ internal class SmartPlaylistRules<T>(tracks: List<PlaylistTrack<T>>, private val
                 .mapValues { (_, rows) -> orderedEdition(rows) }.entries.minWith(compareByDescending<Map.Entry<String, List<PlaylistTrack<T>>>> { it.value.size }
                     .thenBy { it.key })
             Choice(edition.value, score)
-        }.sortedWith(compareByDescending<Choice<T>> { it.score }
-            .thenBy { it.rows.first().works.minOfOrNull { w -> w.topic.name } ?: "" }
-            .thenBy { it.rows.first().performers.minOfOrNull { p -> p.name } ?: "" }
-            .thenBy { it.rows.first().group.ifBlank { it.rows.first().key } }
-            .thenBy { it.rows.first().officialPartIndex?.takeIf { n -> n > 0 } ?: Int.MAX_VALUE }
-            .thenBy { it.rows.first().order }
-            .thenBy { it.rows.first().key })
-        return PlaylistPreview(chosen.flatMap { c -> c.rows.map { it.track } }, chosen.size)
+        }
+        val recordingCount = chosen.size
+        // Keep all parts of the same submission (group) together in published partIndex (分P) order,
+        // even when different parts had different work matches or scores.
+        val groupedChoices = chosen
+            .groupBy { c -> c.rows.first().group.ifBlank { c.rows.first().key } }
+            .values
+            .map { sameGroup ->
+                val mergedRows = orderedEdition(sameGroup.flatMap { it.rows })
+                val bestScore = sameGroup.maxOf { it.score }
+                Choice(mergedRows, bestScore)
+            }
+            .sortedWith(compareByDescending<Choice<T>> { it.score }
+                .thenBy { it.rows.first().works.minOfOrNull { w -> w.topic.name } ?: "" }
+                .thenBy { it.rows.first().performers.minOfOrNull { p -> p.name } ?: "" }
+                .thenBy { it.rows.first().group.ifBlank { it.rows.first().key } }
+                .thenBy { it.rows.first().officialPartIndex?.takeIf { n -> n > 0 } ?: Int.MAX_VALUE }
+                .thenBy { it.rows.first().order }
+                .thenBy { it.rows.first().key })
+        return PlaylistPreview(groupedChoices.flatMap { c -> c.rows.map { it.track } }, recordingCount)
     }
 }
 

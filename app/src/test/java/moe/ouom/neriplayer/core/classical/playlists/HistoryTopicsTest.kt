@@ -146,4 +146,49 @@ class HistoryTopicsTest {
         assertEquals(listOf("Brahms - Symphony No. 3", "Beethoven - Symphony No. 3"), works.map { it.playlistTitle() })
         assertEquals(listOf("Brahms Symphony No. 3", "Beethoven Symphony No. 3"), works.map { it.searchQuery() })
     }
+
+    @Test fun sameSubmissionPartsStayContiguousInOfficialPartOrderAcrossDifferentWorksAndListenTimes() {
+        val ev = mapOf(
+            "bv1:p3" to result("bv1:p3", group = "bilibili:BV1", page = 3, workId = "op131"),
+            "bv1:p1" to result("bv1:p1", group = "bilibili:BV1", page = 1, workId = "op127"),
+            "bv1:p2" to result("bv1:p2", group = "bilibili:BV1", page = 2, workId = "op130"),
+            "bv2:p1" to result("bv2:p1", group = "bilibili:BV2", page = 1, workId = "op132"),
+        )
+        // Listening duration order is p3 (900) > bv2 (500) > p1 (200) > p2 (100).
+        // Within the Beethoven smart playlist, BV1's parts must stay together in 分P order: p1, p2, p3.
+        val src = listOf(
+            heard("bv1:p3", 900),
+            heard("bv2:p1", 500),
+            heard("bv1:p1", 200),
+            heard("bv1:p2", 100),
+        )
+        val composerTopic = historyTopics(src, ev, byCount = false)
+            .single { it.dimension == ListeningDimension.COMPOSER }
+        assertEquals(listOf("bv1:p1", "bv1:p2", "bv1:p3", "bv2:p1"), composerTopic.sourceKeys)
+    }
+
+    @Test fun naturalMovementOrderFallbackWorksWhenPartIndexIsAbsent() {
+        val ev = mapOf(
+            "m4" to RecordingRecognition(
+                ContentKind.PERFORMANCE,
+                PlayableSource("m4", "bilibili:BV4", "Brahms 4", "Symphony No. 4 In E Minor, Op.98- IV- Allegro"),
+                brahms, listOf(Work("op98", "Symphony No. 4", "jb")), listOf(conductor),
+            ),
+            "m2" to RecordingRecognition(
+                ContentKind.PERFORMANCE,
+                PlayableSource("m2", "bilibili:BV4", "Brahms 4", "Symphony No. 4 In E Minor, Op.98- II- Andante"),
+                brahms, listOf(Work("op98", "Symphony No. 4", "jb")), listOf(conductor),
+            ),
+            "m1" to RecordingRecognition(
+                ContentKind.PERFORMANCE,
+                PlayableSource("m1", "bilibili:BV4", "Brahms 4", "Symphony No. 4 In E Minor, Op.98- I- Allegro"),
+                brahms, listOf(Work("op98", "Symphony No. 4", "jb")), listOf(conductor),
+            ),
+        )
+        val topic = historyTopics(
+            listOf(heard("m4", 500), heard("m2", 300), heard("m1", 100)),
+            ev, byCount = false,
+        ).single { it.dimension == ListeningDimension.WORK }
+        assertEquals(listOf("m1", "m2", "m4"), topic.sourceKeys)
+    }
 }

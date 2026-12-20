@@ -7,9 +7,12 @@ import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Dispatchers
@@ -236,11 +239,15 @@ private class Runtime(private val app: Context) {
 
     /**
      * Cache evidence observed by the existing /view call; never issue an extra Bilibili request.
+     * Returns true if the stored evidence changed.
      */
-    fun remember(info: BiliClient.VideoBasicInfo) {
-        if (info.bvid.isBlank() || info.aid <= 0L) return
+    fun remember(info: BiliClient.VideoBasicInfo): Boolean {
+        if (info.bvid.isBlank() || info.aid <= 0L) return false
         val data =
             JSONObject()
+                .put("v", 2)
+                .put("bvid", info.bvid)
+                .put("aid", info.aid)
                 .put("title", info.title.take(1024))
                 .put("up", info.ownerName.take(256))
                 .put("desc", info.desc.take(16384))
@@ -253,21 +260,40 @@ private class Runtime(private val app: Context) {
         }
         data.put("parts", parts).put("positions", positions)
         data.put("first", info.pages.firstOrNull()?.cid?.toString().orEmpty())
-        val key = "bilibili:" + info.bvid
+        val bvidKey = "bilibili:" + info.bvid
+        val aidKey = "bilibili:" + info.aid
         val blob = data.toString().toByteArray()
+        val serialized = String(blob, Charsets.UTF_8)
+        var changed = false
         synchronized(sources) {
-            val old = sources[key]?.toString()
-            if (old == null || old != String(blob, Charsets.UTF_8)) {
-                val saved = db.read("bili-evidence", key)
-                if (saved == null || !saved.contentEquals(blob))
-                    db.write("bili-evidence", key, blob)
-                sources[key] = data
+            for (key in listOf(bvidKey, aidKey)) {
+                val old = sources[key]?.toString()
+                if (old == null || old != serialized) {
+                    val saved = db.read("bili-evidence", key)
+                    if (saved == null || !saved.contentEquals(blob)) {
+                        db.write("bili-evidence", key, blob)
+                        changed = true
+                    }
+                    sources[key] = data
+                }
             }
         }
+        return changed
     }
 
-    fun hasBiliEvidence(bvid: String): Boolean =
-        db.read("bili-evidence", "bilibili:$bvid") != null
+    fun hasFreshBiliEvidence(key: String): Boolean {
+        val raw =
+            sources[key]
+                ?: db.read("bili-evidence", key)?.let { bytes ->
+                    try {
+                        JSONObject(String(bytes, Charsets.UTF_8)).also { obj -> sources[key] = obj }
+                    } catch (_: org.json.JSONException) {
+                        null
+                    }
+                }
+                ?: return false
+        return raw.optInt("v", 0) >= 2 && raw.has("positions")
+    }
 
     fun source(song: SongItem, description: String): PlayableSource {
         val base = basicSource(song, description)
@@ -281,7 +307,11 @@ private class Runtime(private val app: Context) {
                 }
                 ?: return base
         val cid = song.biliPlaybackCidOrNull()?.toString() ?: raw.str("first")
+        val canonicalGroup = raw.str("bvid")?.let { "bilibili:$it" } ?: base.groupId
+        val canonicalId = canonicalGroup + (cid?.takeIf { it.isNotBlank() }?.let { ":$it" } ?: "")
         return base.copy(
+            id = canonicalId,
+            groupId = canonicalGroup,
             parentTitle = listOf(raw.str("title") ?: base.parentTitle, raw.str("seasonTitle").orEmpty())
                 .filter { it.isNotBlank() }.distinct().joinToString("\n").take(1024),
             partTitle = cid?.let { raw.optJSONObject("parts")?.str(it) } ?: base.partTitle,
@@ -300,7 +330,7 @@ private class Runtime(private val app: Context) {
         val s = storeFor(base)
         val (seedVersion, seed) = seedInfo
         // The dictionary can stay byte-identical across a rules fix. Re-evaluate existing listening rows.
-        fun version() = "title-rules-5|" + seedVersion + "|" + base + "|" + (s?.stamp() ?: "local")
+        fun version() = "title-rules-6|" + seedVersion + "|" + base + "|" + (s?.stamp() ?: "local")
         val before = version()
         if (!network)
             results.find(source, before)?.let {
@@ -427,49 +457,107 @@ object ClassicalCatalog {
                 }
         }
 
+    private sealed interface BackfillTarget {
+        val cacheKey: String
+        data class ByBvid(val bvid: String) : BackfillTarget {
+            override val cacheKey: String get() = "bilibili:$bvid"
+        }
+        data class ByAid(val aid: Long) : BackfillTarget {
+            override val cacheKey: String get() = "bilibili:$aid"
+        }
+    }
+
+    private fun SongItem.backfillTargetOrNull(): BackfillTarget? {
+        val isBili = channelId.equals("bilibili", true) || album.startsWith("Bilibili", true)
+        if (!isBili) return null
+        biliBvidOrNull()?.let { return BackfillTarget.ByBvid(it) }
+        val aid = audioId?.trim()?.toLongOrNull()?.takeIf { it > 0L }
+            ?: id.takeIf { it > 0L }
+            ?: return null
+        return BackfillTarget.ByAid(aid)
+    }
+
     internal fun observedBiliSource(context: Context, info: BiliClient.VideoBasicInfo) {
         // Called by the real source-read path on Dispatchers.IO. Cache problems must not break
         // playback.
         if (enabled)
             try {
-                runtime(context).remember(info)
+                if (runtime(context).remember(info)) {
+                    evidenceGenFlow.update { it + 1L }
+                }
             } catch (_: android.database.SQLException) {}
     }
 
     private val backfillMutex = Mutex()
-    private val backfillGeneration = AtomicLong()
-    internal fun listeningEvidenceGeneration(): Long = backfillGeneration.get()
+    private val evidenceGenFlow = MutableStateFlow(0L)
+    internal val evidenceGenerationFlow: StateFlow<Long> = evidenceGenFlow.asStateFlow()
+    internal fun listeningEvidenceGeneration(): Long = evidenceGenFlow.value
+
+    suspend fun countMissingBiliEvidence(context: Context, songs: Iterable<SongItem>): Int =
+        withContext(Dispatchers.IO) {
+            if (!enabled) return@withContext 0
+            try {
+                val catalog = runtime(context)
+                songs.asSequence()
+                    .mapNotNull { it.backfillTargetOrNull() }
+                    .distinctBy { it.cacheKey }
+                    .count { !catalog.hasFreshBiliEvidence(it.cacheKey) }
+            } catch (_: android.database.SQLException) {
+                0
+            }
+        }
 
     /**
      * Explicit user-initiated evidence backfill. No startup task or periodic work calls this.
-     * Returns the number of newly persisted videos. Call existing recognition again afterwards.
+     * Returns the number of newly persisted videos. Existing listening surfaces refresh reactively.
      */
     suspend fun backfillBiliEvidence(
         context: Context,
         songs: Iterable<SongItem>,
         client: BiliClient,
-        limit: Int = 20,
+        limit: Int = 200,
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): Int = withContext(Dispatchers.IO) {
         if (!enabled || limit <= 0) return@withContext 0
         backfillMutex.withLock {
             val catalog = runtime(context)
-            val missing = songs.asSequence().mapNotNull { it.biliBvidOrNull() }.distinct()
-                .filterNot(catalog::hasBiliEvidence).take(limit.coerceAtMost(50)).toList()
+            val missing = songs.asSequence()
+                .mapNotNull { it.backfillTargetOrNull() }
+                .distinctBy { it.cacheKey }
+                .filterNot { catalog.hasFreshBiliEvidence(it.cacheKey) }
+                .take(limit.coerceAtMost(300))
+                .toList()
+            if (missing.isEmpty()) return@withLock 0
             var saved = 0
-            for ((index, bvid) in missing.withIndex()) {
-                if (index > 0) delay(500)
+            var dirtySinceEmit = false
+            onProgress(0, missing.size)
+            for ((index, target) in missing.withIndex()) {
+                if (index > 0) delay(250)
                 try {
-                    val info = client.getVideoBasicInfoByBvid(bvid)
-                    if (info.bvid == bvid && info.aid > 0L) {
-                        catalog.remember(info)
+                    val info = when (target) {
+                        is BackfillTarget.ByBvid -> client.getVideoBasicInfoByBvid(target.bvid)
+                        is BackfillTarget.ByAid -> client.getVideoBasicInfoByAvid(target.aid)
+                    }
+                    if (info.bvid.isNotBlank() && info.aid > 0L) {
+                        if (catalog.remember(info)) {
+                            dirtySinceEmit = true
+                        }
                         saved++
-                        backfillGeneration.incrementAndGet()
+                        if (saved % 5 == 0 && dirtySinceEmit) {
+                            evidenceGenFlow.update { it + 1L }
+                            dirtySinceEmit = false
+                        }
                     }
                 } catch (e: CancellationException) {
+                    if (dirtySinceEmit) evidenceGenFlow.update { it + 1L }
                     throw e
                 } catch (_: Exception) {
                     // An unavailable video does not abort the remaining explicit requests.
                 }
+                onProgress(index + 1, missing.size)
+            }
+            if (dirtySinceEmit) {
+                evidenceGenFlow.update { it + 1L }
             }
             saved
         }

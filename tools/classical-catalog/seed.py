@@ -128,7 +128,7 @@ def legacy_rows():
         ),
         ("horowitz", "Vladimir Horowitz", "Horowitz|霍洛维茨|霍洛維茲", "PIANIST", 1903, 1989, 1),
         ("matsuev", "Denis Matsuev", "Matsuev|马祖耶夫", "PIANIST", None, None, 0),
-        ("sofronitsky", "Vladimir Sofronitsky", "Sofronitsky|索弗罗尼茨基", "PIANIST", 1901, 1961, 0),
+        ("sofronitsky", "Vladimir Sofronitsky", "Sofronitsky|索弗罗尼茨基|索夫罗尼茨基", "PIANIST", 1901, 1961, 0),
         (
             "argerich",
             "Martha Argerich",

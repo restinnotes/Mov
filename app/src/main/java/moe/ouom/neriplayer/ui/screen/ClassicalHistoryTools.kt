@@ -47,9 +47,10 @@ internal fun ClassicalExploreDiscoveryPanel(
     val allTracks = remember(stats, dailyStats) {
         playbackStatsPanel(stats, dailyStats, PlaybackStatsPeriod.ALL, System.currentTimeMillis()).tracks
     }
+    val evidenceGen by ClassicalCatalog.evidenceGenerationFlow.collectAsStateWithLifecycle()
     val resolver = remember { LocalListeningEvidence() }
     val sources = remember(stats, dailyStats) { listeningSources(stats, dailyStats) }
-    val evidence by key(app, sources) {
+    val evidence by key(app, sources, evidenceGen) {
         produceState<Map<String, RecordingRecognition>?>(null) {
             value = resolver.resolve(app, sources)
         }

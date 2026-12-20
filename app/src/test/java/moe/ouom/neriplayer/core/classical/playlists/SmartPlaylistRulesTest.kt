@@ -149,4 +149,15 @@ class SmartPlaylistRulesTest {
         assertEquals(listOf(p1.key,p2.key), e.generate(Rule(RuleKind.COMPOSER,"b")).tracks)
         assertTrue(e.topics(RuleKind.COMPARE).isEmpty())
     }
+
+    @Test fun sameSubmissionPartsStayTogetherInPartOrderEvenWhenWorksDiffer() {
+        val p3 = row("bv1-p3", cluster = null, group = "bilibili:BV1", opus = listOf(other), order = 0).copy(officialPartIndex = 3)
+        val p1 = row("bv1-p1", cluster = null, group = "bilibili:BV1", opus = listOf(work), order = 1).copy(officialPartIndex = 1)
+        val p2 = row("bv1-p2", cluster = null, group = "bilibili:BV1", opus = emptyList(), order = 2).copy(officialPartIndex = 2)
+        val otherVideo = row("bv2-p1", cluster = null, group = "bilibili:BV2", opus = listOf(other), order = 3).copy(officialPartIndex = 1)
+        val e = SmartPlaylistRules(listOf(p3, otherVideo, p1, p2), ListeningEvidence())
+        val tracks = e.generate(Rule(RuleKind.COMPOSER, "b")).tracks
+        val bv1Indices = listOf("bv1-p1", "bv1-p2", "bv1-p3").map(tracks::indexOf)
+        assertEquals(listOf(bv1Indices.first(), bv1Indices.first() + 1, bv1Indices.first() + 2), bv1Indices)
+    }
 }

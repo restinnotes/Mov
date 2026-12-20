@@ -71,7 +71,8 @@ internal fun SmartPlaylistDetailScreen(
     var retry by remember(topicKey) { mutableIntStateOf(0) }
     // Playback updates stats. Hold the opening snapshot to keep the queue order stable.
     // Retry and offline changes deliberately read a fresh snapshot.
-    val loadInputs = remember(topicKey, offlineMode, retry, stats.isEmpty(), dailyStats.isEmpty()) {
+    val evidenceGen by moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog.evidenceGenerationFlow.collectAsStateWithLifecycle()
+    val loadInputs = remember(topicKey, offlineMode, retry, evidenceGen, stats.isEmpty(), dailyStats.isEmpty()) {
         stats to dailyStats
     }
     val resolver = remember { LocalListeningEvidence() }

@@ -62,4 +62,63 @@ class BiliPartRecognitionTest {
             assertTrue(part, result.performers.any { it.id == "local:furtwangler" })
         }
     }
+
+    @Test fun proseBiographyDoesNotLeakUnrelatedPerformersFromDescription() {
+        val desc = """
+            Cello – Paul Szabo
+            Composed By – Ludwig van Beethoven
+            Violin [Violon I] – Sándor Végh
+            Végh Quartet (1940-1980)
+
+            维格四重奏（Végh Quartet）是20世纪最具传奇色彩的弦乐四重奏组合之一，由匈牙利小提琴家山多尔·维格于1940年创立。师从小提琴学派奠基人胡拜伊，并受科达伊指导作曲。大提琴家保罗·萨博作为卡萨尔斯弟子，影响包括伊莎贝尔·福斯特。相较于意大利四重奏或阿尔班·贝尔格四重奏，维格四重奏更像灵魂的苦修。
+            Carl Friedberg was a German pianist. His students included Malcolm Frager, Bruce Hungerford, and Nina Simone.
+        """.trimIndent()
+        val credits = biliDescriptionCredits(desc, 13)
+        assertTrue(credits.contains("Végh Quartet"))
+        assertTrue(credits.contains("Cello – Paul Szabo"))
+        assertFalse(credits.contains("意大利四重奏"))
+        assertFalse(credits.contains("阿尔班·贝尔格四重奏"))
+        assertFalse(credits.contains("Nina Simone"))
+        assertFalse(credits.contains("Malcolm Frager"))
+    }
+
+    @Test fun nonCollectionParentSharesSinglePerformerAndRubinsteinRecordingsResolve() {
+        val engine = RecognitionEngine(bootstrapFixture())
+        val nikolayeva = engine.recognize(PlayableSource(
+            id = "bili:nik:5", groupId = "bili:nik",
+            parentTitle = "【尼古拉耶娃】巴赫 - 六首帕蒂塔，法国序曲（1980）",
+            partTitle = "BWV 830", partIndex = 5,
+        ))
+        assertEquals("local:bach", nikolayeva.composer?.id)
+        assertTrue(nikolayeva.performers.any { it.id == "local:nikolayeva" })
+
+        val kempff = engine.recognize(PlayableSource(
+            id = "bili:kempff:1", groupId = "bili:kempff",
+            parentTitle = "Kempff-Brahms: Fantasias (Seven Piano Pieces), Op. 116; Four Piano Pieces, Op119",
+            partTitle = "Four Piano Pieces, Op. 119 No. 1, Intermezzo in B Minor", partIndex = 1,
+        ))
+        assertTrue(kempff.performers.any { it.id == "local:kempff" })
+
+        val rubinstein = engine.recognize(PlayableSource(
+            id = "bili:rub:8", groupId = "bili:rub",
+            parentTitle = "鲁宾斯坦 RCA专辑全集 142CD 加封面重做 Rubinstein Complete RCA Abum Collection",
+            partTitle = "CD8 The Early Recordings 1931-1939", partIndex = 8,
+        ))
+        assertEquals(listOf("local:arthur-rubinstein"), rubinstein.performers.map { it.id })
+
+        for ((title, expectedId) in listOf(
+            "K.570 Kapell" to "local:kapell",
+            "K.331 L.-Levy" to "local:lazare-levy",
+            "K.311 Zecchi" to "local:zecchi",
+            "K.576 Valmalète" to "local:valmalete",
+            "K.545 S. Neuhaus" to "local:stanislav-neuhaus",
+            "Das Lied von der Erde 1951.3.28 VSO" to "local:vienna-symphony",
+        )) {
+            val r = engine.recognize(PlayableSource("bili:t:$title", "bili:t", "", title))
+            assertTrue("$title -> ${r.performers}", r.performers.any { it.id == expectedId })
+        }
+
+        assertEquals(ContentKind.LECTURE, engine.recognize(PlayableSource("l:1", "l:1", "", "西贝柳斯第五交响曲聆听指南")).kind)
+        assertEquals(ContentKind.LECTURE, engine.recognize(PlayableSource("l:2", "l:2", "", "【版本挑选】巴赫全集 Vol.5——室内乐作品(BWV1014-1040)")).kind)
+    }
 }

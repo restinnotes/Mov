@@ -14,4 +14,6 @@
     <string name="classical_stat_sources">展开（%1$d 项）</string>
     <string name="classical_stat_plays">%1$d 次</string>
     <string name="classical_stat_shared_credit">合演时，每位演奏者都计这段实听时长。</string>
+    <string name="classical_stat_backfill_action">补全 B 站简介与分 P（%1$d）</string>
+    <string name="classical_stat_backfill_running">正在补全 B 站简介（%1$d/%2$d）…</string>
 </resources>

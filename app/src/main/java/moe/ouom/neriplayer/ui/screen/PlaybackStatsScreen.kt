@@ -3,13 +3,16 @@ package moe.ouom.neriplayer.ui.screen
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
@@ -19,6 +22,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -104,17 +110,28 @@ fun PlaybackStatsScreen(
     }
     // Counters change while music plays; only new/changed source metadata warrants recognition.
     val useClassicalStats = ClassicalCatalog.enabled
+    val evidenceGen by ClassicalCatalog.evidenceGenerationFlow.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    var backfillingBili by remember { mutableStateOf(false) }
+    var backfillProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    val context = LocalContext.current.applicationContext
+    val sources = remember(stats, dailyStats) {
+        if (useClassicalStats) listeningSources(stats, dailyStats) else emptyMap()
+    }
     val classicalEvidence = if (useClassicalStats) {
-        val context = LocalContext.current.applicationContext
         val resolver = remember { LocalListeningEvidence() }
-        val sources = remember(stats, dailyStats) { listeningSources(stats, dailyStats) }
-        key(context, sources) {
+        key(context, sources, evidenceGen) {
             val records by produceState<Map<String, RecordingRecognition>?>(null) {
                 value = resolver.resolve(context, sources)
             }
             records
         }
     } else null
+    val missingBiliCount by produceState(0, useClassicalStats, offlineMode, context, sources, evidenceGen) {
+        value = if (useClassicalStats && !offlineMode && sources.isNotEmpty()) {
+            ClassicalCatalog.countMissingBiliEvidence(context, sources.values)
+        } else 0
+    }
     PlaybackStatsContent(
         stats,
         dailyStats,
@@ -124,7 +141,32 @@ fun PlaybackStatsScreen(
         offlineMode,
         onClear = { AppContainer.playbackStatsRepo.clearAll() },
         classicalEvidence = if (useClassicalStats) classicalEvidence.orEmpty() else null,
-        classicalEvidenceLoading = useClassicalStats && classicalEvidence == null
+        classicalEvidenceLoading = useClassicalStats && classicalEvidence == null,
+        missingBiliEvidenceCount = missingBiliCount,
+        backfillingBili = backfillingBili,
+        backfillProgress = backfillProgress,
+        onBackfillBili = if (useClassicalStats && !offlineMode) {
+            {
+                if (!backfillingBili) {
+                    backfillingBili = true
+                    backfillProgress = 0 to missingBiliCount
+                    scope.launch {
+                        try {
+                            ClassicalCatalog.backfillBiliEvidence(
+                                context = context,
+                                songs = sources.values,
+                                client = AppContainer.biliClient,
+                                limit = 300,
+                                onProgress = { done, total -> backfillProgress = done to total }
+                            )
+                        } finally {
+                            backfillingBili = false
+                            backfillProgress = null
+                        }
+                    }
+                }
+            }
+        } else null
     )
 }
 
@@ -140,7 +182,11 @@ internal fun PlaybackStatsContent(
     offlineMode: Boolean,
     onClear: () -> Unit,
     classicalEvidence: Map<String, RecordingRecognition>? = null,
-    classicalEvidenceLoading: Boolean = false
+    classicalEvidenceLoading: Boolean = false,
+    missingBiliEvidenceCount: Int = 0,
+    backfillingBili: Boolean = false,
+    backfillProgress: Pair<Int, Int>? = null,
+    onBackfillBili: (() -> Unit)? = null
 ) {
     val initialPage = remember { PlaybackStatsPeriods.indexOf(PlaybackStatsPeriod.WEEK).coerceAtLeast(0) }
     val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { PlaybackStatsPeriods.size })
@@ -334,6 +380,46 @@ internal fun PlaybackStatsContent(
                         if (classicalEvidence != null) {
                             item("classical-dimension") {
                                 ClassicalStatsDimensionSelector(dimension) { dimension = it }
+                            }
+                            if (!offlineMode && onBackfillBili != null && (missingBiliEvidenceCount > 0 || backfillingBili)) {
+                                item("classical-backfill") {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        AssistChip(
+                                            onClick = { if (!backfillingBili) onBackfillBili() },
+                                            enabled = !backfillingBili,
+                                            modifier = Modifier.testTag("classical-stats-backfill"),
+                                            leadingIcon = {
+                                                if (backfillingBili) {
+                                                    CircularProgressIndicator(
+                                                        modifier = Modifier.size(16.dp),
+                                                        strokeWidth = 2.dp
+                                                    )
+                                                } else {
+                                                    Icon(
+                                                        Icons.Outlined.Sync,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                            },
+                                            label = {
+                                                Text(
+                                                    if (backfillingBili) {
+                                                        val (done, total) = backfillProgress ?: (0 to missingBiliEvidenceCount)
+                                                        stringResource(R.string.classical_stat_backfill_running, done, total.coerceAtLeast(1))
+                                                    } else {
+                                                        stringResource(R.string.classical_stat_backfill_action, missingBiliEvidenceCount)
+                                                    }
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
                             }
                             if (rows != null) classicalStatRows(rows, dimension, sortMode, expandedKey, offlineMode, { expandedKey = it }) { key ->
                                 tracksByKey[key]?.let { onSongClick(listOf(it.toPlaybackStatsSongItem()), 0) }

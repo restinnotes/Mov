@@ -533,9 +533,19 @@ class PlaybackStatsRepository private constructor(private val app: Context) {
                 )
                 sessionCountIncrement = countIncrement
 
+                val upgradedAlbum = if (
+                    song.album.startsWith("Bilibili|", ignoreCase = true) &&
+                    (!existing.album.startsWith("Bilibili|", ignoreCase = true) ||
+                        song.album.length > existing.album.length)
+                ) {
+                    song.album
+                } else {
+                    existing.album
+                }
                 val updatedStat = existing.copy(
                     name = song.name,
                     artist = song.artist,
+                    album = upgradedAlbum,
                     coverUrl = song.coverUrl,
                     durationMs = song.durationMs.takeIf { it > 0 } ?: existing.durationMs,
                     totalListenMs = newTotalMs,

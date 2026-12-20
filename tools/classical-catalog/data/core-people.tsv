@@ -2,7 +2,7 @@ id	name	roles	aliases	musicbrainz	openopus	period	birth	death	wikidata
 a-vedernikov	Alexander Vedernikov	D	A. Vedernikov;亚历山大·亚历山德罗维奇·韦杰尔尼科夫;亚历山大·韦杰尔尼科夫	324fb9d5-214c-407e-9a62-b57682c69840			1964	2020	Q2045019
 abbado	Claudio Abbado	D	Abbado;克劳迪奥·阿巴多;克勞迪奧·阿巴多;克勞迪歐·阿巴多;阿巴多;阿巴度	39e84597-3e0f-4ccc-89d2-6ee1dd6fb050			1933	2014	Q151608
 albeniz	Isaac Albéniz	C,P	Albeniz;Albéniz;以撒·阿爾班尼士;伊萨克·阿尔贝尼斯;阿尔贝尼兹	0a46cf2a-61bd-447d-b8fd-a2b32eb20282	oo:composer-855b43d53a277000d5c40efdddef5208	Late Romantic			Q185812
-amadeus-quartet	Amadeus Quartet	E	阿玛迪乌斯弦乐四重奏;阿瑪迪斯弦樂四重奏;阿馬德烏斯四重奏;阿马德乌斯四重奏	7bf0b7e0-ce0b-411e-9977-aed8e67172a1					Q451806
+amadeus-quartet	Amadeus Quartet	E	阿玛迪斯四重奏;阿玛迪乌斯弦乐四重奏;阿瑪迪斯弦樂四重奏;阿馬德烏斯四重奏;阿马德乌斯四重奏	7bf0b7e0-ce0b-411e-9977-aed8e67172a1					Q451806
 ancerl	Karel Ančerl	D	Ancerl;Ančerl;卡雷尔·安切尔;安切尔	4650711f-da98-4393-b486-9feebc34c17c			1908	1973	Q449504
 andras-schiff	András Schiff	P	安德拉斯·希夫;安德拉斯·席夫;希夫;席夫	cb535c4c-711b-4be1-98f3-b6b5f8955d41			1953		Q427319
 annie-fischer	Annie Fischer	P	安妮·菲舍尔;安妮·费舍尔	dee5df27-3e69-41c2-a327-1ca9beef194e			1914	1995	Q291667
@@ -12,28 +12,28 @@ backhaus	Wilhelm Backhaus	P	Backhaus;威廉·巴克豪斯;威漢姆・巴克豪�
 barber	Samuel Barber	C	塞繆爾·巴伯;塞缪尔·巴伯;巴伯;森姆·巴伯	74ed34ce-ee95-44e9-a87d-4d2d5056c24a	oo:composer-1638dc06da7484058ab19b8b24fca0bb	20th Century	1910	1981	Q216870
 barenboim	Daniel Barenboim	P,D	Barenboim;丹尼尔·巴伦博伊姆;丹尼爾·巴倫博伊姆;丹尼爾·巴倫波因;巴伦博伊姆;巴倫波音	fac566b2-7a0e-4977-ad92-533f43420975			1942		Q152768
 bartok	Béla Bartók	C	Bartok;Bartók;巴托·貝拉;巴托克;巴托克·贝拉;巴爾托克	fd14da1b-3c2d-4cc8-9ca6-fc8c62ce6988	oo:composer-4d09cee1c819ef3f5098ea14aef25cef	20th Century	1881	1945	Q83326
-bavarian-radio-symphony	Bavarian Radio Symphony Orchestra	O	Symphonieorchester des Bayerischen Rundfunks;巴伐利亚广播交响乐团;巴伐利亚广播交响乐队;巴伐利亞廣播交響樂團	59cf9a49-c3b2-4388-8717-4fb836cc7269					Q636159
+bavarian-radio-symphony	Bavarian Radio Symphony Orchestra	O	BRSO;Symphonieorchester des Bayerischen Rundfunks;巴伐利亚广播交响乐团;巴伐利亚广播交响乐队;巴伐利亞廣播交響樂團	59cf9a49-c3b2-4388-8717-4fb836cc7269					Q636159
 beecham	Thomas Beecham	D	Beecham;比彻姆;汤玛斯·比彻姆;湯瑪士·畢勤;畢勤	0e6ccc63-41cb-4903-8b7d-60846aca6d58			1879	1961	Q313714
 bellini	Vincenzo Bellini	C	Bellini;文琴佐·貝里尼;温琴佐·贝利尼;贝利尼	6f5bfd20-84cc-4879-8a40-05631ad576c7	oo:composer-a48ba4592aa6ef07d76c53bcf967b1fe	Early Romantic	1801	1835	Q170209
 berg	Alban Berg	C	阿尔班·贝尔格;阿爾班·貝爾格	f61c909a-db95-4a61-bc23-65a86e0d2907	oo:composer-77cd32d29e673e37b1a47bc9f3661016	20th Century	1885	1935	Q78475
-berlin-philharmonic	Berlin Philharmonic	O	Berlin Philharmonic Orchestra;Berliner Philharmoniker;柏林愛樂;柏林愛樂樂團;柏林爱乐;柏林爱乐乐团	dea28aa9-1086-4ffa-8739-0ccc759de1ce					Q152222
+berlin-philharmonic	Berlin Philharmonic	O	BPO;Berlin Philharmonic Orchestra;Berliner Philharmoniker;柏林愛樂;柏林愛樂樂團;柏林爱乐;柏林爱乐乐团	dea28aa9-1086-4ffa-8739-0ccc759de1ce					Q152222
 berlioz	Hector Berlioz	C	Berlioz;埃克托·柏辽兹;柏辽兹;白遼士;艾克托·白遼士;赫多·白遼士	274774a7-1cde-486a-bc3d-375ec54d552d	oo:composer-76d336d29d16123a53469b42c6fbaf65	Romantic	1803	1869	Q1151
 bernstein	Leonard Bernstein	C,D	L. Bernstein;伦纳德·伯恩斯坦;伯恩斯坦;伯恩斯汀;伯恩斯泰因;倫納德·伯恩斯坦;里安納·班斯坦	fa39bc82-9b27-4bbb-9425-d719a72e09ac			1918	1990	Q152505
 boccherini	Luigi Boccherini	C	Boccherini;博凯里尼;波伽里尼;路易吉·博凯里尼;路易吉·鮑凱利尼	5c1a3f8f-d5e5-4dcd-9e44-9443f06bb77d	oo:composer-7f2c0e736751373a92feac3718fdef74	Classical	1743	1805	Q189766
 bohm	Karl Böhm	D	Böhm;Karl Boehm;伯姆;卡尔·伯姆;卡爾·貝姆;贝姆				1894	1981	Q84241
 borodin	Alexander Borodin	C	Borodin;亚历山大·波菲里耶维奇·鲍罗丁;亞歷山大·波菲里耶維奇·鮑羅丁;亞歷山大·波菲里耶維奇·鮑羅定;鮑羅定;鲍罗丁		oo:composer-6c5e7dc315648e381a692c163dc614f3	Romantic	1833	1887	Q164004
-boston-symphony	Boston Symphony Orchestra	O	波士頓交響樂團;波士顿交响乐团	6ed6a493-0300-428d-82da-91c62b4d50aa					Q864369
+boston-symphony	Boston Symphony Orchestra	O	BSO;波士頓交響樂團;波士顿交响乐团	6ed6a493-0300-428d-82da-91c62b4d50aa					Q864369
 boult	Adrian Boult	D	Boult;亞德里恩・鮑特;博尔特;阿德里安·博尔特;鲍尔特	2c8254d8-06db-4bae-a3e6-a0debcf785ae			1889	1983	Q372697
 brendel	Alfred Brendel	P	Brendel;布伦德尔;布兰德尔;阿尔弗雷德·布伦德尔;阿爾弗雷德·布倫德爾;阿爾弗雷德·布蘭德爾	4a37c64f-4151-4c4b-ab69-a58450f9967e			1931	2025	Q84148
 britten	Benjamin Britten	C	Britten;布列頓;布里顿;斑傑文·布烈頓;本杰明·布里顿;班傑明·布瑞頓	49ae5227-605a-47a8-9b8e-cd89bf01a97c	oo:composer-83b997dd5a01be6fc1b0fb113a8cebb5	20th Century	1913	1976	Q150767
 brso-choir	Bavarian Radio Chorus	E	Chor des Bayerischen Rundfunks;巴伐利亚广播合唱团	9a6cdfe0-82ec-4aea-93a5-bcd473d8437d					Q881144
 bruch	Max Bruch	C	Bruch;布鲁赫;馬克斯·布魯赫;马克斯·布鲁赫	e3d5cfcd-e42b-411d-add2-716a5029f59b	oo:composer-b7e52f8518708de968ea9a2093614c8f	Romantic	1838	1920	Q106434
-budapest-quartet	Budapest String Quartet	E	Budapest Quartet;布达佩斯四重奏团;布达佩斯弦乐四重奏;布達佩斯弦樂四重奏;布達佩斯絃樂四重奏	cc8dc329-4c70-4b5e-ad79-97f6e7c0a0cb					Q1000664
-busch-quartet	Busch Quartet	E	布什弦樂四重奏團;布施四重奏;布施弦乐四重奏	297357f4-ed95-4eb0-a280-6d52a3b3f82c					Q642343
+budapest-quartet	Budapest String Quartet	E	Budapest Quartet;布达佩斯四重奏;布达佩斯四重奏团;布达佩斯弦乐四重奏;布達佩斯弦樂四重奏;布達佩斯絃樂四重奏	cc8dc329-4c70-4b5e-ad79-97f6e7c0a0cb					Q1000664
+busch-quartet	Busch Quartet	E	布什四重奏;布什弦乐四重奏;布什弦樂四重奏團;布施四重奏;布施弦乐四重奏	297357f4-ed95-4eb0-a280-6d52a3b3f82c					Q642343
 busoni	Ferruccio Busoni	C,P	Busoni;布梭尼;布索尼;費魯喬·布梭尼;费卢西奥·布索尼	cab67e98-340d-424e-baf1-b127902c200b	oo:composer-2f9ad38ae6a913a6c778f24bb90760ce	Late Romantic	1866	1924	Q219551
 casals	Pau Casals	L	Casals;Pablo Casals;卡萨尔斯;卡薩爾斯;帕布罗·卡萨尔斯;帕布羅·卡薩爾斯	2fcffd9a-f02a-4a2c-8085-6257f918949d			1876	1973	Q208537
 celli	Sergiu Celibidache	D	Celibidache;切利比达克;柴利比达克;謝爾蓋·傑利畢達克;谢尔盖·切利比达奇	b143a19b-7161-4d93-a522-cd6771fd5a46			1912	1996	Q165671
-chicago-symphony	Chicago Symphony Orchestra	O	芝加哥交响乐团;芝加哥交響樂團	509c772e-1164-4457-8d09-0553cfa77d64					Q1050470
+chicago-symphony	Chicago Symphony Orchestra	O	CSO;芝加哥交响乐团;芝加哥交響樂團	509c772e-1164-4457-8d09-0553cfa77d64					Q1050470
 clementi	Muzio Clementi	C	Clementi;克莱门蒂;穆齊奧·克萊門蒂;穆齐奥·克莱门蒂	25f46ed2-ac8a-4428-ad09-5a3fa5162086			1752	1832	Q193673
 cleveland-orchestra	Cleveland Orchestra	O	克利夫兰交响乐团;克利夫兰管弦乐团;克利夫蘭管弦樂團	f33b188e-b80f-4058-92ca-0e30c04ad2fa					Q875248
 concertgebouw	Royal Concertgebouw Orchestra	O	Concertgebouw;Concertgebouw Orchestra;Concertgebouworkest;RCO;王家音乐厅管弦乐团;王家音樂廳管弦樂團;皇家音乐厅管弦乐团;阿姆斯特丹皇家音乐厅管弦乐团;阿姆斯特丹音乐厅管弦乐团	ad8260b2-2767-4e9b-9ece-7977fbcedadf					Q827768
@@ -103,9 +103,9 @@ leningrad-phil	Saint Petersburg Philharmonic Orchestra	O	Leningrad Philharmonic 
 lhevinne	Josef Lhévinne	P	約瑟夫·勒溫;約瑟夫·阿爾卡傑維奇·列溫;约瑟夫·列文;约瑟夫·阿尔卡杰维奇·列温	cf2fc622-4455-4e4a-b711-d3d0f439dc71			1874	1944	Q951486
 ligeti	György Ligeti	C	Ligeti;利盖蒂;利盖蒂·捷尔吉;利蓋蒂·捷爾吉;李蓋悌	da5e774b-026a-4117-82a4-11d246c05a8b	oo:composer-5bd69b2365b8534389d684d1ce3f2eab	Post-War	1923	2006	Q154331
 lintu	Hannu Lintu	D	Lintu;林圖;汉努·林图;汉努林图;漢努·林圖	4c1f3d69-e159-4589-a2c6-85934cf3932d			1967		Q3277688
-lipatti	Dinu Lipatti	P	Lipatti;利帕蒂;迪努·李帕蒂	dff7bf31-661a-4c7e-962b-4b75eea6fdeb			1917	1950	Q322080
-london-philharmonic	London Philharmonic Orchestra	O	伦敦爱乐乐团;倫敦愛樂;倫敦愛樂樂團	fa37018e-3557-4cb7-973f-555003c30174					Q863397
-london-symphony	London Symphony Orchestra	O	伦敦交响乐团;倫敦交響樂團	38712b4c-0fd4-4c65-8c7a-45676fecc973					Q155805
+lipatti	Dinu Lipatti	P	Lipatti;利帕蒂;李帕蒂;迪努·利帕蒂;迪努·李帕蒂	dff7bf31-661a-4c7e-962b-4b75eea6fdeb			1917	1950	Q322080
+london-philharmonic	London Philharmonic Orchestra	O	LPO;伦敦爱乐乐团;倫敦愛樂;倫敦愛樂樂團	fa37018e-3557-4cb7-973f-555003c30174					Q863397
+london-symphony	London Symphony Orchestra	O	LSO;伦敦交响乐团;倫敦交響樂團	38712b4c-0fd4-4c65-8c7a-45676fecc973					Q155805
 lully	Jean-Baptiste Lully	C	Lully;吕利;尚-巴蒂斯特·盧利;盧利;让-巴蒂斯特·吕利	7f9989b0-8f5e-41dd-bbab-1fff052609e3	oo:composer-d47f678f37b548723f139200793f949e	Baroque	1632	1687	Q1192
 lupu	Radu Lupu	P	Lupu;拉度·魯普;拉杜·卢普;拉杜·盧普;拉杜·鲁普;鲁普	bec02ec4-34be-43db-9be1-006606174fd2			1945	2022	Q472114
 mahler	Gustav Mahler	C	Mahler;古斯塔夫·馬勒;古斯塔夫·马勒;馬勒;马勒	8d610e51-64b4-4654-b8df-064b0fb7a9d9	oo:composer-0cdba4da1d41e28956b25420074a9e01	Late Romantic	1860	1911	Q7304
@@ -126,7 +126,7 @@ mussorgsky	Modest Petrovich Mussorgsky	C	Modest Mussorgsky;Moussorgsky;Mussorgsk
 mutter	Anne-Sophie Mutter	V	Mutter;安娜-苏菲·穆特;安蘇菲·慕達;慕特;穆特	206e3a6b-301f-4a0d-8632-7dfd7927cbcf			1963		Q3374
 myra-hess	Myra Hess	P	迈拉·赫斯	3016bf08-6677-4f71-9fb5-3e54cdc607bb			1890	1965	Q269848
 nbc-symphony	NBC Symphony Orchestra	O	NBC交响乐团;NBC交響樂團	229d5a97-b8e1-4195-a696-d74bc8db90ed					Q1777060
-ny-philharmonic	New York Philharmonic	O	New York Philharmonic Orchestra;紐約愛樂;纽约爱乐;纽约爱乐乐团	7cdb68bc-c4f1-4a92-9bd2-739641c5eff0					Q471154
+ny-philharmonic	New York Philharmonic	O	NYPO;New York Philharmonic Orchestra;紐約愛樂;纽约爱乐;纽约爱乐乐团	7cdb68bc-c4f1-4a92-9bd2-739641c5eff0					Q471154
 oistrakh	David Oistrakh	V	大卫·奥伊斯特拉赫;大衛·歐伊斯特拉夫;奥伊斯特拉赫	67d957a2-8dc8-4036-bb2e-c00946f6cac3			1908	1974	Q47120
 ormandy	Eugene Ormandy	D	Ormandy;奥曼第;奥曼迪;奧曼第;尤金·奥曼迪;尤金·奧曼迪	c70e7c06-65e9-42bd-9059-4973fd20e127			1899	1985	Q344023
 pachelbel	Johann Pachelbel	C	Pachelbel;帕赫贝尔;約翰·帕海貝爾;約翰·帕赫貝爾;约翰·帕赫贝尔	2251b277-2dfb-4cf1-83f3-27e29f902440	oo:composer-5e23bd47b37d7f0420c610ae2dc52f0e	Baroque	1653	1706	Q76485
@@ -181,8 +181,8 @@ uchida	Mitsuko Uchida	P	內田光子;内田光子	e46cec1d-2758-4009-b7b0-930ed0
 vaughan-williams	Ralph Vaughan Williams	C	Vaughan Williams;佛漢威廉士;拉尔夫·沃恩·威廉斯;沃恩·威廉斯;雷夫·佛漢·威廉士;雷夫·佛漢·威廉斯	4f3b96ed-f1f1-4a68-be73-0e0657837096	oo:composer-4df51abd83839650cb084b34343a6fbd	Late Romantic	1872	1958	Q207947
 vedernikov	Anatoly Vedernikov	P	A. Vedernikov;Anatoli Vedernikov;阿纳托利·伊万诺维奇·韦杰尔尼科夫;阿纳托利·韦杰尔尼科夫;韦杰尔尼科夫	fcfc3731-3b67-4b1d-8096-6a1537b61daf			1920	1993	Q11284194
 verdi	Giuseppe Verdi	C	Verdi;威尔第;威爾第;朱塞佩·威尔第;朱塞佩·威爾第;朱斯卑·威爾第	f1bedf1f-4445-4651-9c35-f4a3f3860a13	oo:composer-7c05c72e11b72e3b4960bd8726142e12	Romantic	1813	1901	Q7317
-vienna-philharmonic	Vienna Philharmonic	O	Vienna Philharmonic Orchestra;Wiener Philharmoniker;維也納愛樂;維也納愛樂樂團;维也纳爱乐;维也纳爱乐乐团	d770374d-05e9-4ed3-a068-3fbd4e6e4dd6					Q154685
-vienna-symphony	Vienna Symphony	O	Wiener Symphoniker;維也納交響樂團;维也纳交响乐团	fdec141a-f2a7-4b07-9257-8909c294546b					Q686887
+vienna-philharmonic	Vienna Philharmonic	O	VPO;Vienna Philharmonic Orchestra;Wiener Philharmoniker;維也納愛樂;維也納愛樂樂團;维也纳爱乐;维也纳爱乐乐团	d770374d-05e9-4ed3-a068-3fbd4e6e4dd6					Q154685
+vienna-symphony	Vienna Symphony	O	VSO;Wiener Symphoniker;維也納交響樂團;维也纳交响乐团	fdec141a-f2a7-4b07-9257-8909c294546b					Q686887
 vivaldi	Antonio Vivaldi	C	Vivaldi;安东尼奥·维瓦尔第;安東尼奧·韋華第;安東尼歐·韋瓦第;维瓦尔第;韋瓦第;韦瓦第	ad79836d-9849-44df-8789-180bbc823f3c	oo:composer-ef7534c90b55a9809d2c4600b028445c	Baroque	1678	1741	Q1340
 wagner	Richard Wagner	C	Wagner;理查·華格納;理查德·瓦格納;理查德·瓦格纳;瓦格纳;華格納	eefd7c1e-abcf-4ccc-ba60-0fd435c9061f	oo:composer-ba686b6388d0d62adcba6744e187eafa	Romantic	1813	1883	Q1511
 weber	Carl Maria von Weber	C	C. M. von Weber;Weber;卡尔·马利亚·冯·韦伯;卡爾·馬利亞·馮·韋伯;韋伯;韦伯	c2d17829-1424-435b-9386-c77d3a920abe	oo:composer-462a115693a4ada3bb0dae909b28acae	Early Romantic	1786	1826	Q154812
@@ -205,3 +205,79 @@ szymon-goldberg	Szymon Goldberg	V,D	希蒙·哥德堡;希蒙·戈德堡;西蒙·
 barshai	Rudolf Barshai	D	Barshai;鲁道夫·巴尔沙伊;巴尔沙伊;巴爾沙伊				1924	2010	Q362806
 fischer-dieskau	Dietrich Fischer-Dieskau	S	Fischer-Dieskau;迪特里希·菲舍尔-迪斯考;菲舍尔-迪斯考;菲舍尔·迪斯考;迪斯考;費雪迪斯考				1925	2012	Q76895
 wassenaer	Unico Wilhelm van Wassenaer	C	Wassenaer;瓦塞纳尔			Baroque	1692	1766	Q497638
+nikolayeva	Tatiana Nikolayeva	P	Nikolayeva;Nikolaeva;尼古拉耶娃;塔季扬娜·尼古拉耶娃;塔季亚娜·尼古拉耶娃				1924	1993	Q260104
+yudina	Maria Yudina	P	Yudina;玛丽亚·尤金娜;尤金娜;尤季娜				1899	1970	Q258602
+petri	Egon Petri	P	Petri;埃贡·佩特里;佩特里				1881	1962	Q728822
+kapell	William Kapell	P	Kapell;威廉·卡佩尔;卡佩尔				1922	1953	Q385331
+zecchi	Carlo Zecchi	P,D	Zecchi;卡洛·采基;卡洛·泽基;采基				1903	1984	Q572782
+valmalete	Madeleine de Valmalète	P	Valmalète;Valmalete;瓦尔马莱特				1899	1999	Q4103084
+lazare-levy	Lazare Lévy	P	Lazare-Lévy;Lazare-Levy;L.-Levy;L.-Lévy;拉扎尔-列维;拉扎尔·列维				1882	1964	Q941939
+stanislav-neuhaus	Stanislav Neuhaus	P	S. Neuhaus;斯坦尼斯拉夫·涅高兹;小涅高兹				1927	1980	Q720509
+marcelle-meyer	Marcelle Meyer	P	马塞尔·梅耶;玛塞尔·梅耶;马塞勒·梅耶尔				1897	1958	Q1135568
+samson-francois	Samson François	P	Samson Francois;桑松·弗朗索瓦;弗朗索瓦				1924	1970	Q974717
+gieseking	Walter Gieseking	P	Gieseking;瓦尔特·吉泽金;吉泽金;季雪金				1895	1956	Q61028
+casadesus	Robert Casadesus	P	罗伯特·卡萨德修;卡萨德修				1899	1972	Q558846
+geza-anda	Géza Anda	P,D	Geza Anda;格扎·安达;安达·盖扎				1921	1976	Q454688
+katchen	Julius Katchen	P	Katchen;朱利叶斯·卡钦;卡钦				1926	1969	Q1328764
+gulda	Friedrich Gulda	P	Gulda;弗里德里希·古尔达;古尔达				1930	2000	Q345922
+magaloff	Nikita Magaloff	P	Magaloff;尼基塔·马加洛夫;马加洛夫				1912	1992	Q731429
+cherkassky	Shura Cherkassky	P	Cherkassky;舒拉·切尔卡斯基;切尔卡斯基				1909	1995	Q713428
+bolet	Jorge Bolet	P	Bolet;豪尔赫·博莱特;博莱特;博列特				1914	1990	Q784036
+weissenberg	Alexis Weissenberg	P	Weissenberg;亚历克西斯·魏森伯格;魏森伯格				1929	2012	Q712128
+lazar-berman	Lazar Berman	P	拉扎尔·贝尔曼;贝尔曼				1930	2005	Q545764
+kissin	Evgeny Kissin	P	Kissin;叶夫根尼·基辛;基辛				1971		Q160154
+pletnev	Mikhail Pletnev	P,D	Pletnev;米哈伊尔·普列特涅夫;普列特涅夫				1957		Q512015
+yves-nat	Yves Nat	P	伊夫·纳特				1890	1956	Q958538
+szeryng	Henryk Szeryng	V	Szeryng;亨里克·谢林;谢林				1918	1988	Q312825
+ferras	Christian Ferras	V	Ferras;克里斯蒂安·费拉斯;费拉斯				1933	1982	Q582799
+kogan	Leonid Kogan	V	Kogan;列奥尼德·柯岗;柯岗				1924	1982	Q379616
+neveu	Ginette Neveu	V	Neveu;吉内特·内弗;内弗				1919	1949	Q284702
+martzy	Johanna Martzy	V	Martzy;约翰娜·马尔茨;马尔茨				1924	1979	Q3180675
+isaac-stern	Isaac Stern	V	艾萨克·斯特恩;斯特恩				1920	2001	Q311317
+kremer	Gidon Kremer	V	吉顿·克莱默;基东·克雷默				1947		Q159915
+hilary-hahn	Hilary Hahn	V	希拉里·哈恩				1979		Q235406
+starker	János Starker	L	Janos Starker;Starker;亚诺什·斯塔克;斯塔克				1924	2013	Q617920
+feuermann	Emanuel Feuermann	L	Feuermann;埃马努埃尔·费尔曼;费尔曼				1902	1942	Q112171
+tortelier	Paul Tortelier	L	Tortelier;保罗·托特利埃;托特利埃				1914	1990	Q465459
+leonhardt	Gustav Leonhardt	P,D	Leonhardt;古斯塔夫·莱昂哈特;莱昂哈特				1928	2012	Q51584
+pinnock	Trevor Pinnock	P,D	Pinnock;特雷弗·平诺克;平诺克				1946		Q434774
+koopman	Ton Koopman	P,D	Koopman;汤·库普曼;库普曼				1944		Q445121
+masaaki-suzuki	Masaaki Suzuki	P,D	铃木雅明;鈴木雅明				1954		Q700648
+landowska	Wanda Landowska	P	Landowska;旺达·兰多芙丝卡;兰多芙丝卡;兰多夫斯卡				1879	1959	Q160257
+scherchen	Hermann Scherchen	D	Scherchen;赫尔曼·舍尔兴;舍尔兴				1891	1966	Q60174
+abendroth	Hermann Abendroth	D	Abendroth;赫尔曼·阿本德罗特;阿本德罗特				1883	1956	Q57500
+schuricht	Carl Schuricht	D	Schuricht;卡尔·舒里希特;舒里希特				1880	1967	Q215798
+horenstein	Jascha Horenstein	D	Horenstein;雅沙·霍伦斯坦;霍伦斯坦				1898	1973	Q214965
+mitropoulos	Dimitri Mitropoulos	D	Mitropoulos;迪米特里·米特罗普洛斯;米特罗普洛斯				1896	1960	Q319741
+cantelli	Guido Cantelli	D	Cantelli;圭多·坎泰利;坎泰利				1920	1956	Q712014
+kondrashin	Kirill Kondrashin	D	Kondrashin;基里尔·康德拉申;康德拉申				1914	1981	Q431025
+rozhdestvensky	Gennadi Rozhdestvensky	D	Gennady Rozhdestvensky;Rozhdestvensky;根纳季·罗日杰斯特文斯基;罗日杰斯特文斯基				1931	2018	Q437262
+jansons	Mariss Jansons	D	马里斯·杨颂斯;杨颂斯				1943	2019	Q158340
+muti	Riccardo Muti	D	Muti;里卡多·穆蒂;穆蒂				1941		Q276038
+gergiev	Valery Gergiev	D	Gergiev;瓦莱里·捷杰耶夫;捷杰耶夫				1953		Q165693
+blomstedt	Herbert Blomstedt	D	Blomstedt;赫伯特·布隆斯泰特;布隆斯泰特				1927		Q313202
+tennstedt	Klaus Tennstedt	D	Tennstedt;克劳斯·滕施泰特;滕施泰特				1926	1998	Q61180
+barbirolli	John Barbirolli	D	Barbirolli;约翰·巴比罗利;巴比罗利				1899	1970	Q346432
+boulez	Pierre Boulez	C,D	Boulez;皮埃尔·布列兹;布列兹				1925	2016	Q156193
+keilberth	Joseph Keilberth	D	Keilberth;约瑟夫·凯尔伯特;凯尔伯特				1908	1968	Q61123
+ansermet	Ernest Ansermet	D	Ansermet;恩斯特·安塞美;安塞美				1883	1969	Q123603
+cluytens	André Cluytens	D	Cluytens;安德烈·克路易坦;克路易坦				1905	1967	Q518038
+markevitch	Igor Markevitch	D	Markevitch;伊戈尔·马尔凯维奇;马尔凯维奇				1912	1983	Q503355
+dorati	Antal Doráti	D	Antal Dorati;Dorati;安塔尔·多拉蒂;多拉蒂				1906	1988	Q355978
+quartetto-italiano	Quartetto Italiano	E	意大利四重奏;意大利弦乐四重奏;意大利四重奏团						Q930494
+alban-berg-quartet	Alban Berg Quartet	E	Alban Berg Quartett;阿尔班·贝尔格四重奏;贝尔格四重奏;阿尔班贝尔格弦乐四重奏						Q389156
+guarneri-quartet	Guarneri Quartet	E	瓜奈里四重奏;瓜内利四重奏						Q1413878
+juilliard-quartet	Juilliard String Quartet	E	Juilliard Quartet;茱莉亚四重奏;朱莉亚弦乐四重奏;茱莉亚弦乐四重奏						Q1413537
+borodin-quartet	Borodin Quartet	E	鲍罗丁四重奏;鲍罗丁弦乐四重奏						Q894040
+emerson-quartet	Emerson String Quartet	E	Emerson Quartet;爱默生四重奏;爱默生弦乐四重奏						Q681006
+takacs-quartet	Takács Quartet	E	Takacs Quartet;塔卡奇四重奏;塔卡奇弦乐四重奏						Q4218548
+hagen-quartet	Hagen Quartet	E	Hagen Quartett;哈根四重奏;哈根弦乐四重奏						Q696597
+smetana-quartet	Smetana Quartet	E	斯美塔那四重奏;斯美塔那弦乐四重奏						Q2295169
+schwarzkopf	Elisabeth Schwarzkopf	S	Schwarzkopf;伊丽莎白·施瓦茨科普夫;施瓦茨科普夫				1915	2006	Q57288
+ferrier	Kathleen Ferrier	S	Ferrier;凯瑟琳·费里尔;费里尔				1912	1953	Q240922
+callas	Maria Callas	S	Callas;玛丽亚·卡拉斯;卡拉斯				1923	1977	Q128297
+birgit-nilsson	Birgit Nilsson	S	比尔吉特·尼尔松;尼尔松				1918	2005	Q233951
+flagstad	Kirsten Flagstad	S	Flagstad;基尔斯滕·弗拉格斯塔德;弗拉格斯塔德				1895	1962	Q234380
+melchior	Lauritz Melchior	S	Melchior;劳里茨·梅尔希奥;梅尔希奥				1890	1973	Q542823
+hotter	Hans Hotter	S	Hotter;汉斯·霍特;霍特				1909	2003	Q63244
+christa-ludwig	Christa Ludwig	S	克里斯塔·路德维希				1928	2021	Q241005
