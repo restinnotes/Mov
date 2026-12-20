@@ -25,7 +25,7 @@ def wd_prop(*values):
 
 class Wire(unittest.TestCase):
     def test_golden_hash_and_unicode(self):
-        for v in json.loads((ROOT / "data/protocol-vectors.json").read_text()):
+        for v in json.loads((ROOT / "data/protocol-vectors.json").read_text(encoding="utf-8")):
             k = p.norm(v["raw"])
             self.assertEqual(v["key"], k)
             self.assertEqual(v["alias_shard"], p.bucket("alias", k))
@@ -128,7 +128,7 @@ class Inputs(unittest.TestCase):
 
     def ndjson(self, name, rows):
         path = self.d / name
-        path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+        path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
         return path
 
     def test_openopus_missing_ids_duplicate_titles(self):
@@ -142,7 +142,7 @@ class Inputs(unittest.TestCase):
                 {"title": "Study op. 10", "genre": "Piano"},
             ],
         )
-        path.write_text(json.dumps({"composers": [person]}))
+        path.write_text(json.dumps({"composers": [person]}), encoding="utf-8")
         a = list(sources.openopus(path))
         b = list(sources.openopus(path))
         self.assertEqual(a, b)
@@ -330,7 +330,7 @@ class EntryPoints(unittest.TestCase):
         self.assertNotEqual(0, no_predictions.returncode)
 
     def test_gold_cases_each_have_checkable_assertion(self):
-        suite = json.loads((ROOT / "data/recognition-cases.json").read_text())
+        suite = json.loads((ROOT / "data/recognition-cases.json").read_text(encoding="utf-8"))
         self.assertEqual(len(suite["cases"]), len({c["id"] for c in suite["cases"]}))
         self.assertTrue(all(c.get("expect") or c.get("never") for c in suite["cases"]))
         inputs = (

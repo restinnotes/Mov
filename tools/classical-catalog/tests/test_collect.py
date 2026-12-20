@@ -45,7 +45,7 @@ class Collect(unittest.TestCase):
                 {"artist": 1, "recording": 2, "work": 1}, collect_mb(d, [artist], [], read)
             )
             self.assertEqual(
-                rs, [json.loads(row)["id"] for row in (d / "recording.ndjson").read_text().splitlines()]
+                rs, [json.loads(row)["id"] for row in (d / "recording.ndjson").read_text(encoding="utf-8").splitlines()]
             )
             call_count = len(seen)
             self.assertEqual(

@@ -2,6 +2,7 @@
 """Optional, explicitly invoked developer-side public dataset collection. The Android app never runs this."""
 
 import argparse
+from contextlib import closing
 import email.utils
 import json
 import os
@@ -77,7 +78,7 @@ def mburl(entity, id="", **qs):
 def collect_mb(out, artists, recording_ids, read, releases=()):
     """Persist discoveries/checkpoints after each successful record. Never loop on an empty page."""
     out.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(out / "collection.sqlite") as db:
+    with closing(sqlite3.connect(out / "collection.sqlite")) as db:
         db.executescript("""
         CREATE TABLE IF NOT EXISTS artist(id TEXT PRIMARY KEY,offset INTEGER NOT NULL DEFAULT 0,done INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS recording(id TEXT PRIMARY KEY,raw BLOB);
@@ -192,8 +193,8 @@ def main():
             data.append(canonical(d["entities"][key]))
         write_atomic(a.out, b"\n".join(data) + b"\n")
     else:
-        artists = a.artist + (a.artists_file.read_text().splitlines() if a.artists_file else [])
-        releases = a.release + (a.releases_file.read_text().splitlines() if a.releases_file else [])
+        artists = a.artist + (a.artists_file.read_text(encoding="utf-8").splitlines() if a.artists_file else [])
+        releases = a.release + (a.releases_file.read_text(encoding="utf-8").splitlines() if a.releases_file else [])
         if not artists and not a.recording and not releases:
             p.error("provide public release, recording or artist MBIDs")
         print(json.dumps(collect_mb(a.out, artists, a.recording, read, releases)))

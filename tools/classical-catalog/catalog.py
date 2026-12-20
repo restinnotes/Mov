@@ -2,6 +2,7 @@
 """Build the v1 catalog. Offline, stdlib only, no changes to the Android database."""
 
 import argparse
+from contextlib import closing
 import gzip
 import hashlib
 import json
@@ -231,12 +232,12 @@ def build(args):
     out = Path(args.out).resolve()
     with (
         tempfile.TemporaryDirectory(prefix="mov-catalog-") as tmp,
-        sqlite3.connect(Path(tmp) / "staging.db") as conn,
+        closing(sqlite3.connect(Path(tmp) / "staging.db")) as conn,
     ):
         db = Catalog(conn)
-        links = json.loads((HERE / "data" / "same-as.json").read_text())
+        links = json.loads((HERE / "data" / "same-as.json").read_text(encoding="utf-8"))
         if args.same_as:
-            links.update(json.loads(Path(args.same_as).read_text()))
+            links.update(json.loads(Path(args.same_as).read_text(encoding="utf-8")))
         for left, right in links.items():
             db.link(left, right)
         for r in seed.rows():
