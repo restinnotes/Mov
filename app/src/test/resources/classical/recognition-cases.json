@@ -1,0 +1,833 @@
+{
+  "schema": 1,
+  "about": "用户提供的标题模式及合成对照；不是采集自私人收藏的样本。模拟年份和记录号不代表历史史实。",
+  "cases": [
+    {
+      "id": "nonclassical-0",
+      "input": {
+        "title": "电脑装机和散热器选购",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:nonclassical-0"
+      },
+      "expect": {
+        "status": "NON_CLASSICAL",
+        "performer_ids": []
+      }
+    },
+    {
+      "id": "nonclassical-1",
+      "input": {
+        "title": "周末读书会：散文集",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:nonclassical-1"
+      },
+      "expect": {
+        "status": "NON_CLASSICAL",
+        "performer_ids": []
+      }
+    },
+    {
+      "id": "nonclassical-2",
+      "input": {
+        "title": "从政剧第三集看权力关系",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:nonclassical-2"
+      },
+      "expect": {
+        "status": "NON_CLASSICAL",
+        "performer_ids": []
+      }
+    },
+    {
+      "id": "nonclassical-3",
+      "input": {
+        "title": "V圈虚拟主播切片",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:nonclassical-3"
+      },
+      "expect": {
+        "status": "NON_CLASSICAL",
+        "performer_ids": []
+      }
+    },
+    {
+      "id": "commentary-0",
+      "input": {
+        "title": "贝多芬第五交响曲的主导动机分析",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:commentary-0"
+      },
+      "expect": {
+        "status": "COMMENTARY",
+        "performer_ids": []
+      }
+    },
+    {
+      "id": "commentary-1",
+      "input": {
+        "title": "霍洛维茨访谈：如何练琴",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:commentary-1"
+      },
+      "expect": {
+        "status": "COMMENTARY",
+        "performer_ids": []
+      }
+    },
+    {
+      "id": "commentary-2",
+      "input": {
+        "title": "为什么这场布鲁克纳的处理是败笔",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:commentary-2"
+      },
+      "expect": {
+        "status": "COMMENTARY",
+        "performer_ids": []
+      }
+    },
+    {
+      "id": "commentary-3",
+      "input": {
+        "title": "舒曼作品 54 钢琴教学",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:commentary-3"
+      },
+      "expect": {
+        "status": "COMMENTARY",
+        "performer_ids": []
+      }
+    },
+    {
+      "id": "span-0",
+      "input": {
+        "title": "汉斯·施密特-伊塞尔施泰特 演奏贝多芬 Op.111",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:span-0"
+      },
+      "expect": {
+        "performer_ids": [
+          "local:schmidt-isserstedt"
+        ]
+      },
+      "never": {
+        "performer_ids": [
+          "local:szell",
+          "local:tate"
+        ]
+      }
+    },
+    {
+      "id": "span-1",
+      "input": {
+        "title": "魏因加特纳 演奏贝多芬 Op.111",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:span-1"
+      },
+      "expect": {
+        "performer_ids": [
+          "local:weingartner"
+        ]
+      },
+      "never": {
+        "performer_ids": [
+          "local:turner"
+        ]
+      }
+    },
+    {
+      "id": "span-2",
+      "input": {
+        "title": "霍洛维茨 演奏贝多芬 Op.111",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:span-2"
+      },
+      "expect": {
+        "performer_ids": [
+          "local:horowitz"
+        ]
+      },
+      "never": {
+        "performer_ids": [
+          "local:loewe"
+        ]
+      }
+    },
+    {
+      "id": "dual-schnabel",
+      "input": {
+        "title": "Schnabel 演奏贝多芬作品选集",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:dual-schnabel"
+      },
+      "expect": {
+        "composer_ids": [
+          "wd:Q255"
+        ],
+        "performer_ids": [
+          "local:schnabel"
+        ]
+      }
+    },
+    {
+      "id": "dual-friedberg",
+      "input": {
+        "title": "Carl Friedberg 演奏贝多芬作品选集",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:dual-friedberg"
+      },
+      "expect": {
+        "composer_ids": [
+          "wd:Q255"
+        ],
+        "performer_ids": [
+          "local:friedberg"
+        ]
+      }
+    },
+    {
+      "id": "dual-bodanzky",
+      "input": {
+        "title": "Artur Bodanzky 演奏贝多芬作品选集",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:dual-bodanzky"
+      },
+      "expect": {
+        "composer_ids": [
+          "wd:Q255"
+        ],
+        "performer_ids": [
+          "local:bodanzky"
+        ]
+      }
+    },
+    {
+      "id": "dual-hausegger",
+      "input": {
+        "title": "Siegmund von Hausegger 演奏贝多芬作品选集",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:dual-hausegger"
+      },
+      "expect": {
+        "composer_ids": [
+          "wd:Q255"
+        ],
+        "performer_ids": [
+          "local:hausegger"
+        ]
+      }
+    },
+    {
+      "id": "dual-arrau",
+      "input": {
+        "title": "Arrau 演奏贝多芬作品选集",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:dual-arrau"
+      },
+      "expect": {
+        "composer_ids": [
+          "wd:Q255"
+        ],
+        "performer_ids": [
+          "local:arrau"
+        ]
+      }
+    },
+    {
+      "id": "dual-klemperer",
+      "input": {
+        "title": "Klemperer 演奏贝多芬作品选集",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:dual-klemperer"
+      },
+      "expect": {
+        "composer_ids": [
+          "wd:Q255"
+        ],
+        "performer_ids": [
+          "local:klemperer"
+        ]
+      }
+    },
+    {
+      "id": "dual-walter",
+      "input": {
+        "title": "Bruno Walter 演奏贝多芬作品选集",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:dual-walter"
+      },
+      "expect": {
+        "composer_ids": [
+          "wd:Q255"
+        ],
+        "performer_ids": [
+          "local:walter"
+        ]
+      }
+    },
+    {
+      "id": "dual-arthur-rubinstein",
+      "input": {
+        "title": "Arthur Rubinstein 演奏贝多芬作品选集",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:dual-arthur-rubinstein"
+      },
+      "expect": {
+        "composer_ids": [
+          "wd:Q255"
+        ],
+        "performer_ids": [
+          "local:arthur-rubinstein"
+        ]
+      }
+    },
+    {
+      "id": "dual-friedman",
+      "input": {
+        "title": "Ignaz Friedman 演奏贝多芬作品选集",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:dual-friedman"
+      },
+      "expect": {
+        "composer_ids": [
+          "wd:Q255"
+        ],
+        "performer_ids": [
+          "local:friedman"
+        ]
+      }
+    },
+    {
+      "id": "dual-mengelberg",
+      "input": {
+        "title": "Willem Mengelberg 演奏贝多芬作品选集",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:dual-mengelberg"
+      },
+      "expect": {
+        "composer_ids": [
+          "wd:Q255"
+        ],
+        "performer_ids": [
+          "local:mengelberg"
+        ]
+      }
+    },
+    {
+      "id": "arrange-bizet",
+      "input": {
+        "title": "马祖耶夫演奏比才-霍洛维茨 卡门主题变奏曲",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:arrange-bizet"
+      },
+      "expect": {
+        "composer_ids": [
+          "local:bizet"
+        ],
+        "arranger_ids": [
+          "local:horowitz"
+        ],
+        "performer_ids": [
+          "local:matsuev"
+        ]
+      }
+    },
+    {
+      "id": "arrange-schubert",
+      "input": {
+        "title": "Sofronitsky 舒伯特-李斯特",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:arrange-schubert"
+      },
+      "expect": {
+        "performer_ids": [
+          "local:sofronitsky"
+        ],
+        "arranger_ids": [
+          "local:liszt"
+        ]
+      }
+    },
+    {
+      "id": "arg-0",
+      "input": {
+        "title": "玛塔·阿格里奇 演奏 肖邦 Op.22",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:arg-0"
+      },
+      "expect": {
+        "performer_ids": [
+          "local:argerich"
+        ],
+        "work_ids": [
+          "local:chopin-op22"
+        ]
+      }
+    },
+    {
+      "id": "arg-1",
+      "input": {
+        "title": "瑪莎·阿格麗希 演奏 肖邦 Op.22",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:arg-1"
+      },
+      "expect": {
+        "performer_ids": [
+          "local:argerich"
+        ],
+        "work_ids": [
+          "local:chopin-op22"
+        ]
+      }
+    },
+    {
+      "id": "arg-2",
+      "input": {
+        "title": "Martha Argerich 演奏 肖邦 Op.22",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:arg-2"
+      },
+      "expect": {
+        "performer_ids": [
+          "local:argerich"
+        ],
+        "work_ids": [
+          "local:chopin-op22"
+        ]
+      }
+    },
+    {
+      "id": "cimarosa",
+      "input": {
+        "title": "祈马罗萨 双簧管协奏曲 现场",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:cimarosa"
+      },
+      "expect": {
+        "composer_ids": [
+          "local:cimarosa"
+        ]
+      }
+    },
+    {
+      "id": "ott-short",
+      "input": {
+        "title": "奥特",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:ott-short"
+      },
+      "expect": {},
+      "never": {
+        "performer_ids": [
+          "local:ott"
+        ]
+      }
+    },
+    {
+      "id": "ott-concerto",
+      "input": {
+        "title": "奥特 / 萨洛宁 钢琴协奏曲 现场",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:ott-concerto"
+      },
+      "expect": {
+        "performer_ids": [
+          "local:ott",
+          "local:salonen"
+        ]
+      }
+    },
+    {
+      "id": "rubinstein-short",
+      "input": {
+        "title": "鲁宾斯坦 演奏 肖邦 Op.22",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:rubinstein-short"
+      },
+      "expect": {},
+      "never": {
+        "performer_ids": [
+          "local:arthur-rubinstein",
+          "local:anton-rubinstein",
+          "local:nikolai-rubinstein"
+        ]
+      }
+    },
+    {
+      "id": "rubinstein-date",
+      "input": {
+        "title": "鲁宾斯坦 演奏 肖邦 Op.22 rec.1938",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:rubinstein-date"
+      },
+      "expect": {
+        "performer_ids": [
+          "local:arthur-rubinstein"
+        ],
+        "recording_year": 1938
+      }
+    },
+    {
+      "id": "mozart-chain",
+      "input": {
+        "title": "莫扎特 弦乐四重奏 K.387 421 458",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:mozart-chain"
+      },
+      "expect": {
+        "work_ids": [
+          "local:mozart-k387",
+          "local:mozart-k421",
+          "local:mozart-k458"
+        ]
+      }
+    },
+    {
+      "id": "beethoven-op-chain",
+      "input": {
+        "title": "贝多芬 Op.130 & Op.133",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:beethoven-op-chain"
+      },
+      "expect": {
+        "work_ids": [
+          "local:beethoven-op130",
+          "local:beethoven-op133"
+        ]
+      }
+    },
+    {
+      "id": "schumann-op",
+      "input": {
+        "title": "舒曼 钢琴协奏曲 作品54",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:schumann-op"
+      },
+      "expect": {
+        "work_ids": [
+          "local:schumann-op54"
+        ],
+        "unknown_orchestra": true
+      }
+    },
+    {
+      "id": "schubert-d",
+      "input": {
+        "title": "舒伯特 D817",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:schubert-d"
+      },
+      "expect": {
+        "work_ids": [
+          "local:schubert-d817"
+        ]
+      }
+    },
+    {
+      "id": "generic-0",
+      "input": {
+        "title": "第五交响曲",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:generic-0"
+      },
+      "expect": {
+        "work_ids": []
+      }
+    },
+    {
+      "id": "generic-1",
+      "input": {
+        "title": "斯卡拉蒂奏鸣曲",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:generic-1"
+      },
+      "expect": {
+        "work_ids": []
+      }
+    },
+    {
+      "id": "composition-year",
+      "input": {
+        "title": "贝多芬 Op.111 (1821-1822)",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:composition-year"
+      },
+      "expect": {
+        "recording_year": null,
+        "composition_years": [
+          1821,
+          1822
+        ]
+      }
+    },
+    {
+      "id": "marked-rec",
+      "input": {
+        "title": "施纳贝尔演奏贝多芬 Op.111 rec.1938",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:marked-rec"
+      },
+      "expect": {
+        "recording_year": 1938
+      }
+    },
+    {
+      "id": "live-rec",
+      "input": {
+        "title": "施纳贝尔演奏贝多芬 Op.111 R.11-01-1936live",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:live-rec"
+      },
+      "expect": {
+        "recording_year": 1936
+      }
+    },
+    {
+      "id": "reissue",
+      "input": {
+        "title": "Arrau (2016) 肖邦 Op.22",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:reissue"
+      },
+      "expect": {
+        "release_year": 2016,
+        "recording_year": null
+      }
+    },
+    {
+      "id": "uploader-only",
+      "input": {
+        "title": "贝多芬 Op.111",
+        "part": "",
+        "description": "",
+        "uploader": "Martha Argerich",
+        "source_id": "fixture:uploader-only"
+      },
+      "expect": {
+        "performer_ids": []
+      },
+      "never": {
+        "performer_ids": [
+          "wd:Q255"
+        ]
+      }
+    },
+    {
+      "id": "parent-weingartner",
+      "input": {
+        "title": "魏因加特纳全集",
+        "part": "Brahms Symphony No.3",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:parent-weingartner"
+      },
+      "expect": {
+        "work_ids": [
+          "local:brahms-op90"
+        ],
+        "performer_ids": [
+          "local:weingartner"
+        ],
+        "unknown_orchestra": true
+      }
+    },
+    {
+      "id": "friedberg-part",
+      "input": {
+        "title": "Carl Friedberg 演奏选集",
+        "part": "勃拉姆斯第二钢琴协奏曲",
+        "description": "原始演出档案号：CF#001",
+        "uploader": "",
+        "source_id": "fixture:friedberg-part"
+      },
+      "expect": {
+        "work_ids": [
+          "local:brahms-op83"
+        ],
+        "performer_ids": [
+          "local:friedberg"
+        ],
+        "unknown_orchestra": true
+      }
+    },
+    {
+      "id": "friedberg-reupload",
+      "input": {
+        "title": "Carl Friedberg 演奏勃拉姆斯第二钢琴协奏曲",
+        "part": "",
+        "description": "原始演出档案号：CF#001",
+        "uploader": "",
+        "source_id": "fixture:friedberg-reupload"
+      },
+      "expect": {
+        "work_ids": [
+          "local:brahms-op83"
+        ],
+        "performer_ids": [
+          "local:friedberg"
+        ]
+      }
+    },
+    {
+      "id": "pristine-interpretation",
+      "input": {
+        "title": "霍洛维茨 演奏 肖邦 Op.22",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:pristine-interpretation"
+      },
+      "expect": {
+        "performer_ids": [
+          "local:horowitz"
+        ]
+      }
+    },
+    {
+      "id": "other-interpretation",
+      "input": {
+        "title": "Arthur Rubinstein 演奏 肖邦 Op.22",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:other-interpretation"
+      },
+      "expect": {
+        "performer_ids": [
+          "local:arthur-rubinstein"
+        ]
+      }
+    },
+    {
+      "id": "same-team-other-date-a",
+      "input": {
+        "title": "施纳贝尔 演奏贝多芬 Op.111 rec.1932",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:same-team-other-date-a"
+      },
+      "expect": {
+        "recording_year": 1932
+      }
+    },
+    {
+      "id": "same-team-other-date-b",
+      "input": {
+        "title": "施纳贝尔 演奏贝多芬 Op.111 rec.1942",
+        "part": "",
+        "description": "",
+        "uploader": "",
+        "source_id": "fixture:same-team-other-date-b"
+      },
+      "expect": {
+        "recording_year": 1942
+      }
+    }
+  ],
+  "cluster_comparisons": [
+    {
+      "ids": [
+        "friedberg-part",
+        "friedberg-reupload"
+      ],
+      "same": true
+    },
+    {
+      "ids": [
+        "pristine-interpretation",
+        "other-interpretation"
+      ],
+      "same": false
+    },
+    {
+      "ids": [
+        "same-team-other-date-a",
+        "same-team-other-date-b"
+      ],
+      "same": false
+    }
+  ]
+}

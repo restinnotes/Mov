@@ -658,7 +658,11 @@ class BiliClient(
                 ugcSeason = ugcSeason,
                 pubdateSec = data.optLong("pubdate", 0L).takeIf { it > 0L }
                     ?: data.optLong("ctime", 0L)
-            )
+            ).also { info ->
+                if (moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog.enabled && AppContainer.isInitialized) {
+                    moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog.observedBiliSource(AppContainer.applicationContext, info)
+                }
+            }
         }
 
     internal suspend fun getPartChapters(aid: Long, cid: Long, knownPage: Int? = null): BiliPartChapters =
