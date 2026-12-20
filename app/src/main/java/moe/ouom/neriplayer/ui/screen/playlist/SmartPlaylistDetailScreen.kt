@@ -3,6 +3,7 @@ package moe.ouom.neriplayer.ui.screen.playlist
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Search
@@ -12,8 +13,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -36,16 +41,16 @@ import moe.ouom.neriplayer.data.stats.PlaybackStatsPeriod
 import moe.ouom.neriplayer.data.stats.playbackStatsPanel
 import moe.ouom.neriplayer.data.stats.toPlaybackStatsSongItem
 import moe.ouom.neriplayer.ui.LocalMiniPlayerHeight
-import moe.ouom.neriplayer.ui.screen.SmartPlaylistEntityCover
-import moe.ouom.neriplayer.ui.screen.tab.ClassicalSearchSongRow
-import moe.ouom.neriplayer.ui.util.rememberSongDisplayCoverUrl
+import moe.ouom.neriplayer.ui.feedback.NeriSnackbarHost
+import moe.ouom.neriplayer.ui.feedback.showNeriSnackbar
 import moe.ouom.neriplayer.util.format.formatDuration
+import java.util.Locale
 
 private enum class SaveState { READY, SAVING, SAVED, SKIPPED, FAILED }
 
 private class SmartPlaylistSnapshot(
     val topic: HistoryTopic? = null,
-    val heard: List<SongItem> = emptyList(),
+    val heard: List<SmartPlaylistTrackEntry> = emptyList(),
     val other: List<SongItem> = emptyList(),
     val savingTracks: List<SongItem> = emptyList(),
     val loading: Boolean = true,
@@ -62,7 +67,9 @@ internal fun SmartPlaylistDetailScreen(
     onSearchMore: (String) -> Unit,
 ) {
     val app = LocalContext.current.applicationContext
+    val composeResources = LocalResources.current
     val miniPlayerHeight = LocalMiniPlayerHeight.current
+    val snackbarHostState = remember { SnackbarHostState() }
     val stats by AppContainer.playbackStatsRepo.statsFlow.collectAsStateWithLifecycle()
     val dailyStats by AppContainer.playbackStatsRepo.dailyStatsFlow.collectAsStateWithLifecycle()
     val repo = remember(app) { LocalPlaylistRepository.getInstance(app) }
@@ -85,7 +92,7 @@ internal fun SmartPlaylistDetailScreen(
                 val measured = playbackStatsPanel(
                     inputStats, inputDaily, PlaybackStatsPeriod.ALL, System.currentTimeMillis()
                 ).tracks
-                val selected = historyTopics(measured.map { it.listeningMeasure() }, evidence, byCount = false)
+                val selected = historyTopics(measured.map { it.listeningMeasure() }, evidence, byCount = true)
                     .firstOrNull { it.key == topicKey }
                 val sources = measured.associate {
                     it.identityKey to it.toPlaybackStatsSongItem().withListeningOrigin(it.identityKey)
@@ -96,23 +103,31 @@ internal fun SmartPlaylistDetailScreen(
                 value = SmartPlaylistSnapshot(loading = false)
                 return@produceState
             }
-            val onlineHeard = if (offlineMode) emptyList() else tracks.map { it.second }
-            value = SmartPlaylistSnapshot(topic, heard = onlineHeard, savingTracks = onlineHeard)
+            val expandedOnline = if (offlineMode) emptyList() else {
+                expandSmartPlaylistTracks(app, topic, tracks, evidence, offline = false)
+            }
+            val onlineSaving = expandedOnline.map { it.song }
+            value = SmartPlaylistSnapshot(topic, heard = expandedOnline, savingTracks = onlineSaving)
             try {
                 val browse = browseHistoryLibrary(app, offlineMode, topic)
-                val heard = if (offlineMode) tracks.mapNotNull { (k, _) -> browse.localHeard[k] } else onlineHeard
-                val heardKeys = heard.mapTo(hashSetOf()) { it.stableKey() }
+                val heardEntries = if (offlineMode) {
+                    val localPairs = tracks.mapNotNull { (k, _) -> browse.localHeard[k]?.let { k to it } }
+                    expandSmartPlaylistTracks(app, topic, localPairs, evidence, offline = true)
+                } else {
+                    expandedOnline
+                }
+                val heardKeys = heardEntries.mapTo(hashSetOf()) { it.song.stableKey() }
                 value = SmartPlaylistSnapshot(
                     topic = topic,
-                    heard = heard,
+                    heard = heardEntries,
                     other = browse.other.filter { it.stableKey() !in heardKeys }.distinctBy { it.stableKey() },
-                    savingTracks = heard,
+                    savingTracks = heardEntries.map { it.song },
                     loading = false,
                 )
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {
-                value = SmartPlaylistSnapshot(topic, heard = onlineHeard, savingTracks = onlineHeard, loading = false, failed = true)
+                value = SmartPlaylistSnapshot(topic, heard = expandedOnline, savingTracks = onlineSaving, loading = false, failed = true)
             }
         } catch (cancel: CancellationException) {
             throw cancel
@@ -121,21 +136,51 @@ internal fun SmartPlaylistDetailScreen(
         }
     }
     val topic = detail.topic
-    val queue = remember(detail) { detail.heard + detail.other }
+    val title = topic?.displayLabel()?.takeIf { it.isNotBlank() } ?: stringResource(R.string.smart_pl_title)
+    val listState = rememberLazyListState()
+    val showCompactTitle by remember(listState, topic != null) {
+        derivedStateOf { topic == null || listState.firstVisibleItemIndex > 0 }
+    }
+    val heardSongs = remember(detail) { detail.heard.map { it.song } }
+    val queue = remember(detail) { heardSongs + detail.other }
+    val hasNamedGroup = remember(detail.heard) { detail.heard.any { !it.groupLabel.isNullOrBlank() } }
     var saveState by remember(topicKey) { mutableStateOf(SaveState.READY) }
+    var showRemoveDialog by remember(topicKey) { mutableStateOf(false) }
+    var removing by remember(topicKey) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val alreadySaved = topic?.let {
-        val persisted = historyPlaylistName(it.playlistTitle(), LocalPlaylistRepository.MAX_PLAYLIST_NAME_LENGTH)
-        playlists.any { playlist -> playlist.name.trim().equals(persisted, ignoreCase = true) }
-    } == true
-    val displayedSaveState = if (alreadySaved && saveState == SaveState.READY) SaveState.SAVED else saveState
+    val savedPlaylist = topic?.let {
+        val names = historyPlaylistNames(it.playlistTitle(), LocalPlaylistRepository.MAX_PLAYLIST_NAME_LENGTH)
+            .mapTo(hashSetOf()) { name -> name.trim().lowercase(Locale.ROOT) }
+        playlists.firstOrNull { playlist -> playlist.name.trim().lowercase(Locale.ROOT) in names }
+    }
+    val alreadySaved = savedPlaylist != null
+    val displayedSaveState = when {
+        saveState == SaveState.SAVING -> SaveState.SAVING
+        alreadySaved -> SaveState.SAVED
+        else -> saveState
+    }
 
     Scaffold(
         modifier = Modifier.fillMaxSize().testTag("smart-playlist-detail"),
         containerColor = Color.Transparent,
+        snackbarHost = {
+            NeriSnackbarHost(
+                hostState = snackbarHostState,
+                bottomPadding = miniPlayerHeight
+            )
+        },
         topBar = {
             TopAppBar(
-                title = { Text(topic?.name ?: stringResource(R.string.smart_pl_title), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                title = {
+                    if (showCompactTitle) {
+                        Text(
+                            text = title,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                    }
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.cd_back))
@@ -146,12 +191,11 @@ internal fun SmartPlaylistDetailScreen(
         },
     ) { inset ->
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize().padding(inset),
             contentPadding = PaddingValues(bottom = 16.dp + miniPlayerHeight),
         ) {
             if (topic != null) item("header") {
-                val coverSong = detail.heard.firstOrNull() ?: detail.other.firstOrNull()
-                val cover = if (coverSong == null || offlineMode) null else rememberSongDisplayCoverUrl(coverSong)
                 val category = when (topic.dimension) {
                     ListeningDimension.COMPOSER -> R.string.classical_stat_composer
                     ListeningDimension.PERFORMER -> R.string.classical_stat_performer
@@ -159,22 +203,22 @@ internal fun SmartPlaylistDetailScreen(
                     ListeningDimension.RECORDING -> R.string.smart_pl_title
                 }
                 val totalDuration = remember(queue) { queue.sumOf { it.durationMs.coerceAtLeast(0L) } }
-                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        SmartPlaylistEntityCover(topic, Modifier.size(96.dp), imageUrl = cover)
-                        Column(Modifier.weight(1f)) {
-                            Text(topic.displayLabel(), style = MaterialTheme.typography.headlineSmall)
-                            Text(
-                                stringResource(
-                                    R.string.smart_detail_facts,
-                                    stringResource(category), queue.size,
-                                    if (totalDuration > 0) formatDuration(totalDuration) else "—"
-                                ),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(
+                            R.string.smart_detail_facts,
+                            stringResource(category), queue.size,
+                            if (totalDuration > 0) formatDuration(totalDuration) else "—"
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     Spacer(Modifier.height(12.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
@@ -183,25 +227,46 @@ internal fun SmartPlaylistDetailScreen(
                             modifier = Modifier.testTag("smart-detail-play-all"),
                         ) { Text(stringResource(R.string.history_discovery_play_all)) }
                         OutlinedButton(
-                            enabled = initialized && detail.savingTracks.isNotEmpty() &&
-                                displayedSaveState in setOf(SaveState.READY, SaveState.FAILED),
+                            enabled = initialized && detail.savingTracks.isNotEmpty() && !removing &&
+                                displayedSaveState != SaveState.SAVING,
                             modifier = Modifier.testTag("smart-detail-save"),
                             onClick = {
-                                saveState = SaveState.SAVING
-                                val request = HistorySaveRequest(topic.key, topic.playlistTitle(), detail.savingTracks)
-                                scope.launch {
-                                    try {
-                                        val result = saveHistoryPlaylists(app, listOf(request))
-                                        saveState = when (topic.key) {
-                                            in result.saved -> SaveState.SAVED
-                                            in result.skipped -> SaveState.SKIPPED
-                                            else -> SaveState.FAILED
+                                if (displayedSaveState == SaveState.SAVED) {
+                                    showRemoveDialog = true
+                                } else {
+                                    saveState = SaveState.SAVING
+                                    val request = HistorySaveRequest(topic.key, topic.playlistTitle(), detail.savingTracks)
+                                    scope.launch {
+                                        try {
+                                            val result = saveHistoryPlaylists(app, listOf(request))
+                                            saveState = when (topic.key) {
+                                                in result.saved -> SaveState.SAVED
+                                                in result.skipped -> SaveState.SKIPPED
+                                                else -> SaveState.FAILED
+                                            }
+                                            val savedName = result.saved[topic.key] ?: topic.playlistTitle()
+                                            val message = when (saveState) {
+                                                SaveState.SAVED -> composeResources.getString(
+                                                    R.string.smart_pl_saved_toast,
+                                                    savedName,
+                                                    detail.savingTracks.size,
+                                                )
+                                                SaveState.SKIPPED -> composeResources.getString(
+                                                    R.string.smart_pl_already_in_library_toast,
+                                                    savedName,
+                                                )
+                                                else -> composeResources.getString(R.string.smart_pl_save_failed_toast)
+                                            }
+                                            snackbarHostState.showNeriSnackbar(message)
+                                        } catch (cancel: CancellationException) {
+                                            saveState = SaveState.READY
+                                            throw cancel
+                                        } catch (_: Exception) {
+                                            saveState = SaveState.FAILED
+                                            snackbarHostState.showNeriSnackbar(
+                                                composeResources.getString(R.string.smart_pl_save_failed_toast)
+                                            )
                                         }
-                                    } catch (cancel: CancellationException) {
-                                        saveState = SaveState.READY
-                                        throw cancel
-                                    } catch (_: Exception) {
-                                        saveState = SaveState.FAILED
                                     }
                                 }
                             },
@@ -249,12 +314,93 @@ internal fun SmartPlaylistDetailScreen(
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
-                ClassicalSearchSongRow(song, offlineMode, onClick = { onSongClick(queue, index) }, trailingContent = {})
+                if (index < detail.heard.size && hasNamedGroup) {
+                    val curGroup = detail.heard[index].groupLabel
+                    val prevGroup = if (index > 0) detail.heard[index - 1].groupLabel else null
+                    if (index == 0 || curGroup != prevGroup) {
+                        val headerText = curGroup ?: stringResource(R.string.smart_pl_other_group)
+                        Text(
+                            text = headerText,
+                            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = if (index == 0) 2.dp else 12.dp, bottom = 4.dp),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                val entry = detail.heard.getOrNull(index)
+                val previous = detail.heard.getOrNull(index - 1)
+                SmartPlaylistDetailTrackRow(
+                    partCatalogue = entry?.partCatalogue,
+                    repeatSubmission = entry?.submissionId != null && entry.submissionId == previous?.submissionId &&
+                        entry.groupLabel == previous.groupLabel,
+                    song = song,
+                    offlineMode = offlineMode,
+                    playlistLabel = title,
+                    playlistName = topic?.name,
+                    onClick = { onSongClick(queue, index) },
+                )
                 HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = 20.dp),
+                    modifier = Modifier.padding(start = 66.dp, end = 16.dp),
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                 )
             }
         }
+    }
+    if (showRemoveDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!removing) showRemoveDialog = false },
+            title = { Text(stringResource(R.string.smart_pl_remove_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.smart_pl_remove_message,
+                        savedPlaylist?.name ?: title,
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !removing && savedPlaylist != null,
+                    onClick = {
+                        val target = savedPlaylist
+                        if (target != null) {
+                            removing = true
+                            scope.launch {
+                                val deleted = try {
+                                    repo.deletePlaylistsWithResult(listOf(target.id)).isNotEmpty()
+                                } catch (cancel: CancellationException) {
+                                    removing = false
+                                    showRemoveDialog = false
+                                    throw cancel
+                                } catch (_: Exception) {
+                                    false
+                                }
+                                removing = false
+                                showRemoveDialog = false
+                                if (deleted) {
+                                    saveState = SaveState.READY
+                                    snackbarHostState.showNeriSnackbar(
+                                        composeResources.getString(R.string.smart_pl_removed_toast, target.name)
+                                    )
+                                } else {
+                                    snackbarHostState.showNeriSnackbar(
+                                        composeResources.getString(R.string.smart_pl_remove_failed_toast)
+                                    )
+                                }
+                            }
+                        }
+                    },
+                ) { Text(stringResource(R.string.smart_pl_remove_confirm)) }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !removing,
+                    onClick = { showRemoveDialog = false },
+                ) { Text(stringResource(R.string.action_cancel)) }
+            },
+        )
     }
 }

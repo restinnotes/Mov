@@ -24,6 +24,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -59,10 +60,8 @@ private val batchFilterDimensions = listOf(
 
 private fun isAlreadySaved(topic: HistoryTopic, existingNames: Set<String>): Boolean {
     if (existingNames.isEmpty()) return false
-    val short = historyPlaylistName(topic.playlistTitle(), LocalPlaylistRepository.MAX_PLAYLIST_NAME_LENGTH)
-        .lowercase(Locale.ROOT)
-    val full = topic.playlistTitle().trim().lowercase(Locale.ROOT)
-    return short in existingNames || full in existingNames
+    return historyPlaylistNames(topic.playlistTitle(), LocalPlaylistRepository.MAX_PLAYLIST_NAME_LENGTH)
+        .any { it.lowercase(Locale.ROOT) in existingNames }
 }
 
 /** Pre-generated smart playlists on the Explore landing tab. */
@@ -79,8 +78,10 @@ internal fun ExploreDiscoveryContent(
     onSearchQuery: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
     onOpenTopic: ((HistoryTopic) -> Unit)? = null,
+    onMessage: (String) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
+    val composeResources = LocalResources.current
     var browseKey by rememberSaveable { mutableStateOf<String?>(null) }
     var filterDim by rememberSaveable { mutableStateOf<ListeningDimension?>(null) }
     var savingKeys by remember { mutableStateOf(emptySet<String>()) }
@@ -98,16 +99,36 @@ internal fun ExploreDiscoveryContent(
         failedKeys = failedKeys - t.key
         scope.launch {
             try {
+                val tracks = t.sourceKeys.mapNotNull(songs::get)
                 val r = try {
-                    save(listOf(HistorySaveRequest(t.key, t.playlistTitle(), t.sourceKeys.mapNotNull(songs::get))))
+                    save(listOf(HistorySaveRequest(t.key, t.playlistTitle(), tracks)))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
                     HistorySaveResult(emptyMap(), emptySet(), setOf(t.key))
                 }
-                if (t.key in r.saved) savedKeys = savedKeys + t.key
-                if (t.key in r.skipped) skippedKeys = skippedKeys + t.key
-                if (t.key in r.failed) failedKeys = failedKeys + t.key
+                if (t.key in r.saved) {
+                    savedKeys = savedKeys + t.key
+                    val savedName = r.saved[t.key] ?: t.playlistTitle()
+                    onMessage(
+                        composeResources.getString(
+                            R.string.smart_pl_saved_toast,
+                            savedName,
+                            r.savedTrackCounts[t.key] ?: tracks.size,
+                        )
+                    )
+                } else if (t.key in r.skipped) {
+                    skippedKeys = skippedKeys + t.key
+                    onMessage(
+                        composeResources.getString(
+                            R.string.smart_pl_already_in_library_toast,
+                            t.playlistTitle(),
+                        )
+                    )
+                } else if (t.key in r.failed) {
+                    failedKeys = failedKeys + t.key
+                    onMessage(composeResources.getString(R.string.smart_pl_save_failed_toast))
+                }
             } finally {
                 savingKeys = savingKeys - t.key
             }
@@ -232,6 +253,9 @@ internal fun ExploreDiscoveryContent(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Spacer(Modifier.height(2.dp))
+                            val playsText = t.plays.takeIf { it > 0L }?.let {
+                                stringResource(R.string.classical_stat_plays, it)
+                            }
                             val count = stringResource(R.string.collection_track_count_format, t.sourceKeys.size)
                             Text(
                                 listOfNotNull(
@@ -239,6 +263,7 @@ internal fun ExploreDiscoveryContent(
                                     t.composerName?.takeIf {
                                         t.dimension == ListeningDimension.WORK && it.isNotBlank()
                                     },
+                                    playsText,
                                     count,
                                 ).joinToString(" · "),
                                 style = MaterialTheme.typography.labelMedium,
@@ -249,8 +274,19 @@ internal fun ExploreDiscoveryContent(
                         }
                     }
                     IconButton(
-                        enabled = !busy && !alreadySaved && !skipped,
-                        onClick = { saveSingle(t) },
+                        enabled = !busy,
+                        onClick = {
+                            if (alreadySaved || skipped) {
+                                onMessage(
+                                    composeResources.getString(
+                                        R.string.smart_pl_already_in_library_toast,
+                                        t.playlistTitle(),
+                                    )
+                                )
+                            } else {
+                                saveSingle(t)
+                            }
+                        },
                         modifier = Modifier.size(48.dp).testTag("explore-pl-save:${t.key}"),
                     ) {
                         if (busy) {

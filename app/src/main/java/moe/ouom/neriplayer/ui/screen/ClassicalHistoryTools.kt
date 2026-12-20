@@ -33,6 +33,7 @@ internal fun ClassicalExploreDiscoveryPanel(
     onSearchQuery: (String) -> Unit,
     modifier: Modifier = Modifier,
     onOpenTopic: ((HistoryTopic) -> Unit)? = null,
+    onMessage: (String) -> Unit = {},
 ) {
     if (!ClassicalCatalog.enabled) return
     val app = LocalContext.current.applicationContext
@@ -60,7 +61,7 @@ internal fun ClassicalExploreDiscoveryPanel(
         produceState<List<HistoryTopic>?>(null, allTracks) {
             val ev = evidence ?: return@produceState
             value = withContext(Dispatchers.Default) {
-                historyTopics(allTracks.map { it.listeningMeasure() }, ev, byCount = false)
+                historyTopics(allTracks.map { it.listeningMeasure() }, ev, byCount = true)
             }
         }
     }
@@ -76,11 +77,28 @@ internal fun ClassicalExploreDiscoveryPanel(
         existingPlaylistNames = existingNames,
         contentPadding = contentPadding,
         browse = { topic -> browseHistoryLibrary(app, offline, topic) },
-        save = { req -> saveHistoryPlaylists(app, req) },
+        save = { reqs ->
+            val ev = evidence.orEmpty()
+            val topicByKey = topics.orEmpty().associateBy { it.key }
+            val expandedReqs = reqs.map { req ->
+                val topic = topicByKey[req.key]
+                if (topic != null) {
+                    val pairs = topic.sourceKeys.mapNotNull { k -> songs[k]?.let { k to it } }
+                    val expanded = expandSmartPlaylistTracks(app, topic, pairs, ev, offline)
+                        .map { it.song }
+                        .ifEmpty { req.tracks }
+                    req.copy(tracks = expanded)
+                } else {
+                    req
+                }
+            }
+            saveHistoryPlaylists(app, expandedReqs)
+        },
         onSongClick = onSongClick,
         onSearchQuery = onSearchQuery,
         modifier = modifier,
         onOpenTopic = onOpenTopic,
+        onMessage = onMessage,
     )
 }
 

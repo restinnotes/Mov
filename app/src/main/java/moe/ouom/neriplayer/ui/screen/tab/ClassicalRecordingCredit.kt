@@ -12,8 +12,10 @@ internal data class ClassicalRecordingCredit(
 internal fun classicalRecordingCredit(song: SongItem): ClassicalRecordingCredit {
     val custom = song.customArtist?.trim()?.takeIf { it.isNotEmpty() }
     val supplied = song.artist.trim().takeIf { it.isNotEmpty() }
+    val isBili = song.channelId.equals("bilibili", ignoreCase = true) ||
+        song.album.startsWith("Bilibili", ignoreCase = true)
     return when {
-        song.channelId.equals("bilibili", ignoreCase = true) ->
+        isBili ->
             ClassicalRecordingCredit(performer = custom, uploader = supplied)
         song.channelId.equals("youtubeMusic", ignoreCase = true) ->
             ClassicalRecordingCredit(performer = custom, platform = supplied?.takeUnless { it == "YouTube" })

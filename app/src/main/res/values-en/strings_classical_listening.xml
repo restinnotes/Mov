@@ -16,4 +16,13 @@
     <string name="classical_stat_shared_credit">Each credited performer gets the actual time heard in a joint performance.</string>
     <string name="classical_stat_backfill_action">Fetch Bilibili descriptions &amp; parts (%1$d)</string>
     <string name="classical_stat_backfill_running">Fetching Bilibili info (%1$d/%2$d)…</string>
+    <string name="smart_pl_saved_toast">Saved \"%1$s\" (%2$d tracks) to Library</string>
+    <string name="smart_pl_already_in_library_toast">\"%1$s\" is already in Library</string>
+    <string name="smart_pl_save_failed_toast">Failed to save playlist, please retry</string>
+    <string name="smart_pl_other_group">Other works</string>
+    <string name="smart_pl_remove_title">Remove from Library?</string>
+    <string name="smart_pl_remove_message">\"%1$s\" will be removed from your library. Listening history is kept.</string>
+    <string name="smart_pl_remove_confirm">Remove</string>
+    <string name="smart_pl_removed_toast">Removed \"%1$s\" from Library</string>
+    <string name="smart_pl_remove_failed_toast">Failed to remove playlist, please retry</string>
 </resources>
