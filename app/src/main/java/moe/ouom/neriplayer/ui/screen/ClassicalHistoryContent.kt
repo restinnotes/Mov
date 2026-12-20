@@ -1,16 +1,22 @@
 package moe.ouom.neriplayer.ui.screen
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -59,11 +65,10 @@ private fun isAlreadySaved(topic: HistoryTopic, existingNames: Set<String>): Boo
     return short in existingNames || full in existingNames
 }
 
-/** Full-page classical Discovery + pre-generated Smart Playlists shown on the Explore landing tab. */
+/** Pre-generated smart playlists on the Explore landing tab. */
 @Composable
 internal fun ExploreDiscoveryContent(
     topics: List<HistoryTopic>?,
-    discover: Boolean,
     offline: Boolean,
     songs: Map<String, SongItem>,
     existingPlaylistNames: Set<String>,
@@ -73,9 +78,9 @@ internal fun ExploreDiscoveryContent(
     onSongClick: (List<SongItem>, Int) -> Unit,
     onSearchQuery: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
+    onOpenTopic: ((HistoryTopic) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
-    var showBatchDialog by rememberSaveable { mutableStateOf(false) }
     var browseKey by rememberSaveable { mutableStateOf<String?>(null) }
     var filterDim by rememberSaveable { mutableStateOf<ListeningDimension?>(null) }
     var savingKeys by remember { mutableStateOf(emptySet<String>()) }
@@ -87,16 +92,6 @@ internal fun ExploreDiscoveryContent(
         val list = topics.orEmpty()
         if (filterDim == null) list else list.filter { it.dimension == filterDim }
     }
-    val dimCounts = remember(topics) {
-        val list = topics.orEmpty()
-        mapOf(
-            null to list.size,
-            ListeningDimension.COMPOSER to list.count { it.dimension == ListeningDimension.COMPOSER },
-            ListeningDimension.PERFORMER to list.count { it.dimension == ListeningDimension.PERFORMER },
-            ListeningDimension.WORK to list.count { it.dimension == ListeningDimension.WORK },
-        )
-    }
-
     fun saveSingle(t: HistoryTopic) {
         if (t.key in savingKeys) return
         savingKeys = savingKeys + t.key
@@ -123,130 +118,65 @@ internal fun ExploreDiscoveryContent(
         modifier = modifier.fillMaxSize().testTag("explore-classical-discovery"),
         contentPadding = contentPadding,
     ) {
-        if (discover) {
-            item(key = "explore-discover-card") {
-                val baseColor = MaterialTheme.colorScheme.secondaryContainer
-                AdvancedGlassSurface(
-                    role = AdvancedGlassRole.SemanticCard,
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    fallbackColor = baseColor.copy(alpha = 0.25f),
-                    tintColor = baseColor,
-                ) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
-                        Text(
-                            stringResource(R.string.mov_recommendation_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        if (topics == null) {
-                            Spacer(Modifier.height(8.dp))
-                            LinearProgressIndicator(Modifier.fillMaxWidth())
-                        } else if (topics.isEmpty()) {
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                stringResource(R.string.history_pl_empty),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        } else {
-                            Spacer(Modifier.height(6.dp))
-                            val tags = remember(topics) {
-                                historyDiscoveryTags(topics, perDimension = 10).groupBy { it.dimension }
-                            }
-                            tags.values.forEach { row ->
-                                Row(
-                                    Modifier.fillMaxWidth().padding(vertical = 1.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        stringResource(row.first().category),
-                                        modifier = Modifier.width(48.dp),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    Row(
-                                        Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        row.forEach { tag ->
-                                            SuggestionChip(
-                                                onClick = { browseKey = tag.key },
-                                                modifier = Modifier.testTag("discover:${tag.key}"),
-                                                label = {
-                                                    Text(
-                                                        tag.displayLabel(),
-                                                        Modifier.widthIn(max = 220.dp),
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                    )
-                                                },
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+        item(key = "explore-smart-pl-header") {
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(R.string.smart_pl_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (topics != null) {
+                    Text(
+                        topics.size.toString(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
                 }
             }
-        }
-
-        item(key = "explore-smart-pl-header") {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            stringResource(R.string.smart_pl_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            stringResource(R.string.history_pl_subtitle),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    FilledTonalButton(
-                        onClick = { showBatchDialog = true },
-                        modifier = Modifier.testTag("history-playlists-open"),
-                        enabled = !topics.isNullOrEmpty(),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Outlined.PlaylistAdd,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.history_pl_batch_save))
-                    }
-                }
-                if (!topics.isNullOrEmpty()) {
-                    Spacer(Modifier.height(6.dp))
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        batchFilterDimensions.forEach { dim ->
-                            val labelId = when (dim) {
-                                null -> R.string.history_pl_filter_all
-                                ListeningDimension.COMPOSER -> R.string.classical_stat_composer
-                                ListeningDimension.PERFORMER -> R.string.classical_stat_performer
-                                ListeningDimension.WORK -> R.string.classical_stat_work
-                                ListeningDimension.RECORDING -> R.string.classical_stat_recording
-                            }
-                            val count = dimCounts[dim] ?: 0
-                            FilterChip(
-                                selected = filterDim == dim,
-                                onClick = { filterDim = dim },
-                                label = { Text("${stringResource(labelId)} ($count)") },
+            if (!topics.isNullOrEmpty()) {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()).selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    batchFilterDimensions.forEach { dim ->
+                        val labelId = when (dim) {
+                            null -> R.string.history_pl_filter_all
+                            ListeningDimension.COMPOSER -> R.string.classical_stat_composer
+                            ListeningDimension.PERFORMER -> R.string.classical_stat_performer
+                            ListeningDimension.WORK -> R.string.classical_stat_work
+                            ListeningDimension.RECORDING -> R.string.classical_stat_recording
+                        }
+                        val chosen = filterDim == dim
+                        val colors = MaterialTheme.colorScheme
+                        Box(
+                            Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                .selectable(chosen, role = Role.Tab, onClick = { filterDim = dim })
+                                .padding(horizontal = 6.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                stringResource(labelId),
+                                color = if (chosen) colors.primary else colors.onSurfaceVariant,
+                                fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal,
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
                             )
+                            if (chosen) {
+                                Spacer(
+                                    Modifier.align(Alignment.BottomCenter).size(22.dp, 2.dp)
+                                        .background(colors.primary),
+                                )
+                            }
                         }
                     }
                 }
-                Spacer(Modifier.height(4.dp))
             }
         }
 
@@ -255,15 +185,13 @@ internal fun ExploreDiscoveryContent(
                 LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp))
             }
         } else if (topics.isEmpty()) {
-            if (!discover) {
-                item(key = "explore-smart-pl-empty") {
-                    Text(
-                        stringResource(R.string.history_pl_empty),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 12.dp),
-                    )
-                }
+            item(key = "explore-smart-pl-empty") {
+                Text(
+                    stringResource(R.string.history_pl_empty),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 12.dp),
+                )
             }
         } else {
             itemsIndexed(visiblePlaylists, key = { _, t -> "smartpl:${t.key}" }) { idx, t ->
@@ -271,48 +199,78 @@ internal fun ExploreDiscoveryContent(
                 val skipped = t.key in skippedKeys
                 val failed = t.key in failedKeys
                 val busy = t.key in savingKeys
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { browseKey = t.key }
-                        .padding(horizontal = 4.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                        Text(
-                            t.displayLabel(),
-                            style = MaterialTheme.typography.bodyLarge,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            stringResource(
-                                R.string.history_pl_facts,
-                                stringResource(t.category),
-                                t.sourceKeys.size,
-                                statsListenDuration(t.milliseconds),
-                                t.plays,
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                val cover = remember(t.sourceKeys, songs) {
+                    t.sourceKeys.firstNotNullOfOrNull { key ->
+                        songs[key]?.let { song ->
+                            sequenceOf(song.customCoverUrl, song.coverUrl, song.originalCoverUrl)
+                                .firstOrNull { !it.isNullOrBlank() }
+                        }
                     }
-                    TextButton(
+                }
+                val state = stringResource(when {
+                    skipped -> R.string.history_pl_skipped
+                    alreadySaved -> R.string.history_pl_saved
+                    failed -> R.string.smart_pl_retry
+                    else -> R.string.history_pl_save_one
+                })
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.weight(1f).clickable {
+                            if (onOpenTopic == null) browseKey = t.key else onOpenTopic(t)
+                        }.padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SmartPlaylistEntityCover(
+                            t, Modifier.size(48.dp), imageUrl = cover,
+                        )
+                        Column(Modifier.weight(1f).padding(end = 4.dp)) {
+                            Text(
+                                t.name,
+                                style = MaterialTheme.typography.bodyLarge,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            val count = stringResource(R.string.collection_track_count_format, t.sourceKeys.size)
+                            Text(
+                                listOfNotNull(
+                                    stringResource(t.category),
+                                    t.composerName?.takeIf {
+                                        t.dimension == ListeningDimension.WORK && it.isNotBlank()
+                                    },
+                                    count,
+                                ).joinToString(" · "),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    IconButton(
                         enabled = !busy && !alreadySaved && !skipped,
                         onClick = { saveSingle(t) },
-                        modifier = Modifier.testTag("explore-pl-save:${t.key}"),
+                        modifier = Modifier.size(48.dp).testTag("explore-pl-save:${t.key}"),
                     ) {
-                        Text(
-                            stringResource(
+                        if (busy) {
+                            CircularProgressIndicator(Modifier.size(19.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(
                                 when {
-                                    alreadySaved -> R.string.history_pl_saved
-                                    skipped -> R.string.history_pl_skipped
-                                    failed -> R.string.smart_pl_retry
-                                    else -> R.string.history_pl_save_one
-                                }
+                                    failed -> Icons.Outlined.Refresh
+                                    skipped || alreadySaved -> Icons.Filled.Bookmark
+                                    else -> Icons.Outlined.Bookmark
+                                },
+                                contentDescription = state,
+                                tint = when {
+                                    skipped -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    alreadySaved -> MaterialTheme.colorScheme.primary
+                                    failed -> MaterialTheme.colorScheme.error
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                },
                             )
-                        )
+                        }
                     }
                 }
                 if (idx < visiblePlaylists.lastIndex) {
@@ -322,17 +280,6 @@ internal fun ExploreDiscoveryContent(
         }
     }
 
-    if (showBatchDialog) {
-        HistoryBatchDialog(
-            topics = topics,
-            onSave = { picked ->
-                save(picked.map { t ->
-                    HistorySaveRequest(t.key, t.playlistTitle(), t.sourceKeys.mapNotNull(songs::get))
-                })
-            },
-            onDismiss = { showBatchDialog = false },
-        )
-    }
     if (browseKey != null) {
         val selected = topics?.firstOrNull { it.key == browseKey }
         if (selected != null) key(selected.key, offline) {

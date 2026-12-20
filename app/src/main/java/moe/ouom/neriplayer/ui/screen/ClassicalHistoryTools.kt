@@ -32,6 +32,7 @@ internal fun ClassicalExploreDiscoveryPanel(
     onSongClick: (List<SongItem>, Int) -> Unit,
     onSearchQuery: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenTopic: ((HistoryTopic) -> Unit)? = null,
 ) {
     if (!ClassicalCatalog.enabled) return
     val app = LocalContext.current.applicationContext
@@ -69,7 +70,6 @@ internal fun ClassicalExploreDiscoveryPanel(
     }
     ExploreDiscoveryContent(
         topics = topics,
-        discover = rememberRecommendationSwitch().enabled,
         offline = offline,
         songs = songs,
         existingPlaylistNames = existingNames,
@@ -79,6 +79,7 @@ internal fun ClassicalExploreDiscoveryPanel(
         onSongClick = onSongClick,
         onSearchQuery = onSearchQuery,
         modifier = modifier,
+        onOpenTopic = onOpenTopic,
     )
 }
 
