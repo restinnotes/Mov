@@ -9,9 +9,11 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog
 import moe.ouom.neriplayer.core.classical.catalog.ClassicalLibrarySource
+import moe.ouom.neriplayer.core.classical.catalog.ContentKind
 import moe.ouom.neriplayer.core.classical.catalog.RecordingRecognition
 import moe.ouom.neriplayer.core.classical.catalog.readClassicalLibrarySources
 import moe.ouom.neriplayer.core.classical.catalog.verifyClassicalLibrarySource
+import moe.ouom.neriplayer.core.classical.listening.ClassicalListeningProfile
 import moe.ouom.neriplayer.core.classical.listening.loadClassicalListeningProfile
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.data.model.SongItem
@@ -25,9 +27,34 @@ internal data class HomeRecording(val source: ClassicalLibrarySource, val song: 
 /** Scoped to the visible home/lifecycle and current account. Stores no signed URLs or credentials.
  * Network checks are only made on opening/explicit refresh, never on playback progress, by a worker
  * or by the expiry deadline. On tap a fresh check still precedes handing the song to Mov's player. */
+/** Fresh video info can enrich a bare folder title with description credits (e.g. orchestra).
+ * Allow monotonic enrichment while still failing closed on non-performances, changed works/cast,
+ * or a newly discovered performance cluster that the listener already heard. */
+internal fun stillMatchesHomeRecommendation(
+    old: RecordingRecognition,
+    fresh: RecordingRecognition,
+    profile: ClassicalListeningProfile? = null
+): Boolean {
+    if (fresh.kind != old.kind || fresh.kind != ContentKind.PERFORMANCE) return false
+    val freshWorks = fresh.works.map { it.id }.toSet()
+    if (!freshWorks.containsAll(old.works.map { it.id })) return false
+    val freshPerformers = fresh.performers.map { it.id }.toSet()
+    if (!freshPerformers.containsAll(old.performers.map { it.id })) return false
+    val freshCluster = fresh.performanceCluster?.id
+    val oldCluster = old.performanceCluster?.id
+    if (oldCluster != null && freshCluster != oldCluster) return false
+    if (oldCluster == null && freshCluster != null && profile != null) {
+        if (freshWorks.any { w -> (profile.listenedMsByRecording[freshCluster to w] ?: 0L) > 0L }) {
+            return false
+        }
+    }
+    return true
+}
+
 internal class HomeRecommendationSession(private val context: Context) {
     private data class LocalRanking(val totals: List<TrackStat>, val days: List<PlaybackStatBucket>, val at: Long,
-        val sources: Map<String, ClassicalLibrarySource>, val ranked: List<List<Suggested>>)
+        val profile: ClassicalListeningProfile, val sources: Map<String, ClassicalLibrarySource>,
+        val ranked: List<List<Suggested>>)
     // Only reuse a manual page turn in the same session, for the same historical snapshots.
     // Local playlist/download/account changes replace this session. Reopening page 1 rereads the library.
     private var lastRanking: LocalRanking? = null
@@ -49,11 +76,6 @@ internal class HomeRecommendationSession(private val context: Context) {
         synchronized(proofs) { proofs[source.song] = proof }
         return proof
     }
-    private fun unchanged(old: RecordingRecognition, fresh: RecordingRecognition): Boolean =
-        old.kind == fresh.kind && old.works.map { it.id }.toSet() == fresh.works.map { it.id }.toSet() &&
-            old.performers.map { it.id }.toSet() == fresh.performers.map { it.id }.toSet() &&
-            old.performanceCluster == fresh.performanceCluster
-
     suspend fun load(online: Boolean, batch: Int, updateGroups: suspend (Int) -> Unit, publish: suspend (List<HomeRecording>) -> Unit) = withContext(Dispatchers.IO) {
         if (!ClassicalCatalog.enabled) { publish(emptyList()); return@withContext }
         val stats = AppContainer.playbackStatsRepo
@@ -74,7 +96,7 @@ internal class HomeRecommendationSession(private val context: Context) {
                 coroutineContext.ensureActive()
                 HomeFact(key, source.isReadableLocal, recognize(source.song))
             }
-            LocalRanking(totals, days, now, sources, rankForHome(facts, profile)).also { lastRanking = it }
+            LocalRanking(totals, days, now, profile, sources, rankForHome(facts, profile)).also { lastRanking = it }
         }
         val sources = snapshot.sources
         val ranked = snapshot.ranked
@@ -83,9 +105,10 @@ internal class HomeRecommendationSession(private val context: Context) {
         chooseVerifiedHomePage(ranked, batch, verify = { suggestion ->
             val source = sources.getValue(suggestion.fact.key)
             val proof = proofFor(source, online)
-            val fresh = proof.checked
-            if (fresh == null || !unchanged(suggestion.fact.recognition, recognize(fresh))) null else {
-                HomeRecording(source, fresh, suggestion.reason, proof.until, suggestion.fact.recognition).also {
+            val fresh = proof.checked ?: return@chooseVerifiedHomePage null
+            val freshRecognition = recognize(fresh)
+            if (!stillMatchesHomeRecommendation(suggestion.fact.recognition, freshRecognition, snapshot.profile)) null else {
+                HomeRecording(source, fresh, suggestion.reason, proof.until, freshRecognition).also {
                     accepted += it
                     publish(accepted.toList())
                 }
@@ -96,6 +119,6 @@ internal class HomeRecommendationSession(private val context: Context) {
 
     suspend fun resolveTap(row: HomeRecording, online: Boolean): SongItem? = withContext(Dispatchers.IO) {
         val song = proofFor(row.source, online, force = true).checked ?: return@withContext null
-        song.takeIf { unchanged(row.verification, recognize(it)) }
+        song.takeIf { stillMatchesHomeRecommendation(row.verification, recognize(it), lastRanking?.profile) }
     }
 }

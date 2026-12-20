@@ -96,4 +96,14 @@ class HomeRecommendationPolicyTest {
         val profile=ClassicalListeningProfile(performerScores=mapOf("up" to 10.0))
         assertTrue(rankForHome(listOf(onlyUploader),profile).isEmpty())
     }
+    @Test fun descriptionEnrichmentPreservesValidRecommendationWhileBlockingHeardOrNonPerformance() {
+        val bare = row("bili-1", work = "w1", version = null, performer = "p1").recognition
+        val enriched = bare.copy(performers = bare.performers + Performer("orch", "BRSO", setOf("orchestra")))
+        assertTrue(stillMatchesHomeRecommendation(bare, enriched, profile))
+        val becameLecture = bare.copy(kind = ContentKind.LECTURE)
+        assertFalse(stillMatchesHomeRecommendation(bare, becameLecture, profile))
+        val heardCluster = bare.copy(performanceCluster = PerformanceCluster("heard-v"))
+        val heardProfile = profile.copy(listenedMsByRecording = mapOf(("heard-v" to "w1") to 60_000L))
+        assertFalse(stillMatchesHomeRecommendation(bare, heardCluster, heardProfile))
+    }
 }
