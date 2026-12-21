@@ -1,7 +1,6 @@
 package moe.ouom.neriplayer.ui.screen.classical
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.rememberScrollState
@@ -36,6 +35,7 @@ import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Timer
 import androidx.media3.common.Player
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -58,6 +58,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -66,6 +67,7 @@ import coil.compose.AsyncImage
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.player.PlayerManager
+import moe.ouom.neriplayer.ui.component.classical.rememberClassicalDisplay
 import moe.ouom.neriplayer.ui.component.playback.PlaybackControlIndicator
 import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.data.model.displayArtist
@@ -80,8 +82,8 @@ import moe.ouom.neriplayer.util.format.formatDuration
  * - 封面：居中大圆角矩形封面 (RoundedCornerShape 28dp)，无任何角标
  * - 标题栏：左侧标题与来源署名，B 站仅由明确的 UP 主入口跳转，右侧爱心收藏
  * - 进度条：简洁 Slider + 左右两端时间 ("00:04" / "01:45:52")，无杂乱码率文本
- * - 主控区：上一首、大号圆形边框播放/暂停按钮 (直径 76dp)、下一首
- * - 底部依次为随机、循环、定时、加入歌单，以及可用时的分 P 图标
+ * - 主控区：随机、上一首、实心播放或暂停、下一首、循环
+ * - 辅助区只显示分 P、加入歌单、定时、分享图标
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -107,6 +109,7 @@ fun BBPlayerPlaybackPortraitContent(
     onToggleShuffle: () -> Unit,
     repeatMode: Int,
     onCycleRepeatMode: () -> Unit,
+    onShare: () -> Unit,
     onOpenParts: (() -> Unit)?,
     sleepTimerActive: Boolean,
     onOpenSleepTimer: () -> Unit,
@@ -139,7 +142,7 @@ fun BBPlayerPlaybackPortraitContent(
             IconButton(onClick = onNavigateUp, modifier = Modifier.size(44.dp)) {
                 Icon(
                     imageVector = Icons.Outlined.KeyboardArrowDown,
-                    contentDescription = "返回",
+                    contentDescription = stringResource(R.string.cd_back),
                     modifier = Modifier.size(28.dp),
                     tint = MaterialTheme.colorScheme.onSurface
                 )
@@ -150,7 +153,7 @@ fun BBPlayerPlaybackPortraitContent(
             IconButton(onClick = onOpenMoreOptions, modifier = Modifier.size(44.dp)) {
                 Icon(
                     imageVector = Icons.Filled.MoreVert,
-                    contentDescription = "更多",
+                    contentDescription = stringResource(R.string.action_more),
                     modifier = Modifier.size(24.dp),
                     tint = MaterialTheme.colorScheme.onSurface
                 )
@@ -191,46 +194,75 @@ fun BBPlayerPlaybackPortraitContent(
 
         Spacer(Modifier.height(16.dp))
 
-        // 3. 歌曲标题 + 艺术家 + 爱心收藏 (横排：左标题/作者，右爱心)
+        // 3. 唱片封套：作品、演奏者和录音资料分层，保留来源入口。
+        val display = if (currentSong != null) rememberClassicalDisplay(currentSong) else null
+        val title = remember(display) { display?.let(::classicalPlayerTitle) }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(
-                modifier = Modifier.weight(1f)
-            ) {
-                val displayName = currentSong?.displayName()
-                val title = remember(displayName) { displayName?.let(::classicalPlayerTitle) }
+            Column(modifier = Modifier.weight(1f)) {
+                title?.composer?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            letterSpacing = 1.6.sp,
+                            fontWeight = FontWeight.Medium
+                        ),
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(4.dp))
+                }
                 Text(
                     text = title?.headline ?: "未在播放",
                     softWrap = true,
-                    maxLines = Int.MAX_VALUE,
                     style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 20.sp
+                        fontFamily = FontFamily.Serif,
+                        fontSize = 24.sp,
+                        lineHeight = 30.sp,
+                        fontWeight = FontWeight.SemiBold
                     ),
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.fillMaxWidth()
                 )
+                val artist = currentSong?.displayArtist()?.takeIf { it.isNotBlank() }
+                val performer = title?.performer
+                val performerIsArtist = biliUploaderByline == null &&
+                    performer != null && performer.equals(artist?.trim(), ignoreCase = true)
+                performer?.let {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+                        modifier = if (performerIsArtist) Modifier.clickable(onClick = onOpenArtist) else Modifier
+                    )
+                }
                 title?.details?.let {
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = it,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 13.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-                val bylineStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp)
+                val bylineStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp)
                 if (biliUploaderByline != null) {
                     Spacer(Modifier.height(4.dp))
                     biliUploaderByline(bylineStyle)
-                } else if (currentSong != null && currentSong.displayArtist().isNotBlank()) {
+                } else if (artist != null && !performerIsArtist) {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = currentSong.displayArtist(),
+                        text = artist,
                         style = bylineStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -269,7 +301,7 @@ fun BBPlayerPlaybackPortraitContent(
 
         Spacer(Modifier.height(16.dp))
 
-        // 5. 主控制区：上一首、大号带圆形边框的播放/暂停、下一首
+        // 5. 主控制区：随机、上一首、播放/暂停、下一首、循环
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -277,28 +309,27 @@ fun BBPlayerPlaybackPortraitContent(
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            IconButton(onClick = onToggleShuffle, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Outlined.Shuffle, stringResource(R.string.player_shuffle),
+                    tint = if (shuffleEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             IconButton(
                 onClick = onPrev,
                 modifier = Modifier.size(48.dp)
             ) {
                 Icon(
                     imageVector = Icons.Filled.SkipPrevious,
-                    contentDescription = "上一首",
+                    contentDescription = stringResource(R.string.player_previous),
                     modifier = Modifier.size(34.dp),
                     tint = MaterialTheme.colorScheme.onSurface
                 )
             }
 
-            // 大号圆形边框播放按钮 (BBPlayer 招牌样式：粗边框空心环 + 中心三角)
             Box(
                 modifier = Modifier
-                    .size(76.dp)
-                    .border(
-                        width = 3.5.dp,
-                        color = MaterialTheme.colorScheme.primary,
-                        shape = CircleShape
-                    )
+                    .size(68.dp)
                     .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
                     .clickable(onClick = onTogglePlayPause),
                 contentAlignment = Alignment.Center
             ) {
@@ -311,7 +342,7 @@ fun BBPlayerPlaybackPortraitContent(
                     waitingContentDescription = stringResource(R.string.player_waiting),
                     restoreVolumeContentDescription = stringResource(R.string.player_restore_volume),
                     modifier = Modifier.size(38.dp),
-                    color = MaterialTheme.colorScheme.primary,
+                    color = MaterialTheme.colorScheme.onPrimary,
                     progressIndicatorSize = 38.dp,
                     progressStrokeWidth = 3.dp
                 )
@@ -323,19 +354,10 @@ fun BBPlayerPlaybackPortraitContent(
             ) {
                 Icon(
                     imageVector = Icons.Filled.SkipNext,
-                    contentDescription = "下一首",
+                    contentDescription = stringResource(R.string.player_next),
                     modifier = Modifier.size(34.dp),
                     tint = MaterialTheme.colorScheme.onSurface
                 )
-            }
-        }
-
-        Spacer(Modifier.height(20.dp))
-        Row(Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onToggleShuffle, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Outlined.Shuffle, stringResource(R.string.player_shuffle),
-                    tint = if (shuffleEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
             }
             IconButton(onClick = onCycleRepeatMode, modifier = Modifier.size(48.dp)) {
                 Icon(if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Outlined.Repeat,
@@ -346,9 +368,18 @@ fun BBPlayerPlaybackPortraitContent(
                     }), tint = if (repeatMode != Player.REPEAT_MODE_OFF) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            IconButton(onClick = onOpenSleepTimer, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Outlined.Timer, stringResource(if (sleepTimerActive) R.string.sleep_timer_running else R.string.sleep_timer_title),
-                    tint = if (sleepTimerActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (onOpenParts != null) {
+                IconButton(onClick = onOpenParts, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Outlined.LibraryMusic, stringResource(R.string.classical_all_parts))
+                }
             }
             IconButton(
                 onClick = onChooseCollection,
@@ -357,11 +388,15 @@ fun BBPlayerPlaybackPortraitContent(
             ) {
                 Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, stringResource(R.string.classical_collect_to))
             }
-            if (onOpenParts != null) {
-                IconButton(onClick = onOpenParts, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Outlined.LibraryMusic, stringResource(R.string.classical_all_parts),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+            IconButton(onClick = onOpenSleepTimer, modifier = Modifier.size(48.dp)) {
+                Icon(
+                    Icons.Outlined.Timer,
+                    stringResource(if (sleepTimerActive) R.string.sleep_timer_running else R.string.sleep_timer_title),
+                    tint = if (sleepTimerActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            IconButton(onClick = onShare, enabled = currentSong != null, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Outlined.Share, stringResource(R.string.action_share))
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -413,12 +448,12 @@ private fun BBPlayerProgressSection(
         ) {
             Text(
                 text = formatDuration(currentMs),
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
                 text = durationText,
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }

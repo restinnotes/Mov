@@ -1,5 +1,6 @@
 package moe.ouom.neriplayer.ui.screen
 
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalDisplayFields
 import moe.ouom.neriplayer.core.classical.queue.BiliQueueRow
 import moe.ouom.neriplayer.data.model.SongItem
 import org.junit.Assert.assertEquals
@@ -60,6 +61,41 @@ class NowPlayingQueueLocationTest {
         assertFalse(shouldMarkCollapsedQueueGroup(second, bothCollapsed, 5))
         assertFalse(shouldMarkCollapsedQueueGroup(second, bothCollapsed, -1))
         assertFalse(shouldMarkCollapsedQueueGroup(second, setOf(first.groupKey), 3))
+    }
+
+    @Test
+    fun groupedTitleKeepsDistinctRecordingDatesButNotRepeatedComposer() {
+        val may = ClassicalDisplayFields(
+            composer = "Ludwig van Beethoven",
+            headline = "Piano Sonata No. 32 in C minor",
+            catalogue = "Op. 111",
+            recordingDate = "1954.5.18-20",
+            rawTitle = "Piano Sonata No. 32 in C minor, Op. 111 1954.5.18-20",
+        )
+        val july = may.copy(recordingDate = "1954.7.28")
+        assertEquals(
+            ClassicalQueueTrackText("Piano Sonata No. 32 in C minor", "1954.5.18-20 · Op. 111"),
+            classicalQueueTrackText(may, inGroup = true, fallbackArtist = "tANcL-4", showPartArtist = false),
+        )
+        assertEquals(
+            "1954.7.28 · Op. 111",
+            classicalQueueTrackText(july, inGroup = true, fallbackArtist = "tANcL-4", showPartArtist = false).subtitle,
+        )
+    }
+
+    @Test
+    fun standaloneQueueTitleUsesComposerAndDoesNotRepeatAnEqualArtist() {
+        val display = ClassicalDisplayFields(
+            composer = "巴赫",
+            headline = "B小调弥撒",
+            performer = "Busch Quartet",
+            note = "tahra",
+            rawTitle = "巴赫：B小调弥撒",
+        )
+        assertEquals(
+            ClassicalQueueTrackText("巴赫 · B小调弥撒", "Busch Quartet · tahra"),
+            classicalQueueTrackText(display, inGroup = false, fallbackArtist = "Busch Quartet", showPartArtist = false),
+        )
     }
 
     private fun header(key: String, start: Int) = BiliQueueRow.GroupHeader(
