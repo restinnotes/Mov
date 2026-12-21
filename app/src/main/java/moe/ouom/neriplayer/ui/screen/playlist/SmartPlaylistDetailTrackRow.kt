@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -39,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.api.bili.biliVideoTitleOrNull
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalDisplayFields
 import moe.ouom.neriplayer.core.classical.movRecordingSource
 import moe.ouom.neriplayer.data.local.media.displayAlbum
 import moe.ouom.neriplayer.data.model.SongItem
@@ -54,6 +56,9 @@ import moe.ouom.neriplayer.util.media.fastScrollableImageRequest
 internal fun SmartPlaylistDetailTrackRow(
     song: SongItem,
     trackDisplay: SmartTrackDisplay,
+    display: ClassicalDisplayFields,
+    displayTitle: String,
+    submissionHeaderShown: Boolean,
     versionRow: SmartVersionRow,
     offlineMode: Boolean,
     playlistLabel: String,
@@ -63,40 +68,43 @@ internal fun SmartPlaylistDetailTrackRow(
     onClick: () -> Unit,
 ) {
     val context = LocalContext.current
-    // Same cache-backed cover path as before. No per-row provider metadata or recognition calls.
-    val cover = rememberSongDisplayCoverUrl(song)
     val biliParent = remember(song) { song.biliVideoTitleOrNull() }
     val grouped = versionRow != SmartVersionRow.NORMAL
-    val title = if (partCatalogue != null && song.customName.isNullOrBlank()) {
-        "$partCatalogue · ${trackDisplay.title}"
-    } else trackDisplay.title
-    val dateAndPart = listOfNotNull(
-        trackDisplay.recordingDate,
-        trackDisplay.explicitPart?.let { "P$it" },
-    ).joinToString(" · ")
+    val compact = grouped || repeatSubmission || submissionHeaderShown
+    val title = if (partCatalogue != null && song.customName.isNullOrBlank() &&
+        !displayTitle.contains(partCatalogue, ignoreCase = true) && display.catalogue == null
+    ) "$partCatalogue · $displayTitle" else displayTitle
+    val date = trackDisplay.recordingDate ?: display.recordingDate
+    val part = trackDisplay.explicitPart?.let { "P$it" }
     val originalTitle = song.originalName ?: song.name
     val showOriginalLabel = stringResource(R.string.mov_smart_playlist_original_title)
     var showOriginal by remember(song) { mutableStateOf(false) }
     val credit = remember(song) { classicalRecordingCredit(song) }
     val platform = credit.platform?.let { stringResource(R.string.explore_classical_platform_credit, it) }
     val album = when {
-        repeatSubmission -> null
+        repeatSubmission || submissionHeaderShown -> null
         biliParent != null -> biliParent
         song.channelId.equals("bilibili", ignoreCase = true) -> null
         else -> song.displayAlbum(context)
     }
-    val metadata = remember(title, credit, platform, album, playlistLabel, playlistName) {
+    val secondary = display.copy(
+        performer = song.customArtist?.trim()?.takeIf { it.isNotBlank() } ?: display.performer ?: credit.performer,
+        recordingDate = null,
+    ).secondaryLine(uploader = if (compact) null else credit.uploader, includeCatalogue = true)
+    val creditLine = if (grouped) {
+        smartVersionDetail(date, display.note, title.takeIf { part == null }.orEmpty())
+    } else {
+        val fields = secondary.split(" · ")
         smartPlaylistDetailRowMetadata(
             title = title,
-            credits = listOf(credit.performer, credit.uploader, platform),
+            credits = listOf(date, part.takeUnless { compact }) + fields + platform,
             parent = album,
             playlistTitles = listOf(playlistLabel, playlistName),
-        )
+        ).joinToString(" · ")
     }
     val duration = remember(song.durationMs) {
         song.durationMs.takeIf { it > 0 }?.let { formatDuration(it) }
     }
-    val creditLine = remember(metadata) { metadata.joinToString(" · ") }
     val dateStyle = MaterialTheme.typography.bodySmall.copy(
         lineHeight = 16.sp,
         fontFeatureSettings = "tnum",
@@ -119,37 +127,22 @@ internal fun SmartPlaylistDetailTrackRow(
                     onClick()
                 },
             )
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 16.dp, vertical = if (compact) 5.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .testTag("mov-artwork")
-                .clip(RoundedCornerShape(5.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (cover.isNullOrBlank()) {
-                Icon(
-                    Icons.Outlined.MusicNote,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp).testTag("search-song-fallback"),
-                )
-            } else {
-                val request = remember(context, cover, offlineMode) {
-                    fastScrollableImageRequest(context, cover, 128, offlineMode = offlineMode)
-                }
-                AsyncImage(
-                    model = request,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.matchParentSize(),
+        if (compact) {
+            Box(Modifier.width(with(LocalDensity.current) { 40.sp.toDp() })) {
+                if (part != null) Text(
+                    text = part,
+                    style = dateStyle,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
                 )
             }
-            MovCoverSourceBadge(song.movRecordingSource(), Modifier.align(Alignment.BottomEnd))
+        } else {
+            SmartPlaylistDetailArtwork(song, offlineMode)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             if (!grouped) {
@@ -160,21 +153,13 @@ internal fun SmartPlaylistDetailTrackRow(
                     softWrap = true,
                 )
             }
-            if (dateAndPart.isNotEmpty()) {
-                Text(
-                    text = dateAndPart,
-                    style = if (grouped) MaterialTheme.typography.bodyLarge.copy(
-                        fontFeatureSettings = "tnum",
-                    ) else dateStyle,
-                    color = if (grouped) MaterialTheme.colorScheme.onSurface
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
             if (creditLine.isNotEmpty()) {
                 Text(
                     text = creditLine,
-                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 16.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = if (grouped) MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
+                        else dateStyle,
+                    color = if (grouped) MaterialTheme.colorScheme.onSurface
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -201,5 +186,39 @@ internal fun SmartPlaylistDetailTrackRow(
                 TextButton(onClick = { showOriginal = false }) { Text(stringResource(R.string.action_close)) }
             },
         )
+    }
+}
+
+@Composable
+internal fun SmartPlaylistDetailArtwork(song: SongItem, offlineMode: Boolean) {
+    val context = LocalContext.current
+    val cover = rememberSongDisplayCoverUrl(song)
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .testTag("mov-artwork")
+            .clip(RoundedCornerShape(5.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (cover.isNullOrBlank()) {
+            Icon(
+                Icons.Outlined.MusicNote,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp).testTag("search-song-fallback"),
+            )
+        } else {
+            val request = remember(context, cover, offlineMode) {
+                fastScrollableImageRequest(context, cover, 128, offlineMode = offlineMode)
+            }
+            AsyncImage(
+                model = request,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
+        MovCoverSourceBadge(song.movRecordingSource(), Modifier.align(Alignment.BottomEnd))
     }
 }

@@ -65,6 +65,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DownloadDone
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Shuffle
 import moe.ouom.neriplayer.ui.component.overlay.DensityScaledAlertDialog as AlertDialog
@@ -101,14 +102,18 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 import moe.ouom.neriplayer.R
+import moe.ouom.neriplayer.core.classical.ClassicalLowPower
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.core.download.GlobalDownloadManager
 import moe.ouom.neriplayer.core.player.PlayerManager
@@ -124,12 +129,14 @@ import moe.ouom.neriplayer.data.model.displayName
 import moe.ouom.neriplayer.data.model.sameIdentityAs
 import moe.ouom.neriplayer.data.model.stableKey
 import moe.ouom.neriplayer.ui.LocalMiniPlayerHeight
+import moe.ouom.neriplayer.ui.component.classical.rememberClassicalDisplay
 import moe.ouom.neriplayer.ui.component.download.SongDownloadSubtitle
 import moe.ouom.neriplayer.ui.feedback.NeriSnackbarHost
 import moe.ouom.neriplayer.ui.feedback.showNeriSnackbar
 import moe.ouom.neriplayer.ui.haptic.HapticIconButton
 import moe.ouom.neriplayer.ui.haptic.HapticTextButton
 import moe.ouom.neriplayer.ui.haptic.performHapticFeedback
+import moe.ouom.neriplayer.ui.screen.tab.classicalRecordingCredit
 import moe.ouom.neriplayer.ui.util.rememberSongDisplayCoverUrl
 import moe.ouom.neriplayer.util.format.formatDuration
 import moe.ouom.neriplayer.util.media.offlineCachedImageRequest
@@ -656,14 +663,24 @@ private fun RecentRowRich(
 ) {
     val ctx = LocalContext.current
     val coverUrl = rememberSongDisplayCoverUrl(song)
-    val primaryTitle = remember(song) {
+    val classical = ClassicalLowPower.enabled
+    val display = if (classical) rememberClassicalDisplay(song) else null
+    val coverSize = if (classical) 40.dp else 52.dp
+    val primaryTitle = if (display != null) {
+        song.customName?.takeIf { it.isNotBlank() } ?: display.listTitle.ifBlank { song.displayName() }
+    } else remember(song) {
         if (song.isLocalSong()) {
             song.localFileName?.takeIf { it.isNotBlank() } ?: song.displayName()
         } else {
             song.displayName()
         }
     }
-    val secondaryText = remember(song) {
+    val secondaryText = if (display != null) {
+        val credit = remember(song) { classicalRecordingCredit(song) }
+        display.copy(
+            performer = song.customArtist?.trim()?.takeIf { it.isNotBlank() } ?: display.performer ?: credit.performer,
+        ).secondaryLine(uploader = credit.uploader)
+    } else remember(song) {
         buildList {
             if (song.isLocalSong()) {
                 song.displayName()
@@ -739,11 +756,11 @@ private fun RecentRowRich(
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(52.dp)
+                    .size(coverSize)
                     .clip(RoundedCornerShape(10.dp))
             )
         } else {
-            Spacer(Modifier.size(52.dp))
+            Spacer(Modifier.size(coverSize))
         }
 
         Spacer(Modifier.width(12.dp))
@@ -754,15 +771,55 @@ private fun RecentRowRich(
             }
             Text(
                 primaryTitle,
-                maxLines = 1,
+                maxLines = if (classical) 2 else 1,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.titleMedium
             )
-            SongDownloadSubtitle(
-                text = secondaryText,
-                downloaded = downloaded,
-                contentDescription = stringResource(R.string.cd_downloaded)
-            )
+            if (classical) {
+                if (secondaryText.isNotBlank() || downloaded) Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (secondaryText.isNotBlank()) Text(
+                        text = secondaryText,
+                        modifier = Modifier.weight(1f, fill = false),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (downloaded) {
+                        if (secondaryText.isNotBlank()) Spacer(Modifier.width(6.dp))
+                        Icon(
+                            Icons.Outlined.DownloadDone,
+                            contentDescription = stringResource(R.string.cd_downloaded),
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            } else {
+                SongDownloadSubtitle(
+                    text = secondaryText,
+                    downloaded = downloaded,
+                    contentDescription = stringResource(R.string.cd_downloaded),
+                )
+            }
+        }
+
+        if (classical) {
+            val duration = remember(song.durationMs) {
+                song.durationMs.takeIf { it > 0L }?.let(::formatDuration)
+            }
+            val durationWidth = with(LocalDensity.current) { 58.sp.toDp() }
+            Box(Modifier.width(durationWidth), contentAlignment = Alignment.CenterEnd) {
+                if (duration != null) Text(
+                    text = duration,
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.End,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
         }
 
         // 右侧更多

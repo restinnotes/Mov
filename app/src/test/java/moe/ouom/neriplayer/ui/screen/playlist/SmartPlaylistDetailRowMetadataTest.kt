@@ -104,4 +104,17 @@ class SmartPlaylistDetailRowMetadataTest {
             smartVersionRows(listOf(sharedName, sharedName2)),
         )
     }
+    @Test fun submissionHeaderBoundariesDoNotCrossComposerOrUpload() {
+        assertEquals(true, smartSameSubmissionGroup("Beethoven", "bili:A", "Beethoven", "bili:A"))
+        assertEquals(false, smartSameSubmissionGroup("Bach", "bili:A", "Beethoven", "bili:A"))
+        assertEquals(false, smartSameSubmissionGroup("Beethoven", "bili:B", "Beethoven", "bili:A"))
+        assertEquals(false, smartSameSubmissionGroup("Beethoven", null, "Beethoven", null))
+    }
+
+    @Test fun compactVersionKeepsUncertainDateAndAUsefulFallback() {
+        assertEquals("纸带 · 1923(1909?)", smartVersionDetail("1923(1909?)", "纸带", "Op. 110"))
+        assertEquals("Op. 110", smartVersionDetail(null, null, "Op. 110"))
+        assertEquals("Sonata", smartDetailDisplayTitle("Sonata 1954", "Sonata 1954", "Sonata"))
+        assertEquals("Beethoven · Sonata", smartDetailDisplayTitle("Beethoven · Sonata", "Sonata 1954", "Sonata"))
+    }
 }

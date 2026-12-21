@@ -115,3 +115,18 @@ internal fun smartVersionRows(candidates: List<SmartVersionCandidate?>): List<Sm
     }
     return flags
 }
+
+/** Only adjacent rows with a known common submission may share its visual treatment. */
+internal fun smartSameSubmissionGroup(
+    group: String?, submission: String?, previousGroup: String?, previousSubmission: String?,
+): Boolean = submission != null && submission == previousSubmission && group == previousGroup
+
+/** Generic PR5 fallbacks may retain raw dates and P prefixes. Keep PR2's tighter parsing then. */
+internal fun smartDetailDisplayTitle(normalized: String, raw: String, parsed: String): String =
+    if (normalized.isBlank() || (normalized.detailTextKey() == raw.detailTextKey() &&
+            parsed.detailTextKey() != raw.detailTextKey())
+    ) parsed else normalized
+
+internal fun smartVersionDetail(date: String?, note: String?, fallbackTitle: String): String =
+    listOfNotNull(note, date).filter(String::isNotBlank).distinctBy { it.detailTextKey() }
+        .joinToString(" · ").ifBlank { fallbackTitle }

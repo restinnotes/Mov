@@ -1,6 +1,7 @@
 package moe.ouom.neriplayer.ui.screen.playlist
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -15,12 +16,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -46,12 +50,24 @@ import moe.ouom.neriplayer.data.stats.PlaybackStatsPeriod
 import moe.ouom.neriplayer.data.stats.playbackStatsPanel
 import moe.ouom.neriplayer.data.stats.toPlaybackStatsSongItem
 import moe.ouom.neriplayer.ui.LocalMiniPlayerHeight
+import moe.ouom.neriplayer.ui.component.classical.rememberClassicalDisplay
+import moe.ouom.neriplayer.ui.screen.tab.classicalRecordingCredit
 import moe.ouom.neriplayer.ui.feedback.NeriSnackbarHost
 import moe.ouom.neriplayer.ui.feedback.showNeriSnackbar
 import moe.ouom.neriplayer.util.format.formatDuration
 import java.util.Locale
 
 private enum class SaveState { READY, SAVING, SAVED, SKIPPED, FAILED }
+
+private data class SmartSubmissionParts(
+    val pages: Map<Pair<String, Long>, Int> = emptyMap(),
+    val sizes: Map<String, Int> = emptyMap(),
+    val uploaders: Map<String, String> = emptyMap(),
+)
+
+private fun SmartPlaylistTrackEntry?.smartDisplaySubmission(): String? = this?.let { entry ->
+    entry.song.biliBvidOrNull()?.let { "bilibili:$it" } ?: entry.submissionId
+}
 
 private class SmartPlaylistSnapshot(
     val topic: HistoryTopic? = null,
@@ -150,18 +166,23 @@ internal fun SmartPlaylistDetailScreen(
     val queue = remember(detail) { heardSongs + detail.other }
     // Resolve real P numbers once per submission from the existing on-device cache.
     // CID and P are separate identifiers; an absent cache entry stays unnumbered.
-    val submissionParts by produceState(emptyMap<Pair<String, Long>, Int>(), app, queue) {
+    val submissionParts by produceState(SmartSubmissionParts(), app, queue) {
         val groupIds = queue.mapNotNull { song ->
             song.biliBvidOrNull()?.takeIf { song.biliCidOrNull() != null }
         }.distinct()
         val parts = mutableMapOf<Pair<String, Long>, Int>()
+        val sizes = mutableMapOf<String, Int>()
+        val uploaders = mutableMapOf<String, String>()
         for (bvid in groupIds) {
-            val pages = ClassicalCatalog.readCachedBiliSubmission(app, "bilibili:$bvid")?.pages.orEmpty()
+            val cached = ClassicalCatalog.readCachedBiliSubmission(app, "bilibili:$bvid") ?: continue
+            val pages = cached.pages
+            if (pages.isNotEmpty()) sizes[bvid] = pages.size
+            cached.uploader.trim().takeIf { it.isNotBlank() }?.let { uploaders[bvid] = it }
             if (pages.size > 1) pages.forEach { page ->
                 if (page.page > 0 && page.cid > 0) parts[bvid to page.cid] = page.page
             }
         }
-        value = parts
+        value = SmartSubmissionParts(parts, sizes, uploaders)
     }
     val trackDisplays = remember(queue, submissionParts) {
         queue.map { song ->
@@ -169,7 +190,7 @@ internal fun SmartPlaylistDetailScreen(
             val display = smartTrackDisplay(rawTitle)
             val bvid = song.biliBvidOrNull()
             val cid = song.biliCidOrNull()
-            val part = if (bvid != null && cid != null) submissionParts[bvid to cid] else null
+            val part = if (bvid != null && cid != null) submissionParts.pages[bvid to cid] else null
             display.copy(explicitPart = part ?: display.explicitPart)
         }
     }
@@ -258,7 +279,7 @@ internal fun SmartPlaylistDetailScreen(
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = MaterialTheme.typography.headlineMedium,
                         modifier = Modifier.semantics { heading() },
                     )
                     Spacer(Modifier.height(4.dp))
@@ -366,43 +387,106 @@ internal fun SmartPlaylistDetailScreen(
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
-                if (index < detail.heard.size && hasNamedGroup) {
-                    val curGroup = detail.heard[index].groupLabel
-                    val prevGroup = if (index > 0) detail.heard[index - 1].groupLabel else null
-                    if (index == 0 || curGroup != prevGroup) {
-                        val headerText = curGroup ?: stringResource(R.string.smart_pl_other_group)
-                        Text(
-                            text = headerText,
-                            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = if (index == 0) 2.dp else 12.dp, bottom = 4.dp),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
                 val entry = detail.heard.getOrNull(index)
                 val previous = detail.heard.getOrNull(index - 1)
+                val next = detail.heard.getOrNull(index + 1)
+                val submission = entry.smartDisplaySubmission()
+                val repeatSubmission = entry != null && smartSameSubmissionGroup(
+                    entry.groupLabel, submission, previous?.groupLabel, previous.smartDisplaySubmission(),
+                )
+                val startsSubmission = entry != null && !repeatSubmission && smartSameSubmissionGroup(
+                    entry.groupLabel, submission, next?.groupLabel, next.smartDisplaySubmission(),
+                )
+                val startsComposer = entry != null && hasNamedGroup &&
+                    (index == 0 || entry.groupLabel != previous?.groupLabel)
+                val hasHeader = startsSubmission ||
+                    (startsComposer && entry?.groupLabel != null && entry.groupLabel == next?.groupLabel)
                 val trackDisplay = trackDisplays[index]
                 val versionRow = versionRows[index]
-                if (versionRow == SmartVersionRow.FIRST) {
+                val display = rememberClassicalDisplay(song)
+                val displayTitle = smartDetailDisplayTitle(
+                    song.customName?.takeIf { it.isNotBlank() } ?: display.listTitle,
+                    display.rawTitle,
+                    trackDisplay.title,
+                )
+                if (hasHeader) {
+                    val composer = when (topic?.dimension) {
+                        ListeningDimension.PERFORMER -> entry?.groupLabel ?: display.composer
+                        ListeningDimension.COMPOSER -> display.composer ?: topic.name
+                        else -> display.composer
+                    }
+                    val parent = song.biliVideoTitleOrNull()
+                    val headerText = composer ?: entry?.groupLabel ?: parent
+                        ?: stringResource(R.string.smart_pl_other_group)
+                    val bvid = song.biliBvidOrNull()
+                    val uploader = bvid?.let { submissionParts.uploaders[it] } ?:
+                        if (submission != null && song.biliCidOrNull() == null) {
+                            classicalRecordingCredit(song).uploader
+                        } else null
+                    val partCount = bvid?.let { submissionParts.sizes[it] }
+                    val partsLabel = partCount?.let { pluralStringResource(R.plurals.classical_queue_part_count, it, it) }
+                    val subtitle = listOfNotNull(parent, uploader, partsLabel)
+                        .filterNot { it.isBlank() || it.equals(headerText, ignoreCase = true) }
+                        .distinct().joinToString(" · ")
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            SmartPlaylistDetailArtwork(song, offlineMode)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = headerText,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontFamily = FontFamily.Serif,
+                                        fontSize = 17.sp,
+                                    ),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.semantics { heading() },
+                                )
+                                if (subtitle.isNotEmpty()) Text(
+                                    text = subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+                if (startsComposer && !hasHeader) {
                     Text(
-                        text = trackDisplay.title,
-                        modifier = Modifier
-                            .fillMaxWidth()
+                        text = entry?.groupLabel ?: stringResource(R.string.smart_pl_other_group),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                            .semantics { heading() },
+                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Serif, fontSize = 17.sp),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                if (versionRow == SmartVersionRow.FIRST) {
+                    val catalogue = display.copy(performer = null, recordingDate = null, note = null)
+                        .secondaryLine().takeIf { displayTitle == display.listTitle && it.isNotBlank() }
+                    Text(
+                        text = listOfNotNull(displayTitle, catalogue).joinToString(", "),
+                        modifier = Modifier.fillMaxWidth()
                             .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp)
                             .semantics { heading() },
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                     )
                 }
                 SmartPlaylistDetailTrackRow(
                     trackDisplay = trackDisplay,
+                    display = display,
+                    displayTitle = displayTitle,
+                    submissionHeaderShown = hasHeader,
                     versionRow = versionRow,
                     partCatalogue = entry?.partCatalogue,
-                    repeatSubmission = entry?.submissionId != null && entry.submissionId == previous?.submissionId &&
-                        entry.groupLabel == previous.groupLabel,
+                    repeatSubmission = repeatSubmission,
                     song = song,
                     offlineMode = offlineMode,
                     playlistLabel = title,
@@ -410,7 +494,10 @@ internal fun SmartPlaylistDetailScreen(
                     onClick = { onSongClick(queue, index) },
                 )
                 HorizontalDivider(
-                    modifier = Modifier.padding(start = 66.dp, end = 16.dp),
+                    modifier = Modifier.padding(
+                        start = if (hasHeader || repeatSubmission || versionRow != SmartVersionRow.NORMAL) 16.dp else 66.dp,
+                        end = 16.dp,
+                    ),
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                 )
             }
