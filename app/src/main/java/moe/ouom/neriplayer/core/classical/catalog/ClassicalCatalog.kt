@@ -439,7 +439,7 @@ private class Runtime(private val app: Context) {
         val s = storeFor(base)
         val (seedVersion, seed) = seedInfo
         // The dictionary can stay byte-identical across a rules fix. Re-evaluate existing listening rows.
-        fun version() = "title-rules-8|" + seedVersion + "|" + base + "|" + (s?.stamp() ?: "local")
+        fun version() = "title-rules-9|" + seedVersion + "|" + base + "|" + (s?.stamp() ?: "local")
         val before = version()
         if (!network)
             results.find(source, before)?.let {
@@ -520,6 +520,22 @@ internal fun basicSource(song: SongItem, description: String = ""): PlayableSour
 object ClassicalCatalog {
     val enabled: Boolean
         get() = BuildConfig.CLASSICAL_LOW_POWER && ClassicalLowPower.enabled
+
+    // The synchronous UI path must not initialize Runtime, SQLite, a dictionary or a network client.
+    private data class DisplayKey(val song: SongItem, val description: String, val evidenceGeneration: Long)
+    private val displayCache = Lru<DisplayKey, ClassicalDisplayFields>(192)
+
+    /** Only reads an exact previously recognized item in the current evidence generation. */
+    fun cachedDisplayFields(song: SongItem, description: String = ""): ClassicalDisplayFields? {
+        val key = DisplayKey(song, description, listeningEvidenceGeneration())
+        return synchronized(displayCache) { displayCache[key] }
+    }
+
+    /** Synchronous UI projection; a cache miss only parses the unmodified source title. */
+    fun displayFields(song: SongItem, description: String = ""): ClassicalDisplayFields =
+        cachedDisplayFields(song, description) ?: ClassicalDisplayNormalizer.normalize(rawDisplayTitle(song))
+
+    private fun rawDisplayTitle(song: SongItem) = song.originalName?.takeIf { it.isNotBlank() } ?: song.name
 
     private const val PREF = "mov_local_classical_catalog"
     @Volatile private var cached: Runtime? = null
@@ -715,9 +731,15 @@ object ClassicalCatalog {
                     basicSource(song, description),
                 )
             val rt = runtime(context)
+            val displayKey = DisplayKey(song, description, listeningEvidenceGeneration())
             try {
                 val source = rt.source(song, description)
-                rt.recognize(source, baseUrl(context), allowNetwork)
+                val result = rt.recognize(source, baseUrl(context), allowNetwork)
+                if (!allowNetwork) {
+                    val display = ClassicalDisplayNormalizer.normalize(rawDisplayTitle(song), result)
+                    synchronized(displayCache) { displayCache[displayKey] = display }
+                }
+                result
             } catch (_: android.database.SQLException) {
                 rt.fallback(basicSource(song, description))
             } catch (_: org.json.JSONException) {
