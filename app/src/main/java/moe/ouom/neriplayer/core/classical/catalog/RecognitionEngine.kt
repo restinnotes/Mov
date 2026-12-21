@@ -528,18 +528,12 @@ internal class RecognitionEngine(private val records: Dictionary) {
             Regex("(?i)(?:再版|重制|重製|remaster(?:ed)?|reissue(?:d)?|published)\\s*(?::|：)?\\s*$")
         private val datedIssueAfter =
             Regex("(?i)^\\s*(?:再版|重制|重製|remaster(?:ed)?|reissue(?:d)?)")
-        private val yearRange =
-            Regex("[(（]\\s*(1[5-9]\\d{2}|20\\d{2})\\s*[-–—]\\s*(1[5-9]\\d{2}|20\\d{2})\\s*[）)]")
-
         internal fun years(raw: String, latestDeath: Int?): List<YearEvidence> {
-            val ranges =
-                yearRange
-                    .findAll(raw)
-                    .filter {
-                        catalogNumber.containsMatchIn(raw.substring(0, it.range.first).takeLast(20))
-                    }
-                    .map { it.range }
-                    .toList()
+            val compositionSpans = raw.lineSequence().runningFold(0 to emptyList<IntRange>()) { (offset, _), line ->
+                offset + line.length + 1 to ClassicalTitleText.compositionYearSpans(line).map {
+                    (it.first + offset)..(it.last + offset)
+                }
+            }.flatMap { it.second }.toList()
             return fourDigit
                 .findAll(raw)
                 .map { m ->
@@ -548,18 +542,15 @@ internal class RecognitionEngine(private val records: Dictionary) {
                     val after = raw.substring(m.range.last + 1).take(24)
                     val k =
                         when {
+                            datedComposition.containsMatchIn(before) ||
+                                compositionSpans.any { m.range.first in it } -> YearKind.COMPOSITION
                             datedIssue.containsMatchIn(before) ||
                                 datedIssueAfter.containsMatchIn(after) ||
                                 latestDeath != null && y > latestDeath -> YearKind.REISSUE
                             datedRecording.containsMatchIn(before) ||
-                                (y in 1898..2099 &&
-                                    !datedComposition.containsMatchIn(before) &&
-                                    ranges.none { m.range.first in it } &&
-                                    datedRecordingAfter.containsMatchIn(after)) ->
+                                (y in 1890..2099 && datedRecordingAfter.containsMatchIn(after)) ->
                                 if (latestDeath != null && y > latestDeath) YearKind.REISSUE
                                 else YearKind.RECORDING
-                            datedComposition.containsMatchIn(before) ||
-                                ranges.any { m.range.first in it } -> YearKind.COMPOSITION
                             else -> YearKind.UNRESOLVED
                         }
                     YearEvidence(y, k)

@@ -93,7 +93,8 @@ internal class TitleWorkResolver(private val dict: Dictionary) {
                     val refs = forNum(cid, tag, number)
                     val all = refs.mapNotNull(::canonical).filter { it.composerId == cid }
                     if (all.size != refs.size) return emptyList()
-                    val suffix = subNumber.find(text.substring(range.last + 1))?.groupValues?.get(1)
+                    val suffix = catalogNumber.find(text, range.first)?.takeIf { it.range == range }
+                        ?.let { catalogueChild(text, it)?.number }
                     fun subOf(w: Work): String? {
                         val normalized = CatalogKeys.normalize((w.catalogue ?: w.name).replace(subSlash, "no"))
                         return Regex(Regex.escape(tag + number) + "(?:no|nr|number|之)([0-9]+)").find(normalized)?.groupValues?.get(1)
@@ -125,28 +126,45 @@ internal class TitleWorkResolver(private val dict: Dictionary) {
                             continue
                         }
                         // Do not resolve an unspecified member of an opus set as one numbered member.
-                        record(known, range); continue
+                        val title = if (isGenericSongSet(known.name)) {
+                            catalogNumber.find(text, range.first)?.takeIf { it.range == range }
+                                ?.let { printedSongChild(text, it) }
+                        } else null
+                        record(title?.let { (label, child) ->
+                            known.copy(
+                                id = "title:$owner:${tag}${number}no${child.number}",
+                                name = label,
+                                catalogue = "${prettyTag(tag)} $number No. ${child.number}",
+                            )
+                        } ?: known, range)
+                        continue
                     }
                     // Unknown catalogue row: retain what the track actually prints, not invented
                     // authority data. A bare opus is a publication-level label, not a claimed member
                     // or a verified take. Ambiguous cached members never become a unique work.
                     val family = forNum(owner, tag, number)
-                    val suffix = subNumber.find(text.substring(range.last + 1))?.groupValues?.get(1)
+                    val suffix = catalogNumber.find(text, range.first)?.takeIf { it.range == range }
+                        ?.let { catalogueChild(text, it)?.number }
                     val fullSetOnly = family.singleOrNull()?.let(::canonical)?.let { it.catalogue != null &&
                         CatalogKeys.normalize(it.catalogue) == tag + number } == true
                     if ((scoped != null || prefixOwner != null) && preferredFamily(owner, tag) && dict.composer(owner) != null &&
                         (family.isEmpty() || suffix != null && fullSetOnly)) {
                         val code = prettyTag(tag) + " " + number + (suffix?.let { " No. " + it } ?: "")
-                        val label = near?.let { it.name + " No. " + it.number + ", " + code } ?: code
+                        val printedChild = catalogNumber.find(text, range.first)?.takeIf { it.range == range }
+                            ?.let { printedSongChild(text, it) }
+                        val label = near?.let { it.name + " No. " + it.number + ", " + code }
+                            ?: printedChild?.first ?: code
                         val claimId = "$tag$number" + (suffix?.let { "no" + it } ?: "")
                         record(Work("title:$owner:$claimId" + (near?.let { ":" + CatalogKeys.normalize(it.name) + it.number } ?: ""),
                             label, owner, near?.genre ?: "catalogue", catalogue = code), range)
                         if (near != null) usedPositions += near.range
                     }
                 } else if (global.isEmpty() && near != null && tonalKey(text) != null && prefixOwner == null) {
-                    // No composer label. The exact catalogue AND the independently given numbered
-                    // genre must identify the same indexed work, e.g. Sonata No.31 + Op.110.
-                    val candidatesByTitle = lookup(CatalogKeys.normalize(near.name + "No" + near.number))
+                    // No composer label. The exact catalogue, independently numbered genre
+                    // and key must identify the same indexed work (including German Sonate).
+                    val forms = if (near.name == "Sonata") listOf("Sonata", "Piano Sonata", "Violin Sonata", "Cello Sonata")
+                        else listOf(near.name)
+                    val candidatesByTitle = forms.flatMap { lookup(CatalogKeys.normalize(it + "No" + near.number)) }.distinct()
                     val loaded = candidatesByTitle.mapNotNull(::canonical)
                     if (loaded.size != candidatesByTitle.size) continue
                     val matches = loaded.filter { w ->
@@ -238,15 +256,61 @@ internal class TitleWorkResolver(private val dict: Dictionary) {
             RegexOption.IGNORE_CASE,
         )
         private val subSlash = Regex("(?<=\\d)\\s*/\\s*(?=\\d)")
-        private val subNumber = Regex("(?i)^\\s*[,，]?\\s*(?:no\\.?|nr\\.?|number|/)\\s*(\\d+)")
+        internal data class CatalogueChild(val number: String, val length: Int)
+        private val explicitChild = Regex("""(?i)^\s*[,，]?\s*(?:(?:no|nr|number)\.?\s*|/\s*)(\d{1,3})(?![\d./])""")
+        private val commaChild = Regex("""^\s*[,，]\s*(\d{1,3})(?![\d./]|\s*[,，、&])""")
+        private val dashChild = Regex("""^\s*[-–]\s*(\d{1,3})(?![\d./]|\s*[-–,，/])""")
+        // A named child, e.g. "Neue Liebe, neues Leben Op. 75-2": there is a lexical
+        // title, not an opus range. Do not rewrite "Brahms Nocturnes Op. 9-12".
+        private val namedChildLead = Regex("""[\p{L}\p{M}]+(?:[\s,'’\-]+[\p{L}\p{M}]+){2,12}""")
+        private val genericChildTitle = Regex(
+            """(?i)\b(?:works?|sonatas?|sonate|concerto\w*|intermezz\w*|nocturne\w*|waltz\w*|quartets?|trios?|symphon\w*|suites?|variations?|ballades?)\b"""
+        )
+        private fun explicitNameBefore(text: String, m: MatchResult): String? =
+            text.substring(0, m.range.first).trim().trimEnd(',', '，', '·').trim()
+                .takeIf { namedChildLead.matches(it) && !genericChildTitle.containsMatchIn(it) }
+
+        internal fun catalogueChild(text: String, mark: MatchResult): CatalogueChild? {
+            val tail = text.substring(mark.range.last + 1)
+            explicitChild.find(tail)?.let { return CatalogueChild(it.groupValues[1], it.value.length) }
+            if (canonicalTag(mark.groupValues[1]) != "op") return null
+            // An explicit numbered sonata just before 'op. 10, 3' makes the comma a
+            // piece number. Without that form, comma-separated catalogue lists stay lists.
+            val comma = commaChild.find(tail)
+            if (comma != null && ordinals(text.substring(0, mark.range.first)).lastOrNull()?.let {
+                    it.genre == "sonata" && mark.range.first - it.range.last < 35
+                } == true) return CatalogueChild(comma.groupValues[1], comma.value.length)
+            val dash = dashChild.find(tail) ?: return null
+            val opus = mark.groupValues[2].toIntOrNull() ?: return null
+            return dash.takeIf { it.groupValues[1].toInt() < opus && explicitNameBefore(text, mark) != null }
+                ?.let { CatalogueChild(it.groupValues[1], it.value.length) }
+        }
+
+        private fun printedSongChild(text: String, mark: MatchResult): Pair<String, CatalogueChild>? {
+            val name = explicitNameBefore(text, mark) ?: return null
+            val child = catalogueChild(text, mark) ?: return null
+            return name to child
+        }
+
+        internal fun isGenericSongSet(title: String): Boolean =
+            Regex("""(?i)^\s*(?:(?:\d+)\s+)?(?:songs?|lieder|歌曲)(?:[\s,(]+(?:op\b|opus\b|for\b).*)?\s*$""").matches(title)
         private val numberedPiece = Regex("""(?i)^\s*(?:no|nr)\.?\s*\d+\b""")
         private val opusRange = Regex("^\\s*[-–—~]\\s*(\\d{1,4})(?![a-zA-Z0-9])")
         private val continued = Regex("^(?:(?:\\s*[,&、;或和]\\s*|\\s+)\\d{1,4}(?![a-zA-Z0-9]))+")
         private val slashSet = Regex("^(?:\\s*/\\s*\\d{1,3}){2,}(?!\\d)")
         private val digits = Regex("\\d+")
         private val pitch = Regex("(?i)\\b([A-G])(?:\\s*[- ]?\\s*(flat|sharp|[#♭♯b]))?\\s+(major|minor)\\b")
+        private val germanPitch = Regex("""(?i)\b([a-h])([ie]s|is|s)?\s*-\s*(dur|moll)\b""")
         private fun tonalKey(text: String): String? {
-            val m = pitch.find(text) ?: return null
+            val m = pitch.find(text)
+            if (m == null) {
+                val german = germanPitch.find(text) ?: return null
+                val n = german.groupValues[1].uppercase()
+                val accidental = german.groupValues[2].lowercase()
+                return (if (n == "H") "B" else n) +
+                    (if (n == "B" || accidental in setOf("es", "s")) "b" else if (accidental == "is") "#" else "") +
+                    (if (german.groupValues[3].equals("dur", true)) "major" else "minor")
+            }
             val acc = when (m.groupValues[2].lowercase()) {
                 "flat", "♭", "b" -> "b"
                 "sharp", "♯", "#" -> "#"
@@ -282,6 +346,7 @@ internal class TitleWorkResolver(private val dict: Dictionary) {
                 val startNumStr = m.groupValues[2].lowercase()
                 add(Mark(m.range, tag, startNumStr))
                 val tail = t.substring(m.range.last + 1)
+                if (catalogueChild(t, m) != null) continue
                 val rangeMatch = if (tag == "op") opusRange.find(tail) else null
                 val startInt = startNumStr.toIntOrNull()
                 val endInt = rangeMatch?.groupValues?.get(1)?.toIntOrNull()
@@ -306,6 +371,7 @@ internal class TitleWorkResolver(private val dict: Dictionary) {
             "piano sonatas" to ("Piano Sonata" to "sonata"), "piano sonata" to ("Piano Sonata" to "sonata"), "钢琴奏鸣曲" to ("Piano Sonata" to "sonata"),
             "violin sonatas" to ("Violin Sonata" to "sonata"), "violin sonata" to ("Violin Sonata" to "sonata"), "小提琴奏鸣曲" to ("Violin Sonata" to "sonata"),
             "sonatas" to ("Sonata" to "sonata"), "sonata" to ("Sonata" to "sonata"),
+            "sonate" to ("Sonata" to "sonata"), "klaviersonate" to ("Piano Sonata" to "sonata"),
             "string quartets" to ("String Quartet" to "chamber"), "string quartet" to ("String Quartet" to "chamber"), "弦乐四重奏" to ("String Quartet" to "chamber"),
             "keyboard concertos" to ("Keyboard Concerto" to "concerto"), "keyboard concerto" to ("Keyboard Concerto" to "concerto"),
             "piano concertos" to ("Piano Concerto" to "concerto"), "piano concerto" to ("Piano Concerto" to "concerto"),

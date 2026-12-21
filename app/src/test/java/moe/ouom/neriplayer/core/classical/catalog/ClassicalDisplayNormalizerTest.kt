@@ -130,7 +130,7 @@ class ClassicalDisplayNormalizerTest {
             Case("【企鹅三星带花#041】贝多芬: 弦乐四重奏 等 布施四重奏 Busch Quartet 演奏 舒伯特...",
                 "弦乐四重奏 等", "贝多芬", performer = "布施四重奏 / Busch Quartet", note = "企鹅三星带花 #041"),
             Case("【勃一/神演】从黑暗与阵痛中爆发——Furtwängler, NWDR Sinfonie Orchester...",
-                "从黑暗与阵痛中爆发", performer = "Furtwängler, NWDR Sinfonie Orchester", note = "勃一/神演"),
+                "从黑暗与阵痛中爆发", performer = "Furtwängler, NWDR Sinfonie Orchester", note = "【勃一】"),
             Case("Piano Sonata No. 32 in C minor, Op. 111 1954.5.18-20", "Piano Sonata No. 32 in C minor",
                 catalogue = "Op. 111", date = "1954.5.18-20"),
             Case("纸带 Sonate Nr. 31 As-Dur op. 110 1923(1909?)", "Sonate Nr. 31 As-Dur",
@@ -213,4 +213,122 @@ class ClassicalDisplayNormalizerTest {
             assertNull(value.note)
         }
     }
+    @Test fun review04DisambiguatesCreationLifetimesAndReissuesFromRecordingDates() {
+        val negatives = listOf(
+            "贝多芬 - 第一钢琴奏鸣曲 Op. 2 No. 1（1795）",
+            "贝多芬 - 第三十二钢琴奏鸣曲 Op. 111（1821-1822）",
+            "肖邦 · 升F大调船歌 （1845-46） · Alfred Hoehn · Op. 60 · 1845",
+            "珍稀录音 Frieder Weissmann（1893-1984）晚年指挥贝多芬第九交响曲 · 1893-1984",
+            "斯克里亚宾 - 第九钢琴奏鸣曲（黑弥撒） Op. 68（1912-1913）",
+            "斯克里亚宾 - 2首乐曲 Op. 57（1908）",
+            "Bach: Capriccio BWV 992 (1704)",
+            "Mozart: Piano Sonata K. 332 (1783)",
+            "Schubert: Symphony No. 8 D. 759 (1822)",
+            "瓦尔特：录音集（2019 Remastered）",
+            "Piano Sonata Op. 110 remastered 2024",
+            "Bach: BWV 1055 (2000-1954)",
+        )
+        for (raw in negatives) {
+            val result = ClassicalDisplayNormalizer.normalize(raw)
+            assertNull(raw, result.recordingDate)
+            assertEquals(raw, result.rawTitle)
+        }
+        val positives = mapOf(
+            "Piano Concerto No. 3 in C Minor, Op. 37 1954.5" to "1954.5",
+            "Piano Sonata No. 23 In F Minor, Op. 57 1935.2.11/6.3" to "1935.2.11/6.3",
+            "Kathleen Ferrier - Brahms & Mahler - Tuxen & Barbirolli - 1949, 1952" to "1949, 1952",
+            "纸带 Sonate Nr. 31 As-Dur op. 110 1923(1909?)" to "1923(1909?)",
+            "Keyboard Concerto BWV1055 1948.10.25" to "1948.10.25",
+            "Bach: BWV 1055 (1948.10.25)" to "1948.10.25",
+            "Bach: BWV 1055 recorded (1948)" to "1948",
+            "Bach: Keyboard Concerto BWV 1055 (1948)" to "1948",
+            "珍贵錄音 Alfred Cortot plays Chopin- 24 Préludes, Op.28 (1955)" to "1955",
+            "Historical Recording 1931-1939" to "1931-1939",
+            "Ferdinand Grossmann指挥莫扎特《安魂曲》 (1957)" to "1957",
+        )
+        for ((raw, date) in positives) {
+            val result = ClassicalDisplayNormalizer.normalize(raw)
+            assertEquals(raw, date, result.recordingDate)
+            assertEquals(raw, result.rawTitle)
+        }
+        val supported = RecognitionEngine.years("Op. 68（1912-1913）", 1915)
+        assertEquals(listOf(YearEvidence(1912, YearKind.COMPOSITION), YearEvidence(1913, YearKind.COMPOSITION)), supported)
+    }
+
+    @Test fun review04DropsOnlyKnownNoiseAndRetainsMaterialAndArrangement() {
+        val noise = "【搬运】[自制]【音频】【高音质】【无损】[中字]【双语字幕】【待重制】【整轨】【爆演】【神演】【珍贵录音】【珍稀录音】[mqms]"
+        val kept = listOf("【CD 9/9】", "【拜罗伊特音乐节】", "【Pristine修复】", "【弦乐四重奏】")
+        val raw = noise + kept.joinToString("") + "贝多芬《悲怆》弦乐四重奏版"
+        val recognized = RecognitionEngine(bootstrapFixture()).recognize(source(raw))
+        val display = ClassicalDisplayNormalizer.normalize(raw, recognized)
+        assertEquals(raw, display.rawTitle)
+        assertTrue(display.headline, display.headline.contains("弦乐四重奏版"))
+        val visible = display.headline + " " + display.note
+        kept.forEach { assertTrue(visible, visible.contains(it)) }
+        listOf("搬运", "无损", "爆演", "神演", "mqms").forEach { assertFalse(visible, visible.contains(it)) }
+        val variedTitle = "纸带 Beethoven: Piano Sonata No. 8, Op. 13 1st mvt.（上） Broadcast"
+        val varied = ClassicalDisplayNormalizer.normalize(variedTitle, RecognitionEngine(bootstrapFixture()).recognize(source(variedTitle)))
+        assertTrue(varied.headline, varied.headline.contains("1st mvt."))
+        assertTrue(varied.headline, varied.headline.contains("（上）"))
+        assertTrue(varied.note, varied.note.orEmpty().contains("Broadcast"))
+        assertTrue(varied.note, varied.note.orEmpty().contains("纸带"))
+        val anthology = ClassicalDisplayNormalizer.normalize("【搬运】[mp3] 贝多芬钢琴奏鸣曲全集")
+        assertTrue(anthology.headline, anthology.headline.contains("钢琴奏鸣曲全集"))
+        assertFalse(anthology.headline, anthology.headline.contains("搬运"))
+        assertNull(ClassicalDisplayNormalizer.normalize("巴赫全集赏析 BWV966").catalogue)
+    }
+
+    @Test fun review04PrintsParenthesizedSurnamesWithoutInventingPeople() {
+        val bach = "【版本挑选】巴赫全集 Vol.3 Part.5——键盘作品：奏鸣曲、协奏曲、变奏曲和其他 (BWV963-994)"
+        val fischer = "埃德温·费雪演奏贝多芬 Edwin Fischer plays Beethoven"
+        val engine = RecognitionEngine(bootstrapFixture())
+        val cases = mapOf(
+            "BWV965 Sonata (Sokolov)" to "Sokolov",
+            "BWV968 Adagio (Tureck)" to "Tureck",
+            "BWV980 Concerto No.9 (Katsaris)" to "Katsaris",
+            "BWV989 Aria variata (Feinberg)" to "Feinberg",
+            "BWV992 Capriccio (Solchany)" to "Solchany",
+            "Piano Concerto No. 4 (Fistoulari)" to "Fistoulari",
+            "Piano Concerto No. 4 In G, Op. 58 (Fistoulari) 1949.2.23" to "Fistoulari",
+        )
+        for ((raw, surname) in cases) {
+            val result = engine.recognize(source(raw, if (raw.startsWith("BWV")) bach else fischer))
+            val display = ClassicalDisplayNormalizer.normalize(raw, result)
+            assertTrue(raw, display.performer.orEmpty().contains(surname))
+            assertFalse(display.headline, display.headline.contains("($surname)"))
+            assertEquals(raw, display.rawTitle)
+            assertTrue(result.performers.none { it.id.startsWith("title:") })
+        }
+        assertNull(ClassicalDisplayNormalizer.normalize("BWV965 Sonata (Live)").performer)
+        assertNull(ClassicalDisplayNormalizer.normalize("Unrelated upload (Feinberg)").performer)
+    }
+
+    @Test fun review04ResolvesGermanSubOpusAndKeepsIndividualLieder() {
+        val engine = RecognitionEngine(bootstrapFixture())
+        val parent = "埃德温·费雪演奏贝多芬 Edwin Fischer plays Beethoven"
+        val oldTitle = "纸带 Sonate Nr. 7 D-Dur op. 10, 3 1923(1909?)"
+        for (scope in listOf(parent, "")) {
+            val result = engine.recognize(source(oldTitle, scope))
+            val display = ClassicalDisplayNormalizer.normalize(oldTitle, result)
+            assertEquals("local:beethoven-op10sub3", result.works.single().id)
+            assertTrue(display.headline, display.headline.contains("Sonata no. 7", true))
+            assertEquals("Op. 10 No. 3", display.catalogue)
+            assertEquals("1923(1909?)", display.recordingDate)
+        }
+        val songs = listOf(
+            Triple("Neue Liebe, neues Leben Op. 75-2 1954.2.11", "Neue Liebe, neues Leben", "Op. 75 No. 2"),
+            Triple("Mit einem gemalten Band, op. 83-3 1954.2.11", "Mit einem gemalten Band", "Op. 83 No. 3"),
+        )
+        for ((title, name, catalogue) in songs) {
+            val result = engine.recognize(source(title, parent))
+            assertEquals(name, result.works.single().name)
+            val display = ClassicalDisplayNormalizer.normalize(title, result)
+            assertEquals(name, display.headline)
+            assertEquals(catalogue, display.catalogue)
+            assertEquals("1954.2.11", display.recordingDate)
+        }
+        val commaList = "Brahms Chamber Works (Op. 25, 26, 34)"
+        assertEquals("Op. 25, 26, 34", ClassicalDisplayNormalizer.normalize(commaList).catalogue)
+    }
+
 }
