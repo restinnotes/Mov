@@ -61,7 +61,7 @@ class ClassicalDisplayNormalizerTest {
         assertEquals("Op. 116 No. 1", biliPartCatalogue("II.", 2) { mapOf(1 to "I. Brahms Op. 116 No. 1") })
     }
 
-    @Test fun fischerRetainsDistinctDatesAndUncertaintyWithoutInferredCredit() {
+    @Test fun fischerRetainsDistinctDatesAndUncertaintyAndTrustsMatchingVerifiedCredit() {
         val may = "Piano Sonata No. 32 in C minor, Op. 111 1954.5.18-20"
         val july = "Piano Sonata No. 32 In C Minor, Op. 111 1954.7.28"
         val paper = "纸带 Sonate Nr. 31 As-Dur op. 110 1923(1909?)"
@@ -79,7 +79,7 @@ class ClassicalDisplayNormalizerTest {
             performers = listOf(Performer("p", "Edwin Fischer", emptySet())))
         assertNull(ClassicalDisplayNormalizer.normalize(may, foreign).performer)
         val parent = foreign.copy(source = source(may, "Edwin Fischer 1948"))
-        assertNull(ClassicalDisplayNormalizer.normalize(may, parent).performer)
+        assertEquals("Edwin Fischer", ClassicalDisplayNormalizer.normalize(may, parent).performer)
         val printed = "$may (Edwin Fischer)"
         assertEquals("Edwin Fischer", ClassicalDisplayNormalizer.normalize(
             printed, foreign.copy(source = source(printed)),
@@ -99,7 +99,7 @@ class ClassicalDisplayNormalizerTest {
             val fields = ClassicalDisplayNormalizer.normalize(label)
             assertEquals(label, fields.rawTitle)
             assertNull(label, fields.catalogue)
-            assertNull(label, fields.performer)
+            assertEquals(label, "Carl Friedberg".takeIf { label.startsWith(it) }, fields.performer)
             assertNull(label, fields.recordingDate)
             assertEquals(label.removeSuffix(".m4a"), fields.headline)
         }
@@ -108,5 +108,109 @@ class ClassicalDisplayNormalizerTest {
             ClassicalDisplayNormalizer.normalize("Carl Friedberg 演奏选集 34:28"),
         )
         assertNull(ClassicalDisplayNormalizer.normalize("Piano Sonata, Op. 110 remastered 2024").recordingDate)
+    }
+
+    @Test fun realTitlesProjectEveryDisplayFieldWithoutReplacingRawText() {
+        data class Case(
+            val raw: String,
+            val headline: String,
+            val composer: String? = null,
+            val catalogue: String? = null,
+            val performer: String? = null,
+            val date: String? = null,
+            val note: String? = null,
+        )
+        val cases = listOf(
+            Case("Ferdinand Grossmann指挥莫扎特《安魂曲》 (1957)", "安魂曲", "莫扎特",
+                performer = "Ferdinand Grossmann 指挥", date = "1957"),
+            Case("【汉斯·施密特-伊塞尔施泰特/NDR】巴赫：B小调弥撒 | 1950 tahra", "B小调弥撒", "巴赫",
+                performer = "汉斯·施密特-伊塞尔施泰特/NDR", date = "1950", note = "tahra"),
+            Case("Busch Quartet, Serkin--Brahms Chamber Works(op.25,26,34,115,40,51-1,67,78,100)",
+                "Chamber Works", "Brahms", "Op. 25, 26, 34, 115, 40, 51-1, 67, 78, 100", "Busch Quartet, Serkin"),
+            Case("【企鹅三星带花#041】贝多芬: 弦乐四重奏 等 布施四重奏 Busch Quartet 演奏 舒伯特...",
+                "弦乐四重奏 等", "贝多芬", performer = "布施四重奏 / Busch Quartet", note = "企鹅三星带花 #041"),
+            Case("【勃一/神演】从黑暗与阵痛中爆发——Furtwängler, NWDR Sinfonie Orchester...",
+                "从黑暗与阵痛中爆发", performer = "Furtwängler, NWDR Sinfonie Orchester", note = "勃一/神演"),
+            Case("Piano Sonata No. 32 in C minor, Op. 111 1954.5.18-20", "Piano Sonata No. 32 in C minor",
+                catalogue = "Op. 111", date = "1954.5.18-20"),
+            Case("纸带 Sonate Nr. 31 As-Dur op. 110 1923(1909?)", "Sonate Nr. 31 As-Dur",
+                catalogue = "Op. 110", date = "1923(1909?)", note = "纸带"),
+            Case("4th mvt. - Adagio - Allegro non troppo, ma con brio.wav",
+                "4th mvt. - Adagio - Allegro non troppo, ma con brio"),
+            Case("星河鹭起，画图难足 Carl Friedberg 演奏选集", "星河鹭起，画图难足 Carl Friedberg 演奏选集",
+                performer = "Carl Friedberg"),
+            Case("【版本挑选】[中字] 巴赫：【高音质】奏鸣曲 BWV966 【CD 自抓】",
+                "奏鸣曲", "巴赫", "BWV 966", note = "CD 自抓"),
+            Case("【1920s-40s历史录音】Brahms: Piano Sonata Op. 5 1931–1939",
+                "Piano Sonata", "Brahms", "Op. 5", date = "1931–1939", note = "1920s-40s 历史录音"),
+        )
+        for (case in cases) {
+            val actual = ClassicalDisplayNormalizer.normalize(case.raw)
+            assertEquals(case.raw, case.raw, actual.rawTitle)
+            assertEquals(case.raw, case.headline, actual.headline)
+            assertEquals(case.raw, case.composer, actual.composer)
+            assertEquals(case.raw, case.catalogue, actual.catalogue)
+            assertEquals(case.raw, case.performer, actual.performer)
+            assertEquals(case.raw, case.date, actual.recordingDate)
+            assertEquals(case.raw, case.note, actual.note)
+            assertTrue(case.raw, actual.isNormalized)
+        }
+    }
+
+    @Test fun trustedAliasCreditsAndCanonicalWorkBeatPrintedSpellingButNotRawTitle() {
+        val original = "BWV966 Sonata (S. Richter)"
+        val performance = RecordingRecognition(
+            ContentKind.PERFORMANCE,
+            source(original),
+            composer = Composer("bach", "Johann Sebastian Bach"),
+            works = listOf(Work("bwv966", "Sonata in C major, BWV 966", "bach")),
+            performers = listOf(
+                Performer("richter", "Sviatoslav Richter", setOf("piano")),
+                Performer("label", "Record label", emptySet(), creditOnly = true),
+            ),
+        )
+        val result = ClassicalDisplayNormalizer.normalize(original, performance)
+        assertEquals(original, result.rawTitle)
+        assertEquals("Johann Sebastian Bach", result.composer)
+        assertEquals("Sonata in C major", result.headline)
+        assertEquals("BWV 966", result.catalogue)
+        assertEquals("Sviatoslav Richter", result.performer)
+        assertEquals("Johann Sebastian Bach · Sonata in C major", result.listTitle)
+        assertEquals("Sviatoslav Richter · BWV 966", result.secondaryLine("sviatoslav richter"))
+        assertNull(ClassicalDisplayNormalizer.normalize("another song", performance).performer)
+        assertEquals("Sviatoslav Richter", ClassicalDisplayNormalizer.normalizeMatchingSource(
+            "BWV 966 Sonata", performance,
+        ).performer)
+
+        val placeholder = performance.copy(works = listOf(Work("title:placeholder", "Synthetic", "bach")))
+        assertEquals("Sonata", ClassicalDisplayNormalizer.normalize(original, placeholder).headline)
+    }
+
+    @Test fun preservesAmbiguityAndOmitsRepeatedComposerCatalogueAndUploader() {
+        val fields = ClassicalDisplayFields(
+            headline = "Bach Sonate BWV 966",
+            rawTitle = "original",
+            composer = "Bach",
+            performer = "Sviatoslav Richter",
+            catalogue = "BWV966",
+            recordingDate = "1954.5.18–20",
+            note = "纸带 · 纸带",
+        )
+        assertEquals("Bach Sonate BWV 966", fields.listTitle)
+        assertEquals("Sviatoslav Richter · 1954.5.18–20 · 纸带", fields.secondaryLine("Sviatoslav Richter"))
+        assertEquals("Sviatoslav Richter · 1954.5.18–20 · 纸带 · zedmid",
+            fields.secondaryLine("zedmid", includeCatalogue = false))
+        val mixed = "巴赫 BWV963-994"
+        assertEquals(mixed, ClassicalDisplayNormalizer.normalize(mixed).rawTitle)
+        assertNull(ClassicalDisplayNormalizer.normalize(mixed).catalogue)
+        val counterexamples = listOf("cd35", "Part1", "视频", "rec0924_1407.m4a", "教学 即兴演奏 勃二钢协片段")
+        for (title in counterexamples) {
+            val value = ClassicalDisplayNormalizer.normalize(title)
+            assertEquals(title, value.rawTitle)
+            assertEquals(title.removeSuffix(".m4a"), value.headline)
+            assertEquals("", value.secondaryLine())
+            assertNull(value.composer)
+            assertNull(value.note)
+        }
     }
 }
