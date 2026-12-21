@@ -46,4 +46,28 @@ class SourceTimestampParserTest {
     fun `unreasonable hours are plain text`() {
         assertTrue(parseTimestampLinks("99:00:00 不是时间戳").isEmpty())
     }
+
+    @Test
+    fun `short and long minutes keep whole offsets`() {
+        val message = "39:11 / 211:40 / 120:05 / 1:02:15"
+        val links = parseTimestampLinks(message)
+        assertEquals(listOf("39:11", "211:40", "120:05", "1:02:15"),
+            links.map { message.substring(it.start, it.endExclusive) })
+        assertEquals(listOf(2_351_000L, 12_700_000L, 7_205_000L, 3_735_000L),
+            links.map { it.positionMs })
+    }
+
+    @Test
+    fun `limit is exactly twenty four hours in both formats`() {
+        assertEquals(listOf(86_400_000L, 86_400_000L),
+            parseTimestampLinks("1440:00，24:00:00").map { it.positionMs })
+        assertTrue(parseTimestampLinks("1440:01 24:00:01").isEmpty())
+    }
+
+    @Test
+    fun `invalid tokens never produce a partial timestamp`() {
+        val message = "9999:00 12345:00 123:45:06 1:60:15 211:99 1:02:150 1:02:15:03 0:99:11 39:111"
+        assertTrue(parseTimestampLinks(message).isEmpty())
+        assertEquals(2_351_000L, parseTimestampLinks("听这里:39:11").single().positionMs)
+    }
 }

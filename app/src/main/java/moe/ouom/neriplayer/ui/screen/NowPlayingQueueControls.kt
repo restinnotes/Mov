@@ -1,15 +1,19 @@
 package moe.ouom.neriplayer.ui.screen
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.MyLocation
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -20,6 +24,10 @@ import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -79,13 +87,42 @@ internal fun NowPlayingQueueHeader(
             enabled = queueSize > 0,
             onClick = onEnterSelection
         )
-        NowPlayingQueueAction(
-            icon = Icons.Outlined.DeleteOutline,
-            label = stringResource(R.string.nowplaying_queue_clear),
-            enabled = queueSize > 0,
-            tint = MaterialTheme.colorScheme.error,
-            onClick = onRequestClear
-        )
+        if (classical) {
+            var showMenu by remember(queueSize > 0) { mutableStateOf(false) }
+            Box {
+                NowPlayingQueueAction(
+                    icon = Icons.Filled.MoreVert,
+                    label = stringResource(R.string.action_more),
+                    enabled = queueSize > 0,
+                    onClick = { showMenu = true }
+                )
+                DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                stringResource(R.string.nowplaying_queue_clear),
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(Icons.Outlined.DeleteOutline, null, tint = MaterialTheme.colorScheme.error)
+                        },
+                        onClick = {
+                            showMenu = false
+                            onRequestClear()
+                        }
+                    )
+                }
+            }
+        } else {
+            NowPlayingQueueAction(
+                icon = Icons.Outlined.DeleteOutline,
+                label = stringResource(R.string.nowplaying_queue_clear),
+                enabled = queueSize > 0,
+                tint = MaterialTheme.colorScheme.error,
+                onClick = onRequestClear
+            )
+        }
     }
 }
 

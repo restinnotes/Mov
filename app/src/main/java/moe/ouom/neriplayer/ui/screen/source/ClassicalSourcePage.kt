@@ -60,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
@@ -67,6 +68,8 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -110,6 +113,7 @@ internal fun ClassicalCommentsScreen(
     viewModel: ClassicalSourceViewModel,
     expectedBvid: String?,
     sourcePartKey: String?,
+    sourcePartCid: Long?,
     unsupportedComments: Boolean,
     chapters: BiliPartChapters?,
     seekEnabled: Boolean,
@@ -173,6 +177,7 @@ internal fun ClassicalCommentsScreen(
         SourceCommentsContent(
             state = state,
             sourcePartKey = sourcePartKey,
+            sourcePartCid = sourcePartCid,
             chapters = chapters,
             seekEnabled = seekEnabled,
             onSortChange = viewModel::setCommentSort,
@@ -387,6 +392,7 @@ internal fun SourceIntroContent(
 private fun SourceCommentsContent(
     state: ClassicalSourceViewModel.SourceUiState,
     sourcePartKey: String?,
+    sourcePartCid: Long?,
     chapters: BiliPartChapters?,
     seekEnabled: Boolean,
     onSortChange: (ClassicalSourceViewModel.CommentSort) -> Unit,
@@ -465,7 +471,31 @@ private fun SourceCommentsContent(
         // Keep a real, stable first item in place rather than top padding. At the top,
         // late chapters appear below it. After a scroll, the list keeps the reader's
         // own visible item's key instead, so new chapters don't pull them back up.
-        item(key = "source-start") { Spacer(Modifier.height(4.dp)) }
+        val introObj = (state.intro as? ClassicalSourceViewModel.IntroState.Ready)?.intro
+        item(key = "source-start") {
+            if (introObj == null) {
+                Spacer(Modifier.height(4.dp))
+            } else {
+                val part = sourcePartCid?.let { introObj.partsByCid[it] }
+                SelectionContainer {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (introObj.title.isNotBlank()) {
+                            Text(introObj.title, style = MaterialTheme.typography.titleMedium)
+                        }
+                        if (part != null && part.title != introObj.title) {
+                            Text(
+                                text = "P${part.page} · ${part.title}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
         biliChapterItems(chapters, seekEnabled, onSeekTo)
         // Some legacy Bilibili items have a known aid/CID (and chapters) but no BV for comments.
         if (state.intro == ClassicalSourceViewModel.IntroState.Empty) {
@@ -475,7 +505,6 @@ private fun SourceCommentsContent(
             }
             return@LazyColumn
         }
-        val introObj = (state.intro as? ClassicalSourceViewModel.IntroState.Ready)?.intro
         if (state.intro == ClassicalSourceViewModel.IntroState.Loading) {
             item(key = "intro-loading") {
                 Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
@@ -661,8 +690,6 @@ private fun IntroCommentRow(
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                Text(intro.title, style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(8.dp))
                 RichCommentText(
                     message = intro.desc,
                     emotes = emptyMap(),
@@ -801,7 +828,6 @@ private fun CommentRow(
         // 内嵌前排回复预览（列表 payload 自带，无需额外请求）。
         if (comment.repliesPreview.isNotEmpty() && thread == null) {
             Surface(
-                onClick = onToggleReplies,
                 shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant,
                 modifier = Modifier
@@ -810,31 +836,22 @@ private fun CommentRow(
             ) {
                 Column(modifier = Modifier.padding(8.dp)) {
                     comment.repliesPreview.forEach { preview ->
-                        Text(
-                            text = buildAnnotatedString {
-                                withStyle(
-                                    androidx.compose.ui.text.SpanStyle(
-                                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
-                                    )
-                                ) {
-                                    append(preview.userName.ifBlank { "匿名" })
-                                    append(": ")
-                                }
-                                append(preview.message)
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis
+                        RichCommentText(
+                            message = preview.message,
+                            emotes = preview.emotes,
+                            onSeekTo = onSeekTo,
+                            author = preview.userName.ifBlank { "匿名" },
+                            textStyle = MaterialTheme.typography.bodySmall.copy(
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            ),
+                            linkBackground = MaterialTheme.colorScheme.surfaceVariant,
+                            maxLines = 3
                         )
                         Spacer(Modifier.height(4.dp))
                     }
-                    if (comment.replyCount > comment.repliesPreview.size) {
-                        Text(
-                            text = "查看全部 ${comment.replyCount} 条回复",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                    // Expansion has its own target so timestamp taps don't toggle the thread.
+                    TextButton(onClick = onToggleReplies) {
+                        Text("查看回复(${maxOf(comment.replyCount, comment.repliesPreview.size)})")
                     }
                 }
             }
@@ -1007,18 +1024,21 @@ private fun RichCommentText(
     message: String,
     emotes: Map<String, BiliClient.BiliCommentEmote>,
     onSeekTo: ((Long) -> Unit)?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    author: String? = null,
+    textStyle: TextStyle = MaterialTheme.typography.bodyMedium.copy(
+        color = MaterialTheme.colorScheme.onSurface,
+        fontSize = 15.sp,
+        lineHeight = 22.sp
+    ),
+    linkBackground: Color = MaterialTheme.colorScheme.background,
+    maxLines: Int = Int.MAX_VALUE
 ) {
     val segments = remember(message, emotes) {
         parseRichCommentSegments(message, emotes)
     }
-    if (segments.all { it is RichCommentSegment.Text }) {
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = modifier
-        )
+    if (author == null && segments.all { it is RichCommentSegment.Text }) {
+        Text(text = message, style = textStyle, modifier = modifier)
         return
     }
     val inlineContent = remember(segments) {
@@ -1036,10 +1056,13 @@ private fun RichCommentText(
         }.toMap()
     }
     val onJump by rememberUpdatedState(onSeekTo)
-    val linkStyle = sourceTimestampLinkStyle(MaterialTheme.colorScheme.background)
+    val linkStyle = sourceTimestampLinkStyle(linkBackground)
     val canJump = onSeekTo != null
-    val annotated = remember(segments, linkStyle, canJump) {
+    val annotated = remember(segments, linkStyle, canJump, author) {
         buildAnnotatedString {
+            if (author != null) {
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("$author: ") }
+            }
             var emoteIndex = 0
             val styles = TextLinkStyles(style = linkStyle)
             for (segment in segments) {
@@ -1060,11 +1083,9 @@ private fun RichCommentText(
     Text(
         text = annotated,
         inlineContent = inlineContent,
-        style = MaterialTheme.typography.bodyMedium.copy(
-            color = MaterialTheme.colorScheme.onSurface,
-            fontSize = 15.sp,
-            lineHeight = 22.sp
-        ),
+        style = textStyle,
+        maxLines = maxLines,
+        overflow = if (maxLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis,
         modifier = modifier
     )
 }

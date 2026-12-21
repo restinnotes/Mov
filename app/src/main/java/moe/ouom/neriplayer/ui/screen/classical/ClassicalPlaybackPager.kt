@@ -1,6 +1,14 @@
 package moe.ouom.neriplayer.ui.screen.classical
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import moe.ouom.neriplayer.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -16,7 +24,7 @@ internal fun ClassicalPlaybackPager(
     visible: Boolean,
     source: @Composable (isActivePage: Boolean, returnToPlayer: () -> Unit) -> Unit,
     queue: @Composable (isActivePage: Boolean, returnToPlayer: () -> Unit) -> Unit,
-    player: @Composable () -> Unit
+    player: @Composable (currentPage: Int) -> Unit
 ) {
     val pager = rememberPagerState(initialPage = 1, pageCount = { 3 })
     val scope = rememberCoroutineScope()
@@ -60,8 +68,27 @@ internal fun ClassicalPlaybackPager(
         }
         when (page) {
             0 -> source(isActivePage, returnToPlayer)
-            1 -> player()
+            1 -> player(pager.currentPage)
             2 -> queue(isActivePage, returnToPlayer)
+        }
+    }
+}
+
+@Composable
+internal fun ClassicalPlayerPagerDots(currentPage: Int, modifier: Modifier = Modifier) {
+    val hint = stringResource(R.string.classical_player_swipe_hint)
+    Row(
+        modifier = modifier.semantics { contentDescription = hint },
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        repeat(3) { page ->
+            Box(
+                Modifier.size(6.dp).background(
+                    color = if (page == currentPage) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.outline,
+                    shape = CircleShape
+                )
+            )
         }
     }
 }

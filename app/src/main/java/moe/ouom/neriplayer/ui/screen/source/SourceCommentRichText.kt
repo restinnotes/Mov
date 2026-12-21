@@ -19,7 +19,7 @@ fun parseRichCommentSegments(
 ): List<RichCommentSegment> {
     if (message.isEmpty()) return emptyList()
     if (emotes.isEmpty()) {
-        return splitTimestamps(message, 0).ifEmpty { listOf(RichCommentSegment.Text(message)) }
+        return splitTimestamps(message).ifEmpty { listOf(RichCommentSegment.Text(message)) }
     }
     val keys = emotes.keys.sortedByDescending { it.length }
     val pattern = Regex(keys.joinToString("|", "(", ")") { Regex.escape(it) })
@@ -27,7 +27,7 @@ fun parseRichCommentSegments(
     var cursor = 0
     for (match in pattern.findAll(message)) {
         if (match.range.first > cursor) {
-            out += splitTimestamps(message.substring(cursor, match.range.first), cursor)
+            out += splitTimestamps(message.substring(cursor, match.range.first))
         }
         val emote = emotes[match.value]
         if (emote != null) {
@@ -37,17 +37,17 @@ fun parseRichCommentSegments(
                 large = emote.size == 2
             )
         } else {
-            out += splitTimestamps(match.value, match.range.first)
+            out += splitTimestamps(match.value)
         }
         cursor = match.range.last + 1
     }
     if (cursor < message.length) {
-        out += splitTimestamps(message.substring(cursor), cursor)
+        out += splitTimestamps(message.substring(cursor))
     }
     return out.ifEmpty { listOf(RichCommentSegment.Text(message)) }
 }
 
-private fun splitTimestamps(chunk: String, baseOffset: Int): List<RichCommentSegment> {
+private fun splitTimestamps(chunk: String): List<RichCommentSegment> {
     if (chunk.isEmpty()) return emptyList()
     val links = parseTimestampLinks(chunk)
     if (links.isEmpty()) return listOf(RichCommentSegment.Text(chunk))

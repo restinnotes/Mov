@@ -12,20 +12,26 @@ data class TimestampLink(
     val positionMs: Long
 )
 
-private val TimestampPattern = Regex("""(?<!\d)(?:(\d+):)?([0-5]?\d):([0-5]\d)(?!\d)""")
+// Match a whole clock token, never a valid-looking suffix of a malformed or out-of-range one.
+private val TimestampPattern = Regex("""(?<![0-9])(?<![0-9]:)([0-9]{1,4}):([0-9]{2})(?::([0-9]{2}))?(?![0-9]|:[0-9])""")
 
-/** Max supported timestamp: 24h. Longer hour parts are treated as plain text. */
-private const val MAX_HOURS = 24L
+private const val MAX_SECONDS = 24L * 60 * 60
 
 fun parseTimestampLinks(message: String): List<TimestampLink> {
     if (message.isEmpty()) return emptyList()
     val out = ArrayList<TimestampLink>(2)
     for (match in TimestampPattern.findAll(message)) {
-        val hours = match.groups[1]?.value?.toLongOrNull() ?: 0L
-        val minutes = match.groups[2]?.value?.toLongOrNull() ?: continue
-        val seconds = match.groups[3]?.value?.toLongOrNull() ?: continue
-        if (hours > MAX_HOURS) continue
-        val totalSec = hours * 3600L + minutes * 60L + seconds
+        val first = match.groupValues[1].toLong()
+        val second = match.groupValues[2].toLong()
+        val third = match.groups[3]?.value?.toLong()
+        val totalSec = if (third == null) {
+            if (second > 59L) continue
+            first * 60L + second
+        } else {
+            if (match.groupValues[1].length > 2 || second > 59L || third > 59L) continue
+            first * 3600L + second * 60L + third
+        }
+        if (totalSec > MAX_SECONDS) continue
         out += TimestampLink(
             start = match.range.first,
             endExclusive = match.range.last + 1,

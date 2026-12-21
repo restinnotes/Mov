@@ -3,6 +3,8 @@ package moe.ouom.neriplayer.ui.screen
 import moe.ouom.neriplayer.core.classical.queue.BiliQueueRow
 import moe.ouom.neriplayer.data.model.SongItem
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -44,6 +46,20 @@ class NowPlayingQueueLocationTest {
     fun missingCurrentPartDoesNotSuggestScrollOrExpansion() {
         assertNull(resolveNowPlayingQueueLocation(emptyList(), emptySet(), -1))
         assertNull(resolveNowPlayingQueueLocation(listOf(part(0, null)), emptySet(), 1))
+    }
+
+    @Test
+    fun collapsedHeaderIsMarkedOnlyForTheExactCurrentRun() {
+        // Distinct runs of the same submission must not both be highlighted.
+        val first = header("a:0", 0).copy(bvid = "a")
+        val second = header("a:3", 3).copy(bvid = "a")
+        val bothCollapsed = setOf(first.groupKey, second.groupKey)
+        assertFalse(shouldMarkCollapsedQueueGroup(first, bothCollapsed, 3))
+        assertTrue(shouldMarkCollapsedQueueGroup(second, bothCollapsed, 3))
+        assertTrue(shouldMarkCollapsedQueueGroup(second, bothCollapsed, 4))
+        assertFalse(shouldMarkCollapsedQueueGroup(second, bothCollapsed, 5))
+        assertFalse(shouldMarkCollapsedQueueGroup(second, bothCollapsed, -1))
+        assertFalse(shouldMarkCollapsedQueueGroup(second, setOf(first.groupKey), 3))
     }
 
     private fun header(key: String, start: Int) = BiliQueueRow.GroupHeader(

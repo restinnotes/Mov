@@ -30,3 +30,10 @@ internal fun resolveNowPlayingQueueLocation(
     )
     return NowPlayingQueueLocation(visibleRows.indexOfFirst { it === target }, groupToExpand)
 }
+
+/** Only a collapsed header substitutes for the hidden current row, never an expanded header. */
+internal fun shouldMarkCollapsedQueueGroup(
+    header: BiliQueueRow.GroupHeader,
+    collapsedGroups: Set<String>,
+    currentQueueIndex: Int
+): Boolean = header.groupKey in collapsedGroups && header.containsQueueIndex(currentQueueIndex)

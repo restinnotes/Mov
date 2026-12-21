@@ -37,7 +37,7 @@ class NowPlayingQueueControlsTest {
     fun assumeDeviceUnlocked() = assumeComposeHostAvailable()
 
     @Test
-    fun headerHasOnlyThreeSeparate48DpActions() {
+    fun headerKeepsThree48DpActionsButHidesClearUnderMore() {
         val clicks = mutableListOf<String>()
         composeRule.setContent {
             MaterialTheme {
@@ -57,12 +57,16 @@ class NowPlayingQueueControlsTest {
         }
         composeRule.onNodeWithText(text(R.string.playlist_queue)).assertExists()
         composeRule.onAllNodes(hasClickAction()).assertCountEquals(3)
-        for (label in actionLabels()) {
+        val moreLabel = text(R.string.action_more)
+        composeRule.onNodeWithText(text(R.string.nowplaying_queue_clear)).assertDoesNotExist()
+        for (label in actionLabels(moreLabel)) {
             composeRule.onNodeWithContentDescription(label)
                 .assertWidthIsAtLeast(48.dp)
                 .assertHeightIsAtLeast(48.dp)
                 .performClick()
         }
+        composeRule.runOnIdle { assertEquals(listOf("locate", "select"), clicks) }
+        composeRule.onNodeWithText(text(R.string.nowplaying_queue_clear)).performClick()
         composeRule.runOnIdle { assertEquals(listOf("locate", "select", "ask"), clicks) }
     }
 
@@ -88,7 +92,7 @@ class NowPlayingQueueControlsTest {
     }
 
     @Test
-    fun trashOpensConfirmationAndOnlyExplicitConfirmClears() {
+    fun overflowClearOpensConfirmationAndOnlyExplicitConfirmClears() {
         val showConfirmation = mutableStateOf(false)
         var confirms = 0
         composeRule.setContent {
@@ -116,8 +120,11 @@ class NowPlayingQueueControlsTest {
                 }
             }
         }
-        val trash = composeRule.onNodeWithContentDescription(text(R.string.nowplaying_queue_clear))
-        trash.performClick()
+        fun requestClear() {
+            composeRule.onNodeWithContentDescription(text(R.string.action_more)).performClick()
+            composeRule.onNodeWithText(text(R.string.nowplaying_queue_clear)).performClick()
+        }
+        requestClear()
         composeRule.onNodeWithText(text(R.string.nowplaying_queue_clear_message)).assertExists()
         composeRule.onNodeWithText(text(R.string.nowplaying_queue_clear_shared)).assertExists()
         composeRule.runOnIdle { assertEquals(0, confirms) }
@@ -126,15 +133,15 @@ class NowPlayingQueueControlsTest {
             assertTrue(!showConfirmation.value)
             assertEquals(0, confirms)
         }
-        trash.performClick()
+        requestClear()
         composeRule.onNodeWithText(text(R.string.nowplaying_queue_clear_confirm)).performClick()
         composeRule.runOnIdle { assertEquals(1, confirms) }
     }
 
-    private fun actionLabels() = listOf(
+    private fun actionLabels(clearOrMore: String = text(R.string.nowplaying_queue_clear)) = listOf(
         text(R.string.nowplaying_queue_locate_current),
         text(R.string.nowplaying_queue_select_reorder),
-        text(R.string.nowplaying_queue_clear)
+        clearOrMore
     )
 
     private fun text(id: Int): String =

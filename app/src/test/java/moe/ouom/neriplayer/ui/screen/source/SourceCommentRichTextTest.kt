@@ -63,4 +63,20 @@ class SourceCommentRichTextTest {
             )
         )
     }
+
+    @Test
+    fun `reply rich text keeps mentions emotes and every timestamp`() {
+        val message = "回复 @某位：39:11[doge] 211:40、1:02:15，不是 9999:00"
+        val segments = parseRichCommentSegments(message, mapOf("[doge]" to emote("[doge]")))
+        val links = segments.filterIsInstance<RichCommentSegment.TimeLink>()
+        assertEquals(listOf("39:11", "211:40", "1:02:15"), links.map { it.text })
+        assertEquals(listOf(2_351_000L, 12_700_000L, 3_735_000L), links.map { it.positionMs })
+        assertEquals(message, segments.joinToString("") {
+            when (it) {
+                is RichCommentSegment.Text -> it.text
+                is RichCommentSegment.Emote -> it.key
+                is RichCommentSegment.TimeLink -> it.text
+            }
+        })
+    }
 }
