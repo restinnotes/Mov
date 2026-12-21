@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useLikedSongsStore } from '@/stores/likedSongs'
+import { hasOriginal, openOriginal } from '@/modules/sourceInspector/openOriginal'
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -42,6 +44,7 @@ const router = useRouter()
 const player = usePlayerStore()
 const downloadStore = useDownloadStore()
 const toast = useToastStore()
+const likes=useLikedSongsStore()
 const { t } = useI18n()
 
 const isLoading = ref(true)
@@ -142,14 +145,17 @@ function scheduleDragGlassActivation() {
   })
 }
 
+const trackSort = ref<'original' | 'title' | 'artist' | 'duration'>('original')
 const filteredTracks = computed(() => {
-  if (!searchQuery.value) return tracks.value
   const q = searchQuery.value.toLowerCase()
-  return tracks.value.filter(t =>
+  const result = tracks.value.filter(t => !q ||
     t.title.toLowerCase().includes(q)
     || t.artist.toLowerCase().includes(q)
     || displayAlbum(t.album || '').toLowerCase().includes(q)
   )
+  const key = trackSort.value
+  if (key === 'original') return result
+  return result.sort((a,b) => key === 'duration' ? a.durationMs - b.durationMs : a[key].localeCompare(b[key], undefined, { numeric: true }))
 })
 
 // 大歌单窗口渲染：首屏只画一批，滚动触底再扩，避免 800+ DOM 卡死
@@ -401,6 +407,7 @@ function addToQueueEnd(track: TrackInfo) {
 
 const trackMenuItems = computed<ContextMenuItem[]>(() => [
   createContextMenuItem(t('common.multi_select'), { id: 'select', icon: 'checklist' }),
+    ...(hasOriginal(trackMenu.value.track) ? [createContextMenuItem('打开 B 站原视频', {id:'original',icon:'open_in_new'})] : []),
   createContextMenuItem(t('player.play_next'), { id: 'play-next', icon: 'queue_play_next' }),
   createContextMenuItem(t('player.add_to_queue'), { id: 'add-to-queue', icon: 'add_to_queue' }),
   createContextMenuItem(t('player.add_to_playlist'), { id: 'add-to-playlist', icon: 'playlist_add' }),
@@ -414,6 +421,7 @@ const trackMenuItems = computed<ContextMenuItem[]>(() => [
 function handleTrackMenuClick(item: ContextMenuActionItem) {
   const track = trackMenu.value.track
   if (!track) return
+  if (item.id === 'original') { closeTrackMenu(); void openOriginal(track); return }
 
   switch (item.id) {
     case 'select':
@@ -436,6 +444,7 @@ function handleTrackMenuClick(item: ContextMenuActionItem) {
 }
 
 function enterSelectionMode(track?: TrackInfo) {
+  trackSort.value = 'original'
   selectionMode.value = true
   if (track) selectedIds.value = new Set(selectedIds.value).add(trackSelectionKey(track))
 }
@@ -761,12 +770,12 @@ function downloadSelected() {
 
 function playAll() {
   if (tracks.value.length === 0) return
-  player.playAll(tracks.value)
+  player.playAll(filteredTracks.value)
 }
 
 function shufflePlay() {
   if (tracks.value.length === 0) return
-  player.shufflePlay(tracks.value)
+  player.shufflePlay(filteredTracks.value)
 }
 
 const showBiliPartsDialog = ref(false)
@@ -922,8 +931,11 @@ onUnmounted(() => {
       </button>
       <div class="header-search" v-if="!isLoading && tracks.length > 0">
         <span class="material-symbols-rounded search-icon">search</span>
-        <input v-model="searchQuery" :placeholder="t('player.search_tracks')" class="search-input" />
+        <input data-shortcut-local type="search" v-model="searchQuery" :placeholder="t('player.search_tracks')" class="search-input" />
       </div>
+      <select v-if="tracks.length" v-model="trackSort" aria-label="曲目排序" class="mov-sort">
+        <option value="original">原始顺序</option><option value="title">曲名</option><option value="artist">署名</option><option value="duration">时长</option>
+      </select>
     </header>
 
     <div v-if="isLoading" class="state-center">
@@ -1060,12 +1072,13 @@ onUnmounted(() => {
             v-if="selectionMode"
             class="track-drag-handle material-symbols-rounded"
             type="button"
-            :disabled="isPersistingTrackOrder"
+            :disabled="isPersistingTrackOrder || trackSort !== 'original'"
             :title="t('common.drag_to_reorder')"
             @pointerdown.stop="onTrackDragPointerDown($event, track)"
             @click.stop
           >drag_handle</button>
           <div v-else class="track-duration">{{ formatDuration(track.durationMs) }}</div>
+          <button v-if="!selectionMode" class="track-more" title="收藏曲目" :aria-pressed="likes.isTrackLiked(track)" @click.stop="likes.toggleTrack(track)"><span class="material-symbols-rounded" :class="{filled:likes.isTrackLiked(track)}">favorite</span></button>
           <button v-if="!selectionMode" class="track-more" @click.stop="openTrackMenu($event, track, index)">
             <span class="material-symbols-rounded">more_vert</span>
           </button>
@@ -1415,4 +1428,5 @@ onUnmounted(() => {
   color: var(--md-on-surface-variant);
   line-height: 1.5;
 }
+.mov-sort { margin-left:auto; padding:6px; color:var(--md-on-surface-variant); background:var(--md-surface-container); border:1px solid var(--md-outline-variant); border-radius:6px; }
 </style>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { hasOriginal, openOriginal } from '@/modules/sourceInspector/openOriginal'
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { usePlayerStore, type TrackInfo } from '@/stores/player'
@@ -304,6 +305,7 @@ const trackMenuItems = computed<ContextMenuItem[]>(() => {
   const track = trackMenu.value.track
   return [
     createContextMenuItem(t('common.multi_select'), { id: 'select', icon: 'checklist' }),
+    ...(hasOriginal(trackMenu.value.track) ? [createContextMenuItem('打开 B 站原视频', {id:'original',icon:'open_in_new'})] : []),
     createContextMenuItem(t('player.play_next'), { id: 'play-next', icon: 'queue_play_next' }),
     createContextMenuItem(t('player.add_to_queue'), { id: 'add-to-queue', icon: 'add_to_queue' }),
     createContextMenuItem(t('player.add_to_playlist'), { id: 'add-to-playlist', icon: 'playlist_add' }),
@@ -321,6 +323,7 @@ const trackMenuItems = computed<ContextMenuItem[]>(() => {
 function handleTrackMenuClick(item: ContextMenuActionItem) {
   const track = trackMenu.value.track
   if (!track) return
+  if (item.id === 'original') { closeTrackMenu(); void openOriginal(track); return }
 
   switch (item.id) {
     case 'select':

@@ -6,6 +6,7 @@
 //    按顺序插入当前播放项之后，不丢失多 P，切歌后晚到结果直接丢弃。
 // 4. 队列中同一视频的连续多分 P 在 UI 上聚合成折叠组。
 
+import { extractBiliSourceIdentity } from '../sourceInspector/identity.ts'
 import { invoke } from '@tauri-apps/api/core'
 import { canonicalBilibiliBvid } from '../markers/domain.ts'
 import type { TrackInfo } from '@/stores/player'
@@ -61,7 +62,7 @@ export function extractTrackBvid(track: TrackInfo | null | undefined): string | 
 
 export function extractTrackCid(track: TrackInfo | null | undefined): number | null {
   if (!track) return null
-  const cidValue = track.syncPayload?.subAudioId ?? track.syncPayload?.sub_audio_id
+  const cidValue = track.syncPayload?.subAudioId ?? track.syncPayload?.sub_audio_id ?? track.syncPayload?.cid
     ?? track.album?.match(/^Bilibili\|(\d+)/i)?.[1]
   const cid = Number(cidValue)
   return Number.isSafeInteger(cid) && cid > 0 ? cid : null
@@ -70,10 +71,12 @@ export function extractTrackCid(track: TrackInfo | null | undefined): number | n
 /** 生成包含分 P 区分的稳定身份键（B站同一视频多分 P 靠 cid 隔离统计和历史） */
 export function trackPlaybackIdentityKey(track: TrackInfo | null | undefined): string {
   if (!track) return ''
-  const bvid = extractTrackBvid(track)
-  if (bvid) {
-    const cid = extractTrackCid(track)
-    return cid ? `bilibili:${bvid}:${cid}` : `bilibili:${bvid}`
+  const identity = extractBiliSourceIdentity(track)
+  if (identity) {
+    const base = 'bilibili:' + identity.key
+    if (identity.cid) return base + ':' + identity.cid
+    const page = Number(track.syncPayload?.page ?? track.syncPayload?.partNumber)
+    return Number.isSafeInteger(page) && page > 0 ? base + ':p' + page : base
   }
   return `${track.source || 'unknown'}:${track.id}`
 }
@@ -85,9 +88,11 @@ export function isSameTrackIdentity(a: TrackInfo | null | undefined, b: TrackInf
 
 export function extractVideoTitle(track: TrackInfo | null | undefined): string {
   if (!track) return ''
+  const saved = track.syncPayload?.submissionTitle
+  if (typeof saved === 'string' && saved.trim()) return saved.trim()
   const parts = track.album?.split('|')
   if (parts && parts.length >= 4 && parts[3].trim()) {
-    return parts[3].trim()
+    return parts.slice(3).join('|').trim()
   }
   return track.title
 }
@@ -110,6 +115,8 @@ export function buildBiliPartTracks(
     source: 'bilibili',
     syncPayload: {
       bvid,
+      page: page.page,
+      submissionTitle: videoTitle,
       ...(avid ? { avid } : {}),
       subAudioId: String(page.cid),
     },

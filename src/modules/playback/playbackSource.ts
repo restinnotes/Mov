@@ -154,10 +154,13 @@ export function canonicalizePlaybackTrack(track: TrackInfo): TrackInfo {
   if (!sourceId) return track
 
   const cid = kind === 'bilibili' ? bilibiliCid(track) : undefined
+  const originalTitle = cid && track.album?.split('|').slice(3).join('|').trim()
   return {
     ...track,
     id: `${kind}:${sourceId}`,
     source: kind,
+    ...(originalTitle && !track.syncPayload?.submissionTitle
+      ? { syncPayload: { ...track.syncPayload, submissionTitle: originalTitle } } : {}),
     album: cid ? `Bilibili|${cid}` : track.album,
   }
 }

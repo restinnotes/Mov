@@ -118,7 +118,7 @@ impl Default for AppSettings {
             qq_music_offset: 500,
             cover_style: "card".into(),
             advanced_lyrics: true,
-            dynamic_color: false,
+            dynamic_color: cfg!(feature = "classical-low-power"),
             dynamic_background: true,
             audio_reactive: true,
             cover_blur_bg: false,

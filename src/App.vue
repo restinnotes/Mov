@@ -2,7 +2,8 @@
 import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { usePlayerStore, displayAlbum } from '@/stores/player'
-import { useSourceInspectorStore } from '@/stores/sourceInspector'
+import SourceInspector from '@/components/SourceInspector.vue'
+import { ClassicalLowPower } from '@/classical'
 import { usePlaybackStatsStore } from '@/stores/playbackStats'
 import { installGlobalShortcuts } from '@/modules/shortcuts/globalShortcuts'
 import { syncFrequencyDelayMs, useSyncStore } from '@/stores/sync'
@@ -45,6 +46,7 @@ const likedSongs = useLikedSongsStore()
 const route = useRoute()
 const router = useRouter()
 const isNowPlayingOpen = ref(false)
+const drawerOpen = ref(false)
 // 静音前的音量，取消静音时还原
 let volumeBeforeMute = 0.5
 let uninstallShortcuts: (() => void) | null = null
@@ -144,6 +146,7 @@ async function openNowPlaying() {
   nowPlayingMotionState.value = 'opening'
   scheduleNowPlayingMotionCleanup(520)
   playerTransitionPulse.value = Date.now()
+  drawerOpen.value = false
   isNowPlayingOpen.value = true
 }
 
@@ -360,24 +363,26 @@ onMounted(async () => {
       else void player.setVolume(Math.max(0, Math.min(1, player.volume - 0.05)))
     },
     toggleInspectorTab: () => {
-      // Q：在简介与评论 / 播放队列之间切换；详情页关闭时先打开并直达队列
-      const inspector = useSourceInspectorStore()
-      if (!isNowPlayingOpen.value) {
-        if (!player.hasPlaybackSession) return
-        inspector.setCollapsed(false)
-        inspector.setPanelTab('queue')
-        openNowPlaying()
-        return
-      }
-      if (inspector.collapsed) inspector.setCollapsed(false)
-      inspector.setPanelTab(inspector.panelTab === 'queue' ? 'source' : 'queue')
+      if (!player.hasPlaybackSession) return
+      if (isNowPlayingOpen.value) document.querySelector<HTMLInputElement>('.mov-queue-filter')?.focus()
+      else drawerOpen.value = !drawerOpen.value
     },
     closeOverlay: () => {
+      const commentClose = document.querySelector<HTMLButtonElement>('.comment-overlay .source-heading button')
+      if (commentClose) { commentClose.click(); return true }
+      if (drawerOpen.value) { drawerOpen.value=false; return true }
       if (!isNowPlayingOpen.value) return false
       void closeNowPlaying()
       return true
     },
+    focusLocal: () => {
+      const input=document.querySelector<HTMLInputElement>(isNowPlayingOpen.value || drawerOpen.value ? '.mov-queue-filter' : 'main [data-shortcut-local],main input[type=search],main .search-bar input,main input[type=text]')
+      if (!input) return false
+      input.focus(); input.select(); return true
+    },
     focusSearch: () => {
+      if (isNowPlayingOpen.value) void closeNowPlaying()
+      drawerOpen.value=false
       void router.push({ name: 'explore' }).then(() => {
         requestAnimationFrame(() => {
           const input = document.querySelector<HTMLInputElement>('[data-shortcut-search]')
@@ -459,6 +464,7 @@ onUnmounted(() => {
   <div
     class="app-layout"
     :class="{
+      'mov-desktop': ClassicalLowPower.enabled,
       'app-layout--np-active': isNowPlayingOpen || isNowPlayingMotionActive,
       'app-layout--np-opening': nowPlayingMotionState === 'opening',
       'app-layout--np-closing': nowPlayingMotionState === 'closing',
@@ -484,6 +490,10 @@ onUnmounted(() => {
       </router-view>
     </main>
 
+    <aside v-if="drawerOpen && !isNowPlayingOpen && hasMiniPlayer" class="mov-drawer" aria-label="简介与队列">
+      <button class="mov-drawer-close" @click="drawerOpen=false" aria-label="收起队列" title="收起队列">×</button>
+      <SourceInspector />
+    </aside>
     <!-- MiniPlayer 动画 -->
     <transition :name="miniTransitionName">
       <MiniPlayer
@@ -492,7 +502,7 @@ onUnmounted(() => {
         :cover-hidden-by-flip="hideMiniCoverForFlip"
         :cover-fallback-src="miniCoverFallbackSrc"
         :key="`mini:${transitionTrackKey}:${playerTransitionPulse}`"
-        @expand="openNowPlaying()"
+        @expand="openNowPlaying()" @queue="drawerOpen = !drawerOpen"
       />
     </transition>
 
@@ -517,7 +527,7 @@ onUnmounted(() => {
       :transitioning="isNowPlayingOpen || isNowPlayingMotionActive"
       :transition-state="nowPlayingMotionState"
       @collapse="closeNowPlaying()"
-      @toggle-more="nowPlayingRef?.toggleMore?.()"
+      @toggle-more="nowPlayingRef?.toggleMore?.()" @queue="drawerOpen=!drawerOpen"
     />
 
     <Transition name="flip-cover-fade">
@@ -663,4 +673,12 @@ onUnmounted(() => {
 .flip-cover-fade-leave-to {
   opacity: 0;
 }
+
+.mov-desktop { --mov-rail:clamp(193px,15.65vw,255px); --titlebar-height:60px; --mini-player-height:92px; background:var(--md-background); color:var(--md-on-surface); }
+.mov-drawer { position:absolute; z-index:95; right:0; top:var(--titlebar-height); bottom:var(--mini-player-height); width:min(440px,52vw); display:flex; flex-direction:column; padding:8px 14px; background:var(--md-surface-container); border-left:1px solid var(--md-outline-variant); box-shadow:-12px 0 40px #0004; }
+.mov-drawer-close { align-self:flex-end; background:none; border:0; color:var(--md-on-surface-variant); font-size:22px; cursor:pointer; height:28px; }
+.mov-drawer :deep(.si) { padding:0; border:0; }
+.mov-desktop :deep(.mini-player) { left:0; border-top:1px solid var(--md-outline-variant); background:var(--md-surface-container); }
+.mov-desktop :deep(.side-nav) { padding-bottom:var(--mini-player-height); }
+@media(max-width:880px){.mov-desktop{--mov-rail:72px; --mini-player-height:80px;}}
 </style>

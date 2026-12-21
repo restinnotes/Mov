@@ -39,6 +39,7 @@ import PlaybackProgressSlider from './PlaybackProgressSlider.vue'
 import MarkerOverlay from './MarkerOverlay.vue'
 import SourceInspector from './SourceInspector.vue'
 import { ClassicalLowPower } from '@/classical'
+import { THEME_COLORS } from '@/utils/themeColor'
 import AddToPlaylistDialog from './AddToPlaylistDialog.vue'
 import ListenTogetherPanel from './ListenTogetherPanel.vue'
 import CustomSelect from './ui/CustomSelect.vue'
@@ -936,9 +937,7 @@ function handleToggleRepeatMode() {
 function handleOpenQueue() {
   triggerControlFeedbackPulse('misc')
   closeToolbarPopovers()
-  // 队列已改为右栏 Tab，不再使用抽屉
-  sourceInspector.setCollapsed(false)
-  sourceInspector.setPanelTab('queue')
+  document.querySelector<HTMLInputElement>('.mov-queue-filter')?.focus()
 }
 
 type CoverSnapshot = {
@@ -1966,8 +1965,16 @@ function isSameAudioInfoToken(left: string, right: string) {
 
 // AccentBackdrop 底色（对齐 Android：主色降饱和调暗后铺底）
 // 强制压暗，保证白字在亮封面/浅主题下仍可读
+const selectedDark = computed(() => (THEME_COLORS.find(v=>v.key===settings.themeColor) || THEME_COLORS[0]).dark)
+const recordFallback = computed(() => ({
+  '--np-primary': selectedDark.value['--md-primary'],
+  '--np-primary-container': selectedDark.value['--md-primary-container'],
+  '--np-on-primary': selectedDark.value['--md-on-primary'],
+  '--np-on-surface':'#fff', '--np-on-surface-variant':'rgba(255,255,255,.78)',
+}))
 const accentBgStyle = computed(() => {
   if (!player.hasPlaybackSession) return { background: 'rgb(18, 18, 18)' }
+  if (ClassicalLowPower.enabled) return { background:'color-mix(in srgb,var(--np-primary) 12%,rgb(18,18,18))' }
   const bg = paletteResult.value?.accentBg
   if (!bg) return { background: 'rgb(18, 18, 18)' }
   const [r, g, b] = bg
@@ -1992,6 +1999,16 @@ const shouldRenderDynamicBackground = computed(() => !ClassicalLowPower.dynamicB
 const dynamicColorVars = computed(() => {
   if (!player.hasPlaybackSession) return {}
   const p = paletteResult.value
+  if (ClassicalLowPower.enabled) {
+    const fallback = recordFallback.value
+    if (!settings.dynamicColor || !coverUrl.value) return fallback
+    return {
+      ...fallback,
+      '--np-primary': 'var(--mov-cover-primary,' + fallback['--np-primary'] + ')',
+      '--np-primary-container': 'var(--mov-cover-primary-container,' + fallback['--np-primary-container'] + ')',
+      '--np-on-primary': 'var(--mov-cover-on-primary,' + fallback['--np-on-primary'] + ')',
+    }
+  }
   if (!p) return {}
   const lv = p.lightVibrant
 
@@ -2065,6 +2082,7 @@ const sliderActiveColor = computed(() => {
 <template>
   <div
     class="now-playing"
+    :data-mov-player="ClassicalLowPower.enabled || undefined"
     :class="[
       transitionStateClass,
       {
@@ -2142,7 +2160,7 @@ const sliderActiveColor = computed(() => {
     </div>
 
     <!-- 双栏 -->
-    <div v-else class="np-body" :class="[{ 'np-body--no-header': props.hideHeader, 'np-body--classical': ClassicalLowPower.lyricsDisabled, 'np-body--inspector-hidden': ClassicalLowPower.lyricsDisabled && sourceInspector.collapsed, 'np-body--compact-cover': ClassicalLowPower.lyricsDisabled && isCoverCompact }, playViewMode === 'lyrics' ? 'np-body--lyrics-mode' : 'np-body--cover-mode']">
+    <div v-else class="np-body" :class="[{ 'np-body--no-header': props.hideHeader, 'np-body--classical': ClassicalLowPower.lyricsDisabled }, playViewMode === 'lyrics' ? 'np-body--lyrics-mode' : 'np-body--cover-mode']">
       <!-- 左侧：stack 固定内部高度，外层居中，切歌不上下重排 -->
       <section class="np-left">
         <div class="np-left-stack">
@@ -2569,15 +2587,7 @@ const sliderActiveColor = computed(() => {
             <span class="material-symbols-rounded" style="font-size: 36px">lyrics</span>
             <p>{{ t('player.no_lyrics') }}</p>
           </div>
-          <SourceInspector v-else-if="!sourceInspector.collapsed" />
-          <button
-            v-else
-            class="np-inspector-rail"
-            :title="t('source.showInspector')"
-            @click="sourceInspector.setCollapsed(false)"
-          >
-            <span class="material-symbols-rounded">dock_to_right</span>
-          </button>
+          <SourceInspector v-else />
       </section>
     </div>
 
@@ -5188,6 +5198,18 @@ const sliderActiveColor = computed(() => {
 .np-right--beat-active {
   animation: np-lyrics-beat-sway 320ms cubic-bezier(0.22, 1, 0.36, 1);
 }
+
+[data-mov-player] { --mov-panel-bg:color-mix(in srgb,var(--np-primary) 12%,#141414); --md-outline-variant:rgba(255,255,255,.18); }
+.np-body.np-body--classical { display:grid; grid-template-columns:minmax(0,43fr) minmax(0,57fr); align-items:stretch; width:min(100%,1240px); margin:0 auto; padding:calc(var(--titlebar-height,60px) + 8px) 26px 16px; column-gap:clamp(20px,4vw,68px); }
+.np-body.np-body--classical .np-left { justify-content:flex-start; max-width:none; padding:0; min-height:0; overflow-y:auto; }
+.np-body.np-body--classical .np-right { padding:0; min-height:0; }
+.np-body.np-body--classical .np-left-stack { max-width:430px; gap:9px; margin:auto; padding:8px 3px; }
+.np-body.np-body--classical .cover-wrap { width:min(100%,378px,calc(100vh - 413px)); min-width:130px; }
+.np-body.np-body--classical .cover-card { border-radius:8px; clip-path:inset(0 round 8px); background:var(--md-surface-container-high); }
+.np-body.np-body--classical .np-info { height:auto; overflow:visible; }
+.np-body.np-body--classical .np-meta { position:relative; }
+.np-body.np-body--classical .np-title { font:600 clamp(23px,2vw,33px)/1.12 Georgia,"Noto Serif CJK SC",serif; white-space:normal; text-wrap:balance; color:var(--np-on-surface,var(--md-on-surface)); }
+.np-body.np-body--classical .np-artist { color:var(--np-on-surface-variant,var(--md-on-surface-variant)); }
 </style>
 
 <style lang="scss">
@@ -5936,4 +5958,17 @@ const sliderActiveColor = computed(() => {
   }
 }
 
+
+[data-mov-player] { isolation:isolate; color:var(--np-on-surface,#fff); --md-primary:var(--np-primary); }
+[data-mov-player] { --mov-panel-bg:color-mix(in srgb,var(--np-primary) 12%,#141414); --md-outline-variant:rgba(255,255,255,.18); }
+.np-body.np-body--classical { display:grid; grid-template-columns:minmax(0,43fr) minmax(0,57fr); align-items:stretch; width:min(100%,1240px); margin:0 auto; padding:calc(var(--titlebar-height,60px) + 8px) 26px 16px; column-gap:clamp(20px,4vw,68px); }
+.np-body.np-body--classical .np-left { max-width:none; padding:0; min-height:0; overflow-y:auto; }
+.np-body.np-body--classical .np-right { padding:0; min-height:0; }
+.np-body.np-body--classical .np-left-stack { max-width:430px; gap:9px; margin:auto; padding:8px 3px; }
+.np-body.np-body--classical .cover-wrap { width:min(100%,378px,calc(100vh - 395px)); min-width:130px; }
+.np-body.np-body--classical .cover-card { border-radius:8px; clip-path:inset(0 round 8px); background:var(--md-surface-container-high); }
+.np-body.np-body--classical .np-info { height:auto; overflow:visible; }
+.np-body.np-body--classical .np-meta { position:relative; }
+.np-body.np-body--classical .np-title { font:600 clamp(23px,2vw,33px)/1.12 Georgia,"Noto Serif CJK SC",serif; white-space:normal; text-wrap:balance; color:var(--np-on-surface,var(--md-on-surface)); }
+.np-body.np-body--classical .np-artist { color:var(--np-on-surface-variant,var(--md-on-surface-variant)); }
 </style>

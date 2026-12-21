@@ -52,11 +52,16 @@ export function restorePersistedPlaybackQueue<T extends PlaybackStateTrackIdenti
   normalizeTrack: (raw: unknown) => T,
   canRestoreTrack: (track: T) => boolean,
 ): RestoredPlaybackQueue<T> {
+  let retainedSlot = -1
+  let retainedCount = 0
   const queue = Array.isArray(rawQueue)
-    ? rawQueue.flatMap((raw) => {
+    ? rawQueue.flatMap((raw, rawIndex) => {
         try {
           const track = normalizeTrack(raw)
-          return canRestoreTrack(track) ? [track] : []
+          if (!canRestoreTrack(track)) return []
+          if (rawIndex === rawQueueIndex) retainedSlot = retainedCount
+          retainedCount++
+          return [track]
         } catch {
           return []
         }
@@ -99,7 +104,12 @@ export function restorePersistedPlaybackQueue<T extends PlaybackStateTrackIdenti
   const fallbackIndex = typeof rawQueueIndex === 'number'
     ? clampQueueIndex(rawQueueIndex, queue.length)
     : 0
-  const queueIndex = restoredTrackIndex >= 0 ? restoredTrackIndex : fallbackIndex
+  // A submission's parts share a track id. Prefer the checked saved slot,
+  // adjusted for files no longer present, rather than the first matching id.
+  const slot = queue[retainedSlot]
+  const correctSlot = slot && (!currentTrackId || slot.id === currentTrackId)
+    && (!currentTrackPlaylistKey || slot.playlistKey === currentTrackPlaylistKey)
+  const queueIndex = correctSlot ? retainedSlot : restoredTrackIndex >= 0 ? restoredTrackIndex : fallbackIndex
   const currentTrack = queue[queueIndex] ?? null
 
   return {

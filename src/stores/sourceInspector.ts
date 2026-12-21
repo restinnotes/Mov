@@ -71,6 +71,8 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
   // 切歌取消：任何异步响应写入前必须核对 generation。
   let trackGeneration = 0
   let commentsBusy = false
+  let requestedComments = false
+  let currentIdentity: ReturnType<typeof extractBiliSourceIdentity> = null
 
   const isBilibili = computed(() => identityKey.value !== null)
   const commentsStatus = computed<CommentListStatus>(() => commentList.value.status)
@@ -105,6 +107,7 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
     } catch {
       if (generation !== trackGeneration || identityKey.value !== key) return
       infoStatus.value = 'error'
+      if (requestedComments && !oid.value) commentList.value = applyCommentPageFailure(commentList.value)
       return
     }
     if (generation !== trackGeneration || identityKey.value !== key) return
@@ -114,7 +117,7 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
     // avid 缺失时（如只有 bvid）：用简介返回的 avid 补拉第一页评论
     if ((oid.value === null || oid.value <= 0) && result.avid > 0) {
       oid.value = result.avid
-      if (commentList.value.status === 'INITIAL_LOADING' && commentList.value.items.length === 0) {
+      if (requestedComments && commentList.value.status === 'INITIAL_LOADING' && commentList.value.items.length === 0) {
         void fetchCommentPage(generation, key, result.avid, 0)
       }
     }
@@ -144,7 +147,7 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
       // 失败不清空已有 items，UI 按 ERROR 展示重试
       commentList.value = applyCommentPageFailure(commentList.value)
     } finally {
-      commentsBusy = false
+      if (generation === trackGeneration) commentsBusy = false
     }
   }
 
@@ -157,6 +160,9 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
     const key = identity ? identity.key : null
     if (key === identityKey.value) return
 
+    currentIdentity = identity
+    requestedComments = false
+    commentsBusy = false
     trackGeneration += 1
     const generation = trackGeneration
     identityKey.value = key
@@ -186,11 +192,28 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
     if (cached?.firstPage) {
       commentList.value = applyCommentPageSuccess(startInitialLoad(COMMENT_PAGE_SIZE), cached.firstPage)
     } else {
-      commentList.value = startInitialLoad(COMMENT_PAGE_SIZE)
-      if (identity.avid && identity.avid > 0) {
-        void fetchCommentPage(generation, key, identity.avid, 0)
-      }
-      // avid 缺失：等简介返回后补拉；若简介也失败，评论区保持 ERROR 可重试
+      commentList.value = initialCommentListState()
+    }
+  }
+
+  function requestComments() {
+    requestedComments = true
+    const key = identityKey.value
+    if (!key || commentList.value.status !== 'IDLE') return
+    commentList.value = startInitialLoad(COMMENT_PAGE_SIZE)
+    const target = oid.value || info.value?.avid
+    if (target) {
+      oid.value = target
+      void fetchCommentPage(trackGeneration, key, target, 0)
+    } else if (infoStatus.value === 'error') {
+      commentList.value = applyCommentPageFailure(commentList.value)
+    }
+  }
+
+  function retryInfo() {
+    if (currentIdentity && infoStatus.value !== 'loading') {
+      infoStatus.value = 'loading'
+      void fetchSourceInfo(trackGeneration, currentIdentity.key, currentIdentity.bvid, currentIdentity.avid)
     }
   }
 
@@ -209,25 +232,12 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
     const key = identityKey.value
     const targetOid = oid.value
     if (!key) return
-    if (infoStatus.value === 'error') {
-      infoStatus.value = 'loading'
-      void fetchSourceInfo(trackGeneration, key, info.value?.bvid ?? null, targetOid)
-    }
-    if (commentList.value.items.length > 0) {
-      loadMore()
-      return
-    }
-    trackGeneration += 1
-    const generation = trackGeneration
-    const cached = inspectorCache.peek(key)
-    if (!targetOid || targetOid <= 0) {
-      infoStatus.value = 'loading'
-      void fetchSourceInfo(generation, key, info.value?.bvid ?? null, null)
-      commentList.value = startInitialLoad(COMMENT_PAGE_SIZE)
-      return
-    }
+    if (commentList.value.items.length) { loadMore(); return }
+    if (commentsBusy) return
+    requestedComments = true
     commentList.value = startInitialLoad(COMMENT_PAGE_SIZE)
-    void fetchCommentPage(generation, key, targetOid, 0)
+    if (targetOid) void fetchCommentPage(trackGeneration, key, targetOid, 0)
+    else retryInfo()
   }
 
   async function fetchReplyPage(threadGeneration: number, key: string, rpid: string, pageNum: number) {
@@ -315,7 +325,7 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
     commentsStatus,
     setCollapsed,
     setPanelTab,
-    bindTrack,
+    bindTrack, requestComments, retryInfo,
     loadMore,
     retry,
     toggleReplies,

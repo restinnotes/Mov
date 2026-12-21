@@ -28,6 +28,7 @@ export interface ShortcutActions {
   /** Q：在简介与评论 / 播放队列两个右栏面板之间切换 */
   toggleInspectorTab: () => void
   closeOverlay: () => boolean
+  focusLocal: () => boolean
   focusSearch: () => void
   toggleShuffle: () => void
   cycleRepeat: () => void
@@ -81,7 +82,10 @@ export function installGlobalShortcuts(actions: ShortcutActions): () => void {
       return
     }
 
-    if (isEditableTarget(event.target)) return
+    // Global navigation should also work from the playlist filter/sort controls.
+    // Never take ordinary typing or text-cursor navigation away from editors.
+    if (isEditableTarget(event.target) && !(hasOnlyPrimaryModifier(event)
+      && ['p', 'k', 'f'].includes(event.key.toLowerCase()))) return
 
     // 弹层打开时不劫持全局播放键，交给弹层内部交互
     if (actions.isOverlayOpen() && event.key !== ' ') return
@@ -95,6 +99,9 @@ export function installGlobalShortcuts(actions: ShortcutActions): () => void {
           actions.previous()
           break
         case 'f':
+          if (!actions.focusLocal()) actions.focusSearch()
+          break
+        case 'k':
           actions.focusSearch()
           break
         case 'p':

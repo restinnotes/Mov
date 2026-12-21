@@ -19,6 +19,7 @@ const router = createRouter({
     { path: '/library', name: 'library', meta: { section: 'library' }, component: () => import('./views/LibraryView.vue') },
     { path: '/settings', name: 'settings', meta: { section: 'settings' }, component: () => import('./views/SettingsView.vue') },
     { path: '/downloads', name: 'downloads', meta: { section: 'library' }, component: () => import('./views/DownloadsView.vue') },
+    { path: '/smart', name:'smart', meta:{section:'library'}, component:()=>import('./views/SmartListsView.vue') },
     { path: '/recent', name: 'recent', meta: { section: 'library' }, component: () => import('./views/RecentView.vue') },
     { path: '/stats', name: 'playback-stats', meta: { section: 'library' }, component: () => import('./views/PlaybackStatsView.vue') },
     { path: '/playlist/netease/:id', name: 'netease-playlist', meta: { section: 'library' }, component: () => import('./views/NeteasePlaylistView.vue') },

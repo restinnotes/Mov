@@ -172,7 +172,8 @@ export async function applyDynamicColorFromCover(rawUrl: string, isDark: boolean
   const proxiedUrl = normalizeProxiedCoverUrl(rawUrl)
   const displayUrl = proxiedUrl || normalizeCoverUrlForDisplay(rawUrl)
   if (!displayUrl) {
-    log.warn('无可用封面 URL，跳过动态取色')
+    clearDynamicColor(isDark)
+    log.warn('无可用封面 URL，恢复预设主题')
     return false
   }
 
@@ -191,7 +192,8 @@ export async function applyDynamicColorFromCover(rawUrl: string, isDark: boolean
 
   const imageData = await loadImageData(dataSrc)
   if (!imageData) {
-    log.warn('封面像素不可用，跳过动态取色')
+    if (token === activeToken) clearDynamicColor(isDark)
+    log.warn('封面像素不可用，恢复预设主题')
     return false
   }
   if (token !== activeToken) return false
@@ -202,6 +204,12 @@ export async function applyDynamicColorFromCover(rawUrl: string, isDark: boolean
   // 换封面驱动的取色变化同样要平滑过渡，不能整屏瞬间跳色
   beginSmoothThemeTransition()
   applyThemeVars(vars, `${seed[0]}, ${seed[1]}, ${seed[2]}`, isDark)
+  // The immersive player always needs the dark roles of this very same seed,
+  // even when the rest of the window is in light mode.
+  const darkRoles = isDark ? vars : buildDynamicVars(seed, true)
+  for (const key of ['primary', 'primary-container', 'on-primary']) {
+    document.documentElement.style.setProperty('--mov-cover-' + key, darkRoles['--md-' + key])
+  }
   lastSeed = seed
   isActive = true
 
@@ -220,6 +228,9 @@ export function clearDynamicColor(isDark?: boolean): void {
   activeToken++
   if (!isActive) return
   isActive = false
+  for (const key of ['primary', 'primary-container', 'on-primary']) {
+    document.documentElement.style.removeProperty('--mov-cover-' + key)
+  }
   lastSeed = null
   // 还原预设色也走平滑过渡
   beginSmoothThemeTransition()

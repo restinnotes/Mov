@@ -115,7 +115,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   coverStyle: 'card',
   advancedLyrics: true,
   dynamicBackground: true,
-  dynamicColor: false,
+  dynamicColor: ClassicalLowPower.enabled,
   audioReactive: true,
   coverBlurBg: false,
   coverBlurAmount: 1.5,

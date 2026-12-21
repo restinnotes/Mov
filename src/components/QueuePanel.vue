@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { usePlayerStore } from '@/stores/player'
+import { hasOriginal, openOriginal } from '@/modules/sourceInspector/openOriginal'
+import { storedPart } from '@/modules/sourceInspector/originalVideo'
+import { usePlayerStore, type TrackInfo } from '@/stores/player'
 import { useI18n } from 'vue-i18n'
 import BilibiliCoverImage from './BilibiliCoverImage.vue'
 import ContextMenu from '@/components/ui/ContextMenu.vue'
@@ -62,7 +64,28 @@ function toggleGroup(groupKey: string) {
   collapsedGroups.value = next
 }
 
-const queueRows = computed(() => groupConsecutiveBiliRuns(player.queue))
+const query = ref('')
+const allRows = computed(() => groupConsecutiveBiliRuns(player.queue))
+const queueRows = computed(() => {
+  const word = query.value.trim().toLocaleLowerCase()
+  if (!word) return allRows.value
+  const found = new Set<string>()
+  const songs = allRows.value.filter(r => {
+    if (r.type !== 'song') return false
+    const p = storedPart(r.track)
+    const match = [r.track.title, r.track.artist, r.track.album, p ? 'P'+p : ''].some(v=>v?.toLocaleLowerCase().includes(word))
+    if (match && r.groupKey) found.add(r.groupKey)
+    return match
+  })
+  const visible = new Set(songs)
+  return allRows.value.filter(r => r.type==='group' ? found.has(r.groupKey) : visible.has(r))
+})
+function locate() {
+  query.value=''
+  const row = allRows.value.find(r=>r.type==='song' && r.queueIndex === player.queueIndex)
+  if (row?.type === 'song' && row.groupKey && collapsedGroups.value.has(row.groupKey)) toggleGroup(row.groupKey)
+  void nextTick(()=>scrollToCurrent())
+}
 
 // ESC 只在浮层模式消费事件
 function handleEscKeydown(event: KeyboardEvent) {
@@ -74,6 +97,7 @@ function handleEscKeydown(event: KeyboardEvent) {
 const queueContextMenuOpen = ref(false)
 const queueContextMenuPosition = ref<ContextMenuPosition>({ x: 0, y: 0 })
 const queueContextMenuIndex = ref(-1)
+const menuTarget = ref<TrackInfo | null>(null)
 
 const queueContextMenuItems = computed<readonly ContextMenuItem[]>(() => {
   if (queueContextMenuIndex.value < 0 || !player.queue[queueContextMenuIndex.value]) return []
@@ -91,6 +115,7 @@ const queueContextMenuItems = computed<readonly ContextMenuItem[]>(() => {
       id: 'queue-end',
       icon: 'add_to_queue',
     }),
+    ...(hasOriginal(player.queue[queueContextMenuIndex.value]) ? [createContextMenuItem('打开 B 站原视频', {id:'original', icon:'open_in_new'})] : []),
     createContextMenuSeparator('queue-actions'),
     createContextMenuItem(t('common.delete'), {
       id: 'remove',
@@ -121,6 +146,7 @@ function openQueueContextMenu(event: MouseEvent, index: number) {
   queueContextMenuPosition.value = isMoreButton
     ? { x: rect.right, y: rect.bottom }
     : { x: event.clientX, y: event.clientY }
+  menuTarget.value = player.queue[index] ?? null
   queueContextMenuIndex.value = index
   queueContextMenuOpen.value = true
 }
@@ -131,11 +157,12 @@ function closeQueueContextMenu() {
 }
 
 function handleQueueContextMenuClick(item: ContextMenuActionItem) {
-  const index = queueContextMenuIndex.value
-  const track = player.queue[index]
+  const track = menuTarget.value
   if (!track) return
+  const index = player.queue.indexOf(track)
 
   switch (item.id) {
+    case 'original': void openOriginal(track); break
     case 'play':
       player.play(track)
       break
@@ -146,7 +173,7 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
       player.addToQueueEnd(track)
       break
     case 'remove':
-      removeFromQueue(index)
+      if (index >= 0) removeFromQueue(index)
       break
   }
 }
@@ -156,8 +183,10 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
   <!-- 1. 嵌入右栏 Tab 模式：100% 撑开，透明背景，与 SourceInspector / 播放页完全融为一体 -->
   <div v-if="props.embedded" class="qi-embedded-wrap">
     <div class="qi-embedded-toolbar">
-      <span class="qi-embedded-count">共 {{ player.queue.length }} 首曲目</span>
+      <strong>播放队列</strong><span class="qi-embedded-count">{{ player.queueIndex >= 0 ? player.queueIndex+1 : 0 }} / {{ player.queue.length }}</span>
       <div style="flex: 1" />
+      <input v-model="query" class="mov-queue-filter" type="search" aria-label="搜索队列" placeholder="搜索队列" />
+      <button class="qi-clear-btn" @click="locate" aria-label="定位当前项" title="定位当前项"><span class="material-symbols-rounded">my_location</span></button>
       <button v-if="player.queue.length > 0" class="qi-clear-btn" @click="clearQueue">
         <span class="material-symbols-rounded">delete_sweep</span>
         <span>{{ t('player.clear_queue') }}</span>
@@ -169,6 +198,7 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
       <p>{{ t('player.no_queue') }}</p>
     </div>
 
+    <p v-else-if="query && !queueRows.length" class="qi-empty">没有匹配的队列项目</p>
     <div v-else ref="queueListRef" class="qi-list">
       <template v-for="row in queueRows" :key="row.type === 'group' ? row.groupKey : row.track.id + row.queueIndex">
         <!-- 分 P 合集大标题 -->
@@ -187,7 +217,7 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
 
         <!-- 歌曲行 -->
         <div
-          v-else-if="!row.groupKey || !collapsedGroups.has(row.groupKey)"
+          v-else-if="query || !row.groupKey || !collapsedGroups.has(row.groupKey)"
           class="qi-item"
           :class="{
             active: row.queueIndex === player.queueIndex,
@@ -210,7 +240,7 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
           </div>
           <div class="qi-info">
             <div class="qi-title">{{ row.track.title }}</div>
-            <div class="qi-meta">{{ row.track.artist }}</div>
+            <div class="qi-meta"><span v-if="storedPart(row.track)">P{{ storedPart(row.track) }} · </span>{{ row.track.artist }}</div>
           </div>
           <div class="qi-duration">{{ formatDuration(row.track.durationMs) }}</div>
           <button class="qi-more" :title="t('player.more_options')" @click.stop="openQueueContextMenu($event, row.queueIndex)">
@@ -269,7 +299,7 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
           </div>
 
           <div
-            v-else-if="!row.groupKey || !collapsedGroups.has(row.groupKey)"
+            v-else-if="query || !row.groupKey || !collapsedGroups.has(row.groupKey)"
             class="queue-item"
             :class="{
               active: row.queueIndex === player.queueIndex,
@@ -290,7 +320,7 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
             </div>
             <div class="qi-info">
               <div class="qi-title">{{ row.track.title }}</div>
-              <div class="qi-meta">{{ row.track.artist }}</div>
+              <div class="qi-meta"><span v-if="storedPart(row.track)">P{{ storedPart(row.track) }} · </span>{{ row.track.artist }}</div>
             </div>
             <div class="qi-duration">{{ formatDuration(row.track.durationMs) }}</div>
             <button class="qi-more" :title="t('player.more_options')" @click.stop="openQueueContextMenu($event, row.queueIndex)">
@@ -701,4 +731,8 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
   0% { transform: scaleY(0.3); }
   100% { transform: scaleY(1); }
 }
+.qi-embedded-toolbar { gap:8px; flex-wrap:wrap; }
+.mov-queue-filter { width:clamp(72px,9vw,148px); min-width:0; font:inherit; font-size:13px; color:var(--np-on-surface,var(--md-on-surface)); border:1px solid var(--md-outline-variant); background:transparent; border-radius:5px; padding:5px 8px; }
+.qi-embedded-wrap .qi-item.active { background:color-mix(in srgb,var(--np-primary,var(--md-primary)) 18%,transparent); }
+.qi-embedded-wrap .qi-item.active .qi-title { color:var(--np-primary,var(--md-primary)); }
 </style>

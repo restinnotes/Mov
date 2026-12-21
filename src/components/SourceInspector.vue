@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { openUrl } from '@tauri-apps/plugin-opener'
+import { extractVideoTitle } from '@/modules/playback/biliParts'
+import { openOriginal, videoTarget } from '@/modules/sourceInspector/openOriginal'
 import { usePlayerStore } from '@/stores/player'
 import { useSourceInspectorStore } from '@/stores/sourceInspector'
 import { splitTimestampSegments } from '@/modules/markers'
@@ -179,101 +180,63 @@ function formatTime(timestamp: number): string {
   }
 }
 
-async function openSource() {
-  const bvid = inspector.info?.bvid
-  if (!bvid) return
+const expandedDesc = ref(false)
+const commentsOpen = ref(false)
+const part = ref<number | null>(null)
+let version = 0
+watch(() => player.currentTrack, async track => {
+  const token = ++version
+  const priorKey = inspector.identityKey
+  inspector.bindTrack(track)
+  if (priorKey !== inspector.identityKey) { commentsOpen.value = false; expandedDesc.value = false }
+  part.value = null
+  if (!track || !inspector.isBilibili) return
   try {
-    await openUrl(`https://www.bilibili.com/video/${bvid}`)
-  } catch {
-    // 外链打开失败不影响播放器
-  }
+    const target = await videoTarget(track)
+    if (token === version) part.value = target.page
+  } catch { /* A missing source page is unknown, never the visible queue index. */ }
+}, { immediate: true })
+function openComments() {
+  commentsOpen.value = true
+  inspector.requestComments()
 }
-
 const commentTotal = computed(() => inspector.commentList.total)
 const replyOf = (rpid: string) => inspector.replyThreads[rpid]
 </script>
 
 <template>
   <section class="si" aria-label="Source Inspector">
-    <!-- 顶部 Tab：简介与评论 | 播放队列（替代抽屉） -->
-    <div class="si-header">
-      <div class="si-header-left">
-        <button
-          class="si-tab"
-          :class="{ 'si-tab--active': inspector.panelTab === 'source' }"
-          @click="inspector.setPanelTab('source')"
-        >
-          <span class="material-symbols-rounded si-tab-icon">info</span>
-          <span>简介与评论</span>
-          <span v-if="commentTotal > 0" class="si-badge">{{ formatCount(commentTotal) }}</span>
-        </button>
-        <button
-          class="si-tab"
-          :class="{ 'si-tab--active': inspector.panelTab === 'queue' }"
-          @click="inspector.setPanelTab('queue')"
-        >
-          <span class="material-symbols-rounded si-tab-icon">queue_music</span>
-          <span>播放队列</span>
-          <span v-if="player.queue.length > 0" class="si-badge">{{ player.queue.length }}</span>
+    <header class="source-summary" data-testid="source-summary">
+      <div class="source-heading">
+        <h2>投稿简介</h2>
+        <button v-if="inspector.isBilibili" class="external" @click="openOriginal(player.currentTrack)">
+          打开 B 站原视频 <span aria-hidden="true">↗</span>
         </button>
       </div>
-      <button
-        class="si-icon-btn"
-        :title="inspector.collapsed ? t('source.showInspector') : t('source.hideInspector')"
-        @click="inspector.setCollapsed(!inspector.collapsed)"
-      >
-        <span class="material-symbols-rounded">{{ inspector.collapsed ? 'dock_to_right' : 'right_panel_close' }}</span>
-      </button>
-    </div>
-
-    <div v-if="inspector.panelTab === 'queue'" class="si-queue">
-      <QueuePanel embedded />
-    </div>
-
-    <template v-else>
-
-    <!-- 未加载/非 B 站状态 -->
-    <div v-if="!inspector.isBilibili" class="si-empty">
-      <span class="material-symbols-rounded">info</span>
-      <p>{{ t('source.notBilibili') }}</p>
-    </div>
-
-    <div v-else ref="scrollEl" class="si-list" @scroll="onScroll">
-      <!-- 1. 简介固定位于滚动区最上方（对齐 Android，无需点击切换 Tab） -->
-      <div v-if="inspector.info" class="si-intro-card">
-        <h3 class="si-title">{{ inspector.info.title }}</h3>
-        <div class="si-meta">
-          <span class="si-owner">{{ inspector.info.owner }}</span>
-          <span class="si-dot">·</span>
-          <span class="si-play-chip">
-            <span class="material-symbols-rounded">play_circle</span>
-            {{ formatCount(inspector.info.statView) }} 播放
-          </span>
-          <span class="si-dot">·</span>
-          <span>{{ formatDate(inspector.info.pubdate) }}</span>
-        </div>
-        <p v-if="inspector.info.desc" class="si-desc">
-          <template v-for="(seg, i) in descSegments(inspector.info.desc)" :key="i">
-            <button
-              v-if="seg.positionMs !== null"
-              class="si-timestamp"
-              @click="seekTo(seg.positionMs)"
-            >{{ seg.text }}</button>
+      <template v-if="inspector.isBilibili">
+        <h3 class="source-title">{{ inspector.info?.title || extractVideoTitle(player.currentTrack) }}</h3>
+        <div class="source-current"><b v-if="part">P{{ part }}</b> {{ player.currentTrack?.title }}</div>
+        <p v-if="inspector.info?.desc" class="source-desc" :class="{ expanded: expandedDesc }">
+          <template v-for="(seg,i) in descSegments(inspector.info.desc)" :key="i">
+            <button v-if="seg.positionMs !== null" class="si-timestamp" @click="seekTo(seg.positionMs)">{{ seg.text }}</button>
             <template v-else>{{ seg.text }}</template>
           </template>
         </p>
-        <button class="si-source-btn" @click="openSource()">
-          <span class="material-symbols-rounded">open_in_new</span>
-          <span>{{ inspector.info.bvid }}</span>
-        </button>
-      </div>
-
-      <!-- 简介与评论区分隔 -->
-      <div class="si-divider">
-        <span class="material-symbols-rounded">forum</span>
-        <span>评论区 ({{ formatCount(commentTotal) }})</span>
-      </div>
-
+        <p v-else-if="inspector.infoStatus === 'error'" class="source-status">简介未载入 <button @click="inspector.retryInfo()">重试</button></p>
+        <p v-else-if="inspector.infoStatus === 'loading'" class="source-status">正在读取简介…</p>
+        <div class="source-facts">
+          <span v-if="inspector.info?.owner">UP · {{ inspector.info.owner }}</span>
+          <time v-if="inspector.info?.pubdate">{{ formatDate(inspector.info.pubdate) }}</time>
+          <button v-if="inspector.info?.desc" @click="expandedDesc = !expandedDesc">{{ expandedDesc ? '收起简介' : '完整简介' }}</button>
+          <button @click="openComments()">评论<span v-if="(inspector.info?.statReply ?? commentTotal) > 0"> · {{ formatCount(inspector.info?.statReply ?? commentTotal) }}</span></button>
+        </div>
+      </template>
+      <p v-else class="source-status">{{ player.currentTrack?.artist || '当前来源未提供投稿简介' }}</p>
+    </header>
+    <div class="si-queue"><QueuePanel embedded /></div>
+    <aside v-if="commentsOpen && inspector.isBilibili" class="comment-overlay" aria-label="评论">
+      <div class="source-heading"><h2>评论</h2><button @click="commentsOpen=false" aria-label="关闭评论">关闭 ×</button></div>
+      <div ref="scrollEl" class="si-list" @scroll="onScroll">
       <!-- 2. 评论区 -->
       <div v-if="inspector.commentsStatus === 'INITIAL_LOADING'" class="si-empty">
         <span class="material-symbols-rounded spinning">progress_activity</span>
@@ -410,7 +373,7 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
         </div>
       </div>
     </div>
-    </template>
+    </aside>
   </section>
 </template>
 
@@ -723,4 +686,21 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
 .si-footer-state--end { opacity: 0.7; }
 .spinning { animation: si-spin 1s linear infinite; }
 @keyframes si-spin { to { transform: rotate(360deg); } }
+
+.si { position:relative; width:100%; min-width:0; padding:0 0 0 20px; color:var(--np-on-surface,var(--md-on-surface)); }
+.source-summary { flex:none; max-height:43%; overflow:auto; margin:0 0 12px; padding:4px 4px 14px; border-bottom:1px solid var(--md-outline-variant); }
+.source-heading,.source-facts { display:flex; align-items:center; gap:12px; }
+.source-heading { justify-content:space-between; }
+.source-heading h2 { margin:0; font-size:16px; font-weight:650; }
+.source-heading button,.source-facts button,.source-status button { color:var(--np-primary,var(--md-primary)); background:none; border:0; padding:5px 0; cursor:pointer; }
+.source-heading .external { padding:6px 10px; border:1px solid var(--md-outline); border-radius:6px; white-space:nowrap; }
+.source-title { margin:12px 0 6px; font-family:Georgia,"Noto Serif CJK SC",serif; font-size:clamp(17px,1.4vw,23px); line-height:1.28; overflow-wrap:anywhere; }
+.source-current,.source-facts,.source-status,.source-desc { font-size:13px; line-height:1.5; color:var(--np-on-surface-variant,var(--md-on-surface-variant)); }
+.source-current b { color:var(--np-primary,var(--md-primary)); }
+.source-desc { margin:8px 0; white-space:pre-line; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+.source-desc.expanded { display:block; }
+.source-facts { flex-wrap:wrap; gap:4px 14px; }
+.source-facts span { overflow-wrap:anywhere; }
+.comment-overlay { position:absolute; inset:0; padding:12px; background:var(--mov-panel-bg,var(--md-surface-container)); z-index:3; display:flex; flex-direction:column; min-height:0; }
+.si-queue { padding:0; }
 </style>

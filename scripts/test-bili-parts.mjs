@@ -120,3 +120,10 @@ const keyedQueue = [
 assert.equal(resolvePlaybackQueueStartIndex(keyedQueue, 'bilibili:BV1Z', 'k2', 301), 1)
 
 console.log('queue index cid: ok')
+
+const aidOnly = { ...baseTrack, id:'bilibili:123456', album:'', syncPayload:{aid:123456,cid:471,page:20} }
+const nextPart = { ...aidOnly, syncPayload:{aid:123456,cid:472,page:21} }
+assert.notEqual(partsModule.trackPlaybackIdentityKey(aidOnly),partsModule.trackPlaybackIdentityKey(nextPart))
+assert.equal(partsModule.extractTrackCid(aidOnly),471)
+assert.equal(built[1].syncPayload.page,2)
+assert.equal(partsModule.extractVideoTitle({...built[1],album:'Bilibili|102'}),'卡拉扬贝九全集')

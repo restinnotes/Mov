@@ -57,6 +57,7 @@ import {
   extractVideoTitle,
   fetchBiliVideoPages,
   buildBiliPartTracks,
+  isSameTrackIdentity,
 } from '@/modules/playback/biliParts'
 import { summarizeLogError } from '@/utils/logSanitizer'
 
@@ -1220,7 +1221,7 @@ export const usePlayerStore = defineStore('player', () => {
     }
 
     // 加入队列
-    if (!queue.value.find(t => t.id === track.id)) {
+    if (!queue.value.some(t => isSameTrackIdentity(t, track))) {
       queue.value.push(track)
     }
     // 当前选择代表用户的最新播放意图，必须在任何异步解析前提交
@@ -2374,7 +2375,8 @@ export const usePlayerStore = defineStore('player', () => {
 
   // 插入到当前曲目之后
   function addToQueueNext(track: TrackInfo) {
-    const existing = queue.value.findIndex(t => t.id === track.id)
+    const existing = queue.value.findIndex(t => isSameTrackIdentity(t, track))
+    if (existing >= 0 && existing === queueIndex.value) return
     if (existing !== -1) {
       if (shuffleEnabled.value) shiftShuffleIndicesForRemove(existing)
       queue.value.splice(existing, 1)
@@ -2447,17 +2449,16 @@ export const usePlayerStore = defineStore('player', () => {
     currentTrack.value = { ...currentTrack.value, ...patch }
   }
 
-  /** 更新当前曲目 syncPayload (合并字段), 并同步到队列中同 id 曲目 */
+  /** 更新当前来源分 P，不覆盖同一投稿内其他 CID。 */
   function patchCurrentTrackSyncPayload(
     nextPayload: Record<string, unknown> | null | undefined,
   ) {
     if (!currentTrack.value) return
     const payload = nextPayload ? { ...nextPayload } : undefined
+    const old = currentTrack.value
     updateCurrentTrackInfo({ syncPayload: payload })
-    const trackId = currentTrack.value.id
-    if (!trackId) return
     queue.value = queue.value.map((item) =>
-      item.id === trackId ? { ...item, syncPayload: payload } : item,
+      isSameTrackIdentity(item, old) ? { ...item, syncPayload: payload } : item,
     )
   }
 

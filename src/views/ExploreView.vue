@@ -101,7 +101,7 @@ function handleDialogPlayPart(page: BiliVideoPageItem, allPages: BiliVideoPageIt
     source: 'bilibili',
     syncPayload: {
       bvid,
-      subAudioId: String(page.cid),
+      page:page.page, subAudioId: String(page.cid),
     },
   }
   player.play(track)
@@ -158,18 +158,32 @@ const isFocused = ref(false)
 
 // 平台 Tab
 // 探索页不含 QQ 音乐（QQ 的搜索/播放/账号能力仍保留在其它模块）
-type PlatformTab = 'netease' | 'bilibili' | 'youtube'
-const PLATFORM_KEYS: PlatformTab[] = ['netease', 'bilibili', 'youtube']
+type Provider = 'netease' | 'bilibili' | 'youtube'
+type PlatformTab = 'aggregate' | Provider
+const providers: Provider[]=['bilibili','netease','youtube']
+const selectedSources = ref<Provider[]>(['bilibili','netease'])
+try {
+  const saved=JSON.parse(localStorage.getItem('mov:aggregate-sources') || 'null')
+  if (Array.isArray(saved) && providers.some(p=>saved.includes(p))) selectedSources.value=providers.filter(p=>saved.includes(p))
+} catch { /* defaults */ }
+const showSources=ref(false)
+function toggleSource(source:Provider) {
+  const next=selectedSources.value.includes(source) ? selectedSources.value.filter(v=>v!==source) : [...selectedSources.value,source]
+  if (next.length) selectedSources.value=next
+}
+
+const PLATFORM_KEYS: PlatformTab[] = ClassicalLowPower.enabled ? ['aggregate',...providers] : providers
 // 国际化开启时 YouTube Music 为高优先级来源: tab 提前且作为默认平台; Classical 模式默认 Bilibili
 const ytmFirst = settings.internationalizationEnabled
 const initialPlatform = PLATFORM_KEYS.includes(String(route.query.platform) as PlatformTab)
   ? String(route.query.platform) as PlatformTab
-  : (ClassicalLowPower.enabled ? 'bilibili' : (ytmFirst ? 'youtube' : 'netease'))
+  : (ClassicalLowPower.enabled ? 'aggregate' : (ytmFirst ? 'youtube' : 'netease'))
 const activeTab = ref<PlatformTab>(initialPlatform)
 
 const platformTabs = computed(() => {
   if (ClassicalLowPower.enabled) {
     return [
+      { key: 'aggregate' as PlatformTab, label:'聚合',icon:'' },
       { key: 'bilibili' as PlatformTab, label: t('settings.bilibili_account'), icon: '/icons/ic_bilibili.svg' },
       { key: 'youtube' as PlatformTab, label: t('settings.youtube_account'), icon: '/icons/ic_youtube.svg' },
       { key: 'netease' as PlatformTab, label: t('settings.netease_account'), icon: '/icons/ic_netease.svg' },
@@ -305,15 +319,14 @@ async function loadQualityByTag(tagKey: string) {
 const isSearching = computed(() => !!searchQuery.value.trim())
 
 let searchTimer: ReturnType<typeof setTimeout> | null = null
-watch(searchQuery, (q) => {
+watch([searchQuery,activeTab,selectedSources],([q,tab,sources],_,onCleanup)=>{
   if (searchTimer) clearTimeout(searchTimer)
-  if (!q.trim()) { searchStore.clear(); return }
-  searchTimer = setTimeout(() => {
-    searchStore.search(q, activeTab.value)
-  }, 300)
+  searchStore.clear()
+  if (!q.trim()) return
+  searchTimer=setTimeout(()=>void searchStore.search(q,tab,tab==='aggregate'?sources:undefined),220)
+  onCleanup(()=>{ if (searchTimer) clearTimeout(searchTimer) })
 })
-
-
+watch(selectedSources,(sources)=>{try {localStorage.setItem('mov:aggregate-sources',JSON.stringify(sources))} catch {/* optional */}})
 watch(() => route.query.platform, (platform) => {
   if (typeof platform === 'string' && PLATFORM_KEYS.includes(platform as PlatformTab)) {
     activeTab.value = platform as PlatformTab
@@ -323,7 +336,6 @@ watch(() => route.query.platform, (platform) => {
 // 切换平台 Tab 时，如果有搜索关键词则重新搜索
 watch(activeTab, (tab) => {
   if (searchQuery.value.trim()) {
-    searchStore.search(searchQuery.value, tab)
     return
   }
   if (!ClassicalLowPower.enabled) {
@@ -421,14 +433,18 @@ onMounted(() => {
         :class="{ active: activeTab === tab.key }"
         @click="activeTab = tab.key"
       >
-        <span
+        <span v-if="tab.key==='aggregate'" class="material-symbols-rounded">grid_view</span><span v-else
           class="tab-icon"
           :style="{ maskImage: `url(${tab.icon})` }"
         ></span>
         <span class="tab-label">{{ tab.label }}</span>
       </button>
+      <button v-if="ClassicalLowPower.enabled" class="platform-tab" aria-label="聚合来源" :aria-expanded="showSources" @click="showSources=!showSources"><span class="material-symbols-rounded">tune</span></button>
     </div>
-
+    <div v-if="showSources" class="aggregate-sources"><label v-for="p in providers" :key="p">
+      <input type="checkbox" :checked="selectedSources.includes(p)" :disabled="selectedSources.length===1 && selectedSources[0]===p" @change="toggleSource(p)"/> {{platformLabel(p)}}
+    </label></div>
+    <p v-if="isSearching && searchStore.failed.length" role="status">暂未取得 {{ searchStore.failed.map(platformLabel).join('、') }} 的结果。<button @click="searchStore.search(searchQuery,activeTab,activeTab==='aggregate'?selectedSources:undefined)">重试</button></p>
     <!-- 加载状态 -->
     <div v-if="searchStore.isSearching" class="loading-state">
       <span class="material-symbols-rounded spinning">progress_activity</span>
@@ -438,7 +454,7 @@ onMounted(() => {
     <div v-else-if="isSearching && searchStore.results.length > 0" class="search-results">
       <div
         v-for="r in searchStore.results"
-        :key="r.id"
+        :key="r.source+':'+r.id"
         class="result-item"
         @click="onResultClick(r)"
       >
@@ -1118,4 +1134,5 @@ onMounted(() => {
     font-size: 20px;
   }
 }
+.aggregate-sources{display:flex;gap:16px;padding:8px 16px}.aggregate-sources label{cursor:pointer}
 </style>

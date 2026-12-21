@@ -2,7 +2,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { usePlayerStore } from '@/stores/player'
 import { useListenTogetherStore } from '@/stores/listenTogether'
-import { useSourceInspectorStore } from '@/stores/sourceInspector'
+import { hasOriginal, openOriginal } from '@/modules/sourceInspector/openOriginal'
 import { useI18n } from 'vue-i18n'
 import ListenTogetherPanel from './ListenTogetherPanel.vue'
 import BilibiliCoverImage from './BilibiliCoverImage.vue'
@@ -16,7 +16,7 @@ type CoverSnapshot = {
   src: string
 }
 
-const emit = defineEmits<{ expand: [] }>()
+const emit = defineEmits<{ expand: []; queue: [] }>()
 const props = withDefaults(defineProps<{
   coverHiddenByFlip?: boolean
   coverFallbackSrc?: string
@@ -26,7 +26,7 @@ const props = withDefaults(defineProps<{
 })
 const player = usePlayerStore()
 const lt = useListenTogetherStore()
-const sourceInspector = useSourceInspectorStore()
+
 const { t } = useI18n()
 
 const showLtPanel = ref(false)
@@ -121,9 +121,7 @@ function handleMiniPlayerPointerDown(e: PointerEvent) {
 
 // 队列已改为播放页右栏 Tab：切到队列 Tab 并展开详情页
 function openQueueTab() {
-  sourceInspector.setCollapsed(false)
-  sourceInspector.setPanelTab('queue')
-  emit('expand')
+  emit('queue')
 }
 
 onMounted(() => {
@@ -314,7 +312,8 @@ defineExpose({
         >
           <span class="material-symbols-rounded">group</span>
         </button>
-        <button class="mp-tool-btn" @click="openQueueTab">
+        <button v-if="hasOriginal(player.currentTrack)" class="mp-tool-btn" title="打开 B 站原视频" aria-label="打开 B 站原视频" @click="openOriginal(player.currentTrack)"><span class="material-symbols-rounded">open_in_new</span></button>
+        <button class="mp-tool-btn" title="播放队列" aria-label="播放队列" @click="openQueueTab">
           <span class="material-symbols-rounded">queue_music</span>
         </button>
         <button class="mp-tool-btn" @click="emit('expand')">

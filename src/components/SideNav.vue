@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
+import { invoke } from '@tauri-apps/api/core'
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import { ClassicalLowPower } from '@/classical'
 import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useSettingsStore } from '@/stores/settings'
@@ -22,13 +25,33 @@ const navItems = computed(() => {
   return items
 })
 
+const lists = ref<{ id:number; name:string; track_count:number }[]>([])
+let dispose: UnlistenFn | undefined
+let alive=true, generation=0
+async function refreshLists() {
+  const g=++generation
+  try {
+    const next=await invoke<typeof lists.value>('list_playlists')
+    if (alive && g===generation && Array.isArray(next)) lists.value=next
+  } catch { /* Library has its own retry UI. Keep last good sidebar state. */ }
+}
+onMounted(async()=>{
+  if (!ClassicalLowPower.enabled) return
+  try {
+    const off=await listen('playlists-changed',refreshLists)
+    if (!alive) { off(); return }
+    dispose=off
+  } catch { /* browser preview has no native listener */ }
+  await refreshLists()
+})
+onBeforeUnmount(()=>{alive=false;dispose?.()})
 // 按路由的归属板块判高亮：歌单/歌手/统计等二级页都标了 section=library，
 // 进详情后音乐库 TAB 保持点亮；精确比 path 会在任何二级路由上全部熄灭
 const activeSection = computed(() => (route.meta.section as string) ?? route.name)
 </script>
 
 <template>
-  <nav class="side-nav">
+  <nav class="side-nav" :class="{'mov-side':ClassicalLowPower.enabled}">
     <div class="nav-list">
       <div
         v-for="item in navItems"
@@ -50,6 +73,16 @@ const activeSection = computed(() => (route.meta.section as string) ?? route.nam
         <span class="nav-label">{{ t(item.key) }}</span>
       </div>
     </div>
+    <template v-if="ClassicalLowPower.enabled">
+      <div class="mov-group"><span>我的音乐</span></div>
+      <RouterLink class="side-link" to="/recent" title="最近播放"><span class="material-symbols-rounded">history</span><span>最近播放</span></RouterLink>
+      <RouterLink class="side-link" to="/smart" title="智能歌单"><span class="material-symbols-rounded">library_music</span><span>智能歌单</span></RouterLink>
+      <RouterLink class="side-link" to="/stats" title="播放统计"><span class="material-symbols-rounded">bar_chart</span><span>播放统计</span></RouterLink>
+      <div class="mov-group"><span>我的歌单</span></div>
+      <RouterLink v-for="list in lists" :key="list.id" class="side-link" :title="list.name" :to="{name:'local-playlist',params:{id:list.id}}">
+        <span class="material-symbols-rounded">queue_music</span><span>{{ list.name }}</span><small>{{ list.track_count }}</small>
+      </RouterLink>
+    </template>
   </nav>
 </template>
 
@@ -117,4 +150,15 @@ const activeSection = computed(() => (route.meta.section as string) ?? route.nam
   color: var(--md-on-surface-variant);
   transition: all var(--duration-short);
 }
+
+.mov-side { width:var(--mov-rail,225px); align-items:stretch; gap:2px; padding:10px 12px; overflow-y:auto; background:var(--md-surface-container-low); }
+.mov-side .nav-list { align-items:stretch; }
+.mov-side .nav-item,.side-link { display:flex; flex-direction:row; justify-content:flex-start; align-items:center; gap:12px; min-height:38px; padding:4px 12px; border-radius:7px; text-decoration:none; color:var(--md-on-surface-variant); }
+.mov-side .nav-pill { width:24px; height:26px; background:none; }
+.mov-side .nav-label { font-size:14px; }
+.mov-side .nav-item.active,.side-link.router-link-exact-active { color:var(--np-primary,var(--md-primary)); background:var(--md-primary-container); }
+.mov-group { padding:18px 10px 5px; font-size:11px; letter-spacing:.12em; color:var(--md-on-surface-variant); }
+.side-link span:nth-child(2) { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.side-link small { margin-left:auto; color:var(--md-on-surface-variant); }
+@media(max-width:880px){.mov-side .nav-label,.side-link span:nth-child(2),.side-link small,.mov-group span{display:none}.mov-side .nav-item,.side-link{justify-content:center;padding:5px}.mov-group{padding:4px; border-bottom:1px solid var(--md-outline-variant)}}
 </style>

@@ -25,34 +25,26 @@ export const useSearchStore = defineStore('search', () => {
   const query = ref('')
   const platform = ref('all') // all | netease | qq | bilibili | youtube
 
-  async function search(q: string, p?: string) {
-    if (!q.trim()) {
-      results.value = []
-      return
-    }
-
-    query.value = q
-    if (p) platform.value = p
-    isSearching.value = true
-
-    try {
-      const r = await invoke<SearchResult[]>('search', {
-        query: q,
-        platform: platform.value,
-      })
-      results.value = r
-    } catch (e) {
-      log.error('Search failed:', e)
-      results.value = []
-    } finally {
-      isSearching.value = false
-    }
+  const failed = ref<string[]>([])
+  let generation=0
+  async function search(q: string,p?:string,sources?:readonly string[]) {
+    const g=++generation
+    if (!q.trim()) { clear(); return }
+    query.value=q.trim(); if (p) platform.value=p
+    isSearching.value=true; failed.value=[]
+    const requested=platform.value==='aggregate' ? [...new Set(sources?.length ? sources : ['bilibili','netease'])] : [platform.value]
+    const settled=await Promise.allSettled(requested.map(platform=>invoke<SearchResult[]>('search',{query:q.trim(),platform})))
+    if (g!==generation) return
+    const groups=settled.map((v,i)=>{
+      if (v.status==='fulfilled' && Array.isArray(v.value)) return v.value
+      failed.value.push(requested[i]);log.error('search failed:',requested[i]);return []
+    })
+    // Preserve the source's own ranking and interleave only the projection.
+    const next:SearchResult[]=[]
+    for(let i=0;i<Math.max(0,...groups.map(v=>v.length));i++) for(const group of groups) if(group[i]) next.push(group[i])
+    results.value=next; isSearching.value=false
   }
+  function clear(){generation++;results.value=[];query.value='';failed.value=[];isSearching.value=false}
 
-  function clear() {
-    results.value = []
-    query.value = ''
-  }
-
-  return { results, isSearching, query, platform, search, clear }
+  return { results, failed, isSearching, query, platform, search, clear }
 })

@@ -105,3 +105,11 @@ assert.equal(restoredWithoutSession.currentTrack, null)
 assert.equal(restoredWithoutSession.hasPlaybackSession, false)
 
 console.log('player state tests passed')
+
+// Same submitted Bili video id does not identify its individual P after restart.
+const restoredParts = Array.from({length:229}, (_,i) => ({id:'bilibili:117807362670895',syncPayload:{cid:8000+i, page:i===198?20:1}}))
+const r199 = restorePersistedPlaybackQueue(restoredParts,198,true,restoredParts[198].id,undefined,normalize,canRestore)
+assert.equal(r199.queueIndex,198)
+assert.equal(r199.currentTrack,restoredParts[198])
+const shifted = restorePersistedPlaybackQueue([null,...restoredParts],199,true,restoredParts[198].id,undefined,normalize,canRestore)
+assert.equal(shifted.currentTrack,restoredParts[198])
