@@ -40,14 +40,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.core.graphics.toColorInt
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamiccolor.ColorSpec
 import com.materialkolor.rememberDynamicColorScheme
-import moe.ouom.neriplayer.core.classical.ClassicalLowPower
-import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.data.settings.ThemeDefaults
 
 private val NeriTypography = Typography()
@@ -56,9 +52,6 @@ private const val ThemeColorTransitionDurationMs = 420
 internal val LocalNeriTargetColorScheme = staticCompositionLocalOf<ColorScheme> {
     lightColorScheme()
 }
-
-// The nested full-screen player uses the same saved preference as the app theme.
-private val LocalClassicalSeedPreference = staticCompositionLocalOf<String?> { null }
 
 @Composable
 fun NeriTheme(
@@ -79,27 +72,13 @@ fun NeriTheme(
         else -> false
     }
 
-    val classical = ClassicalLowPower.enabled
-    // NeriApp may pass a seed sampled from the playing cover. It is not a manual
-    // theme selection; use the saved setting to keep the same theme across tracks.
-    val savedClassicalSeed = if (classical) {
-        LocalClassicalSeedPreference.current ?: if (LocalInspectionMode.current) {
-            seedColorHex
-        } else {
-            AppContainer.settingsRepo.themeSeedColorFlow
-                .collectAsStateWithLifecycle(initialValue = ThemeDefaults.DEFAULT_SEED_COLOR_HEX).value
-        }
-    } else null
-    val preferredSeedColorHex = savedClassicalSeed ?: seedColorHex
-    val useClassicalRecord = shouldUseClassicalRecordTheme(classical, preferredSeedColorHex)
     val targetColorScheme: ColorScheme = when {
-        useClassicalRecord -> if (isDark) ClassicalRecordDarkColorScheme else ClassicalRecordLightColorScheme
-        !classical && dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
         else -> {
             // 兜底非法 hex: 解析前归一, 避免坏值使 toColorInt 在主题组合期抛异常崩溃
-            val seed = Color(("#${ThemeDefaults.sanitizeSeedColorHex(preferredSeedColorHex)}").toColorInt())
+            val seed = Color(("#${ThemeDefaults.sanitizeSeedColorHex(seedColorHex)}").toColorInt())
             rememberDynamicColorScheme(
                 seedColor = seed,
                 isDark = isDark,
@@ -110,13 +89,10 @@ fun NeriTheme(
     }
     val colorScheme = animateColorScheme(targetColorScheme)
 
-    CompositionLocalProvider(
-        LocalNeriTargetColorScheme provides targetColorScheme,
-        LocalClassicalSeedPreference provides savedClassicalSeed,
-    ) {
+    CompositionLocalProvider(LocalNeriTargetColorScheme provides targetColorScheme) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = if (useClassicalRecord) ClassicalRecordTypography else NeriTypography,
+            typography = NeriTypography,
             content = content
         )
     }
