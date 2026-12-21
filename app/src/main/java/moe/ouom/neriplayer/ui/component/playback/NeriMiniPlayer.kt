@@ -26,6 +26,7 @@ package moe.ouom.neriplayer.ui.component.playback
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -76,6 +77,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import moe.ouom.neriplayer.R
+import moe.ouom.neriplayer.core.classical.ClassicalLowPower
 import moe.ouom.neriplayer.ui.effect.glass.AdvancedGlassRole
 import moe.ouom.neriplayer.ui.effect.glass.AdvancedGlassSurface
 import moe.ouom.neriplayer.util.media.fastScrollableImageRequest
@@ -284,7 +286,13 @@ fun NeriMiniPlayer(
     isPlaybackWaiting: Boolean = false,
     isAudioRouteMuted: Boolean = false
 ) {
-    val shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+    val classical = ClassicalLowPower.enabled
+    val colors = MaterialTheme.colorScheme
+    val shape = if (classical) RoundedCornerShape(16.dp)
+        else RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+    val titleColor = if (classical) colors.onSurface else colors.onSecondaryContainer
+    val artistColor = if (classical) colors.onSurfaceVariant else colors.onSecondaryContainer.copy(alpha = 0.8f)
+    val playbackColor = if (classical) colors.primary else colors.onSecondaryContainer
     val context = LocalContext.current
     val requestedCoverUrl = coverUrl?.trim()?.takeIf { it.isNotEmpty() }
     var displayedCoverUrl by remember { mutableStateOf(requestedCoverUrl) }
@@ -392,12 +400,15 @@ fun NeriMiniPlayer(
             }
             .clickable { onExpand() },
         shape = shape,
-        fallbackColor = MaterialTheme.colorScheme.secondaryContainer,
-        tintColor = MaterialTheme.colorScheme.secondaryContainer,
-        enabled = enableBlur
+        fallbackColor = if (classical) colors.surfaceContainerHigh else colors.secondaryContainer,
+        tintColor = colors.secondaryContainer,
+        enabled = enableBlur && !classical
     ) {
         Card(
-            colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+            colors = CardDefaults.cardColors(
+                containerColor = if (classical) colors.surfaceContainerHigh else Color.Transparent,
+            ),
+            border = if (classical) BorderStroke(1.dp, colors.outlineVariant) else null,
             shape = shape,
             modifier = Modifier.matchParentSize()
         ) {
@@ -488,7 +499,7 @@ fun NeriMiniPlayer(
                     EllipsizingMiniPlayerText(
                         text = title,
                         style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        color = titleColor,
                         maxLineHeightDp = MINI_PLAYER_TITLE_LINE_HEIGHT_DP,
                         minVisualFontSizeSp = MINI_PLAYER_TITLE_MIN_VISUAL_FONT_SIZE_SP,
                         modifier = Modifier.fillMaxWidth()
@@ -496,7 +507,7 @@ fun NeriMiniPlayer(
                     AutoSizingMiniPlayerText(
                         text = artist,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
+                        color = artistColor,
                         maxLineHeightDp = MINI_PLAYER_ARTIST_LINE_HEIGHT_DP,
                         minVisualFontSizeSp = MINI_PLAYER_ARTIST_MIN_VISUAL_FONT_SIZE_SP,
                         modifier = Modifier.fillMaxWidth()
@@ -515,7 +526,7 @@ fun NeriMiniPlayer(
                         pauseContentDescription = stringResource(R.string.lyrics_pause),
                         restoreVolumeContentDescription = stringResource(R.string.player_restore_volume),
                         waitingContentDescription = stringResource(R.string.player_waiting),
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        color = playbackColor,
                         progressIndicatorSize = 22.dp,
                         progressStrokeWidth = 2.dp
                     )
