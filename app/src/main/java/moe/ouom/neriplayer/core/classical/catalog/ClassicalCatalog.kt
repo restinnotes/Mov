@@ -521,21 +521,29 @@ object ClassicalCatalog {
     val enabled: Boolean
         get() = BuildConfig.CLASSICAL_LOW_POWER && ClassicalLowPower.enabled
 
-    // The synchronous UI path must not initialize Runtime, SQLite, a dictionary or a network client.
-    private data class DisplayKey(val song: SongItem, val description: String, val evidenceGeneration: Long)
+    // Key only recognition inputs, retaining the exact Bilibili part CID in source.id.
+    // Cover/lyrics changes should neither invalidate the cache nor keep those large fields alive.
+    private data class DisplayKey(val source: PlayableSource, val evidenceGeneration: Long)
     private val displayCache = Lru<DisplayKey, ClassicalDisplayFields>(192)
 
-    /** Only reads an exact previously recognized item in the current evidence generation. */
-    fun cachedDisplayFields(song: SongItem, description: String = ""): ClassicalDisplayFields? {
-        val key = DisplayKey(song, description, listeningEvidenceGeneration())
-        return synchronized(displayCache) { displayCache[key] }
+    /** Read only a memory entry in the current evidence generation. No Runtime or SQLite. */
+    fun cachedDisplayFields(song: SongItem, description: String = ""): ClassicalDisplayFields? =
+        cachedDisplayFields(basicSource(song, description))
+
+    private fun cachedDisplayFields(source: PlayableSource): ClassicalDisplayFields? {
+        val generation = listeningEvidenceGeneration()
+        val fields = displayCache[DisplayKey(source, generation)]
+        return fields.takeIf { generation == listeningEvidenceGeneration() }
     }
 
-    /** Synchronous UI projection; a cache miss only parses the unmodified source title. */
-    fun displayFields(song: SongItem, description: String = ""): ClassicalDisplayFields =
-        cachedDisplayFields(song, description) ?: ClassicalDisplayNormalizer.normalize(rawDisplayTitle(song))
-
-    private fun rawDisplayTitle(song: SongItem) = song.originalName?.takeIf { it.isNotBlank() } ?: song.name
+    /** First frame: project the printed title directly when the memory cache has no result. */
+    fun displayFields(song: SongItem, description: String = ""): ClassicalDisplayFields {
+        val source = basicSource(song, description)
+        return cachedDisplayFields(source) ?: ClassicalDisplayNormalizer.normalize(
+            rawTitle = source.partTitle,
+            parentTitle = source.parentTitle,
+        )
+    }
 
     private const val PREF = "mov_local_classical_catalog"
     @Volatile private var cached: Runtime? = null
@@ -562,11 +570,11 @@ object ClassicalCatalog {
             } catch (_: Exception) {
                 return false
             }
-        context
-            .getSharedPreferences(PREF, Context.MODE_PRIVATE)
-            .edit()
-            .putString("public_origin", canonical)
-            .apply()
+        val preferences = context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+        if (preferences.getString("public_origin", "").orEmpty() != canonical) {
+            preferences.edit().putString("public_origin", canonical).apply()
+            evidenceGenFlow.update { it + 1L }
+        }
         return true
     }
 
@@ -575,8 +583,11 @@ object ClassicalCatalog {
             if (!enabled) false
             else
                 try {
-                    runtime(context).storeFor(baseUrl(context))?.manifest(true, refresh = true) !=
-                        null
+                    val store = runtime(context).storeFor(baseUrl(context))
+                    val before = store?.stamp()
+                    val refreshed = store?.manifest(true, refresh = true) != null
+                    if (refreshed && before != store?.stamp()) evidenceGenFlow.update { it + 1L }
+                    refreshed
                 } catch (_: android.database.SQLException) {
                     false
                 }
@@ -725,25 +736,30 @@ object ClassicalCatalog {
         allowNetwork: Boolean = false,
     ): RecordingRecognition =
         withContext(Dispatchers.IO) {
-            if (!enabled)
-                return@withContext RecordingRecognition(
-                    ContentKind.UNKNOWN,
-                    basicSource(song, description),
-                )
+            val base = basicSource(song, description)
+            if (!enabled) return@withContext RecordingRecognition(ContentKind.UNKNOWN, base)
+            // Sample before any evidence read, not after it: a racing update invalidates this run.
+            val generation = listeningEvidenceGeneration()
             val rt = runtime(context)
-            val displayKey = DisplayKey(song, description, listeningEvidenceGeneration())
-            try {
+            val result = try {
                 val source = rt.source(song, description)
-                val result = rt.recognize(source, baseUrl(context), allowNetwork)
-                if (!allowNetwork) {
-                    val display = ClassicalDisplayNormalizer.normalize(rawDisplayTitle(song), result)
-                    synchronized(displayCache) { displayCache[displayKey] = display }
-                }
-                result
+                rt.recognize(source, baseUrl(context), allowNetwork)
             } catch (_: android.database.SQLException) {
-                rt.fallback(basicSource(song, description))
+                return@withContext rt.fallback(base)
             } catch (_: org.json.JSONException) {
-                rt.fallback(basicSource(song, description))
+                return@withContext rt.fallback(base)
             }
+            if (!allowNetwork && generation == listeningEvidenceGeneration()) {
+                val display = ClassicalDisplayNormalizer.normalizeMatchingSource(
+                    rawTitle = base.partTitle,
+                    recognition = result,
+                )
+                // The key also prevents an update during projection from leaking old evidence
+                // into a new generation, even if an old computation finishes afterwards.
+                if (generation == listeningEvidenceGeneration()) {
+                    displayCache[DisplayKey(base, generation)] = display
+                }
+            }
+            result
         }
 }
