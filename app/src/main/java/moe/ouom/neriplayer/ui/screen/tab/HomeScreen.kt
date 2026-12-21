@@ -125,6 +125,7 @@ import kotlinx.coroutines.withContext
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.core.classical.ClassicalLowPower
+import moe.ouom.neriplayer.core.classical.classicalRecentBrowsingEntries
 import moe.ouom.neriplayer.core.classical.classicalRecentWorks
 import moe.ouom.neriplayer.data.history.toSongItem
 import moe.ouom.neriplayer.ui.component.classical.ClassicalPlaylistShelf
@@ -272,8 +273,13 @@ fun HomeScreen(
     val ui by vm.uiState.collectAsStateWithLifecycle()
     val classical = ClassicalLowPower.enabled
     val history by AppContainer.playHistoryRepo.historyFlow.collectAsStateWithLifecycle()
-    val recentWorks = remember(history, classical) {
-        if (classical) classicalRecentWorks(history.map { it.toSongItem() }) else emptyList()
+    val currentClassicalSong = if (classical) {
+        val playing by PlayerManager.isPlayingFlow.collectAsStateWithLifecycle()
+        val currentSong by PlayerManager.currentSongFlow.collectAsStateWithLifecycle()
+        currentSong.takeIf { playing }
+    } else null
+    val recentWorks = remember(history, classical, currentClassicalSong) {
+        if (classical) classicalRecentWorks(history.map { it.toSongItem() }, currentClassicalSong) else emptyList()
     }
     val localPlaylistRepo = remember(appContext) { LocalPlaylistRepository.getInstance(appContext) }
     var localPlaylists by remember { mutableStateOf<List<LocalPlaylist>>(emptyList()) }
@@ -312,8 +318,9 @@ fun HomeScreen(
     }
 
     val showLocalArtists = ClassicalLowPower.localArtistDirectoryEnabled
-    val visibleUsageEntries = remember(usageEntries, showLocalArtists) {
-        visibleLibraryUsageEntries(usageEntries, showLocalArtists)
+    val visibleUsageEntries = remember(usageEntries, showLocalArtists, classical, currentClassicalSong) {
+        val entries = visibleLibraryUsageEntries(usageEntries, showLocalArtists)
+        if (classical) classicalRecentBrowsingEntries(entries, currentClassicalSong) else entries
     }
     var browsedParent by remember { mutableStateOf<UsageEntry?>(null) }
     browsedParent?.let { entry ->
@@ -535,6 +542,36 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(gridSpacing),
                     modifier = Modifier.fillMaxSize()
                 ) {
+                    if (classical) {
+                        item(
+                            key = registerGridItemKey("home:classical:recent:header"),
+                            span = { GridItemSpan(maxLineSpan) }
+                        ) {
+                            SectionHeader(
+                                icon = Icons.Outlined.History,
+                                title = stringResource(R.string.library_recent_played),
+                                onSeeAll = onOpenHistory
+                            )
+                        }
+                        if (history.isEmpty() || recentWorks.isNotEmpty()) item(
+                            key = registerGridItemKey("home:classical:recent:content"),
+                            span = { GridItemSpan(maxLineSpan) }
+                        ) {
+                            if (recentWorks.isEmpty()) {
+                                Text(
+                                    stringResource(R.string.recent_no_history),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp)
+                                )
+                            } else {
+                                ClassicalRecentShelf(recentWorks, offlineMode) { song ->
+                                    onSongPlayPreservingQueue(song)
+                                }
+                            }
+                        }
+                    }
+
                     if (showContinue) {
                         item(
                             key = registerGridItemKey(HomeScrollKeyContinueHeader),
@@ -572,33 +609,6 @@ fun HomeScreen(
                     }
 
                     if (classical) {
-                        item(
-                            key = registerGridItemKey("home:classical:recent:header"),
-                            span = { GridItemSpan(maxLineSpan) }
-                        ) {
-                            SectionHeader(
-                                icon = Icons.Outlined.History,
-                                title = stringResource(R.string.library_recent_played),
-                                onSeeAll = onOpenHistory
-                            )
-                        }
-                        item(
-                            key = registerGridItemKey("home:classical:recent:content"),
-                            span = { GridItemSpan(maxLineSpan) }
-                        ) {
-                            if (recentWorks.isEmpty()) {
-                                Text(
-                                    stringResource(R.string.recent_no_history),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp)
-                                )
-                            } else {
-                                ClassicalRecentShelf(recentWorks, offlineMode) { song ->
-                                    onSongPlayPreservingQueue(song)
-                                }
-                            }
-                        }
                         item(
                             key = registerGridItemKey("home:classical:playlists:header"),
                             span = { GridItemSpan(maxLineSpan) }

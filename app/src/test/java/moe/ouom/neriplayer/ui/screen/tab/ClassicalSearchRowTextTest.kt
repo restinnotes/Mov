@@ -1,0 +1,30 @@
+package moe.ouom.neriplayer.ui.screen.tab
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ClassicalSearchRowTextTest {
+    @Test fun ignoresCasePunctuationEnumerationAndAudioFileExtensions() {
+        assertTrue(isRedundantSubtitle(" P1. Sonata, Op. 111.wav", "Ｉ．SONATA OP 111.FLAC"))
+        assertTrue(isRedundantSubtitle("Live: Piano Sonata No. 32", "Piano Sonata No. 32"))
+        assertEquals("Chopin, Op. 9", classicalSearchDisplayText("Chopin, Op. 9.m4a"))
+        assertEquals("Beethoven Op. 111", classicalSearchDisplayText("Beethoven Op. 111"))
+    }
+
+    @Test fun shortOrDifferentWorkSubtitlesAreNotHidden() {
+        assertFalse(isRedundantSubtitle("Sonata", "Beethoven plays ten piano sonatas"))
+        assertFalse(isRedundantSubtitle("Piano Sonata No. 1", "Piano Sonata No. 10"))
+        assertFalse(isRedundantSubtitle("Prelude", "Fugue"))
+        assertFalse(isRedundantSubtitle("P1.", ""))
+    }
+
+    @Test fun containmentUsesSixtyFivePercentInclusiveInBothDirections() {
+        val short = "abcdefghijklm"
+        val long = short + "nopqrst"
+        assertTrue(isRedundantSubtitle(short, long))
+        assertTrue(isRedundantSubtitle(long, short))
+        assertFalse(isRedundantSubtitle(short, long + "u"))
+    }
+}

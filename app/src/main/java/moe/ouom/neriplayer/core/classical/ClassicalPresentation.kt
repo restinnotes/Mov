@@ -9,6 +9,8 @@ import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.data.model.displayName
 import moe.ouom.neriplayer.data.platform.youtube.extractYouTubeMusicVideoId
 import moe.ouom.neriplayer.data.model.stableKey
+import moe.ouom.neriplayer.data.playlist.usage.PlaylistUsageRepository
+import moe.ouom.neriplayer.data.playlist.usage.UsageEntry
 
 internal enum class MovRecordingSource { BILIBILI, YOUTUBE, NETEASE, LOCAL, UNKNOWN }
 
@@ -40,9 +42,13 @@ private fun SongItem.explicitBiliAid(): Long? =
 
 /** Latest-first home projection only. Group manuscripts, never modify the selected recording or
  * the underlying per-recording history. Only use official relations to bridge legacy AV and BV. */
-internal fun classicalRecentWorks(songs: List<SongItem>): List<ClassicalRecentPlayback> {
+internal fun classicalRecentWorks(
+    songs: List<SongItem>,
+    currentSong: SongItem? = null,
+): List<ClassicalRecentPlayback> {
     val sourcePairs = songs.map { song -> song to song.movRecordingSource() }
-    val officialBvByAid = sourcePairs.asSequence()
+    val current = currentSong?.let { it to it.movRecordingSource() }
+    val officialBvByAid = (sourcePairs.asSequence() + sequenceOf(current).filterNotNull())
         .filter { (_, source) -> source == MovRecordingSource.BILIBILI }
         .mapNotNull { (song) ->
             val av = song.explicitBiliAid()
@@ -51,19 +57,21 @@ internal fun classicalRecentWorks(songs: List<SongItem>): List<ClassicalRecentPl
         }
         .groupBy({ it.first }, { it.second }).mapValues { (_, ids) -> ids.distinct().singleOrNull() }
 
-    val groups = sourcePairs.groupBy { (song, source) ->
+    fun recordingKey(song: SongItem, source: MovRecordingSource): String {
         val av = song.explicitBiliAid()
         val bvid = if (source == MovRecordingSource.BILIBILI) {
             song.biliBvidOrNull() ?: officialBvByAid[av]
         } else null
-        when {
+        return when {
             bvid != null -> "bili:bv:$bvid"
             source == MovRecordingSource.BILIBILI && av != null -> "bili:av:$av"
             else -> "${source.name}:${song.stableKey()}"
         }
     }
 
-    return groups.map { (key, entries) ->
+    val currentKey = current?.let { (song, source) -> recordingKey(song, source) }
+    val groups = sourcePairs.groupBy { (song, source) -> recordingKey(song, source) }
+    return groups.filterKeys { it != currentKey }.map { (key, entries) ->
         val (latest, source) = entries.first()
         val parentTitle = if (source == MovRecordingSource.BILIBILI) {
             entries.firstNotNullOfOrNull { it.first.biliVideoTitleOrNull()?.takeIf(String::isNotBlank) }
@@ -76,6 +84,22 @@ internal fun classicalRecentWorks(songs: List<SongItem>): List<ClassicalRecentPl
             source = source,
             song = latest
         )
+    }
+}
+
+/** Recent browsing entries for Bilibili videos are parent manuscripts, not individual parts. */
+internal fun classicalRecentBrowsingEntries(entries: List<UsageEntry>, currentSong: SongItem?): List<UsageEntry> {
+    if (currentSong == null || currentSong.movRecordingSource() != MovRecordingSource.BILIBILI) return entries
+    val currentBvid = currentSong.biliBvidOrNull()
+    val currentAid = currentSong.explicitBiliAid()
+    return entries.filterNot { entry ->
+        if (entry.source != PlaylistUsageRepository.SOURCE_BILI_VIDEO) return@filterNot false
+        val browsedBvid = entry.browseId?.trim()?.takeIf(String::isNotEmpty)
+        if (currentBvid != null && browsedBvid != null) {
+            currentBvid == browsedBvid
+        } else {
+            currentAid != null && currentAid == entry.id
+        }
     }
 }
 

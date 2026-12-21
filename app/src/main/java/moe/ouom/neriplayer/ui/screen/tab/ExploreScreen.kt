@@ -176,9 +176,14 @@ import androidx.lifecycle.viewmodel.initializer
 import moe.ouom.neriplayer.ui.util.shouldAllowCollapsingTopAppBar
 import androidx.lifecycle.viewmodel.viewModelFactory
 import coil.compose.AsyncImage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import moe.ouom.neriplayer.R
+import moe.ouom.neriplayer.core.api.bili.biliBvidOrNull
+import moe.ouom.neriplayer.core.classical.queue.sharedBiliVideoInfoCache
 import moe.ouom.neriplayer.core.api.bili.BiliClient
 import moe.ouom.neriplayer.core.api.youtube.YouTubeMusicCreatorSummary
 import moe.ouom.neriplayer.core.di.AppContainer
@@ -480,6 +485,7 @@ internal fun ExploreScreen(
         favorites.mapTo(mutableSetOf()) { "${it.source}:${it.id}" }
     }
 
+    var classicalPartLookup by remember { mutableStateOf<Job?>(null) }
     var showPartsSheet by remember { mutableStateOf(false) }
     var partsInfo by remember { mutableStateOf<BiliClient.VideoBasicInfo?>(null) }
     var clickedSongCoverUrl by remember { mutableStateOf("") }
@@ -717,6 +723,15 @@ internal fun ExploreScreen(
             youtubeSearchType = ui.selectedYouTubeMusicSearchType,
             aggregateSources = aggregateSources
         )
+    }
+
+    LaunchedEffect(activeQuery, currentSearchScrollContextKey) {
+        if (classical) classicalPartLookup?.cancel()
+    }
+
+    fun playSearchResultNow(song: SongItem) {
+        classicalPartLookup?.cancel()
+        onSongPlayPreservingQueue(song)
     }
 
     LaunchedEffect(
@@ -1079,26 +1094,61 @@ internal fun ExploreScreen(
                 }
             }
 
-            // 单源与聚合共用的歌曲点击（含 B 站分 P 选择）。
+            // Single-source and aggregate use one row action. The play icon bypasses it.
             val handleSearchSongClick: (SongItem, List<SongItem>, Int) -> Unit =
                 { song, results, songListIndex ->
-                    when (exploreSongTapAction(song, ClassicalLowPower.enabled)) {
-                        ExploreSongTapAction.PLAY_BILI_COLLECTION -> onSongPlayPreservingQueue(song)
-                        ExploreSongTapAction.PLAY_RESULTS -> onSongClick(results, songListIndex)
-                        ExploreSongTapAction.PICK_BILI_PART -> scope.launch {
+                    if (classical) classicalPartLookup?.cancel()
+                    if (exploreSongTapAction(song, classical) == ExploreSongTapAction.PLAY_RESULTS) {
+                        onSongClick(results, songListIndex)
+                    } else {
+                        val lookupSource = ui.selectedSearchSource
+                        val lookupAggregate = ui.aggregateEnabled
+                        val lookup = scope.launch {
                             try {
-                                val info = vm.getVideoInfoByAvid(song.id)
-                                if (info.pages.size <= 1) {
-                                    onSongClick(results, songListIndex)
-                                } else {
-                                    partsInfo = info
-                                    clickedSongCoverUrl = song.coverUrl ?: ""
-                                    showPartsSheet = true
+                                val bvid = if (classical) song.biliBvidOrNull() else null
+                                val cached = bvid?.let(sharedBiliVideoInfoCache::get)
+                                    ?.takeIf { it.aid == song.id && it.pages.isNotEmpty() }
+                                val info = cached ?: vm.getVideoInfoByAvid(song.id)
+                                ensureActive()
+                                val live = vm.uiState.value
+                                if (classical && (live.selectedSearchSource != lookupSource ||
+                                    live.aggregateEnabled != lookupAggregate)
+                                ) return@launch
+                                if (classical && cached == null && info.aid == song.id &&
+                                    (bvid == null || bvid == info.bvid) &&
+                                    info.bvid.isNotBlank() && info.pages.isNotEmpty() &&
+                                    sharedBiliVideoInfoCache.get(info.bvid) == null
+                                ) {
+                                    sharedBiliVideoInfoCache.put(info.bvid, info)
                                 }
+                                val pageCount = if (classical && (info.aid != song.id ||
+                                    (bvid != null && bvid != info.bvid))
+                                ) 0 else info.pages.size
+                                when (exploreSongTapAction(song, classical, pageCount)) {
+                                    ExploreSongTapAction.PLAY_RESULTS -> onSongClick(results, songListIndex)
+                                    ExploreSongTapAction.PLAY_BILI_PRESERVING_QUEUE ->
+                                        onSongPlayPreservingQueue(song)
+                                    ExploreSongTapAction.PICK_BILI_PART -> {
+                                        partsInfo = info
+                                        clickedSongCoverUrl = song.coverUrl ?: ""
+                                        showPartsSheet = true
+                                    }
+                                    ExploreSongTapAction.BILI_PARTS_UNAVAILABLE ->
+                                        snackbarHostState.showNeriSnackbar(
+                                            composeResources.getString(R.string.bili_get_parts_failed)
+                                        )
+                                    ExploreSongTapAction.RESOLVE_BILI_PARTS -> Unit
+                                }
+                            } catch (cancel: CancellationException) {
+                                throw cancel
                             } catch (e: Exception) {
                                 NPLogger.e("ExploreScreen", composeResources.getString(R.string.search_error), e)
+                                if (classical) snackbarHostState.showNeriSnackbar(
+                                    composeResources.getString(R.string.bili_get_parts_failed)
+                                )
                             }
                         }
+                        if (classical) classicalPartLookup = lookup
                     }
                 }
 
@@ -1125,7 +1175,7 @@ internal fun ExploreScreen(
                         state = searchListState,
                         onRequestPage = vm::requestNextAggregatePage,
                         onSongTap = handleSearchSongClick,
-                        onPlaySong = onSongPlayPreservingQueue,
+                        onPlaySong = ::playSearchResultNow,
                         onYouTubeCreatorClick = onYouTubeCreatorClick,
                         modifier = listModifier
                     )
@@ -1213,7 +1263,7 @@ internal fun ExploreScreen(
                                                 onClick = {
                                                     handleSearchSongClick(song, ui.searchResults, songListIndex)
                                                 },
-                                                onPlayNow = { onSongPlayPreservingQueue(song) },
+                                                onPlayNow = { playSearchResultNow(song) },
                                                 onPlayNext = { onSongPlayNext(song) },
                                                 onAddToQueueEnd = { onSongAddToQueueEnd(song) },
                                                 onDownload = {
@@ -1538,7 +1588,7 @@ internal fun ExploreScreen(
                     )
                 }
 
-                AnimatedVisibility(visible = !partsSelectionMode) {
+                AnimatedVisibility(visible = !classical && !partsSelectionMode) {
                     Text(
                         text = currentPartsInfo.title,
                         style = MaterialTheme.typography.titleMedium,
@@ -1550,6 +1600,13 @@ internal fun ExploreScreen(
                 HorizontalDivider()
 
                 LazyColumn {
+                    if (classical && !partsSelectionMode) item(key = "parts-upload-title") {
+                        Text(
+                            text = currentPartsInfo.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                        )
+                    }
                     itemsIndexed(currentPartsInfo.pages, key = { _, page -> page.page }) { index, page ->
                         Row(
                             modifier = Modifier
@@ -2831,6 +2888,7 @@ internal fun SongRow(
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     var showMoreMenu by remember { mutableStateOf(false) }
+    val hasDirectPlay = classicalResult && isClassicalBiliSearchResult(song)
     val moreActions: @Composable () -> Unit = {
         Box {
             HapticIconButton(onClick = { showMoreMenu = true }) {
@@ -2844,7 +2902,7 @@ internal fun SongRow(
                 expanded = showMoreMenu,
                 onDismissRequest = { showMoreMenu = false }
             ) {
-                DropdownMenuItem(
+                if (!hasDirectPlay) DropdownMenuItem(
                     text = { Text(stringResource(R.string.search_result_play_keep_queue)) },
                     leadingIcon = {
                         Icon(
@@ -2962,7 +3020,12 @@ internal fun SongRow(
     }
 
     if (classicalResult) {
-        ClassicalSearchSongRow(song, offlineMode, onClick, moreActions)
+        ClassicalSearchSongRow(song, offlineMode, onClick) {
+            if (hasDirectPlay) {
+                ClassicalSearchPlayButton(onClick = onPlayNow)
+            }
+            moreActions()
+        }
         return
     }
 

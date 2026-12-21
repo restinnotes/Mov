@@ -24,12 +24,32 @@ class ExploreScreenBiliPartPickerTest {
         assertFalse(shouldShowBiliPartsPicker(song("BilibiliArchive")))
     }
 
-    @Test fun classicalTapOnOrdinaryBvOrExplicitPPlaysCollectionButOfficialKeepsPicker() {
-        listOf("Bilibili||BV1yimQzxE9e", "Bilibili|44512447102|BV1yimQzxE9e").forEach { album ->
-            assertEquals(ExploreSongTapAction.PLAY_BILI_COLLECTION, exploreSongTapAction(song(album), true))
-            assertEquals(ExploreSongTapAction.PICK_BILI_PART, exploreSongTapAction(song(album), false))
+    @Test
+    fun `classical row resolves before opening parts or preserving the queue for a single part`() {
+        listOf(
+            song("Bilibili||BV1yimQzxE9e"),
+            song("Bilibili|44512447102|BV1yimQzxE9e"),
+            song("").copy(channelId = "bilibili"),
+        ).forEach { song ->
+            assertEquals(ExploreSongTapAction.RESOLVE_BILI_PARTS, exploreSongTapAction(song, true))
+            assertEquals(ExploreSongTapAction.PICK_BILI_PART, exploreSongTapAction(song, true, 2))
+            assertEquals(ExploreSongTapAction.PLAY_BILI_PRESERVING_QUEUE, exploreSongTapAction(song, true, 1))
+            assertEquals(ExploreSongTapAction.BILI_PARTS_UNAVAILABLE, exploreSongTapAction(song, true, 0))
         }
+    }
+
+    @Test
+    fun `official picker behavior and non Bilibili row playback do not change`() {
+        val bili = song("Bilibili||BV1yimQzxE9e")
+        assertEquals(ExploreSongTapAction.RESOLVE_BILI_PARTS, exploreSongTapAction(bili, false))
+        assertEquals(ExploreSongTapAction.PICK_BILI_PART, exploreSongTapAction(bili, false, 2))
+        assertEquals(ExploreSongTapAction.PLAY_RESULTS, exploreSongTapAction(bili, false, 1))
+        assertEquals(ExploreSongTapAction.PLAY_RESULTS, exploreSongTapAction(bili, false, 0))
         assertEquals(ExploreSongTapAction.PLAY_RESULTS, exploreSongTapAction(song("Netease"), true))
+        assertEquals(
+            ExploreSongTapAction.PLAY_RESULTS,
+            exploreSongTapAction(song("").copy(channelId = "bilibili"), false)
+        )
     }
 
     private fun song(album: String): SongItem {
