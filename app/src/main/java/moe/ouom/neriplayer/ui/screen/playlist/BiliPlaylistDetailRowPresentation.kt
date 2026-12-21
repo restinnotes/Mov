@@ -1,6 +1,8 @@
 package moe.ouom.neriplayer.ui.screen.playlist
 
 import moe.ouom.neriplayer.core.classical.catalog.ClassicalDisplayFields
+import moe.ouom.neriplayer.ui.screen.ClassicalRecordingRowText
+import moe.ouom.neriplayer.ui.screen.classicalRecordingRowText
 
 internal data class BiliPlaylistDisplayTitle(
     val title: String,
@@ -54,18 +56,17 @@ internal fun splitBiliPlaylistDisplayTitle(original: String): BiliPlaylistDispla
     return BiliPlaylistDisplayTitle(original)
 }
 
-internal data class BiliNormalizedPlaylistRow(val title: String, val secondary: String, val uploader: String?)
-
 internal fun biliNormalizedPlaylistRow(
     display: ClassicalDisplayFields,
     uploader: String,
-): BiliNormalizedPlaylistRow {
-    // Keep the older lightweight presentation for forms the normalizer leaves unchanged.
+): ClassicalRecordingRowText {
+    // Preserve the verbatim legacy fallback. Only the normalizer is responsible for
+    // deciding whether a number in a source title is actually a recording date.
     val fallback = if (display.isNormalized) null else splitBiliPlaylistDisplayTitle(display.rawTitle)
-    return BiliNormalizedPlaylistRow(
-        title = fallback?.title ?: display.listTitle,
-        secondary = fallback?.let { listOfNotNull(it.credit, it.recordingNote).joinToString(" · ") }
-            ?: display.secondaryLine(includeCatalogue = true),
-        uploader = uploader.trim().takeIf(String::isNotEmpty)?.let { "UP · $it" },
+    return classicalRecordingRowText(
+        display = display,
+        customTitle = fallback?.takeUnless { it.recordingNote != null }?.title,
+        fallbackPerformer = fallback?.takeUnless { it.recordingNote != null }?.credit,
+        uploader = uploader,
     )
 }

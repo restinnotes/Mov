@@ -784,17 +784,15 @@ private fun NowPlayingQueueGroupHeader(
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.Top) {
                     if (marksCurrent) {
-                        Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+                        Box(Modifier.padding(top = 6.dp).size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
                         Spacer(Modifier.width(6.dp))
                     }
                     Text(
                         text = title,
                         style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -845,14 +843,13 @@ internal fun classicalQueueTrackText(
     val subtitle = if (inGroup) {
         listOfNotNull(
             display.recordingDate,
-            display.catalogue,
             display.performer ?: fallbackArtist.takeIf { showPartArtist && it.isNotBlank() },
             display.note,
         ).distinct().joinToString(" · ")
     } else {
-        display.secondaryLine(uploader = fallbackArtist)
+        display.secondaryLine(uploader = fallbackArtist, includeCatalogue = false)
     }
-    return ClassicalQueueTrackText(if (inGroup) display.headline else display.listTitle, subtitle)
+    return ClassicalQueueTrackText(display.titleWithWorkNumber(includeComposer = !inGroup), subtitle)
 }
 
 @Composable
@@ -1001,8 +998,8 @@ private fun NowPlayingQueueRow(
                         else MaterialTheme.typography.titleMedium,
                     color = if (isCurrentClassical) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    maxLines = if (compactPart) Int.MAX_VALUE else 1,
+                    overflow = if (compactPart) TextOverflow.Clip else TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth()
                 )
                 val subtitle = titleText?.subtitle ?: song.displayArtist()
@@ -1018,13 +1015,11 @@ private fun NowPlayingQueueRow(
                 }
             }
             if (classical) {
-                Text(
-                    text = formatDuration(song.durationMs.coerceAtLeast(0L)),
-                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                Spacer(Modifier.width(4.dp))
+                ClassicalRecordingRowDuration(
+                    duration = song.durationMs.takeIf { it > 0L }?.let(::formatDuration),
                     color = if (isCurrentClassical) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 8.dp),
-                    maxLines = 1
                 )
             }
             if (isCurrent && !selectionMode && !compactPart) {

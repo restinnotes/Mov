@@ -74,11 +74,11 @@ class NowPlayingQueueLocationTest {
         )
         val july = may.copy(recordingDate = "1954.7.28")
         assertEquals(
-            ClassicalQueueTrackText("Piano Sonata No. 32 in C minor", "1954.5.18-20 · Op. 111"),
+            ClassicalQueueTrackText("Piano Sonata No. 32 in C minor, Op. 111", "1954.5.18-20"),
             classicalQueueTrackText(may, inGroup = true, fallbackArtist = "tANcL-4", showPartArtist = false),
         )
         assertEquals(
-            "1954.7.28 · Op. 111",
+            "1954.7.28",
             classicalQueueTrackText(july, inGroup = true, fallbackArtist = "tANcL-4", showPartArtist = false).subtitle,
         )
     }

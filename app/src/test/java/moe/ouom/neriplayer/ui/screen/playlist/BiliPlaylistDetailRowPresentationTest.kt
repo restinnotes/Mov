@@ -1,6 +1,7 @@
 package moe.ouom.neriplayer.ui.screen.playlist
 
 import moe.ouom.neriplayer.core.classical.catalog.ClassicalDisplayNormalizer
+import moe.ouom.neriplayer.ui.screen.ClassicalRecordingRowText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -79,7 +80,7 @@ class BiliPlaylistDetailRowPresentationTest {
         val title = "Ferdinand Grossmann指挥莫扎特《安魂曲》 (1957)"
         val fields = ClassicalDisplayNormalizer.normalize(title)
         val visible = biliNormalizedPlaylistRow(fields, " 电影不朽 ")
-        assertEquals(BiliNormalizedPlaylistRow("莫扎特 · 安魂曲", "Ferdinand Grossmann 指挥 · 1957", "UP · 电影不朽"), visible)
+        assertEquals(ClassicalRecordingRowText("莫扎特 · 安魂曲", "Ferdinand Grossmann 指挥", "1957", "电影不朽"), visible)
         assertEquals(title, fields.rawTitle)
         assertEquals(null, biliNormalizedPlaylistRow(fields, " ").uploader)
     }
@@ -89,6 +90,8 @@ class BiliPlaylistDetailRowPresentationTest {
         val raw = "【汉斯·施密特-伊塞尔施泰特/NDR】巴赫：B小调弥撒 | 1950 tahra"
         val visible = biliNormalizedPlaylistRow(ClassicalDisplayNormalizer.normalize(raw), "档案")
         assertEquals("巴赫 · B小调弥撒", visible.title)
-        assertEquals("汉斯·施密特-伊塞尔施泰特/NDR · 1950 · tahra", visible.secondary)
+        assertEquals("汉斯·施密特-伊塞尔施泰特/NDR", visible.performer)
+        assertEquals("1950 · tahra", visible.recordingInfo)
+        assertEquals("档案", visible.uploader)
     }
 }

@@ -1980,23 +1980,33 @@ fun LocalPlaylistDetailScreen(
                                                     )
                                                 )
                                             }
-                                            LocalPlaylistPlaybackActions(
-                                                songCount = tabSongs.size,
-                                                shuffleEnabled = shuffleEnabled,
-                                                repeatMode = repeatMode,
-                                                compact = compactPlaylistControls,
-                                                onPlayInOrder = { playPlaylist(shuffle = false) },
-                                                onShufflePlay = { playPlaylist(shuffle = true) },
-                                                onToggleShuffle = {
-                                                    PlayerManager.setShuffle(!shuffleEnabled)
-                                                },
-                                                onCycleRepeatMode = {
-                                                    PlayerManager.cycleRepeatMode()
-                                                },
-                                                onExportToLocalPlaylist = {
-                                                    showExportAllSheet = true
-                                                }
-                                            )
+                                            if (compactPlaylistControls) {
+                                                ClassicalPlaylistPlaybackActions(
+                                                    hasSongs = tabSongs.isNotEmpty(),
+                                                    shuffleEnabled = shuffleEnabled,
+                                                    repeatMode = repeatMode,
+                                                    onPlay = { playPlaylist(shuffle = shuffleEnabled) },
+                                                    onToggleShuffle = { PlayerManager.setShuffle(!shuffleEnabled) },
+                                                    onCycleRepeatMode = { PlayerManager.cycleRepeatMode() },
+                                                )
+                                            } else {
+                                                LocalPlaylistPlaybackActions(
+                                                    songCount = tabSongs.size,
+                                                    shuffleEnabled = shuffleEnabled,
+                                                    repeatMode = repeatMode,
+                                                    onPlayInOrder = { playPlaylist(shuffle = false) },
+                                                    onShufflePlay = { playPlaylist(shuffle = true) },
+                                                    onToggleShuffle = {
+                                                        PlayerManager.setShuffle(!shuffleEnabled)
+                                                    },
+                                                    onCycleRepeatMode = {
+                                                        PlayerManager.cycleRepeatMode()
+                                                    },
+                                                    onExportToLocalPlaylist = {
+                                                        showExportAllSheet = true
+                                                    }
+                                                )
+                                            }
                                         }
                                     }
                                 }

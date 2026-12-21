@@ -102,13 +102,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
@@ -136,6 +133,7 @@ import moe.ouom.neriplayer.ui.feedback.showNeriSnackbar
 import moe.ouom.neriplayer.ui.haptic.HapticIconButton
 import moe.ouom.neriplayer.ui.haptic.HapticTextButton
 import moe.ouom.neriplayer.ui.haptic.performHapticFeedback
+import moe.ouom.neriplayer.ui.screen.playlist.ClassicalPlaylistPlaybackActions
 import moe.ouom.neriplayer.ui.screen.tab.classicalRecordingCredit
 import moe.ouom.neriplayer.ui.util.rememberSongDisplayCoverUrl
 import moe.ouom.neriplayer.util.format.formatDuration
@@ -152,6 +150,7 @@ fun RecentScreen(
     offlineMode: Boolean = false,
     onSongPlayPreservingQueue: (SongItem) -> Unit = { onSongClick(listOf(it), 0) }
 ) {
+    val classical = ClassicalLowPower.enabled
     val repo = AppContainer.playHistoryRepo
     val history by repo.historyFlow.collectAsStateWithLifecycle()
 
@@ -283,30 +282,39 @@ fun RecentScreen(
                                 )
                             }
 
-                            // 全部播放
-                            HapticIconButton(
-                                onClick = {
-                                    if (displayedSongs.isNotEmpty()) onSongClick(displayedSongs, 0)
-                                },
-                                enabled = displayedSongs.isNotEmpty()
-                            ) {
-                                Icon(
-                                    Icons.Filled.PlayArrow,
-                                    contentDescription = stringResource(R.string.cd_play_all)
+                            if (classical) {
+                                RecentPlaybackAction(
+                                    icon = Icons.Outlined.DeleteOutline,
+                                    label = stringResource(R.string.recent_clear),
+                                    enabled = history.isNotEmpty(),
+                                    onClick = { showClearConfirm = true },
+                                )
+                            } else {
+                                // 全部播放
+                                HapticIconButton(
+                                    onClick = {
+                                        if (displayedSongs.isNotEmpty()) onSongClick(displayedSongs, 0)
+                                    },
+                                    enabled = displayedSongs.isNotEmpty()
+                                ) {
+                                    Icon(
+                                        Icons.Filled.PlayArrow,
+                                        contentDescription = stringResource(R.string.cd_play_all)
+                                    )
+                                }
+
+                                RecentPlaybackActions(
+                                    canShuffle = displayedSongs.isNotEmpty(),
+                                    canClear = history.isNotEmpty(),
+                                    onShuffle = {
+                                        if (displayedSongs.isNotEmpty()) {
+                                            val idx = Random.nextInt(displayedSongs.size)
+                                            onSongClick(displayedSongs, idx)
+                                        }
+                                    },
+                                    onClear = { if (history.isNotEmpty()) showClearConfirm = true }
                                 )
                             }
-
-                            RecentPlaybackActions(
-                                canShuffle = displayedSongs.isNotEmpty(),
-                                canClear = history.isNotEmpty(),
-                                onShuffle = {
-                                    if (displayedSongs.isNotEmpty()) {
-                                        val idx = Random.nextInt(displayedSongs.size)
-                                        onSongClick(displayedSongs, idx)
-                                    }
-                                },
-                                onClear = { if (history.isNotEmpty()) showClearConfirm = true }
-                            )
                         },
                         windowInsets = WindowInsets.statusBars,
                         colors = TopAppBarDefaults.topAppBarColors(
@@ -427,6 +435,25 @@ fun RecentScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 16.dp + mini)
                 ) {
+                    if (classical && !selectionMode) {
+                        item(key = "classical_recent_actions") {
+                            val shuffleEnabled by PlayerManager.shuffleModeFlow.collectAsStateWithLifecycle()
+                            val repeatMode by PlayerManager.repeatModeFlow.collectAsStateWithLifecycle()
+                            ClassicalPlaylistPlaybackActions(
+                                hasSongs = displayedSongs.isNotEmpty(),
+                                shuffleEnabled = shuffleEnabled,
+                                repeatMode = repeatMode,
+                                onPlay = {
+                                    if (displayedSongs.isNotEmpty()) {
+                                        val index = if (shuffleEnabled) Random.nextInt(displayedSongs.size) else 0
+                                        onSongClick(displayedSongs, index)
+                                    }
+                                },
+                                onToggleShuffle = { PlayerManager.setShuffle(!shuffleEnabled) },
+                                onCycleRepeatMode = { PlayerManager.cycleRepeatMode() },
+                            )
+                        }
+                    }
                     itemsIndexed(
                         items = displayedSongs,
                         key = { index, s -> s.id to index }
@@ -666,21 +693,24 @@ private fun RecentRowRich(
     val classical = ClassicalLowPower.enabled
     val display = if (classical) rememberClassicalDisplay(song) else null
     val coverSize = if (classical) 40.dp else 52.dp
-    val primaryTitle = if (display != null) {
-        song.customName?.takeIf { it.isNotBlank() } ?: display.listTitle.ifBlank { song.displayName() }
-    } else remember(song) {
+    val rowText = display?.let {
+        val credit = remember(song) { classicalRecordingCredit(song) }
+        classicalRecordingRowText(
+            display = it,
+            fallbackPerformer = credit.performer,
+            uploader = credit.uploader,
+            customTitle = song.customName,
+            customPerformer = song.customArtist,
+        )
+    }
+    val primaryTitle = rowText?.title?.ifBlank { song.displayName() } ?: remember(song) {
         if (song.isLocalSong()) {
             song.localFileName?.takeIf { it.isNotBlank() } ?: song.displayName()
         } else {
             song.displayName()
         }
     }
-    val secondaryText = if (display != null) {
-        val credit = remember(song) { classicalRecordingCredit(song) }
-        display.copy(
-            performer = song.customArtist?.trim()?.takeIf { it.isNotBlank() } ?: display.performer ?: credit.performer,
-        ).secondaryLine(uploader = credit.uploader)
-    } else remember(song) {
+    val secondaryText = if (classical) "" else remember(song) {
         buildList {
             if (song.isLocalSong()) {
                 song.displayName()
@@ -771,30 +801,25 @@ private fun RecentRowRich(
             }
             Text(
                 primaryTitle,
-                maxLines = if (classical) 2 else 1,
+                maxLines = if (classical) 3 else 1,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.titleMedium
             )
-            if (classical) {
-                if (secondaryText.isNotBlank() || downloaded) Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (secondaryText.isNotBlank()) Text(
-                        text = secondaryText,
-                        modifier = Modifier.weight(1f, fill = false),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (downloaded) {
-                        if (secondaryText.isNotBlank()) Spacer(Modifier.width(6.dp))
-                        Icon(
-                            Icons.Outlined.DownloadDone,
-                            contentDescription = stringResource(R.string.cd_downloaded),
-                            modifier = Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
+            if (rowText != null) {
+                ClassicalRecordingRowMetadata(
+                    line = rowText,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    endContent = if (downloaded) {
+                        {
+                            Icon(
+                                Icons.Outlined.DownloadDone,
+                                contentDescription = stringResource(R.string.cd_downloaded),
+                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    } else null,
+                )
             } else {
                 SongDownloadSubtitle(
                     text = secondaryText,
@@ -808,18 +833,7 @@ private fun RecentRowRich(
             val duration = remember(song.durationMs) {
                 song.durationMs.takeIf { it > 0L }?.let(::formatDuration)
             }
-            val durationWidth = with(LocalDensity.current) { 58.sp.toDp() }
-            Box(Modifier.width(durationWidth), contentAlignment = Alignment.CenterEnd) {
-                if (duration != null) Text(
-                    text = duration,
-                    modifier = Modifier.fillMaxWidth(),
-                    textAlign = TextAlign.End,
-                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
+            ClassicalRecordingRowDuration(duration, MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
         // 右侧更多
