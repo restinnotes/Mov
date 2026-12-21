@@ -24,6 +24,9 @@ package moe.ouom.neriplayer.ui.screen
  */
 
 
+import moe.ouom.neriplayer.ui.component.classical.rememberClassicalDisplay
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalDisplayNormalizer
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalMetadataLanguage
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -126,7 +129,6 @@ import moe.ouom.neriplayer.data.model.displayName
 import moe.ouom.neriplayer.data.model.sameIdentityAs
 import moe.ouom.neriplayer.data.model.stableKey
 import moe.ouom.neriplayer.ui.LocalMiniPlayerHeight
-import moe.ouom.neriplayer.ui.component.classical.rememberClassicalDisplay
 import moe.ouom.neriplayer.ui.component.download.SongDownloadSubtitle
 import moe.ouom.neriplayer.ui.feedback.NeriSnackbarHost
 import moe.ouom.neriplayer.ui.feedback.showNeriSnackbar
@@ -691,7 +693,11 @@ private fun RecentRowRich(
     val ctx = LocalContext.current
     val coverUrl = rememberSongDisplayCoverUrl(song)
     val classical = ClassicalLowPower.enabled
-    val display = if (classical) rememberClassicalDisplay(song) else null
+    val display = if (classical) {
+        val language = AppContainer.settingsRepo.classicalMetadataLanguageFlow.collectAsStateWithLifecycle(initialValue = ClassicalMetadataLanguage.ENGLISH).value
+        val fields = rememberClassicalDisplay(song)
+        remember(fields, language) { ClassicalDisplayNormalizer.localized(fields, language) }
+    } else null
     val coverSize = if (classical) 40.dp else 52.dp
     val rowText = display?.let {
         val credit = remember(song) { classicalRecordingCredit(song) }

@@ -23,6 +23,9 @@ package moe.ouom.neriplayer.ui.screen
  * Updated: 2026/3/23
  */
 
+import moe.ouom.neriplayer.ui.component.classical.rememberClassicalDisplay
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalDisplayNormalizer
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalMetadataLanguage
 import android.Manifest
 import android.content.ClipData
 import android.content.Context
@@ -131,7 +134,6 @@ import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SkipPrevious
 import androidx.compose.material.icons.outlined.Timer
-import moe.ouom.neriplayer.ui.component.classical.rememberClassicalDisplay
 import moe.ouom.neriplayer.ui.component.classical.rememberClassicalTitleDisplay
 import moe.ouom.neriplayer.ui.component.overlay.DensityScaledAlertDialog as AlertDialog
 import androidx.compose.material3.Card
@@ -879,7 +881,9 @@ private fun NowPlayingQueueRow(
     val coverUrl = remember(song, context) { song.displayCoverUrl(context) }
     var showMoreMenu by remember { mutableStateOf(false) }
     val titleText = if (classical) {
-        val display = rememberClassicalDisplay(song)
+        val language = AppContainer.settingsRepo.classicalMetadataLanguageFlow.collectAsStateWithLifecycle(initialValue = ClassicalMetadataLanguage.ENGLISH).value
+        val fields = rememberClassicalDisplay(song)
+        val display = remember(fields, language) { ClassicalDisplayNormalizer.localized(fields, language) }
         classicalQueueTrackText(
             display = display,
             inGroup = compactPart,

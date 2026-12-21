@@ -23,6 +23,10 @@ package moe.ouom.neriplayer.ui.screen.playlist
  * Created: 2025/8/15
  */
 
+import moe.ouom.neriplayer.ui.component.classical.rememberClassicalTitleDisplay
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalDisplayNormalizer
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalMetadataLanguage
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.app.Application
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -102,7 +106,6 @@ import moe.ouom.neriplayer.core.api.bili.buildBiliThumbnailUrl
 import moe.ouom.neriplayer.core.api.bili.resolveBiliVideoSkipTargetOptions
 import moe.ouom.neriplayer.core.api.bili.buildBiliSongAlbum
 import moe.ouom.neriplayer.core.classical.ClassicalLowPower
-import moe.ouom.neriplayer.ui.component.classical.rememberClassicalTitleDisplay
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.data.playlist.favorite.FavoritePlaylistRepository
 import moe.ouom.neriplayer.data.local.playlist.system.FavoritesPlaylist
@@ -1319,7 +1322,10 @@ private fun VideoRow(
     val scope = rememberCoroutineScope()
     var showOriginalTitle by remember(video.bvid, video.id) { mutableStateOf(false) }
     val line = if (redesignedFavorites) {
-        biliNormalizedPlaylistRow(rememberClassicalTitleDisplay(video.title), video.uploader)
+        val language = AppContainer.settingsRepo.classicalMetadataLanguageFlow.collectAsStateWithLifecycle(initialValue = ClassicalMetadataLanguage.ENGLISH).value
+        val fields = rememberClassicalTitleDisplay(video.title)
+        val localized = remember(fields, language) { ClassicalDisplayNormalizer.localized(fields, language) }
+        biliNormalizedPlaylistRow(localized, video.uploader)
     } else null
     val duration = remember(video.durationSec, redesignedFavorites) {
         if (!redesignedFavorites || video.durationSec > 0) formatDurationSec(video.durationSec) else null

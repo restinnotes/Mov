@@ -56,6 +56,10 @@ private val displayWords = Regex("""[\p{L}\p{M}]+|\d+""")
 
 /** Display-only projection. No lookups, identity changes, recording merges or synthesized credits. */
 object ClassicalDisplayNormalizer {
+    /** Applies the optional display language without changing recognition or the source record. */
+    fun localized(fields: ClassicalDisplayFields, language: ClassicalMetadataLanguage): ClassicalDisplayFields =
+        ClassicalMetadataTranslation.apply(fields, language)
+
     private val nonPerformanceKinds = setOf(ContentKind.LECTURE, ContentKind.NON_CLASSICAL)
     private val audioExtension = Regex("""(?i)\.(?:wav|m4a|flac|mp3|opus|ogg|aac|aiff|alac|wma)$""")
     private val placeholder = Regex("""(?i)(?:(?:cd|disc|track|part|分?p)\s*\d+|\d+|(?:rec|audio)\d[\d_-]*|视频|視頻|音频|音頻)""")

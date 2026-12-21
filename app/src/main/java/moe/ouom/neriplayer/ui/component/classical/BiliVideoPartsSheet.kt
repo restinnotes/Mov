@@ -1,5 +1,7 @@
 package moe.ouom.neriplayer.ui.component.classical
 
+import moe.ouom.neriplayer.core.di.AppContainer
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalMetadataLanguage
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.*
@@ -25,6 +27,7 @@ import moe.ouom.neriplayer.core.api.bili.biliBvidOrNull
 import moe.ouom.neriplayer.core.api.bili.biliCidOrNull
 import moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog
 import moe.ouom.neriplayer.core.classical.catalog.ClassicalDisplayFields
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalDisplayNormalizer
 import moe.ouom.neriplayer.core.classical.formatClassicalDuration
 import moe.ouom.neriplayer.core.classical.queue.buildBiliVideoPartSongs
 import moe.ouom.neriplayer.core.classical.queue.sharedBiliVideoInfoCache
@@ -114,7 +117,16 @@ internal fun BiliVideoPartsSheet(bvid: String, fallbackTitle: String, cover: Str
             }
         }
     }
-    val visibleParts = remember(rows, query) { rows.indices.filter { rows[it].matches(query) } }
+    val metadataLanguage = AppContainer.settingsRepo.classicalMetadataLanguageFlow.collectAsStateWithLifecycle(initialValue = ClassicalMetadataLanguage.ENGLISH).value
+    // Locale changes only reformat already-resolved rows; do not reread the catalogue or change the queue.
+    val localizedRows = remember(rows, metadataLanguage) {
+        rows.map { row ->
+            row.copy(display = ClassicalDisplayNormalizer.localized(row.display, metadataLanguage))
+        }
+    }
+    val visibleParts = remember(rows, localizedRows, query) {
+        rows.indices.filter { rows[it].matches(query) || localizedRows[it].matches(query) }
+    }
     LaunchedEffect(info, locateRequest) {
         if (info != null && query.isBlank()) {
             val index = parts.indexOfFirst { it.biliCidOrNull() == (currentCid ?: preferredCid) }
@@ -138,7 +150,7 @@ internal fun BiliVideoPartsSheet(bvid: String, fallbackTitle: String, cover: Str
                 LazyColumn(state = listState, modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp)) {
                     items(visibleParts, key = { it }) { index ->
                         val part = parts[index]
-                        val row = rows[index]
+                        val row = localizedRows[index]
                         val selected = currentCid != null && part.biliCidOrNull() == currentCid
                         val originalExpanded = expandedOriginalIndex == index
                         val originalLabel = stringResource(R.string.classical_parts_original_title)

@@ -23,6 +23,7 @@
  * Created: 2025/8/8
  */
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.content.Context
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -54,6 +55,8 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.automirrored.outlined.AltRoute
 import androidx.compose.material.icons.outlined.AspectRatio
 import androidx.compose.material.icons.outlined.Bolt
@@ -113,6 +116,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalMetadataLanguage
 import moe.ouom.neriplayer.ui.component.classical.rememberRecommendationSwitch
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -1365,6 +1369,16 @@ fun SettingsScreen(
                             ),
                             onLanguageChanged = onLanguageChanged
                         )
+                        if (ClassicalCatalog.enabled) {
+                            ClassicalMetadataLanguageSetting(
+                                onChange = { language ->
+                                    scope.launch { AppContainer.settingsRepo.setClassicalMetadataLanguage(language) }
+                                },
+                                highlightTargetId = settingsHighlightTargetId,
+                                highlightPulse = settingsHighlightPulse,
+                                onHighlightFinished = onSettingsHighlightFinished
+                            )
+                        }
                         ListItem(
                             modifier = Modifier.settingsHighlightTarget(
                                 targetId = "manual:internationalization",
@@ -3830,6 +3844,62 @@ private fun PlaybackControlLayoutSettings(
 }
 
 @Composable
+private fun ClassicalMetadataLanguageSetting(
+    onChange: (ClassicalMetadataLanguage) -> Unit,
+    highlightTargetId: String?,
+    highlightPulse: Int,
+    onHighlightFinished: (() -> Unit)?,
+) {
+    var showChoices by rememberSaveable { mutableStateOf(false) }
+    val language = AppContainer.settingsRepo.classicalMetadataLanguageFlow.collectAsStateWithLifecycle(initialValue = ClassicalMetadataLanguage.ENGLISH).value
+    val title = stringResource(R.string.settings_classical_metadata_language)
+    PlaybackControlLayoutListItem(
+        targetId = "manual:classical_metadata_language",
+        icon = Icons.Outlined.MusicNote,
+        title = title,
+        description = stringResource(R.string.settings_classical_metadata_language_desc),
+        value = classicalMetadataLanguageLabel(language),
+        showChevron = true,
+        onClick = { showChoices = true },
+        highlightTargetId = highlightTargetId,
+        highlightPulse = highlightPulse,
+        onHighlightFinished = onHighlightFinished,
+    )
+    if (!showChoices) return
+    MiuixSettingsDialog(
+        onDismissRequest = { showChoices = false },
+        title = { Text(title) },
+        text = {
+            Column {
+                ClassicalMetadataLanguage.entries.forEach { option ->
+                    MiuixSettingsChoiceRow(
+                        title = classicalMetadataLanguageLabel(option),
+                        selected = language == option,
+                        onClick = {
+                            showChoices = false
+                            if (language != option) onChange(option)
+                        },
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            MiuixSettingsTextButton(
+                onClick = { showChoices = false },
+                text = { Text(stringResource(R.string.action_close)) },
+            )
+        }
+    )
+}
+
+@Composable
+private fun classicalMetadataLanguageLabel(language: ClassicalMetadataLanguage): String =
+    stringResource(when (language) {
+        ClassicalMetadataLanguage.ENGLISH -> R.string.classical_metadata_english
+        ClassicalMetadataLanguage.CHINESE -> R.string.classical_metadata_chinese
+    })
+
+@Composable
 private fun PlaybackControlLayoutListItem(
     targetId: String,
     icon: ImageVector,
@@ -3839,7 +3909,8 @@ private fun PlaybackControlLayoutListItem(
     onClick: () -> Unit,
     highlightTargetId: String?,
     highlightPulse: Int,
-    onHighlightFinished: (() -> Unit)?
+    onHighlightFinished: (() -> Unit)?,
+    showChevron: Boolean = false,
 ) {
     ListItem(
         modifier = Modifier
@@ -3867,11 +3938,22 @@ private fun PlaybackControlLayoutListItem(
             )
         },
         trailingContent = {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (showChevron) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (showChevron) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                        contentDescription = null,
+                        modifier = Modifier.padding(start = 8.dp).size(18.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
         },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent)
     )

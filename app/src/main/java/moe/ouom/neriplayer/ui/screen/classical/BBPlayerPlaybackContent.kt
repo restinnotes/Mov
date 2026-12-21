@@ -1,5 +1,9 @@
 package moe.ouom.neriplayer.ui.screen.classical
 
+import moe.ouom.neriplayer.ui.component.classical.rememberClassicalDisplay
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalDisplayNormalizer
+import moe.ouom.neriplayer.core.di.AppContainer
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalMetadataLanguage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -67,7 +71,6 @@ import coil.compose.AsyncImage
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.player.PlayerManager
-import moe.ouom.neriplayer.ui.component.classical.rememberClassicalDisplay
 import moe.ouom.neriplayer.ui.component.playback.PlaybackControlIndicator
 import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.data.model.displayArtist
@@ -195,7 +198,11 @@ fun BBPlayerPlaybackPortraitContent(
         Spacer(Modifier.height(16.dp))
 
         // 3. 唱片封套：作品、演奏者和录音资料分层，保留来源入口。
-        val display = if (currentSong != null) rememberClassicalDisplay(currentSong) else null
+        val language = AppContainer.settingsRepo.classicalMetadataLanguageFlow.collectAsStateWithLifecycle(initialValue = ClassicalMetadataLanguage.ENGLISH).value
+        val display = if (currentSong != null) {
+            val fields = rememberClassicalDisplay(currentSong)
+            remember(fields, language) { ClassicalDisplayNormalizer.localized(fields, language) }
+        } else null
         val title = remember(display) { display?.let(::classicalPlayerTitle) }
         Row(
             modifier = Modifier
