@@ -1,0 +1,22 @@
+<resources>
+    <string name="mov_updates_title">New updates</string>
+    <string name="mov_updates_manage">Pick a creator</string>
+    <string name="mov_updates_hint">Tap a creator to view only their Bilibili Music uploads and posts.</string>
+    <string name="mov_updates_all_ups">All followed</string>
+    <string name="mov_updates_all_ups_desc">Show Music-partition uploads from everyone you follow</string>
+    <string name="mov_updates_music_badge">Music</string>
+    <string name="mov_updates_empty">No recent Music-partition uploads</string>
+    <string name="mov_updates_failed">Couldn’t load updates</string>
+    <string name="mov_updates_expired">Sign in to Bilibili again in Settings</string>
+    <string name="mov_updates_parts">View submission and parts</string>
+    <string name="mov_updates_videos">Music videos</string>
+    <string name="mov_updates_posts">Posts &amp; shares</string>
+    <string name="mov_updates_posts_music_only">Music related</string>
+    <string name="mov_updates_posts_all_follows">All followed</string>
+    <string name="mov_updates_no_posts">No recent posts or shares</string>
+    <string name="mov_updates_no_music_posts">No recent music-related posts or shares</string>
+    <string name="mov_updates_forwarded_from">Reposted from @%1$s</string>
+    <string name="mov_updates_load_more">Load more</string>
+    <string name="mov_updates_open">Open in Bilibili</string>
+    <string name="mov_updates_missing">Couldn’t open the link</string>
+</resources>

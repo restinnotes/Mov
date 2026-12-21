@@ -274,6 +274,7 @@ fun HomeScreen(
     )
     val ui by vm.uiState.collectAsStateWithLifecycle()
     val classical = ClassicalLowPower.enabled
+    val musicUpdates = if (classical) rememberMusicUpdates(offlineMode) else null
     val history by AppContainer.playHistoryRepo.historyFlow.collectAsStateWithLifecycle()
     val currentClassicalSong = if (classical) {
         val playing by PlayerManager.isPlayingFlow.collectAsStateWithLifecycle()
@@ -552,6 +553,14 @@ fun HomeScreen(
                     modifier = Modifier.fillMaxSize()
                 ) {
                     if (classical) {
+                        if (musicUpdates != null) {
+                            item(
+                                key = registerGridItemKey("home:classical:musicUpdates"),
+                                span = { GridItemSpan(maxLineSpan) }
+                            ) {
+                                MusicUpdatesShelf(musicUpdates, onSongPlayPreservingQueue)
+                            }
+                        }
                         item(
                             key = registerGridItemKey("home:classical:recent:header"),
                             span = { GridItemSpan(maxLineSpan) }

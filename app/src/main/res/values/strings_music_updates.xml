@@ -1,0 +1,22 @@
+<resources>
+    <string name="mov_updates_title">新更新</string>
+    <string name="mov_updates_manage">只看某位 UP 主</string>
+    <string name="mov_updates_hint">点选一位 UP 主，只看 TA 的 B 站音乐区投稿和动态。</string>
+    <string name="mov_updates_all_ups">全部关注</string>
+    <string name="mov_updates_all_ups_desc">展示所有关注 UP 主的音乐区投稿</string>
+    <string name="mov_updates_music_badge">音乐区</string>
+    <string name="mov_updates_empty">暂无音乐区投稿</string>
+    <string name="mov_updates_failed">动态未能加载</string>
+    <string name="mov_updates_expired">请在设置中重新登录 B 站</string>
+    <string name="mov_updates_parts">查看投稿和分 P</string>
+    <string name="mov_updates_videos">音乐区投稿</string>
+    <string name="mov_updates_posts">图文与转发</string>
+    <string name="mov_updates_posts_music_only">音乐相关</string>
+    <string name="mov_updates_posts_all_follows">全部关注</string>
+    <string name="mov_updates_no_posts">暂无图文或转发</string>
+    <string name="mov_updates_no_music_posts">近期暂无音乐相关的图文或转发</string>
+    <string name="mov_updates_forwarded_from">转发自 @%1$s</string>
+    <string name="mov_updates_load_more">加载更多</string>
+    <string name="mov_updates_open">在 B 站查看</string>
+    <string name="mov_updates_missing">无法打开链接</string>
+</resources>
