@@ -8,11 +8,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +38,7 @@ import moe.ouom.neriplayer.data.local.media.displayAlbum
 import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.data.model.displayName
 import moe.ouom.neriplayer.ui.component.classical.MovCoverSourceBadge
+import moe.ouom.neriplayer.ui.haptic.HapticIconButton
 import moe.ouom.neriplayer.ui.haptic.performHapticFeedback
 import moe.ouom.neriplayer.ui.util.rememberSongDisplayCoverUrl
 import moe.ouom.neriplayer.util.format.formatDuration
@@ -50,95 +53,114 @@ internal fun ClassicalSearchSongRow(
 ) {
     val context = LocalContext.current
     val cover = rememberSongDisplayCoverUrl(song)
-    val subtitle = classicalSearchSongSubtitle(song)
+    val title = remember(song) { classicalSearchDisplayText(song.displayName()) }
+    val subtitle = classicalSearchSongSubtitle(song, title)
     val source = song.movRecordingSource()
-    val playLabel = stringResource(R.string.explore_classical_play_result)
+    val rowActionLabel = stringResource(
+        if (isClassicalBiliSearchResult(song)) R.string.mov_explore_open_parts_or_play
+        else R.string.explore_classical_play_result
+    )
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClickLabel = playLabel) {
-                context.performHapticFeedback()
-                onClick()
-            }
-            .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+        modifier = Modifier.fillMaxWidth().padding(end = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
+        Row(
             modifier = Modifier
-                .size(48.dp)
-                .testTag("mov-artwork")
-                .clip(RoundedCornerShape(10.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-            contentAlignment = Alignment.Center
-        ) {
-            if (!cover.isNullOrBlank()) {
-                val request = remember(cover, context, offlineMode) {
-                    fastScrollableImageRequest(context, cover, 128, offlineMode = offlineMode)
+                .weight(1f)
+                .heightIn(min = 48.dp)
+                .clickable(onClickLabel = rowActionLabel) {
+                    context.performHapticFeedback()
+                    onClick()
                 }
-                AsyncImage(
-                    model = request,
-                    contentDescription = song.displayName(),
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.matchParentSize()
-                )
-            } else {
-                Icon(
-                    Icons.Outlined.MusicNote,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp).testTag("search-song-fallback")
-                )
-            }
-            MovCoverSourceBadge(source, Modifier.align(Alignment.BottomEnd))
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+                .padding(start = 16.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            SearchResultTitle(text = song.displayName())
-            if (subtitle.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("mov-artwork")
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                contentAlignment = Alignment.Center
+            ) {
+                if (!cover.isNullOrBlank()) {
+                    val request = remember(cover, context, offlineMode) {
+                        fastScrollableImageRequest(context, cover, 128, offlineMode = offlineMode)
+                    }
+                    AsyncImage(
+                        model = request,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.matchParentSize()
+                    )
+                } else {
+                    Icon(
+                        Icons.Outlined.MusicNote,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp).testTag("search-song-fallback")
+                    )
+                }
+                MovCoverSourceBadge(source, Modifier.align(Alignment.BottomEnd))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                SearchResultTitle(text = title)
+                if (subtitle.isNotEmpty()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            if (song.durationMs > 0L) {
+                Spacer(Modifier.width(8.dp))
                 Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    text = formatDuration(song.durationMs),
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                    softWrap = false,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-        }
-        if (song.durationMs > 0L) {
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = formatDuration(song.durationMs),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
         Spacer(Modifier.width(4.dp))
         trailingContent()
     }
 }
 
+/** The independent right-side touch target is always direct playback, never the parts picker. */
 @Composable
-private fun classicalSearchSongSubtitle(song: SongItem): String {
+internal fun ClassicalSearchPlayButton(onClick: () -> Unit) {
+    HapticIconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
+        Icon(
+            Icons.Filled.PlayArrow,
+            contentDescription = stringResource(R.string.search_result_play_keep_queue),
+        )
+    }
+}
+
+@Composable
+private fun classicalSearchSongSubtitle(song: SongItem, title: String): String {
     val context = LocalContext.current
     val credit = classicalRecordingCredit(song)
     val platformCredit = credit.platform?.let { stringResource(R.string.explore_classical_platform_credit, it) }
-    val isBili = song.channelId.equals("bilibili", ignoreCase = true) ||
-        song.album.startsWith("Bilibili", ignoreCase = true)
-    val title = song.displayName().trim()
-    val album = if (isBili) {
-        song.biliVideoTitleOrNull()
-            ?.takeIf { it.isNotBlank() && !it.equals(title, ignoreCase = true) }
-    } else {
-        song.displayAlbum(context).takeIf { it.isNotBlank() && it != credit.performer }
+    val isBili = isClassicalBiliSearchResult(song)
+    val rawAlbum = if (isBili) song.biliVideoTitleOrNull() else song.displayAlbum(context)
+    val album = rawAlbum?.let(::classicalSearchDisplayText)?.takeIf {
+        it.isNotBlank() && !it.equals(credit.performer, ignoreCase = true) &&
+            !isRedundantSubtitle(title, it)
     }
     return listOfNotNull(
-        album.takeIf { isBili },
         credit.performer,
-        credit.uploader?.takeUnless { it == credit.performer },
+        credit.uploader?.takeUnless { it.equals(credit.performer, ignoreCase = true) },
         platformCredit,
-        album.takeUnless { isBili }
+        album,
     ).distinct().joinToString(" · ")
 }

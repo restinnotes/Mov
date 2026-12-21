@@ -80,4 +80,34 @@ class ClassicalPresentationTest {
         assertEquals("1:00:00", formatClassicalDuration(3_600_000))
         assertEquals("1:57:43", formatClassicalDuration(7_063_000))
     }
+
+    @Test
+    fun `playing manuscript is hidden without changing the latest order of other recordings`() {
+        val old = song(12, "BV1explicit", 7).copy(name = "Sonata")
+        val latestLegacy = old.copy(album = buildBiliSongAlbum(8), subAudioId = "8")
+        val otherBili = song(13, "BV1other", 9).copy(name = "Sonata")
+        val netease = song(12).copy(name = "Sonata", channelId = "netease", audioId = "12")
+        val history = listOf(latestLegacy, otherBili, netease, old)
+        assertEquals(listOf(otherBili, netease), classicalRecentWorks(history, old).map { it.song })
+        assertEquals(listOf(latestLegacy, otherBili, netease), classicalRecentWorks(history).map { it.song })
+        assertSame(latestLegacy, history.first())
+        assertSame(old, history.last())
+    }
+
+    @Test
+    fun `current manuscript is hidden from browsing but not its containing collection`() {
+        fun entry(id: Long, source: String, bvid: String? = null) =
+            moe.ouom.neriplayer.data.playlist.usage.UsageEntry(
+                id = id, name = "Same title", picUrl = null, trackCount = 2,
+                source = source, lastOpened = 10, openCount = 1, browseId = bvid,
+            )
+        val current = song(12, "BV1explicit", 7)
+        val group = entry(12, "biliVideo", "BV1explicit")
+        val legacy = entry(12, "biliVideo")
+        val collection = entry(12, "bili", "BV1explicit")
+        val other = entry(12, "biliVideo", "BV1other")
+        val entries = listOf(group, collection, other, legacy)
+        assertEquals(listOf(collection, other), classicalRecentBrowsingEntries(entries, current))
+        assertEquals(entries, classicalRecentBrowsingEntries(entries, null))
+    }
 }

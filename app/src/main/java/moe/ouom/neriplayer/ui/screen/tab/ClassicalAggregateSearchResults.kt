@@ -11,10 +11,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,7 +28,6 @@ import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.data.model.stableKey
 import moe.ouom.neriplayer.data.search.ClassicalAggregateSource
 import moe.ouom.neriplayer.ui.LocalMiniPlayerHeight
-import moe.ouom.neriplayer.ui.haptic.HapticIconButton
 import moe.ouom.neriplayer.ui.haptic.HapticTextButton
 import moe.ouom.neriplayer.ui.viewmodel.tab.AggregateProviderState
 import moe.ouom.neriplayer.ui.viewmodel.tab.AggregateSearchState
@@ -101,12 +97,7 @@ private fun LazyListScope.aggregateProviderRows(
                     offlineMode = false,
                     onClick = { onSongTap(song, songs, songIndex) }
                 ) {
-                    HapticIconButton(onClick = { onPlaySong(song) }) {
-                        Icon(
-                            Icons.Default.PlayArrow,
-                            contentDescription = stringResource(R.string.search_result_play_keep_queue)
-                        )
-                    }
+                    ClassicalSearchPlayButton { onPlaySong(song) }
                 }
             }
             is ExploreSearchResult.YouTubeCreator -> {
