@@ -27,6 +27,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.ouom.neriplayer.R
+import moe.ouom.neriplayer.core.api.bili.biliBvidOrNull
+import moe.ouom.neriplayer.core.api.bili.biliCidOrNull
+import moe.ouom.neriplayer.core.api.bili.biliVideoTitleOrNull
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog
 import moe.ouom.neriplayer.core.classical.listening.ListeningDimension
 import moe.ouom.neriplayer.core.classical.listening.LocalListeningEvidence
 import moe.ouom.neriplayer.core.classical.listening.listeningMeasure
@@ -36,6 +40,7 @@ import moe.ouom.neriplayer.core.classical.playlists.*
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.data.local.playlist.LocalPlaylistRepository
 import moe.ouom.neriplayer.data.model.SongItem
+import moe.ouom.neriplayer.data.model.displayName
 import moe.ouom.neriplayer.data.model.stableKey
 import moe.ouom.neriplayer.data.stats.PlaybackStatsPeriod
 import moe.ouom.neriplayer.data.stats.playbackStatsPanel
@@ -78,7 +83,7 @@ internal fun SmartPlaylistDetailScreen(
     var retry by remember(topicKey) { mutableIntStateOf(0) }
     // Playback updates stats. Hold the opening snapshot to keep the queue order stable.
     // Retry and offline changes deliberately read a fresh snapshot.
-    val evidenceGen by moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog.evidenceGenerationFlow.collectAsStateWithLifecycle()
+    val evidenceGen by ClassicalCatalog.evidenceGenerationFlow.collectAsStateWithLifecycle()
     val loadInputs = remember(topicKey, offlineMode, retry, evidenceGen, stats.isEmpty(), dailyStats.isEmpty()) {
         stats to dailyStats
     }
@@ -143,6 +148,53 @@ internal fun SmartPlaylistDetailScreen(
     }
     val heardSongs = remember(detail) { detail.heard.map { it.song } }
     val queue = remember(detail) { heardSongs + detail.other }
+    // Resolve real P numbers once per submission from the existing on-device cache.
+    // CID and P are separate identifiers; an absent cache entry stays unnumbered.
+    val submissionParts by produceState(emptyMap<Pair<String, Long>, Int>(), app, queue) {
+        val groupIds = queue.mapNotNull { song ->
+            song.biliBvidOrNull()?.takeIf { song.biliCidOrNull() != null }
+        }.distinct()
+        val parts = mutableMapOf<Pair<String, Long>, Int>()
+        for (bvid in groupIds) {
+            val pages = ClassicalCatalog.readCachedBiliSubmission(app, "bilibili:$bvid")?.pages.orEmpty()
+            if (pages.size > 1) pages.forEach { page ->
+                if (page.page > 0 && page.cid > 0) parts[bvid to page.cid] = page.page
+            }
+        }
+        value = parts
+    }
+    val trackDisplays = remember(queue, submissionParts) {
+        queue.map { song ->
+            val rawTitle = smartPlaylistTrackTitle(song.displayName(), song.biliVideoTitleOrNull(), song.customName)
+            val display = smartTrackDisplay(rawTitle)
+            val bvid = song.biliBvidOrNull()
+            val cid = song.biliCidOrNull()
+            val part = if (bvid != null && cid != null) submissionParts[bvid to cid] else null
+            display.copy(explicitPart = part ?: display.explicitPart)
+        }
+    }
+    val versionRows = remember(queue, trackDisplays, detail.heard, topic) {
+        smartVersionRows(queue.mapIndexed { index, song ->
+            // Manual titles and generic parent-title fallbacks are not evidence for comparison.
+            val displayName = song.displayName()
+            if (!song.customName.isNullOrBlank() ||
+                displayName != smartPlaylistTrackTitle(displayName, song.biliVideoTitleOrNull(), null)
+            ) {
+                null
+            } else {
+                val entry = detail.heard.getOrNull(index)
+                val topicScope = topic?.takeIf {
+                    it.dimension == ListeningDimension.COMPOSER || it.dimension == ListeningDimension.WORK
+                }?.key
+                SmartVersionCandidate(
+                    display = trackDisplays[index],
+                    submission = song.biliBvidOrNull() ?: entry?.submissionId,
+                    workScope = entry?.groupLabel?.let { "group:$it" } ?: topicScope,
+                    section = if (entry != null) 0 else 1,
+                )
+            }
+        })
+    }
     val hasNamedGroup = remember(detail.heard) { detail.heard.any { !it.groupLabel.isNullOrBlank() } }
     var saveState by remember(topicKey) { mutableStateOf(SaveState.READY) }
     var showRemoveDialog by remember(topicKey) { mutableStateOf(false) }
@@ -332,7 +384,22 @@ internal fun SmartPlaylistDetailScreen(
                 }
                 val entry = detail.heard.getOrNull(index)
                 val previous = detail.heard.getOrNull(index - 1)
+                val trackDisplay = trackDisplays[index]
+                val versionRow = versionRows[index]
+                if (versionRow == SmartVersionRow.FIRST) {
+                    Text(
+                        text = trackDisplay.title,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp)
+                            .semantics { heading() },
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
                 SmartPlaylistDetailTrackRow(
+                    trackDisplay = trackDisplay,
+                    versionRow = versionRow,
                     partCatalogue = entry?.partCatalogue,
                     repeatSubmission = entry?.submissionId != null && entry.submissionId == previous?.submissionId &&
                         entry.groupLabel == previous.groupLabel,

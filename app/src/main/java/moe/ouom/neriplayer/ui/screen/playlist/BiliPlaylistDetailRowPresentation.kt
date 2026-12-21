@@ -1,6 +1,10 @@
 package moe.ouom.neriplayer.ui.screen.playlist
 
-internal data class BiliPlaylistDisplayTitle(val title: String, val credit: String? = null)
+internal data class BiliPlaylistDisplayTitle(
+    val title: String,
+    val credit: String? = null,
+    val recordingNote: String? = null
+)
 
 internal fun showBiliPlaylistCompactTitle(redesignedFavorites: Boolean, firstVisibleItemIndex: Int): Boolean =
     !redesignedFavorites || firstVisibleItemIndex > 0
@@ -23,8 +27,9 @@ internal fun splitBiliPlaylistDisplayTitle(original: String): BiliPlaylistDispla
     explicitlyConductedTitle.matchEntire(normalized)?.let { m ->
         val (conductor, composer, work, year) = m.destructured
         return BiliPlaylistDisplayTitle(
-            "${composer.trim()} · $work",
-            listOf("${conductor.trim()} 指挥", year).filter { it.isNotEmpty() }.joinToString(" · ")
+            title = "${composer.trim()} · $work",
+            credit = "${conductor.trim()} 指挥",
+            recordingNote = year.ifEmpty { null }
         )
     }
     creditedWork.matchEntire(normalized)?.let { m ->
@@ -32,10 +37,15 @@ internal fun splitBiliPlaylistDisplayTitle(original: String): BiliPlaylistDispla
         // Don't reinterpret generic clickbait/source brackets as performer metadata.
         // For explicitly separated work fields or clear programme titles, preserve
         // the bracketed text verbatim as an untyped byline.
-        if (workPrefix.containsMatchIn(work) || namedCollection.matches(work) || historicalNote.matches(credit)) {
+        val isHistoricalNote = historicalNote.matches(credit)
+        if (workPrefix.containsMatchIn(work) || namedCollection.matches(work) || isHistoricalNote) {
             return BiliPlaylistDisplayTitle(
-                work.replace(Regex("""[\t ]{2,}"""), " ").trim(),
-                listOf(credit.trim(), annotation.trim()).filter { it.isNotEmpty() }.joinToString(" · ")
+                title = work.replace(Regex("""[	 ]{2,}"""), " ").trim(),
+                credit = credit.trim().takeUnless { isHistoricalNote },
+                recordingNote = listOf(
+                    credit.trim().takeIf { isHistoricalNote },
+                    annotation.trim().ifBlank { null }
+                ).filterNotNull().joinToString(" · ").ifEmpty { null }
             )
         }
     }

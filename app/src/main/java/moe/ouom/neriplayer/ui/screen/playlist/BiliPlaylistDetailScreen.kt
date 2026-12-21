@@ -1317,7 +1317,6 @@ private fun VideoRow(
         stringResource(R.string.bili_playlist_row_uploader, it)
     }
     val duration = remember(video.durationSec) { formatDurationSec(video.durationSec) }
-    val sourceLine = listOfNotNull(uploader, duration).joinToString(" · ")
     val nowPlaying = stringResource(R.string.player_now_playing)
     val selectionState = stringResource(
         if (selected) R.string.bili_playlist_item_selected else R.string.bili_playlist_item_not_selected
@@ -1457,18 +1456,22 @@ private fun VideoRow(
                     color = playlistModernListSecondaryContentColor()
                 )
             }
-            if (redesignedFavorites) Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                if (isCurrentSong) {
-                    PlayingIndicator(color = MaterialTheme.colorScheme.primary, animate = animatePlayingIndicator)
+            if (redesignedFavorites) {
+                // Keep descriptive credits out of the upload/date line so each can wrap independently.
+                val sourceLine = listOfNotNull(line.recordingNote, uploader).joinToString(" · ")
+                if (isCurrentSong || sourceLine.isNotBlank()) Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    if (isCurrentSong) {
+                        PlayingIndicator(color = MaterialTheme.colorScheme.primary, animate = animatePlayingIndicator)
+                    }
+                    if (sourceLine.isNotBlank()) Text(
+                        text = sourceLine,
+                        style = MaterialTheme.typography.bodySmall.copy(lineHeight = 16.sp),
+                        color = playlistModernListSecondaryContentColor()
+                    )
                 }
-                Text(
-                    text = sourceLine,
-                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 16.sp),
-                    color = playlistModernListSecondaryContentColor()
-                )
             } else {
                 Text(
                     text = video.uploader,
@@ -1479,7 +1482,20 @@ private fun VideoRow(
                 )
             }
         }
-        if (!redesignedFavorites) {
+        if (redesignedFavorites) {
+            // Reserve the same width even when no duration is known; scale with system text.
+            val durationColumnWidth = with(LocalDensity.current) { 64.sp.toDp() }
+            Box(Modifier.width(durationColumnWidth), contentAlignment = Alignment.CenterEnd) {
+                if (video.durationSec > 0) Text(
+                    text = duration,
+                    maxLines = 1,
+                    softWrap = false,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    color = playlistModernListSecondaryContentColor(),
+                    textAlign = TextAlign.End
+                )
+            }
+        } else {
             Spacer(Modifier.width(8.dp))
             if (isCurrentSong) {
                 PlayingIndicator(color = MaterialTheme.colorScheme.primary, animate = animatePlayingIndicator)
