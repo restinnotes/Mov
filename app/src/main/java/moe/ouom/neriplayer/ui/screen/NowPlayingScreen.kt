@@ -58,7 +58,6 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -121,6 +120,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import moe.ouom.neriplayer.core.api.bili.biliBvidOrNull
+import moe.ouom.neriplayer.core.api.bili.biliVideoTitleOrNull
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -131,6 +131,8 @@ import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SkipPrevious
 import androidx.compose.material.icons.outlined.Timer
+import moe.ouom.neriplayer.ui.component.classical.rememberClassicalDisplay
+import moe.ouom.neriplayer.ui.component.classical.rememberClassicalTitleDisplay
 import moe.ouom.neriplayer.ui.component.overlay.DensityScaledAlertDialog as AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -216,6 +218,7 @@ import kotlinx.coroutines.withContext
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.api.bili.resolveBiliVideoSkipTargetOptions
 import moe.ouom.neriplayer.core.classical.ClassicalLowPower
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalDisplayFields
 import moe.ouom.neriplayer.core.classical.MovRecordingSource
 import moe.ouom.neriplayer.core.classical.movRecordingSource
 import moe.ouom.neriplayer.core.classical.classicalBiliUploaderTarget
@@ -756,7 +759,7 @@ private fun NowPlayingQueueGroupHeader(
             .clickable(onClick = onToggle)
             .then(if (marksCurrent) Modifier.semantics { stateDescription = currentDescription } else Modifier),
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.36f)
+        color = MaterialTheme.colorScheme.surfaceContainer
     ) {
         Row(
             modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
@@ -801,7 +804,7 @@ private fun NowPlayingQueueGroupHeader(
                         pluralStringResource(R.plurals.classical_queue_part_count, count, count),
                         formatDuration(totalDurationMs)
                     ),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
@@ -831,6 +834,27 @@ private fun NowPlayingQueueGroupHeader(
     }
 }
 
+internal data class ClassicalQueueTrackText(val title: String, val subtitle: String)
+
+internal fun classicalQueueTrackText(
+    display: ClassicalDisplayFields,
+    inGroup: Boolean,
+    fallbackArtist: String,
+    showPartArtist: Boolean,
+): ClassicalQueueTrackText {
+    val subtitle = if (inGroup) {
+        listOfNotNull(
+            display.recordingDate,
+            display.catalogue,
+            display.performer ?: fallbackArtist.takeIf { showPartArtist && it.isNotBlank() },
+            display.note,
+        ).distinct().joinToString(" · ")
+    } else {
+        display.secondaryLine(uploader = fallbackArtist)
+    }
+    return ClassicalQueueTrackText(if (inGroup) display.headline else display.listTitle, subtitle)
+}
+
 @Composable
 private fun NowPlayingQueueRow(
     modifier: Modifier = Modifier,
@@ -841,9 +865,9 @@ private fun NowPlayingQueueRow(
     offlineMode: Boolean,
     selectionMode: Boolean,
     selected: Boolean,
+    classical: Boolean,
     compactPart: Boolean = false,
     showPartArtist: Boolean = false,
-    marqueeEnabled: Boolean = true,
     onPlay: () -> Unit,
     onLongPress: () -> Unit,
     onToggleSelect: () -> Unit,
@@ -857,9 +881,21 @@ private fun NowPlayingQueueRow(
     val context = LocalContext.current
     val coverUrl = remember(song, context) { song.displayCoverUrl(context) }
     var showMoreMenu by remember { mutableStateOf(false) }
+    val titleText = if (classical) {
+        val display = rememberClassicalDisplay(song)
+        classicalQueueTrackText(
+            display = display,
+            inGroup = compactPart,
+            fallbackArtist = song.displayArtist(),
+            showPartArtist = showPartArtist,
+        )
+    } else null
+    val isCurrentClassical = classical && isCurrent
+    val rowShape = RoundedCornerShape(if (classical) 14.dp else 20.dp)
     val containerColor = when {
+        isCurrentClassical -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
         selected -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.64f)
-        isCurrent -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (compactPart) 1f else 0.42f)
+        isCurrent -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
         compactPart -> Color.Transparent
         else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.36f)
     }
@@ -868,7 +904,7 @@ private fun NowPlayingQueueRow(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = if (compactPart) 52.dp else 72.dp)
-            .clip(RoundedCornerShape(20.dp))
+            .clip(rowShape)
             .combinedClickable(
                 onClick = {
                     if (selectionMode) {
@@ -879,7 +915,7 @@ private fun NowPlayingQueueRow(
                 },
                 onLongClick = onLongPress
             ),
-        shape = RoundedCornerShape(20.dp),
+        shape = rowShape,
         color = containerColor
     ) {
         Row(
@@ -960,37 +996,32 @@ private fun NowPlayingQueueRow(
             }
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = song.displayName(),
+                    text = titleText?.title ?: song.displayName(),
                     style = if (compactPart && !isCurrent) MaterialTheme.typography.bodyLarge
                         else MaterialTheme.typography.titleMedium,
-                    color = if (compactPart && isCurrent) MaterialTheme.colorScheme.primary
+                    color = if (isCurrentClassical) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth().then(
-                        if (isCurrent && marqueeEnabled && !selectionMode && moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled) {
-                            Modifier.basicMarquee(iterations = Int.MAX_VALUE)
-                        } else Modifier
-                    )
+                    modifier = Modifier.fillMaxWidth()
                 )
-                if (!compactPart || showPartArtist) {
+                val subtitle = titleText?.subtitle ?: song.displayArtist()
+                if (subtitle.isNotBlank() || !classical) {
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = if (!compactPart && moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled) {
-                            "${song.displayArtist()} · ${formatDuration(song.durationMs.coerceAtLeast(0L))}"
-                        } else song.displayArtist(),
+                        text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = if (classical) 2 else 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
-            if (compactPart) {
+            if (classical) {
                 Text(
                     text = formatDuration(song.durationMs.coerceAtLeast(0L)),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (isCurrent) MaterialTheme.colorScheme.primary
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    color = if (isCurrentClassical) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 8.dp),
                     maxLines = 1
@@ -1594,11 +1625,15 @@ internal fun NowPlayingQueueSheet(
                     ) { row ->
                         when (row) {
                             is moe.ouom.neriplayer.core.classical.queue.BiliQueueRow.GroupHeader -> {
-                                val firstCover = queueEntriesSnapshot
-                                    .getOrNull(row.firstQueueIndex)?.song
-                                    ?.let { remember(it) { it.displayCoverUrl(context) } }
+                                val firstSong = queueEntriesSnapshot.getOrNull(row.firstQueueIndex)?.song
+                                val firstCover = firstSong?.let { remember(it) { it.displayCoverUrl(context) } }
+                                // A group represents the whole submission, not the first part's work/date.
+                                val parentTitle = firstSong?.biliVideoTitleOrNull()?.takeIf { it.isNotBlank() }
+                                val groupTitle = if (parentTitle != null) {
+                                    rememberClassicalTitleDisplay(parentTitle).listTitle
+                                } else row.title
                                 NowPlayingQueueGroupHeader(
-                                    title = row.title,
+                                    title = groupTitle,
                                     count = row.count,
                                     totalDurationMs = row.totalDurationMs,
                                     coverUrl = firstCover,
@@ -1662,8 +1697,8 @@ internal fun NowPlayingQueueSheet(
                                 offlineMode = offlineMode,
                                 selectionMode = selectionMode,
                                 selected = entry.key in selectedKeys,
+                                classical = classicalQueueGrouping,
                                 compactPart = classicalQueueGrouping && row.groupKey != null,
-                                marqueeEnabled = isActivePage,
                                 showPartArtist = row.groupKey?.let { key ->
                                     queueGroupHeaders[key]?.firstQueueIndex?.let { firstIndex ->
                                         queueEntriesSnapshot.getOrNull(firstIndex)?.song?.displayArtist()
@@ -2038,6 +2073,7 @@ fun NowPlayingScreen(
     val displayedQueue = remember(displayedQueueItems) { displayedQueueItems.map { it.song } }
     val currentIndexInDisplay = queueDisplayState.currentDisplayIndex
 
+    var shareRequest by remember { mutableStateOf<Pair<SongItem, List<SongItem>>?>(null) }
     var showAddSheet by remember { mutableStateOf(false) }
     var collectionSong by remember { mutableStateOf<SongItem?>(null) }
     val collectionRepo = remember(context) { LocalPlaylistRepository.getInstance(context) }
@@ -3587,6 +3623,7 @@ fun NowPlayingScreen(
                                     onToggleShuffle = { PlayerManager.setShuffle(!shuffleEnabled) },
                                     repeatMode = repeatMode,
                                     onCycleRepeatMode = { PlayerManager.cycleRepeatMode() },
+                                    onShare = { currentSong?.let { shareRequest = it to displayedQueue } },
                                     onOpenParts = if (currentSong?.biliBvidOrNull() != null) ({ biliPartsSong = currentSong }) else null,
                                     sleepTimerActive = sleepTimerState.isActive,
                                     onOpenSleepTimer = { showSleepTimerDialog = true },
@@ -3602,6 +3639,16 @@ fun NowPlayingScreen(
                         )
                     }
                 }
+            }
+
+            shareRequest?.let { (song, queuedSongs) ->
+                ShareSongAction(
+                    song = song,
+                    queue = queuedSongs,
+                    snackbarHostState = snackbarHostState,
+                    onDismissSheet = { after -> shareRequest = null; after() },
+                    launchImmediately = true
+                )
             }
 
             // 更多选项弹窗（根层级挂载，Classical 竖屏与通用布局均可正常呼出）

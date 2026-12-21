@@ -190,6 +190,7 @@ import moe.ouom.neriplayer.navigation.LauncherShortcutRequest
 import moe.ouom.neriplayer.navigation.launcherShortcutMainTabRoute
 import moe.ouom.neriplayer.ui.component.navigation.NeriBottomBar
 import moe.ouom.neriplayer.ui.component.navigation.resolveBottomBarSelectionAlpha
+import moe.ouom.neriplayer.ui.component.classical.rememberClassicalDisplay
 import moe.ouom.neriplayer.ui.component.playback.NeriMiniPlayer
 import moe.ouom.neriplayer.ui.component.playback.NeriMiniPlayerDefaults
 import moe.ouom.neriplayer.ui.component.playback.resolvePlaybackWaiting
@@ -4292,10 +4293,16 @@ private fun NeriAppContent(
                                     targetOffsetY = { it / 2 }
                                 ) + fadeOut(animationSpec = tween(durationMillis = 120))
                                 ) {
+                                    val song = currentSong
+                                    val display = if (moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled && song != null) {
+                                        rememberClassicalDisplay(song)
+                                    } else null
                                     NeriMiniPlayerHost(
-                                        title = currentSong?.displayName()
+                                        title = display?.listTitle?.takeIf(String::isNotBlank)
+                                            ?: song?.displayName()
                                             ?: composeResources.getString(R.string.nowplaying_no_playback),
-                                        artist = currentSong?.displayArtist() ?: "",
+                                        artist = display?.performer?.takeIf(String::isNotBlank)
+                                            ?: song?.displayArtist().orEmpty(),
                                         coverUrl = displayCoverUrl,
                                         onPlayPause = { PlayerManager.togglePlayPause() },
                                         onPrevious = { PlayerManager.previous() },
