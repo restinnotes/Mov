@@ -34,7 +34,7 @@ import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
-import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Timer
 import androidx.media3.common.Player
@@ -225,7 +225,8 @@ fun BBPlayerPlaybackPortraitContent(
                         fontFamily = FontFamily.Serif,
                         fontSize = 24.sp,
                         lineHeight = 30.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "lnum"
                     ),
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.fillMaxWidth()
@@ -378,7 +379,7 @@ fun BBPlayerPlaybackPortraitContent(
         ) {
             if (onOpenParts != null) {
                 IconButton(onClick = onOpenParts, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Outlined.LibraryMusic, stringResource(R.string.classical_all_parts))
+                    Icon(Icons.Outlined.GridView, stringResource(R.string.classical_all_parts))
                 }
             }
             IconButton(
