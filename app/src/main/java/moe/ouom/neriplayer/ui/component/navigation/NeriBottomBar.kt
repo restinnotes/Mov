@@ -33,6 +33,8 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -41,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hierarchy
+import moe.ouom.neriplayer.core.classical.ClassicalLowPower
 import moe.ouom.neriplayer.navigation.Destinations
 import moe.ouom.neriplayer.ui.effect.glass.AdvancedGlassRole
 import moe.ouom.neriplayer.ui.effect.glass.AdvancedGlassSurface
@@ -68,6 +71,9 @@ fun NeriBottomBar(
     selectAlpha: Float = DEFAULT_BOTTOM_BAR_SELECTION_ALPHA
 ) {
     val context = LocalContext.current
+    val classical = ClassicalLowPower.enabled
+    val colors = MaterialTheme.colorScheme
+    val dividerColor = colors.outlineVariant
     val alwaysShowLabel = selectAlpha != 0f
     val baseBlurRequested = LocalAdvancedGlassController.current.isBaseBlurRequested
     val fallbackScrimAlpha = resolveBottomBarFallbackScrimAlpha(
@@ -83,13 +89,24 @@ fun NeriBottomBar(
     AdvancedGlassSurface(
         role = AdvancedGlassRole.BottomNavigation,
         modifier = modifier,
-        fallbackColor = fallbackColor
+        fallbackColor = if (classical) colors.background else fallbackColor,
+        enabled = !classical,
     ) {
         NavigationBar(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color.Transparent),
-            containerColor = Color.Transparent,
+                .background(Color.Transparent)
+                .then(if (classical) Modifier.drawWithContent {
+                    drawContent()
+                    val stroke = 1.dp.toPx()
+                    drawLine(
+                        color = dividerColor,
+                        start = Offset(0f, stroke / 2),
+                        end = Offset(size.width, stroke / 2),
+                        strokeWidth = stroke,
+                    )
+                } else Modifier),
+            containerColor = if (classical) colors.background else Color.Transparent,
             contentColor = MaterialTheme.colorScheme.onSurface,
             tonalElevation = 0.dp,
         ) {
@@ -113,11 +130,10 @@ fun NeriBottomBar(
                     },
                     alwaysShowLabel = alwaysShowLabel,
                     colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                        indicatorColor = MaterialTheme.colorScheme.secondaryContainer.copy(
-                            alpha = selectAlpha
-                        ),
+                        selectedIconColor = if (classical) colors.primary else colors.onSecondaryContainer,
+                        selectedTextColor = if (classical) colors.primary else colors.onSurface,
+                        indicatorColor = if (classical) Color.Transparent
+                            else colors.secondaryContainer.copy(alpha = selectAlpha),
                         unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
