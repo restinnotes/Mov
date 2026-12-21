@@ -163,13 +163,13 @@ internal fun MoreOptionsMainContent(
                 modifier = Modifier.clickable(onClick = onOpenBiliVideoSkip)
             )
         }
-        if (!moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled) {
-            ShareSongAction(
-                song = originalSong,
-                queue = queue,
-                snackbarHostState = snackbarHostState,
-                onDismissSheet = onDismissSheet
-            )
+        ShareSongAction(
+            song = originalSong,
+            queue = queue,
+            snackbarHostState = snackbarHostState,
+            onDismissSheet = onDismissSheet
+        )
+        if (!ClassicalLowPower.enabled) {
             PlaybackStatsAction(originalSong)
         }
         ListItem(

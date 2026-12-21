@@ -37,24 +37,40 @@ class ClassicalSourcePaneTest {
         channelId = "bilibili", audioId = "1", subAudioId = "10")
     private val context: Context get() = ApplicationProvider.getApplicationContext()
 
-    private class Api(private val extraComments: Int = 0) : BiliSourceApi {
+    private class Api(
+        private val extraComments: Int = 0,
+        private val withReplies: Boolean = false
+    ) : BiliSourceApi {
         var reads = 0
+        var replyReads = 0
         override suspend fun getVideoBasicInfoByBvid(bvid: String): BiliClient.VideoBasicInfo {
             reads++
             return BiliClient.VideoBasicInfo(1, bvid, "Title", "", "Intro 00:00", 600,
-                2, "UP", "", BiliClient.VideoStats(0, 0, 0, 0, 0, 0, 0), emptyList())
+                2, "UP", "", BiliClient.VideoStats(0, 0, 0, 0, 0, 0, 0),
+                if (withReplies) listOf(
+                    BiliClient.VideoPage(10, 1, "Part title | 1923(1909?).wav", 900, 0, 0)
+                ) else emptyList())
         }
         override suspend fun getCommentPageByAvid(avid: Long, sort: Int, page: Int, pageSize: Int): BiliClient.BiliCommentPage {
             reads++
-            val comment = BiliClient.BiliRichComment("123", "0", "0", 1, "Listener", "", "At 01:12 [wave]", 0, 0, 0,
-                emotes = mapOf("[wave]" to BiliClient.BiliCommentEmote("[wave]", "")))
+            val comment = BiliClient.BiliRichComment("123", "0", "0", 1, "Listener", "", "At 01:12 [wave]", 0,
+                if (withReplies) 1 else 0, 0,
+                emotes = mapOf("[wave]" to BiliClient.BiliCommentEmote("[wave]", "")),
+                repliesPreview = if (withReplies) listOf(reply("Preview 211:40")) else emptyList())
             val filler = List(extraComments) { index ->
                 comment.copy(rpid = "filler-$index", message = "Fixture comment $index", emotes = emptyMap())
             }
             return BiliClient.BiliCommentPage(listOf(comment) + filler, false, 2)
         }
-        override suspend fun getCommentRepliesByAvid(avid: Long, rootRpid: String, page: Int, pageSize: Int): BiliClient.BiliCommentPage =
-            error("No reply requested")
+        override suspend fun getCommentRepliesByAvid(avid: Long, rootRpid: String, page: Int, pageSize: Int): BiliClient.BiliCommentPage {
+            check(withReplies)
+            replyReads++
+            return BiliClient.BiliCommentPage(listOf(reply("Expanded 120:05")), false, 2)
+        }
+
+        private fun reply(message: String) =
+            BiliClient.BiliRichComment("124", "123", "123", 2, "Reply author", "", message, 0, 0, 0)
+
         override suspend fun sendComment(avid: Long, message: String, rootRpid: String?, parentRpid: String?): BiliClient.BiliRichComment =
             error("No comment submitted")
     }
@@ -217,5 +233,34 @@ class ClassicalSourcePaneTest {
         compose.onNode(hasScrollAction()).performScrollToNode(hasText("At 01:12", substring = true))
         compose.onNodeWithText("At 01:12", substring = true).performFirstLinkClick()
         compose.runOnIdle { assertEquals(listOf(0L, 72_000L), seeks) }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun rawCurrentPartAndBothFormsOfReplyStayIndependentlyClickable() {
+        val api = Api(withReplies = true)
+        val vm = ClassicalSourceViewModel(BiliSourceRepository(api))
+        val seeks = mutableListOf<Long>()
+        compose.setContent {
+            LaunchedEffect(first) { vm.onSongChanged(first) }
+            MaterialTheme {
+                ClassicalSourcePane(vm, first, false, true, { seeks.add(it) }, {},
+                    loadChapters = { BiliPartChapters(1, 10, 1, emptyList()) })
+            }
+        }
+
+        compose.onNodeWithText("Title").assertIsDisplayed()
+        compose.onNodeWithText("P1 · Part title | 1923(1909?).wav").assertIsDisplayed()
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Preview 211:40", substring = true))
+        compose.onNodeWithText("Preview 211:40", substring = true).performFirstLinkClick()
+        compose.runOnIdle { assertEquals(0, api.replyReads) }
+
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("查看回复(1)"))
+        compose.onNodeWithText("查看回复(1)").performClick()
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Expanded 120:05"))
+        compose.onNodeWithText("Expanded 120:05").performFirstLinkClick()
+        compose.runOnIdle {
+            assertEquals(1, api.replyReads)
+            assertEquals(listOf(12_700_000L, 7_205_000L), seeks)
+        }
     }
 }

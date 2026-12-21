@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import moe.ouom.neriplayer.core.api.bili.BiliPartChapters
 import moe.ouom.neriplayer.core.api.bili.biliBvidOrNull
+import moe.ouom.neriplayer.core.api.bili.biliPlaybackCidOrNull
 import moe.ouom.neriplayer.core.classical.MovRecordingSource
 import moe.ouom.neriplayer.core.classical.movRecordingSource
 import moe.ouom.neriplayer.data.model.SongItem
@@ -36,6 +37,7 @@ internal fun ClassicalSourcePane(
         viewModel = viewModel,
         expectedBvid = song?.biliBvidOrNull(),
         sourcePartKey = sourcePartKey,
+        sourcePartCid = song?.biliPlaybackCidOrNull(),
         unsupportedComments = source == MovRecordingSource.NETEASE,
         chapters = chapters,
         seekEnabled = seekEnabled,

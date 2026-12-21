@@ -24,8 +24,11 @@ data class BiliSourceIntro(
     val pubdateSec: Long,
     val desc: String,
     val sourceUrl: String,
-    val uploaderFace: String? = null
+    val uploaderFace: String? = null,
+    val partsByCid: Map<Long, BiliSourcePartTitle> = emptyMap()
 )
+
+data class BiliSourcePartTitle(val page: Int, val title: String)
 
 data class BiliSourceSnapshot(
     val intro: BiliSourceIntro,
@@ -77,7 +80,10 @@ open class BiliSourceRepository(
             uploaderFace = info.ownerFace.takeIf { it.isNotBlank() },
             pubdateSec = info.pubdateSec,
             desc = info.desc,
-            sourceUrl = "https://www.bilibili.com/video/${info.bvid.ifBlank { bvid }}"
+            sourceUrl = "https://www.bilibili.com/video/${info.bvid.ifBlank { bvid }}",
+            partsByCid = info.pages
+                .filter { it.cid > 0L && it.page > 0 && it.part.isNotBlank() }
+                .associate { it.cid to BiliSourcePartTitle(it.page, it.part) }
         )
         val firstPage = if (aid > 0L) {
             runCatching {

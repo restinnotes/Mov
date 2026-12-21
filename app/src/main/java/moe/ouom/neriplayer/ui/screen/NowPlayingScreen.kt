@@ -190,6 +190,8 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.TextStyle
@@ -739,21 +741,22 @@ private fun NowPlayingQueueGroupHeader(
     count: Int,
     totalDurationMs: Long,
     coverUrl: String?,
-    isCurrent: Boolean,
+    marksCurrent: Boolean,
     expanded: Boolean,
-    marqueeEnabled: Boolean = true,
     onToggle: () -> Unit,
     onPlayAll: () -> Unit,
     onOpenParts: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val currentDescription = stringResource(R.string.classical_queue_group_contains_current)
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onToggle),
+            .clickable(onClick = onToggle)
+            .then(if (marksCurrent) Modifier.semantics { stateDescription = currentDescription } else Modifier),
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.30f)
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.36f)
     ) {
         Row(
             modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
@@ -772,22 +775,26 @@ private fun NowPlayingQueueGroupHeader(
                 Icon(
                     imageVector = Icons.Outlined.PlayArrow,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(56.dp)
                 )
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth().then(
-                        if (isCurrent && marqueeEnabled) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (marksCurrent) {
+                        Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
-                )
+                }
                 Text(
                     text = stringResource(
                         R.string.classical_queue_group_summary_format,
@@ -800,7 +807,7 @@ private fun NowPlayingQueueGroupHeader(
                 Text(
                     text = stringResource(R.string.classical_all_parts),
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.clickable(onClick = onOpenParts).padding(vertical = 4.dp)
                 )
             }
@@ -808,7 +815,7 @@ private fun NowPlayingQueueGroupHeader(
                 Icon(
                     imageVector = Icons.Outlined.PlayArrow,
                     contentDescription = stringResource(R.string.cd_play_all),
-                    tint = MaterialTheme.colorScheme.primary
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Icon(
@@ -1595,8 +1602,9 @@ internal fun NowPlayingQueueSheet(
                                     count = row.count,
                                     totalDurationMs = row.totalDurationMs,
                                     coverUrl = firstCover,
-                                    isCurrent = row.containsQueueIndex(currentIndexInQueueEntries) && !selectionMode,
-                                    marqueeEnabled = isActivePage,
+                                    marksCurrent = shouldMarkCollapsedQueueGroup(
+                                        row, collapsedQueueGroups, currentIndexInQueueEntries
+                                    ),
                                     onOpenParts = {
                                         queueEntriesSnapshot.getOrNull(row.firstQueueIndex)?.song?.let {
                                             onDismissRequest()
@@ -2030,7 +2038,6 @@ fun NowPlayingScreen(
     val displayedQueue = remember(displayedQueueItems) { displayedQueueItems.map { it.song } }
     val currentIndexInDisplay = queueDisplayState.currentDisplayIndex
 
-    var showShare by remember { mutableStateOf(false) }
     var showAddSheet by remember { mutableStateOf(false) }
     var collectionSong by remember { mutableStateOf<SongItem?>(null) }
     val collectionRepo = remember(context) { LocalPlaylistRepository.getInstance(context) }
@@ -3544,8 +3551,9 @@ fun NowPlayingScreen(
                                     }
                                 }
                             },
-                            player = {
+                            player = { page ->
                                 moe.ouom.neriplayer.ui.screen.classical.BBPlayerPlaybackPortraitContent(
+                                    pagerCurrentPage = page,
                                     currentSong = currentSong,
                                     coverUrl = currentCoverUrl,
                                     isPlaying = isPlaybackControlPlaying,
@@ -3579,7 +3587,6 @@ fun NowPlayingScreen(
                                     onToggleShuffle = { PlayerManager.setShuffle(!shuffleEnabled) },
                                     repeatMode = repeatMode,
                                     onCycleRepeatMode = { PlayerManager.cycleRepeatMode() },
-                                    onShare = { showShare = true },
                                     onOpenParts = if (currentSong?.biliBvidOrNull() != null) ({ biliPartsSong = currentSong }) else null,
                                     sleepTimerActive = sleepTimerState.isActive,
                                     onOpenSleepTimer = { showSleepTimerDialog = true },
@@ -3595,11 +3602,6 @@ fun NowPlayingScreen(
                         )
                     }
                 }
-            }
-
-            if (showShare && currentSong != null) {
-                ShareSongAction(currentSong!!, displayedQueue, snackbarHostState,
-                    onDismissSheet = { after -> showShare = false; after() }, launchImmediately = true)
             }
 
             // 更多选项弹窗（根层级挂载，Classical 竖屏与通用布局均可正常呼出）
