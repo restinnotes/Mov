@@ -12,6 +12,7 @@ internal class RecognitionEngine(private val records: Dictionary) {
 
     private fun matches(field: Field): List<CatalogSpan> {
         val raw = field.text
+        val workExclusions = ClassicalTitleText.workExclusions(raw)
         val units =
             pieces
                 .findAll(raw)
@@ -32,7 +33,11 @@ internal class RecognitionEngine(private val records: Dictionary) {
                 if (joined.length < 2) continue
                 val key = joined.toString()
                 if (records.possible(key)) {
-                    val candidates = records.alias(key)
+                    val start = units[i].start
+                    val end = units[j].end
+                    val candidates = records.alias(key).filterNot { ref ->
+                        ref.kind == "work" && workExclusions.any { start <= it.last && end > it.first }
+                    }
                     if (candidates.isNotEmpty())
                         hits += CatalogSpan(units[i].start, units[j].end, key, candidates, field.index)
                 }
@@ -58,7 +63,7 @@ internal class RecognitionEngine(private val records: Dictionary) {
         val headings =
             listOfNotNull(printedPart.ifBlank { null }, parent.ifBlank { null }).joinToString("\n")
         val desc = biliDescriptionCredits(source.description, source.partIndex)
-        if (lecture.containsMatchIn(headings))
+        if (ClassicalTitleText.isLecture(headings, part))
             return RecordingRecognition(ContentKind.LECTURE, source)
         if (nonClassical.containsMatchIn(headings))
             return RecordingRecognition(ContentKind.NON_CLASSICAL, source)
@@ -76,7 +81,7 @@ internal class RecognitionEngine(private val records: Dictionary) {
                     .size == 1
         }
         val partHasComposer = byField[0].any { hit -> hit.refs.any { it.kind == "composer" } }
-        val partHasWork = !part.trim().matches(movement) && (
+        val partHasWork = !part.trim().matches(movement) && ClassicalTitleText.movementOrdinal(part) == null && (
             (catalogNumber.containsMatchIn(part) && (partHasComposer || partHasUniqueWork)) ||
                 (workCue.containsMatchIn(part) && (partHasComposer || partHasUniqueWork)) ||
                 byField[0].any { hit ->
@@ -459,11 +464,6 @@ internal class RecognitionEngine(private val records: Dictionary) {
             )
         private val pieces = Regex("[\\p{IsHan}]|[\\p{L}\\p{M}\\p{N}&&[^\\p{IsHan}]]+")
         private val nameGap = Regex("[\\s_.·•’‘'‐–—-]*")
-        private val lecture =
-            Regex(
-                "分析|讲解|講解|讲座|講座|大师课|大師課|版本推荐|版本推薦|版本[挑拣選选]|最佳版本|唱片推荐|唱片推薦|聆[听聽]指南|导赏|導賞|赏析|賞析|乐评|樂評|主[导導][动動][机機]|[访訪][谈談]|采[访訪]|[教教][学學]|[败敗][笔筆]|\\b(?:lecture|interview|tutorial|analysis|masterclass|open\\s+lesson)\\b",
-                RegexOption.IGNORE_CASE,
-            )
         private val nonClassical =
             Regex("装机|裝機|读书会|讀書會|政剧|政劇|v圈|虚拟主播|虛擬主播|游戏实况|遊戲實況|开箱|開箱", RegexOption.IGNORE_CASE)
         private val catalogNumber = TitleWorkResolver.catalogNumber
