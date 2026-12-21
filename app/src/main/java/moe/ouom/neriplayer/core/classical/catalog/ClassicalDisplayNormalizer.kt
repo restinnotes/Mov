@@ -106,6 +106,8 @@ object ClassicalDisplayNormalizer {
     private val catalogueListTail = Regex("""^(?:\s*[,，、]\s*\d{1,4}(?:-\d{1,2})?)(?=\s*(?:[,，、)）.]|$))""")
     private val endingMarks = Regex("""(?:\.{3,}|…+)\s*$""")
 
+    internal fun isPlaceholderTitle(title: String): Boolean = placeholder.matches(title)
+
     fun normalize(
         rawTitle: String,
         recognition: RecordingRecognition? = null,
@@ -221,10 +223,13 @@ object ClassicalDisplayNormalizer {
                 (mark.groups[1]?.value ?: mark.groupValues[2]))
             " "
         }.trim().ifBlank { display }
+        val hasParent = !parentTitle.isNullOrBlank() || !trusted?.source?.parentTitle.isNullOrBlank()
         val split = separator.split(display, limit = 2)
         if (split.size == 2) {
             val (left, right) = split.map(String::trim)
-            if (looksLikePerformer(left) && parseComposer(right) != null) {
+            if (looksLikePerformer(left) &&
+                (parseComposer(right) != null || hasParent && numberedSongCycleTrack.matches(right))
+            ) {
                 performer = left
                 display = right
             } else if (left.isNotBlank() && looksLikePerformer(right)) {
@@ -258,34 +263,80 @@ object ClassicalDisplayNormalizer {
         }
 
         val printedCatalogue = detachCatalogue(display)
+        val leadingPiece = leadingPieceOrdinal.matchEntire(display.trim())
         val work = trusted?.works?.singleOrNull()
         val canonical = work?.takeUnless {
             it.id.startsWith("title:") || it.name.isBlank() ||
                 TitleWorkResolver.isGenericSongSet(it.name) && printedCatalogue.code?.contains(" No. ") == true
         }
         val canonicalCatalogue = canonical?.let { detachCatalogue(it.name) }
+        val canonicalCode = canonicalCatalogue?.code ?: canonical?.catalogue?.takeIf(String::isNotBlank)
+        val canonicalHasChild = canonicalCode?.contains(Regex("""(?i)\b(?:no|nr)\.?\s*\d""")) == true ||
+            canonical?.name?.contains(Regex("""(?i)\b(?:no|nr)\.?\s*\d""")) == true
         var headline = cleanEdge(printedCatalogue.title)
+        var resolvedCatalogue = printedCatalogue.code ?: canonicalCode
+            ?: work?.catalogue?.takeIf {
+                ClassicalTitleText.movementOrdinal(display) != null && trusted.source.partCatalogue.isNotBlank()
+            }
         if (canonical != null) {
             val standard = canonicalCatalogue?.title.orEmpty().ifBlank { canonical.name }
-            headline = parseComposer(standard)?.second ?: standard
+            var standardTitle = parseComposer(standard)?.second ?: standard
             val recognizedComposer = trusted.composer?.name?.trim()?.takeIf(String::isNotBlank)
             if (recognizedComposer != null) {
                 composer = recognizedComposer
                 // The dictionary may spell the composer more fully than title-only detection.
-                if (headline.startsWith(recognizedComposer, ignoreCase = true)) {
-                    headline = cleanEdge(headline.drop(recognizedComposer.length)).ifBlank { headline }
+                if (standardTitle.startsWith(recognizedComposer, ignoreCase = true)) {
+                    standardTitle = cleanEdge(standardTitle.drop(recognizedComposer.length)).ifBlank { standardTitle }
                 }
+            }
+            // Preserve individual piece titles inside a multi-piece opus set (e.g. Brahms Op. 116-119:
+            // "No. 2, Intermezzo in E Minor", "Four Piano Pieces, Op. 119 No. 1, Intermezzo in B Minor",
+            // or song-cycle tracks like "Schwanengesang, D. 957 - 1. Liebesbotschaft").
+            val trailingChildTitle = printedCatalogue.trailingSubtitle?.takeIf { sub ->
+                !canonicalHasChild &&
+                    !sameDisplayText(standardTitle, sub) &&
+                    (printedCatalogue.code?.contains(" No. ") == true || numberedSongCycleTrack.matches(sub))
+            }
+            val leadingChildNumber = leadingPiece?.groupValues?.get(1)
+            val leadingChildTitle = leadingPiece?.groupValues?.get(2)?.let(::cleanEdge)?.takeIf(String::isNotBlank)
+            val numberedTrack = if (trailingChildTitle == null && leadingChildNumber == null &&
+                !canonicalHasChild && hasParent
+            ) {
+                numberedSongCycleTrack.matchEntire(display.trim())?.value?.let(::cleanEdge)?.takeIf { track ->
+                    val stripped = track.replaceFirst(Regex("""^\d{1,3}\.\s+"""), "").trim()
+                    stripped.any(Char::isLetter) &&
+                        !sameDisplayText(standardTitle, stripped) &&
+                        !sameDisplayText(stripped, standardTitle)
+                }
+            } else null
+            if (trailingChildTitle != null) {
+                headline = trailingChildTitle
+            } else if (leadingChildNumber != null && !canonicalHasChild) {
+                if (resolvedCatalogue != null && !resolvedCatalogue.contains(Regex("""(?i)\b(?:no|nr)\.?\s*\d"""))) {
+                    resolvedCatalogue = "$resolvedCatalogue No. $leadingChildNumber"
+                }
+                headline = leadingChildTitle?.takeUnless { sameDisplayText(standardTitle, it) } ?: standardTitle
+            } else if (numberedTrack != null) {
+                headline = numberedTrack
+            } else {
+                headline = standardTitle
             }
         } else {
             composer = trusted?.composer?.name?.trim()?.takeIf(String::isNotBlank) ?: composer
+            if (leadingPiece != null && resolvedCatalogue == null) {
+                val basePartCat = trusted?.source?.partCatalogue?.trim()?.takeIf(String::isNotBlank)
+                val childNum = leadingPiece.groupValues[1]
+                val childTitle = cleanEdge(leadingPiece.groupValues[2])
+                if (basePartCat != null && childTitle.isNotBlank()) {
+                    resolvedCatalogue = if (basePartCat.contains(Regex("""(?i)\b(?:no|nr)\.?\s*\d"""))) basePartCat
+                    else "$basePartCat No. $childNum"
+                    headline = childTitle
+                }
+            }
         }
 
         val movement = display.takeIf { ClassicalTitleText.movementOrdinal(it) != null }
-        val catalogue = printedCatalogue.code ?: canonicalCatalogue?.code
-            ?: canonical?.catalogue?.takeIf(String::isNotBlank)
-            ?: work?.catalogue?.takeIf {
-                movement != null && trusted.source.partCatalogue.isNotBlank()
-            }
+        val catalogue = resolvedCatalogue
         if (canonical != null) {
             for (mark in essentialTitleNote.findAll(display)) {
                 val qualifier = mark.value.trim()
@@ -358,7 +409,14 @@ object ClassicalDisplayNormalizer {
             } == true)
     }
 
-    private data class CatalogueProjection(val title: String, val code: String?)
+    private val leadingPieceOrdinal = Regex("""(?i)^(?:no|nr)\.?\s*(\d{1,3})\s*[,，.:：·–—-]\s*(.+)$""")
+    private val numberedSongCycleTrack = Regex("""^\d{1,3}\.\s+\S.*$""")
+
+    private data class CatalogueProjection(
+        val title: String,
+        val code: String?,
+        val trailingSubtitle: String? = null,
+    )
 
     private fun detachCatalogue(title: String): CatalogueProjection {
         val match = TitleWorkResolver.catalogNumber.findAll(title).singleOrNull()
@@ -391,11 +449,23 @@ object ClassicalDisplayNormalizer {
             remainder.trimStart().firstOrNull() in listOf(')', '）')
         val barePrefix = if (wholeWrapper) prefix.trimEnd().dropLast(1) else prefix
         val bareRest = if (wholeWrapper) remainder.trimStart().drop(1) else remainder
-        if (bareRest.trimStart().firstOrNull() in listOf('-', '–', '/', '~') &&
-            bareRest.trimStart().drop(1).trimStart().firstOrNull()?.isDigit() == true
+        // "D. 957 - 1. Liebesbotschaft" has a numbered track after the catalogue, not a range.
+        val rest = bareRest.trimStart()
+        val afterSeparator = rest.drop(1).trimStart()
+        if (rest.firstOrNull() in listOf('-', '–', '/', '~') &&
+            afterSeparator.firstOrNull()?.isDigit() == true &&
+            !(rest.first() in "-–" && numberedSongCycleTrack.matches(afterSeparator) && afterSeparator.any(Char::isLetter))
         ) return CatalogueProjection(title, null)
-        val insideText = cleanEdge(barePrefix) + " " + cleanEdge(bareRest)
-        return CatalogueProjection(cleanEdge(insideText), code)
+        val cleanedPrefix = cleanEdge(barePrefix)
+        val cleanedRest = cleanEdge(bareRest)
+        val insideText = "$cleanedPrefix $cleanedRest"
+        val trailingSub = cleanedRest.takeIf {
+            cleanedPrefix.isNotBlank() && it.isNotBlank() &&
+                it.first() !in listOf('"', '\'', '“', '‘', '(', '（', '[', '【') &&
+                !essentialTitleNote.matches(it) &&
+                it.any(Char::isLetter)
+        }
+        return CatalogueProjection(cleanEdge(insideText), code, trailingSub)
     }
 
     private fun cleanEdge(text: String): String =

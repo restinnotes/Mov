@@ -80,7 +80,16 @@ class BiliPlaylistDetailRowPresentationTest {
         val title = "Ferdinand Grossmann指挥莫扎特《安魂曲》 (1957)"
         val fields = ClassicalDisplayNormalizer.normalize(title)
         val visible = biliNormalizedPlaylistRow(fields, " 电影不朽 ")
-        assertEquals(ClassicalRecordingRowText("莫扎特 · 安魂曲", "Ferdinand Grossmann 指挥", "1957", "电影不朽"), visible)
+        assertEquals(
+            ClassicalRecordingRowText(
+                title = "安魂曲",
+                composer = "莫扎特",
+                performer = "Ferdinand Grossmann 指挥",
+                recordingInfo = "1957",
+                uploader = "电影不朽",
+            ),
+            visible,
+        )
         assertEquals(title, fields.rawTitle)
         assertEquals(null, biliNormalizedPlaylistRow(fields, " ").uploader)
     }
@@ -89,7 +98,8 @@ class BiliPlaylistDetailRowPresentationTest {
     fun normalizedBachPreservesTheArchiveNoteWithoutRepeatingTheTitle() {
         val raw = "【汉斯·施密特-伊塞尔施泰特/NDR】巴赫：B小调弥撒 | 1950 tahra"
         val visible = biliNormalizedPlaylistRow(ClassicalDisplayNormalizer.normalize(raw), "档案")
-        assertEquals("巴赫 · B小调弥撒", visible.title)
+        assertEquals("B小调弥撒", visible.title)
+        assertEquals("巴赫", visible.composer)
         assertEquals("汉斯·施密特-伊塞尔施泰特/NDR", visible.performer)
         assertEquals("1950 · tahra", visible.recordingInfo)
         assertEquals("档案", visible.uploader)

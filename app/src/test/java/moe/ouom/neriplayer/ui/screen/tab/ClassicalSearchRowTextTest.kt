@@ -9,6 +9,7 @@ class ClassicalSearchRowTextTest {
     @Test fun ignoresCasePunctuationEnumerationAndAudioFileExtensions() {
         assertTrue(isRedundantSubtitle(" P1. Sonata, Op. 111.wav", "Ｉ．SONATA OP 111.FLAC"))
         assertTrue(isRedundantSubtitle("Live: Piano Sonata No. 32", "Piano Sonata No. 32"))
+        assertTrue(isRedundantSubtitle("Intermezzo in A Minor, Op. 116 No. 2", "No. 2, Intermezzo in A Minor"))
         assertEquals("Chopin, Op. 9", classicalSearchDisplayText("Chopin, Op. 9.m4a"))
         assertEquals("Beethoven Op. 111", classicalSearchDisplayText("Beethoven Op. 111"))
     }

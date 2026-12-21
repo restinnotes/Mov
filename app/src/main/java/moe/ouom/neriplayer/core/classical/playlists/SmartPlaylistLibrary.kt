@@ -18,7 +18,9 @@ import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.data.library.localReferences
 import moe.ouom.neriplayer.data.local.playlist.LocalPlaylistRepository
 import moe.ouom.neriplayer.data.local.playlist.system.SystemLocalPlaylists
+import java.util.Locale
 import moe.ouom.neriplayer.data.model.SongItem
+import moe.ouom.neriplayer.data.model.sameIdentityAs
 import moe.ouom.neriplayer.data.model.stableKey
 import moe.ouom.neriplayer.data.platform.youtube.YouTubeFeatureGate
 
@@ -251,6 +253,90 @@ internal suspend fun saveHistoryPlaylists(context: Context, requests: List<Histo
             SystemLocalPlaylists.matchesReservedName(name, context) || repo.playlists.value.any { it.name.trim().equals(name, ignoreCase = true) }
         }) { name, songs -> repo.createPlaylistWithSongs(name, songs).name }
     }
+
+internal suspend fun removeSavedSmartPlaylist(context: Context, topic: HistoryTopic): String? =
+    withContext(Dispatchers.IO) {
+        check(ClassicalCatalog.enabled)
+        val repo = LocalPlaylistRepository.getInstance(context.applicationContext)
+        repo.requireInitialized()
+        val names = historyPlaylistNames(topic.playlistTitle(), LocalPlaylistRepository.MAX_PLAYLIST_NAME_LENGTH)
+            .mapTo(hashSetOf()) { it.trim().lowercase(Locale.ROOT) }
+        val target = repo.playlists.value.firstOrNull {
+            it.name.trim().lowercase(Locale.ROOT) in names
+        } ?: return@withContext null
+        val deleted = repo.deletePlaylistsWithResult(listOf(target.id)).isNotEmpty()
+        if (deleted) target.name else null
+    }
+
+internal suspend fun syncSavedSmartPlaylist(
+    context: Context,
+    topic: HistoryTopic,
+    candidateTracks: List<SongItem>,
+): Int = withContext(Dispatchers.IO) {
+    if (!ClassicalCatalog.enabled || candidateTracks.isEmpty()) return@withContext 0
+    val repo = LocalPlaylistRepository.getInstance(context.applicationContext)
+    repo.requireInitialized()
+    val names = historyPlaylistNames(topic.playlistTitle(), LocalPlaylistRepository.MAX_PLAYLIST_NAME_LENGTH)
+        .mapTo(hashSetOf()) { it.trim().lowercase(Locale.ROOT) }
+    val target = repo.playlists.value.firstOrNull {
+        it.name.trim().lowercase(Locale.ROOT) in names
+    } ?: return@withContext 0
+    val existingKeys = target.songs.mapTo(hashSetOf()) { it.stableKey() }
+    val missing = candidateTracks.distinctBy { it.stableKey() }.filter { song ->
+        song.stableKey() !in existingKeys && target.songs.none { it.sameIdentityAs(song) }
+    }
+    if (missing.isEmpty()) return@withContext 0
+    repo.addSongsToPlaylistAndCount(target.id, missing)
+}
+
+internal suspend fun syncAllSavedSmartPlaylists(
+    context: Context,
+    topics: List<HistoryTopic>,
+    songs: Map<String, SongItem>,
+    evidence: Map<String, RecordingRecognition>,
+    offline: Boolean,
+): Int = withContext(Dispatchers.IO) {
+    if (!ClassicalCatalog.enabled || topics.isEmpty()) return@withContext 0
+    val repo = LocalPlaylistRepository.getInstance(context.applicationContext)
+    repo.requireInitialized()
+    val existingByName = repo.playlists.value.associateByTo(mutableMapOf()) { it.name.trim().lowercase(Locale.ROOT) }
+    var totalAdded = 0
+    for (topic in topics) {
+        currentCoroutineContext().ensureActive()
+        val preferredName = historyPlaylistName(topic.playlistTitle(), LocalPlaylistRepository.MAX_PLAYLIST_NAME_LENGTH)
+        val legacyName = legacyHistoryPlaylistName(topic.playlistTitle())
+        val names = historyPlaylistNames(topic.playlistTitle(), LocalPlaylistRepository.MAX_PLAYLIST_NAME_LENGTH)
+            .map { it.trim().lowercase(Locale.ROOT) }
+        val saved = names.firstNotNullOfOrNull(existingByName::get) ?: continue
+        val preferredKey = preferredName.trim().lowercase(Locale.ROOT)
+        if (saved.name.trim().equals(legacyName.trim(), ignoreCase = true) &&
+            !legacyName.trim().equals(preferredName.trim(), ignoreCase = true) &&
+            preferredKey !in existingByName &&
+            !SystemLocalPlaylists.matchesReservedName(preferredName, context)
+        ) {
+            repo.renamePlaylist(saved.id, preferredName)
+            existingByName.remove(saved.name.trim().lowercase(Locale.ROOT))
+            existingByName[preferredKey] = saved.copy(name = preferredName)
+        }
+        val pairs = topic.sourceKeys.mapNotNull { k -> songs[k]?.let { k to it } }
+        if (pairs.isEmpty()) continue
+        val existingKeys = saved.songs.mapTo(hashSetOf()) { it.stableKey() }
+        val hasNewHeard = pairs.any { (_, song) ->
+            song.stableKey() !in existingKeys && saved.songs.none { it.sameIdentityAs(song) }
+        }
+        if (!hasNewHeard) continue
+        val expanded = expandSmartPlaylistTracks(context, topic, pairs, evidence, offline)
+            .map { it.song }
+            .ifEmpty { pairs.map { it.second } }
+        val missing = expanded.distinctBy { it.stableKey() }.filter { song ->
+            song.stableKey() !in existingKeys && saved.songs.none { it.sameIdentityAs(song) }
+        }
+        if (missing.isNotEmpty()) {
+            totalAdded += repo.addSongsToPlaylistAndCount(saved.id, missing)
+        }
+    }
+    totalAdded
+}
 
 internal suspend fun persistSmartPlaylist(
     repository: LocalPlaylistRepository, name: String, preview: PlaylistPreview<SongItem>

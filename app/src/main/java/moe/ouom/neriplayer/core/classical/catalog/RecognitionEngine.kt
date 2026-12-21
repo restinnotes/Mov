@@ -284,6 +284,15 @@ internal class RecognitionEngine(private val records: Dictionary) {
                 .singleOrNull()
         for (m in all.filterNot { it in arrangeHits }) {
             val spoken = fields[m.field].text.substring(m.start, m.end)
+            if (m.key in genericOrchestraAliases) {
+                candidates += spoken
+                continue
+            }
+            val fieldText = fields[m.field].text
+            if (isSingleLatinWordInUnmatchedPersonName(fieldText, m.start, m.end, spoken, byField[m.field])) {
+                candidates += spoken
+                continue
+            }
             val possibles =
                 m.refs
                     .filter { it.kind == "performer" && it.id !in compIds && it.id !in arrange }
@@ -447,7 +456,57 @@ internal class RecognitionEngine(private val records: Dictionary) {
         )
     }
 
+    private fun isSingleLatinWordInUnmatchedPersonName(
+        text: String,
+        start: Int,
+        end: Int,
+        spoken: String,
+        fieldSpans: List<CatalogSpan>,
+    ): Boolean {
+        if (!singleLatinWord.matches(spoken)) return false
+        val after = text.substring(end)
+        val nextWord = adjacentFollowingWord.find(after)
+        if (nextWord != null) {
+            val word = nextWord.groupValues[1]
+            val wordStart = end + nextWord.range.first + nextWord.value.indexOf(word)
+            val wordEnd = wordStart + word.length
+            val alreadyMatched = fieldSpans.any { it.start < wordEnd && it.end > wordStart }
+            if (!alreadyMatched && word.lowercase() !in nonNameAdjacentWords) return true
+        }
+        val before = text.substring(0, start)
+        val prevWord = adjacentPrecedingWord.find(before)
+        if (prevWord != null) {
+            val word = prevWord.groupValues[1]
+            val wordStart = prevWord.range.first
+            val wordEnd = wordStart + word.length
+            val alreadyMatched = fieldSpans.any { it.start < wordEnd && it.end > wordStart }
+            if (!alreadyMatched && word.lowercase() !in nonNameAdjacentWords) return true
+        }
+        return false
+    }
+
     companion object {
+        private val genericOrchestraAliases = setOf("爱乐乐团", "爱乐管弦乐团", "交响乐团", "管弦乐团")
+        private val singleLatinWord = Regex("""^[\p{Lu}][\p{L}\p{M}'’\-]{2,}$""")
+        private val adjacentFollowingWord = Regex("""^[ \t]+([\p{Lu}][\p{L}\p{M}'’\-]{2,})(?!\s*\.)""")
+        private val adjacentPrecedingWord = Regex("""(?<![\p{L}\d.])([\p{Lu}][\p{L}\p{M}'’\-]{2,})[ \t]+$""")
+        private val nonNameAdjacentWords = setOf(
+            "plays", "play", "playing", "conducts", "conducted", "conducting", "conductor",
+            "live", "in", "at", "on", "with", "and", "the", "from", "for", "by", "of",
+            "piano", "pianist", "violin", "violinist", "cello", "cellist", "viola", "organ",
+            "harpsichord", "soprano", "alto", "contralto", "tenor", "baritone", "bass",
+            "orchestra", "orchester", "orchestre", "philharmonic", "philharmoniker", "symphony",
+            "symphonie", "quartet", "quartett", "trio", "quintet", "ensemble", "choir", "chorus",
+            "sonata", "sonatas", "sonate", "concerto", "concertos", "concert", "preludes", "prelude",
+            "mass", "requiem", "variations", "ballade", "ballades", "nocturne", "nocturnes",
+            "fantasia", "fantasias", "fantasy", "intermezzo", "rhapsody", "capriccio", "scherzo",
+            "suite", "suites", "partita", "partitas", "etude", "etudes", "études", "waltz",
+            "impromptu", "impromptus", "lieder", "songs", "works", "complete", "recordings",
+            "recording", "recital", "archive", "archival", "edition", "vol", "cd", "disc", "part",
+            "remastered", "reissue", "mono", "stereo", "broadcast", "studio", "sessions",
+            "festival", "hall", "radio", "records", "historic", "historical", "early", "late",
+            "book", "op", "opus", "bwv", "kv", "woo", "wab", "hob", "no", "nr",
+        )
         private val explicitComposer = Regex("(?i)(?:作曲(?:者)?|composed by|composer)\\s*(?::|：)?\\s*$")
         private val genericGenres =
             setOf(
@@ -506,7 +565,7 @@ internal class RecognitionEngine(private val records: Dictionary) {
             Regex("改[编編]|編曲|编曲|\\b(?:arr\\.|arrang\\w*|transcri\\w*)", RegexOption.IGNORE_CASE)
         private val arrangerPrefix =
             Regex(
-                "(?:改[编編]|[编編]曲|arr(?:\\.|anged by)|transcribed by)\\s*(?::|：)?\\s*$",
+                "(?:改[编編]|[编編]曲|(?:arr(?:\\.|anged)|transcr(?:\\.|ibed))(?:\\s+for\\s+[\\p{L}\\s]{1,24})?(?:\\s+by)?)\\s*(?::|：)?\\s*$",
                 RegexOption.IGNORE_CASE,
             )
         private val arrangerSuffix = Regex("^\\s*(?:改[编編]|[编編]曲)")

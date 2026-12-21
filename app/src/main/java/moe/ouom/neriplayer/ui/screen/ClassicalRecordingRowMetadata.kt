@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import moe.ouom.neriplayer.core.classical.MovRecordingSource
@@ -26,8 +27,21 @@ internal fun ClassicalRecordingRowMetadata(
     endContent: (@Composable () -> Unit)? = null,
 ) {
     val style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp)
+    val creditLine = listOfNotNull(line.composer, line.performer)
+        .filter(String::isNotBlank)
+        .distinctBy { it.lowercase() }
+        .joinToString(" · ")
+        .takeIf(String::isNotEmpty)
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        line.performer?.let { Text(it, color = color, style = style) }
+        creditLine?.let {
+            Text(
+                text = it,
+                color = color,
+                style = style,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         line.recordingInfo?.let {
             Text(it, color = color, style = style.copy(fontFeatureSettings = "tnum"))
         }

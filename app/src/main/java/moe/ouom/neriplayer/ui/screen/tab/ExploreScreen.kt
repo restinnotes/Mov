@@ -23,6 +23,8 @@ package moe.ouom.neriplayer.ui.screen.tab
  * Created: 2025/8/8
  */
 
+import moe.ouom.neriplayer.ui.component.classical.MovRecordingArtwork
+import moe.ouom.neriplayer.ui.component.classical.MovRecordingContent
 import android.app.Application
 import android.content.ClipData
 import androidx.activity.compose.BackHandler
@@ -211,7 +213,6 @@ import moe.ouom.neriplayer.data.model.stableKey
 import moe.ouom.neriplayer.data.model.NeteaseArtistSummary
 import moe.ouom.neriplayer.data.playlist.favorite.FavoritePlaylistRepository
 import moe.ouom.neriplayer.ui.LocalMiniPlayerHeight
-import moe.ouom.neriplayer.ui.component.classical.MovCoverSourceBadge
 import moe.ouom.neriplayer.ui.component.playlist.PlaylistExportSheet
 import moe.ouom.neriplayer.ui.component.playlist.showPlaylistBatchExportAddedResult
 import moe.ouom.neriplayer.ui.component.playlist.showPlaylistBatchExportCreatedResult
@@ -1152,34 +1153,33 @@ internal fun ExploreScreen(
                     }
                 }
 
-            if (classical && ui.aggregateEnabled) {
+            if (classical && activeQuery.isBlank() && !classicalLinkMode) {
                 val listModifier = Modifier.weight(1f).fillMaxWidth().then(classicalSwipeModifier)
-                if (activeQuery.isBlank()) {
-                    ClassicalExploreDiscoveryPanel(
-                        offline = offlineMode,
-                        contentPadding = PaddingValues(
-                            start = 16.dp,
-                            end = 16.dp,
-                            top = 6.dp,
-                            bottom = exploreSearchResultsBottomPadding(miniPlayerHeight)
-                        ),
-                        onSongClick = onSongClick,
-                        onOpenTopic = onOpenTopic,
-                        onSearchQuery = { q -> submitExploreSearch(q) },
-                        onMessage = { msg -> scope.launch { snackbarHostState.showNeriSnackbar(msg) } },
-                        modifier = listModifier
-                    )
-                } else {
-                    ClassicalAggregateSearchResults(
-                        aggregate = ui.aggregate,
-                        state = searchListState,
-                        onRequestPage = vm::requestNextAggregatePage,
-                        onSongTap = handleSearchSongClick,
-                        onPlaySong = ::playSearchResultNow,
-                        onYouTubeCreatorClick = onYouTubeCreatorClick,
-                        modifier = listModifier
-                    )
-                }
+                ClassicalExploreDiscoveryPanel(
+                    offline = offlineMode,
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 6.dp,
+                        bottom = exploreSearchResultsBottomPadding(miniPlayerHeight)
+                    ),
+                    onSongClick = onSongClick,
+                    onOpenTopic = onOpenTopic,
+                    onSearchQuery = { q -> submitExploreSearch(q) },
+                    onMessage = { msg -> scope.launch { snackbarHostState.showNeriSnackbar(msg) } },
+                    modifier = listModifier
+                )
+            } else if (classical && ui.aggregateEnabled) {
+                val listModifier = Modifier.weight(1f).fillMaxWidth().then(classicalSwipeModifier)
+                ClassicalAggregateSearchResults(
+                    aggregate = ui.aggregate,
+                    state = searchListState,
+                    onRequestPage = vm::requestNextAggregatePage,
+                    onSongTap = handleSearchSongClick,
+                    onPlaySong = ::playSearchResultNow,
+                    onYouTubeCreatorClick = onYouTubeCreatorClick,
+                    modifier = listModifier
+                )
             } else {
                 HorizontalPager(
                     state = pagerState,
@@ -2746,6 +2746,7 @@ private fun LinkedCollectionRow(
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
+    val classical = ClassicalLowPower.enabled
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -2753,9 +2754,14 @@ private fun LinkedCollectionRow(
                 context.performHapticFeedback()
                 onClick()
             }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = if (classical) 10.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (classical) {
+            MovRecordingArtwork(coverUrl, offlineMode, source, fallbackIcon)
+            MovRecordingContent(title, subtitle)
+            return@Row
+        }
         Box(
             modifier = Modifier
                 .size(48.dp)
@@ -2778,9 +2784,6 @@ private fun LinkedCollectionRow(
                 )
             } else {
                 Box(Modifier.testTag("search-collection-fallback")) { fallbackIcon() }
-            }
-            if (ClassicalLowPower.enabled) {
-                MovCoverSourceBadge(source, Modifier.align(Alignment.BottomEnd))
             }
         }
         Spacer(Modifier.width(12.dp))

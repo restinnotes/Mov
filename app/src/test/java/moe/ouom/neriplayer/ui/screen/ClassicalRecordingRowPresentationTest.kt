@@ -26,10 +26,11 @@ class ClassicalRecordingRowPresentationTest {
         val second = classicalRecordingRowText(july, uploader = "tANcL-4")
         assertEquals(
             ClassicalRecordingRowText(
-                "Beethoven · Piano Sonata No. 32 in C minor, Op. 111",
-                "Edwin Fischer",
-                "1954.5.18-20",
-                "tANcL-4",
+                title = "Piano Sonata No. 32 in C minor, Op. 111",
+                composer = "Beethoven",
+                performer = "Edwin Fischer",
+                recordingInfo = "1954.5.18-20",
+                uploader = "tANcL-4",
             ),
             first,
         )
@@ -47,10 +48,12 @@ class ClassicalRecordingRowPresentationTest {
             rawTitle = "Keyboard Concerto in A major, BWV 1055",
         )
         val visible = classicalRecordingRowText(display, uploader = "tANcL-4")
-        assertEquals("Bach · Keyboard Concerto in A major, BWV 1055", visible.title)
+        assertEquals("Keyboard Concerto in A major, BWV 1055", visible.title)
+        assertEquals("Bach", visible.composer)
         assertNull(visible.recordingInfo)
         assertNull(visible.performer)
         assertEquals("tANcL-4", visible.uploader)
+        assertNull(classicalRecordingRowText(display, includeComposer = false).composer)
     }
 
     @Test
@@ -64,7 +67,13 @@ class ClassicalRecordingRowPresentationTest {
             performer = "Edwin Fischer",
         )
         assertEquals(
-            ClassicalRecordingRowText("自订曲名", "自订演奏者", "1923(1909?) · 纸带", null),
+            ClassicalRecordingRowText(
+                title = "自订曲名",
+                composer = null,
+                performer = "自订演奏者",
+                recordingInfo = "1923(1909?) · 纸带",
+                uploader = null,
+            ),
             classicalRecordingRowText(display, customTitle = "自订曲名", customPerformer = "自订演奏者"),
         )
     }

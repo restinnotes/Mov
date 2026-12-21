@@ -190,6 +190,7 @@ import moe.ouom.neriplayer.navigation.LauncherShortcutRequest
 import moe.ouom.neriplayer.navigation.launcherShortcutMainTabRoute
 import moe.ouom.neriplayer.ui.component.navigation.NeriBottomBar
 import moe.ouom.neriplayer.ui.component.navigation.resolveBottomBarSelectionAlpha
+import moe.ouom.neriplayer.ui.screen.titleWithWorkNumber
 import moe.ouom.neriplayer.ui.component.classical.rememberClassicalDisplay
 import moe.ouom.neriplayer.ui.component.playback.NeriMiniPlayer
 import moe.ouom.neriplayer.ui.component.playback.NeriMiniPlayerDefaults
@@ -4294,15 +4295,38 @@ private fun NeriAppContent(
                                 ) + fadeOut(animationSpec = tween(durationMillis = 120))
                                 ) {
                                     val song = currentSong
-                                    val display = if (moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled && song != null) {
-                                        rememberClassicalDisplay(song)
+                                    val classicalMode = moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled
+                                    val classicalMetadataLanguage by AppContainer.settingsRepo.classicalMetadataLanguageFlow
+                                        .collectAsStateWithLifecycle(
+                                            initialValue = moe.ouom.neriplayer.core.classical.catalog.ClassicalMetadataLanguage.ENGLISH
+                                        )
+                                    val display = if (classicalMode && song != null) {
+                                        val rawDisplay = rememberClassicalDisplay(song)
+                                        remember(rawDisplay, classicalMetadataLanguage) {
+                                            moe.ouom.neriplayer.core.classical.catalog.ClassicalDisplayNormalizer.localized(
+                                                rawDisplay,
+                                                classicalMetadataLanguage,
+                                            )
+                                        }
                                     } else null
+                                    val miniTitle = display?.titleWithWorkNumber(includeComposer = false)
+                                        ?.takeIf(String::isNotBlank)
+                                        ?: song?.displayName()
+                                        ?: composeResources.getString(R.string.nowplaying_no_playback)
+                                    val miniArtist = if (display != null) {
+                                        listOfNotNull(
+                                            display.composer?.trim()?.takeIf { c ->
+                                                c.isNotEmpty() && !miniTitle.contains(c, ignoreCase = true)
+                                            },
+                                            display.performer?.trim()?.takeIf(String::isNotEmpty),
+                                        ).distinctBy { it.lowercase() }.joinToString(" · ")
+                                            .ifBlank { song?.displayArtist().orEmpty() }
+                                    } else {
+                                        song?.displayArtist().orEmpty()
+                                    }
                                     NeriMiniPlayerHost(
-                                        title = display?.listTitle?.takeIf(String::isNotBlank)
-                                            ?: song?.displayName()
-                                            ?: composeResources.getString(R.string.nowplaying_no_playback),
-                                        artist = display?.performer?.takeIf(String::isNotBlank)
-                                            ?: song?.displayArtist().orEmpty(),
+                                        title = miniTitle,
+                                        artist = miniArtist,
                                         coverUrl = displayCoverUrl,
                                         onPlayPause = { PlayerManager.togglePlayPause() },
                                         onPrevious = { PlayerManager.previous() },

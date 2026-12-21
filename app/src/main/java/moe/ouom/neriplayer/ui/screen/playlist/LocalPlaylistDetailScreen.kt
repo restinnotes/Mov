@@ -168,6 +168,15 @@ import moe.ouom.neriplayer.data.library.LibraryDownloadEvidence
 import moe.ouom.neriplayer.data.library.LibraryAudioReferences
 import moe.ouom.neriplayer.data.library.LibraryOfflineCopies
 import moe.ouom.neriplayer.core.classical.ClassicalLowPower
+import moe.ouom.neriplayer.core.classical.formatClassicalDuration
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalDisplayNormalizer
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalMetadataLanguage
+import moe.ouom.neriplayer.ui.component.classical.rememberClassicalDisplay
+import moe.ouom.neriplayer.ui.screen.ClassicalRecordingRowDuration
+import moe.ouom.neriplayer.ui.screen.ClassicalRecordingRowMetadata
+import moe.ouom.neriplayer.ui.screen.classicalRecordingRowText
+import moe.ouom.neriplayer.ui.screen.tab.classicalRecordingCredit
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import moe.ouom.neriplayer.ui.screen.tab.LibraryOfflineFolder
 import moe.ouom.neriplayer.core.download.countPendingDownloadTasks
 import moe.ouom.neriplayer.core.download.DownloadedSong
@@ -2054,6 +2063,7 @@ fun LocalPlaylistDetailScreen(
                                         modifier = Modifier
                                             .graphicsLayer { scaleX = rowScale; scaleY = rowScale }
                                     ) {
+                                        val classicalRowLayout = ClassicalLowPower.enabled
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -2077,7 +2087,12 @@ fun LocalPlaylistDetailScreen(
                                                         }
                                                     }
                                                 )
-                                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                                                .padding(
+                                                    start = if (classicalRowLayout) 12.dp else 16.dp,
+                                                    end = if (classicalRowLayout) 4.dp else 16.dp,
+                                                    top = if (classicalRowLayout) 10.dp else 12.dp,
+                                                    bottom = if (classicalRowLayout) 10.dp else 12.dp,
+                                                ),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                         Row(
@@ -2086,7 +2101,7 @@ fun LocalPlaylistDetailScreen(
                                         ) {
                                             // 序号/复选框
                                             Box(
-                                                Modifier.width(48.dp),
+                                                Modifier.width(if (classicalRowLayout && !selectionMode) 28.dp else 48.dp),
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 if (selectionMode) {
@@ -2108,6 +2123,7 @@ fun LocalPlaylistDetailScreen(
                                             // 封面
                                             val itemContext = LocalContext.current
                                             val displayCoverUrl = rememberSongDisplayCoverUrl(song)
+                                            val coverSize = if (classicalRowLayout) 40.dp else 48.dp
                                             if (!displayCoverUrl.isNullOrBlank()) {
                                                 AsyncImage(
                                                     model = fastScrollableImageRequest(
@@ -2120,15 +2136,40 @@ fun LocalPlaylistDetailScreen(
                                                     contentDescription = null,
                                                     contentScale = ContentScale.Crop,
                                                     modifier = Modifier
-                                                        .size(48.dp)
-                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .size(coverSize)
+                                                        .clip(RoundedCornerShape(if (classicalRowLayout) 8.dp else 10.dp))
                                                 )
                                             } else {
-                                                Spacer(Modifier.size(48.dp))
+                                                Spacer(Modifier.size(coverSize))
                                             }
-                                            Spacer(Modifier.width(12.dp))
+                                            Spacer(Modifier.width(if (classicalRowLayout) 10.dp else 12.dp))
 
                                             // 标题/歌手
+                                            val classical = ClassicalLowPower.enabled
+                                            val metadataLanguage = if (classical) {
+                                                AppContainer.settingsRepo.classicalMetadataLanguageFlow
+                                                    .collectAsStateWithLifecycle(initialValue = ClassicalMetadataLanguage.ENGLISH).value
+                                            } else ClassicalMetadataLanguage.ENGLISH
+                                            val classicalRow = if (classical) {
+                                                val rawDisplay = rememberClassicalDisplay(song)
+                                                val display = remember(rawDisplay, metadataLanguage) {
+                                                    ClassicalDisplayNormalizer.localized(rawDisplay, metadataLanguage)
+                                                }
+                                                val credit = remember(song) { classicalRecordingCredit(song) }
+                                                val omitComposer = display.composer?.trim()?.takeIf(String::isNotBlank)?.let { comp ->
+                                                    headerDisplayName.contains(comp, ignoreCase = true)
+                                                } == true
+                                                remember(display, credit, song.customName, song.customArtist, omitComposer) {
+                                                    classicalRecordingRowText(
+                                                        display = display,
+                                                        fallbackPerformer = credit.performer,
+                                                        uploader = credit.uploader,
+                                                        customTitle = song.customName,
+                                                        customPerformer = song.customArtist,
+                                                        includeComposer = !omitComposer,
+                                                    )
+                                                }
+                                            } else null
                                             Column(Modifier.weight(1f)) {
                                                 val offlineLabel = when {
                                                     verifiedCopies?.containsKey(song) == true -> stringResource(R.string.library_available_offline)
@@ -2136,18 +2177,34 @@ fun LocalPlaylistDetailScreen(
                                                     else -> null
                                                 }
                                                 Text(
-                                                    text = song.displayName(),
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
+                                                    text = classicalRow?.title?.ifBlank { song.displayName() } ?: song.displayName(),
+                                                    maxLines = if (classical) Int.MAX_VALUE else 1,
+                                                    overflow = if (classical) TextOverflow.Clip else TextOverflow.Ellipsis,
                                                     style = MaterialTheme.typography.titleMedium,
                                                     color = playlistModernListPrimaryContentColor()
                                                 )
-                                                SongDownloadSubtitle(
-                                                    text = song.displayArtist(),
-                                                    downloaded = !ClassicalLowPower.enabled && song.stableKey() in legacyDownloadedKeys,
-                                                    statusLabel = offlineLabel,
-                                                    color = playlistModernListSecondaryContentColor()
-                                                )
+                                                if (classicalRow != null) {
+                                                    ClassicalRecordingRowMetadata(
+                                                        line = classicalRow,
+                                                        color = playlistModernListSecondaryContentColor(),
+                                                        endContent = offlineLabel?.let { label ->
+                                                            {
+                                                                Text(
+                                                                    text = label,
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = playlistModernListSecondaryContentColor(),
+                                                                )
+                                                            }
+                                                        }
+                                                    )
+                                                } else {
+                                                    SongDownloadSubtitle(
+                                                        text = song.displayArtist(),
+                                                        downloaded = !ClassicalLowPower.enabled && song.stableKey() in legacyDownloadedKeys,
+                                                        statusLabel = offlineLabel,
+                                                        color = playlistModernListSecondaryContentColor()
+                                                    )
+                                                }
                                             }
                                         }
 
@@ -2163,12 +2220,17 @@ fun LocalPlaylistDetailScreen(
                                             ) {
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    horizontalArrangement = Arrangement.spacedBy(if (classicalRowLayout) 2.dp else 8.dp)
                                                 ) {
                                                     if (isPlayingSong) {
                                                         PlayingIndicator(
                                                             color = MaterialTheme.colorScheme.primary,
                                                             animate = isPlaying
+                                                        )
+                                                    } else if (ClassicalLowPower.enabled) {
+                                                        ClassicalRecordingRowDuration(
+                                                            duration = song.durationMs.takeIf { it > 0L }?.let(::formatClassicalDuration),
+                                                            color = playlistModernListSecondaryContentColor(),
                                                         )
                                                     } else {
                                                         Text(

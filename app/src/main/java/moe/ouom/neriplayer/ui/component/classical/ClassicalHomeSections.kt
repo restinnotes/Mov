@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,6 +24,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,19 +35,18 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.classical.ClassicalRecentPlayback
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalMetadataLanguage
+import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.data.local.playlist.model.LocalPlaylist
 import moe.ouom.neriplayer.data.local.playlist.system.SystemLocalPlaylists
 import moe.ouom.neriplayer.data.model.SongItem
-import moe.ouom.neriplayer.ui.screen.tab.classicalRecordingCredit
-import moe.ouom.neriplayer.ui.screen.tab.isRedundantSubtitle
 import moe.ouom.neriplayer.ui.util.rememberPlaylistDisplayCoverUrl
 import moe.ouom.neriplayer.ui.util.rememberSongDisplayCoverUrl
 import moe.ouom.neriplayer.util.media.fastScrollableImageRequest
@@ -63,91 +62,23 @@ internal fun ClassicalRecentShelf(
     offlineMode: Boolean,
     onPlay: (SongItem) -> Unit
 ) {
-    val context = LocalContext.current
     val resumeLabel = stringResource(R.string.mov_play_last_recording)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
+    val metadataLanguage by AppContainer.settingsRepo.classicalMetadataLanguageFlow
+        .collectAsStateWithLifecycle(initialValue = ClassicalMetadataLanguage.ENGLISH)
+    Column(Modifier.fillMaxWidth()) {
         recordings.take(4).forEach { recording ->
-            val coverUrl = rememberSongDisplayCoverUrl(recording.song)
-            val display = rememberClassicalDisplay(recording.song)
-            val title = recording.song.customName?.takeIf { it.isNotBlank() }
-                ?: display.listTitle.takeIf {
-                    it.isNotBlank() && it.lowercase(java.util.Locale.ROOT) !in setOf("视频", "視頻", "video")
-                }
-                ?: rememberClassicalTitleDisplay(recording.title).listTitle.ifBlank { recording.title }
-            val lastPart = recording.lastPartTitle?.let { rememberClassicalTitleDisplay(it).listTitle }
-                ?.takeIf { it.isNotBlank() && !isRedundantSubtitle(title, it) }
-            val recordingCredit = remember(recording.song) { classicalRecordingCredit(recording.song) }
-            val secondary = display.copy(
-                performer = recording.song.customArtist?.takeIf { it.isNotBlank() }
-                    ?: display.performer ?: recordingCredit.performer,
-            ).secondaryLine(includeCatalogue = true)
-            val subtitle = (secondary.split(" · ") + listOfNotNull(lastPart))
-                .filter { it.isNotBlank() && !it.equals(title, ignoreCase = true) }
-                .distinctBy { it.lowercase(java.util.Locale.ROOT) }
-                .joinToString(" · ")
+            val text = rememberRecentRecordingText(recording, metadataLanguage)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(14.dp))
                     .clickable(onClickLabel = resumeLabel, role = Role.Button) { onPlay(recording.song) }
-                    .padding(horizontal = 2.dp, vertical = 7.dp)
+                    .padding(8.dp)
                     .testTag("recent-play:${recording.key}"),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (!coverUrl.isNullOrBlank()) {
-                        AsyncImage(
-                            model = fastScrollableImageRequest(context, coverUrl, sizePx = 192, offlineMode = offlineMode),
-                            contentDescription = title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Outlined.MusicNote,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                    MovCoverSourceBadge(recording.source, Modifier.align(Alignment.BottomEnd))
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = 15.sp,
-                            lineHeight = 20.sp,
-                            fontWeight = FontWeight.Medium
-                        ),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (subtitle.isNotBlank()) {
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+                MovRecordingArtwork(rememberSongDisplayCoverUrl(recording.song), offlineMode, recording.source)
+                MovRecordingContent(text.title, text.subtitle, titleLines = 2)
             }
         }
     }

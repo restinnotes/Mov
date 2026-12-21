@@ -19,7 +19,8 @@ internal data class ClassicalRecentPlayback(
     val title: String,
     val lastPartTitle: String?,
     val source: MovRecordingSource,
-    val song: SongItem
+    val song: SongItem,
+    val groupSongs: List<SongItem> = listOf(song),
 )
 
 internal fun SongItem.movRecordingSource(): MovRecordingSource {
@@ -82,7 +83,8 @@ internal fun classicalRecentWorks(
             title = parentTitle ?: lastTitle,
             lastPartTitle = lastTitle.takeIf { parentTitle != null && it.isNotBlank() && !it.equals(parentTitle.trim(), ignoreCase = true) },
             source = source,
-            song = latest
+            song = latest,
+            groupSongs = entries.map { it.first },
         )
     }
 }

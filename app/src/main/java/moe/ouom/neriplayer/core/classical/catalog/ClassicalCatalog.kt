@@ -439,7 +439,7 @@ private class Runtime(private val app: Context) {
         val s = storeFor(base)
         val (seedVersion, seed) = seedInfo
         // The dictionary can stay byte-identical across a rules fix. Re-evaluate existing listening rows.
-        fun version() = "title-rules-9|" + seedVersion + "|" + base + "|" + (s?.stamp() ?: "local")
+        fun version() = "title-rules-11|" + seedVersion + "|" + base + "|" + (s?.stamp() ?: "local")
         val before = version()
         if (!network)
             results.find(source, before)?.let {
@@ -455,10 +455,26 @@ private class Runtime(private val app: Context) {
     }
 }
 
+private val legacySplitBiliPartArtist = Regex(
+    """(?i)^(?:\d{1,3}\.\s+\S|(?:no|nr)\.?\s*\d{1,3}(?:\s*[,.:–—-]|\s+\S)|[IVX]{1,5}\.\s+\S|第[一二三四五六七八九十\d]+[乐樂]章)"""
+)
+
 internal fun basicSource(song: SongItem, description: String = ""): PlayableSource {
     val isBili = song.channelId.equals("bilibili", true) || song.album.startsWith("Bilibili", true)
-    val recordingTitle = song.originalName?.takeIf { it.isNotBlank() } ?: song.name
+    val baseRecordingTitle = song.originalName?.takeIf { it.isNotBlank() } ?: song.name
     if (isBili) {
+        val rawArtist = (song.originalArtist ?: song.artist).trim()
+        val hasExplicitCid = song.biliCidOrNull() != null
+        val recordingTitle = if (
+            hasExplicitCid &&
+            rawArtist.isNotEmpty() &&
+            !baseRecordingTitle.contains(rawArtist, ignoreCase = true) &&
+            legacySplitBiliPartArtist.containsMatchIn(rawArtist)
+        ) {
+            "$baseRecordingTitle - $rawArtist"
+        } else {
+            baseRecordingTitle
+        }
         val group =
             "bilibili:" +
                 (song.biliBvidOrNull()
@@ -470,11 +486,11 @@ internal fun basicSource(song: SongItem, description: String = ""): PlayableSour
             group,
             song.biliVideoTitleOrNull().orEmpty(),
             recordingTitle,
-            uploader =
-                if (song.biliCidOrNull() == null) (song.originalArtist ?: song.artist) else "",
+            uploader = if (!hasExplicitCid) rawArtist else "",
             description = description,
         )
     }
+    val recordingTitle = baseRecordingTitle
     val provider =
         song.channelId?.takeIf { it.isNotBlank() }
             ?: if (
@@ -750,8 +766,13 @@ object ClassicalCatalog {
                 return@withContext rt.fallback(base)
             }
             if (!allowNetwork && generation == listeningEvidenceGeneration()) {
+                val effectiveRawTitle = if (song.biliCidOrNull() != null) {
+                    result.source.partTitle.ifBlank { base.partTitle }
+                } else {
+                    base.partTitle
+                }
                 val display = ClassicalDisplayNormalizer.normalizeMatchingSource(
-                    rawTitle = base.partTitle,
+                    rawTitle = effectiveRawTitle,
                     recognition = result,
                 )
                 // The key also prevents an update during projection from leaking old evidence

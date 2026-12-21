@@ -1454,8 +1454,8 @@ private fun VideoRow(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = line?.title ?: video.title,
-                maxLines = if (redesignedFavorites) 3 else 2,
-                overflow = TextOverflow.Ellipsis,
+                maxLines = if (redesignedFavorites) Int.MAX_VALUE else 2,
+                overflow = if (redesignedFavorites) TextOverflow.Clip else TextOverflow.Ellipsis,
                 style = if (redesignedFavorites) MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp)
                     else MaterialTheme.typography.bodyLarge,
                 fontWeight = if (redesignedFavorites) FontWeight.Medium else null,

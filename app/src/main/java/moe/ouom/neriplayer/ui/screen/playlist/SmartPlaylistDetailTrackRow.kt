@@ -1,7 +1,6 @@
 package moe.ouom.neriplayer.ui.screen.playlist
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,13 +9,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -27,29 +21,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.api.bili.biliVideoTitleOrNull
 import moe.ouom.neriplayer.core.classical.catalog.ClassicalDisplayFields
-import moe.ouom.neriplayer.core.classical.movRecordingSource
 import moe.ouom.neriplayer.data.local.media.displayAlbum
 import moe.ouom.neriplayer.data.model.SongItem
-import moe.ouom.neriplayer.ui.component.classical.MovCoverSourceBadge
+import moe.ouom.neriplayer.ui.component.classical.MovRecordingArtwork
 import moe.ouom.neriplayer.ui.haptic.performHapticFeedback
 import moe.ouom.neriplayer.ui.screen.tab.classicalRecordingCredit
 import moe.ouom.neriplayer.ui.util.rememberSongDisplayCoverUrl
 import moe.ouom.neriplayer.util.format.formatDuration
-import moe.ouom.neriplayer.util.media.fastScrollableImageRequest
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -58,6 +46,7 @@ internal fun SmartPlaylistDetailTrackRow(
     trackDisplay: SmartTrackDisplay,
     display: ClassicalDisplayFields,
     displayTitle: String,
+    omitComposer: Boolean = false,
     submissionHeaderShown: Boolean,
     versionRow: SmartVersionRow,
     offlineMode: Boolean,
@@ -87,17 +76,20 @@ internal fun SmartPlaylistDetailTrackRow(
         song.channelId.equals("bilibili", ignoreCase = true) -> null
         else -> song.displayAlbum(context)
     }
+    val composerLabel = if (omitComposer) null else display.composer?.trim()?.takeIf {
+        it.isNotEmpty() && !title.contains(it, ignoreCase = true)
+    }
     val secondary = display.copy(
         performer = song.customArtist?.trim()?.takeIf { it.isNotBlank() } ?: display.performer ?: credit.performer,
         recordingDate = null,
-    ).secondaryLine(uploader = if (compact) null else credit.uploader, includeCatalogue = true)
+    ).secondaryLine(uploader = if (compact) null else credit.uploader, includeCatalogue = false)
     val creditLine = if (grouped) {
         smartVersionDetail(date, display.note, title.takeIf { part == null }.orEmpty())
     } else {
         val fields = secondary.split(" · ")
         smartPlaylistDetailRowMetadata(
             title = title,
-            credits = listOf(date, part.takeUnless { compact }) + fields + platform,
+            credits = listOf(composerLabel, date, part.takeUnless { compact }) + fields + platform,
             parent = album,
             playlistTitles = listOf(playlistLabel, playlistName),
         ).joinToString(" · ")
@@ -191,34 +183,5 @@ internal fun SmartPlaylistDetailTrackRow(
 
 @Composable
 internal fun SmartPlaylistDetailArtwork(song: SongItem, offlineMode: Boolean) {
-    val context = LocalContext.current
-    val cover = rememberSongDisplayCoverUrl(song)
-    Box(
-        modifier = Modifier
-            .size(40.dp)
-            .testTag("mov-artwork")
-            .clip(RoundedCornerShape(5.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (cover.isNullOrBlank()) {
-            Icon(
-                Icons.Outlined.MusicNote,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp).testTag("search-song-fallback"),
-            )
-        } else {
-            val request = remember(context, cover, offlineMode) {
-                fastScrollableImageRequest(context, cover, 128, offlineMode = offlineMode)
-            }
-            AsyncImage(
-                model = request,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.matchParentSize(),
-            )
-        }
-        MovCoverSourceBadge(song.movRecordingSource(), Modifier.align(Alignment.BottomEnd))
-    }
+    MovRecordingArtwork(rememberSongDisplayCoverUrl(song), offlineMode)
 }

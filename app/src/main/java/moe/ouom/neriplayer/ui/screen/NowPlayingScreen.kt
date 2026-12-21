@@ -842,6 +842,8 @@ internal fun classicalQueueTrackText(
     fallbackArtist: String,
     showPartArtist: Boolean,
 ): ClassicalQueueTrackText {
+    val title = display.titleWithWorkNumber(includeComposer = false)
+    val composer = display.composer?.trim()?.takeIf { !inGroup && it.isNotEmpty() && !title.contains(it, ignoreCase = true) }
     val subtitle = if (inGroup) {
         listOfNotNull(
             display.recordingDate,
@@ -849,9 +851,12 @@ internal fun classicalQueueTrackText(
             display.note,
         ).distinct().joinToString(" · ")
     } else {
-        display.secondaryLine(uploader = fallbackArtist, includeCatalogue = false)
+        listOfNotNull(
+            composer,
+            display.secondaryLine(uploader = fallbackArtist, includeCatalogue = false).takeIf(String::isNotBlank),
+        ).distinct().joinToString(" · ")
     }
-    return ClassicalQueueTrackText(display.titleWithWorkNumber(includeComposer = !inGroup), subtitle)
+    return ClassicalQueueTrackText(title, subtitle)
 }
 
 @Composable
@@ -1002,8 +1007,8 @@ private fun NowPlayingQueueRow(
                         else MaterialTheme.typography.titleMedium,
                     color = if (isCurrentClassical) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.onSurface,
-                    maxLines = if (compactPart) Int.MAX_VALUE else 1,
-                    overflow = if (compactPart) TextOverflow.Clip else TextOverflow.Ellipsis,
+                    maxLines = if (classical) Int.MAX_VALUE else 1,
+                    overflow = if (classical) TextOverflow.Clip else TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth()
                 )
                 val subtitle = titleText?.subtitle ?: song.displayArtist()
@@ -1013,7 +1018,7 @@ private fun NowPlayingQueueRow(
                         text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = if (classical) 2 else 1,
+                        maxLines = if (classical) 3 else 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }

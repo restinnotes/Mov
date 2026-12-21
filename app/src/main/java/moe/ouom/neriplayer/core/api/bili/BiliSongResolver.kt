@@ -28,6 +28,9 @@ import moe.ouom.neriplayer.data.model.SongItem
 
 private val biliPartPrefixRegex = Regex("^\\d+\\.\\s*")
 private val biliPartSeparatorRegex = Regex("\\s[-\\u2013\\u2014]\\s")
+private val biliPartTrackNumberRegex = Regex(
+    """(?i)^(?:\d{1,3}\.\s+\S|(?:no|nr)\.?\s*\d{1,3}(?:\s*[,.:–—-]|\s+\S)|[IVX]{1,5}\.\s+\S|第[一二三四五六七八九十\d]+[乐樂]章)"""
+)
 
 data class ResolvedBiliSong(
     val avid: Long,
@@ -141,7 +144,7 @@ internal fun parseBiliPartMetadata(
 
     val title = normalizedTitle.substring(0, separatorMatch.range.first).trim()
     val artist = normalizedTitle.substring(separatorMatch.range.last + 1).trim()
-    return if (title.isBlank() || artist.isBlank()) {
+    return if (title.isBlank() || artist.isBlank() || biliPartTrackNumberRegex.containsMatchIn(artist)) {
         normalizedTitle to fallbackArtist
     } else {
         title to artist

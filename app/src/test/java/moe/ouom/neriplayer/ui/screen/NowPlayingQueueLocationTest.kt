@@ -84,7 +84,7 @@ class NowPlayingQueueLocationTest {
     }
 
     @Test
-    fun standaloneQueueTitleUsesComposerAndDoesNotRepeatAnEqualArtist() {
+    fun standaloneQueueTitleMovesComposerToSubtitleAndDoesNotRepeatAnEqualArtist() {
         val display = ClassicalDisplayFields(
             composer = "巴赫",
             headline = "B小调弥撒",
@@ -93,7 +93,7 @@ class NowPlayingQueueLocationTest {
             rawTitle = "巴赫：B小调弥撒",
         )
         assertEquals(
-            ClassicalQueueTrackText("巴赫 · B小调弥撒", "Busch Quartet · tahra"),
+            ClassicalQueueTrackText("B小调弥撒", "巴赫 · Busch Quartet · tahra"),
             classicalQueueTrackText(display, inGroup = false, fallbackArtist = "Busch Quartet", showPartArtist = false),
         )
     }

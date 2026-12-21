@@ -331,4 +331,89 @@ class ClassicalDisplayNormalizerTest {
         assertEquals("Op. 25, 26, 34", ClassicalDisplayNormalizer.normalize(commaList).catalogue)
     }
 
+    @Test fun doesNotMiscreditWalterLudwigOrGenericPhilharmonicAsBrunoWalterOrPhilharmonia() {
+        val engine = RecognitionEngine(bootstrapFixture())
+        val mass = PlayableSource(
+            id = "bili:mass",
+            groupId = "bili:mass",
+            partTitle = "【汉斯·施密特-伊塞尔施泰特/NDR】巴赫：B小调弥撒 | 1950 tahra",
+            parentTitle = "",
+            description = "指挥：Hans Schmidt-Isserstedt\n乐团：北德广播爱乐乐团\nTenor: Walter Ludwig\nBass: Josef Greindl",
+        )
+        val result = engine.recognize(mass)
+        val performerNames = result.performers.map { it.name }
+        assertFalse("Unexpected Bruno Walter in $performerNames", performerNames.any { it.contains("Bruno Walter") })
+        assertFalse("Unexpected Philharmonia in $performerNames", performerNames.any { it.contains("Philharmonia") })
+    }
+
+    @Test fun preservesIndividualPiecesInBrahmsOp116To119Sets() {
+        val engine = RecognitionEngine(bootstrapFixture())
+        val parent = "【威廉·肯普夫】勃拉姆斯：晚期钢琴小品集 - Brahms: Late Piano Pieces, Op.116-119 - Wilhelm Kempff"
+        val cases = listOf(
+            Triple("Four Piano Pieces, Op. 119 No. 1, Intermezzo in B Minor", "", "Intermezzo in B Minor" to "Op. 119 No. 1"),
+            Triple("No. 2, Intermezzo in E Minor", "Op. 119", "Intermezzo in E Minor" to "Op. 119 No. 2"),
+            Triple("No. 4, Rhapsody in E-Flat Major", "Op. 119", "Rhapsody in E-Flat Major" to "Op. 119 No. 4"),
+            Triple("Fantasias (Seven Piano Pieces), Op. 116 No. 1, Capriccio in D Minor", "", "Capriccio in D Minor" to "Op. 116 No. 1"),
+            Triple("No. 2, Intermezzo in A Minor", "Op. 116", "Intermezzo in A Minor" to "Op. 116 No. 2"),
+        )
+        for ((partTitle, partCat, expected) in cases) {
+            val src = PlayableSource("bili:$partTitle", groupId = "bili:kempff", partTitle = partTitle, parentTitle = parent, partCatalogue = partCat)
+            val rec = engine.recognize(src)
+            val display = ClassicalDisplayNormalizer.normalize(partTitle, rec)
+            assertEquals(partTitle, expected.first, display.headline)
+            assertEquals(partTitle, expected.second, display.catalogue)
+            assertEquals(partTitle, "Johannes Brahms", display.composer)
+        }
+    }
+
+    @Test fun doesNotReplaceWorkTitleWithParentheticalArrangementOrCreditArrangerAsPerformer() {
+        val engine = RecognitionEngine(bootstrapFixture())
+        val handel = PlayableSource(
+            id = "yt:hwv434",
+            groupId = "yt:hwv434",
+            partTitle = "Menuet in G Minor, HWV 434 No. 4 (Arr. Kempff for Piano)",
+            parentTitle = "",
+        )
+        val handelRec = engine.recognize(handel)
+        val handelDisplay = ClassicalDisplayNormalizer.normalize(handel.partTitle, handelRec)
+        assertTrue(handelDisplay.headline, handelDisplay.headline.contains("Menuet", ignoreCase = true) || handelDisplay.headline.contains("Suite", ignoreCase = true))
+        assertFalse(handelDisplay.headline, handelDisplay.headline.startsWith("(Arr."))
+
+        val bach = PlayableSource(
+            id = "yt:bwv1031",
+            groupId = "yt:bwv1031",
+            partTitle = "Flute Sonata no. 2 in E flat major Arr. for Piano by Kempff, BWV 1031",
+            parentTitle = "",
+        )
+        val bachRec = engine.recognize(bach)
+        assertFalse(
+            "Arranger Kempff should not be credited as performer: ${bachRec.performers}",
+            bachRec.performers.any { it.name.contains("Kempff", ignoreCase = true) },
+        )
+    }
+
+    @Test fun preservesSongCycleTrackTitlesAfterCatalogueNumber() {
+        val engine = RecognitionEngine(bootstrapFixture())
+        val lied = PlayableSource(
+            id = "bili:d957:1",
+            groupId = "bili:d957",
+            partTitle = "Schwanengesang, D. 957 - 1. Liebesbotschaft",
+            parentTitle = "Schubert: Schwanengesang, D. 957 - Dietrich Fischer-Dieskau, Gerald Moore",
+        )
+        val rec = engine.recognize(lied)
+        val display = ClassicalDisplayNormalizer.normalize(lied.partTitle, rec)
+        assertEquals("1. Liebesbotschaft", display.headline)
+        assertEquals("D. 957", display.catalogue)
+
+        val liedPartOnly = PlayableSource(
+            id = "bili:d957:2",
+            groupId = "bili:d957",
+            partTitle = "Dietrich Fischer-Dieskau - 2. Kriegers Ahnung",
+            parentTitle = "Schubert: Schwanengesang, D. 957 - Dietrich Fischer-Dieskau, Gerald Moore",
+        )
+        val rec2 = engine.recognize(liedPartOnly)
+        val display2 = ClassicalDisplayNormalizer.normalize(liedPartOnly.partTitle, rec2)
+        assertEquals("2. Kriegers Ahnung", display2.headline)
+        assertEquals("D. 957", display2.catalogue)
+    }
 }

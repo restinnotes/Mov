@@ -24,9 +24,6 @@ package moe.ouom.neriplayer.ui.screen
  */
 
 
-import moe.ouom.neriplayer.ui.component.classical.rememberClassicalDisplay
-import moe.ouom.neriplayer.core.classical.catalog.ClassicalDisplayNormalizer
-import moe.ouom.neriplayer.core.classical.catalog.ClassicalMetadataLanguage
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -56,7 +53,10 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
@@ -68,10 +68,9 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.DownloadDone
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Shuffle
-import moe.ouom.neriplayer.ui.component.overlay.DensityScaledAlertDialog as AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
@@ -85,11 +84,11 @@ import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -107,13 +106,24 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import kotlin.random.Random
 import kotlinx.coroutines.launch
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.classical.ClassicalLowPower
+import moe.ouom.neriplayer.core.classical.ClassicalRecentPlayback
+import moe.ouom.neriplayer.core.classical.MovRecordingSource
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalMetadataLanguage
+import moe.ouom.neriplayer.core.classical.classicalRecentWorks
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.core.download.GlobalDownloadManager
 import moe.ouom.neriplayer.core.player.PlayerManager
@@ -129,7 +139,12 @@ import moe.ouom.neriplayer.data.model.displayName
 import moe.ouom.neriplayer.data.model.sameIdentityAs
 import moe.ouom.neriplayer.data.model.stableKey
 import moe.ouom.neriplayer.ui.LocalMiniPlayerHeight
+import moe.ouom.neriplayer.ui.component.classical.MovRecordingArtwork
+import moe.ouom.neriplayer.ui.component.classical.MovRecordingContent
+import moe.ouom.neriplayer.ui.component.classical.rememberRecentRecordingText
+import moe.ouom.neriplayer.ui.component.classical.unescapeRecordingText
 import moe.ouom.neriplayer.ui.component.download.SongDownloadSubtitle
+import moe.ouom.neriplayer.ui.component.overlay.DensityScaledAlertDialog as AlertDialog
 import moe.ouom.neriplayer.ui.feedback.NeriSnackbarHost
 import moe.ouom.neriplayer.ui.feedback.showNeriSnackbar
 import moe.ouom.neriplayer.ui.haptic.HapticIconButton
@@ -141,7 +156,6 @@ import moe.ouom.neriplayer.ui.util.rememberSongDisplayCoverUrl
 import moe.ouom.neriplayer.util.format.formatDuration
 import moe.ouom.neriplayer.util.media.offlineCachedImageRequest
 import moe.ouom.neriplayer.util.search.SearchTextMatcher
-import kotlin.random.Random
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -153,12 +167,25 @@ fun RecentScreen(
     onSongPlayPreservingQueue: (SongItem) -> Unit = { onSongClick(listOf(it), 0) }
 ) {
     val classical = ClassicalLowPower.enabled
+    val language = if (classical) {
+        AppContainer.settingsRepo.classicalMetadataLanguageFlow
+            .collectAsStateWithLifecycle(initialValue = ClassicalMetadataLanguage.ENGLISH).value
+    } else ClassicalMetadataLanguage.ENGLISH
     val repo = AppContainer.playHistoryRepo
     val history by repo.historyFlow.collectAsStateWithLifecycle()
 
-    // 可播放的 SongItem 列表
-    val baseSongs: List<SongItem> = remember(history) {
+    // 可播放的 SongItem 列表；古典模式下按 B 站稿件聚合，点击直接跳转该稿件最新播放的历史记录
+    val rawSongs: List<SongItem> = remember(history) {
         history.map { it.toSongItem() }
+    }
+    val classicalGroups: List<ClassicalRecentPlayback> = remember(rawSongs, classical) {
+        if (classical) classicalRecentWorks(rawSongs, currentSong = null) else emptyList()
+    }
+    val groupByLatestKey: Map<String, ClassicalRecentPlayback> = remember(classicalGroups) {
+        classicalGroups.associateBy { it.song.stableKey() }
+    }
+    val baseSongs: List<SongItem> = remember(rawSongs, classicalGroups, classical) {
+        if (classical) classicalGroups.map { it.song } else rawSongs
     }
 
     val context = LocalContext.current
@@ -200,8 +227,9 @@ fun RecentScreen(
     var showSearch by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
 
-    val displayedSongs = remember(baseSongs, query, context) {
+    val displayedSongs = remember(baseSongs, query, context, groupByLatestKey) {
         SearchTextMatcher.filterAndRank(query, baseSongs) { song ->
+            val group = groupByLatestKey[song.stableKey()]
             listOfNotNull(
                 song.name,
                 song.artist,
@@ -211,7 +239,9 @@ fun RecentScreen(
                 song.localFileName,
                 song.localFilePath,
                 song.originalName,
-                song.originalArtist
+                song.originalArtist,
+                group?.title,
+                group?.lastPartTitle,
             )
         }
     }
@@ -242,6 +272,7 @@ fun RecentScreen(
     val downloadPresenceVersion by GlobalDownloadManager.downloadPresenceVersion.collectAsStateWithLifecycle()
 
     // 清空确认
+    var details by remember { mutableStateOf<ClassicalRecentPlayback?>(null) }
     var showClearConfirm by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var pendingDeleteSongs by remember { mutableStateOf<List<SongItem>>(emptyList()) }
@@ -368,8 +399,11 @@ fun RecentScreen(
                             HapticIconButton(
                                 enabled = selectedKeys.isNotEmpty(),
                                 onClick = {
-                                    val selectedSongs =
-                                        displayedSongs.filter { it.stableKey() in selectedKeys }
+                                    val selectedSongs = displayedSongs
+                                        .filter { it.stableKey() in selectedKeys }
+                                        .flatMap { song ->
+                                            groupByLatestKey[song.stableKey()]?.groupSongs ?: listOf(song)
+                                        }
                                     if (selectedSongs.isNotEmpty()) {
                                         pendingDeleteSongs = selectedSongs
                                         showDeleteConfirm = true
@@ -437,7 +471,16 @@ fun RecentScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 16.dp + mini)
                 ) {
-                    if (classical && !selectionMode) {
+                    if (classical && displayedSongs.isEmpty()) {
+                        item {
+                            Text(
+                                stringResource(R.string.search_no_match),
+                                modifier = Modifier.padding(16.dp),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    } else if (classical && !selectionMode) {
                         item(key = "classical_recent_actions") {
                             val shuffleEnabled by PlayerManager.shuffleModeFlow.collectAsStateWithLifecycle()
                             val repeatMode by PlayerManager.repeatModeFlow.collectAsStateWithLifecycle()
@@ -461,9 +504,12 @@ fun RecentScreen(
                         key = { index, s -> s.id to index }
                     ) { index, song ->
                         val isFavoriteSong = favoriteSongs.any { it.sameIdentityAs(song) }
+                        val group = groupByLatestKey[song.stableKey()]
                         RecentRowRich(
                             index = index + 1,
                             song = song,
+                            recentGroup = group,
+                            language = language,
                             downloadPresenceVersion = downloadPresenceVersion,
                             selectionMode = selectionMode,
                             selected = song.stableKey() in selectedKeys,
@@ -562,6 +608,16 @@ fun RecentScreen(
                                                 showMenu = false
                                             }
                                         )
+                                        if (group != null) {
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.classical_song_details)) },
+                                                leadingIcon = { Icon(Icons.Outlined.Info, null) },
+                                                onClick = {
+                                                    showMenu = false
+                                                    details = group
+                                                },
+                                            )
+                                        }
                                     }
                                 }
                             },
@@ -571,6 +627,59 @@ fun RecentScreen(
                 }
             }
         }
+    }
+
+    details?.let { group ->
+        AlertDialog(
+            onDismissRequest = { details = null },
+            title = { Text(stringResource(R.string.classical_song_details)) },
+            text = {
+                SelectionContainer {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        val song = group.song
+                        val text = rememberRecentRecordingText(group, language)
+                        Text(text.title, style = MaterialTheme.typography.titleMedium)
+                        if (text.subtitle.isNotBlank()) {
+                            Text(text.subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        val bili = group.source == MovRecordingSource.BILIBILI
+                        val originals = listOfNotNull(group.title, group.lastPartTitle, song.originalName)
+                            .map { it.unescapeRecordingText() }
+                            .filter { it.isNotBlank() && it != text.title }
+                            .distinct()
+                        originals.forEach { original ->
+                            val label = when {
+                                !bili -> R.string.mov_smart_playlist_original_title
+                                original == group.title.unescapeRecordingText() -> R.string.bili_playlist_original_title
+                                else -> R.string.classical_parts_original_title
+                            }
+                            Text(
+                                stringResource(label),
+                                modifier = Modifier.padding(top = 14.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(original, style = MaterialTheme.typography.bodyMedium)
+                        }
+                        if (bili) {
+                            classicalRecordingCredit(song).uploader?.let {
+                                Text(
+                                    stringResource(R.string.bili_playlist_row_uploader, it),
+                                    modifier = Modifier.padding(top = 12.dp),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        } else if (song.artist.isNotBlank() && !text.subtitle.contains(song.artist, ignoreCase = true)) {
+                            Text(song.artist, modifier = Modifier.padding(top = 12.dp))
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                HapticTextButton(onClick = { details = null }) { Text(stringResource(R.string.action_close)) }
+            },
+        )
     }
 
     // 清空确认弹窗
@@ -679,6 +788,8 @@ private fun RecentPlaybackAction(
 private fun RecentRowRich(
     index: Int,
     song: SongItem,
+    recentGroup: ClassicalRecentPlayback?,
+    language: ClassicalMetadataLanguage,
     downloadPresenceVersion: Int,
     selectionMode: Boolean,
     selected: Boolean,
@@ -690,33 +801,68 @@ private fun RecentRowRich(
     moreMenu: @Composable () -> Unit,
     offlineMode: Boolean
 ) {
-    val ctx = LocalContext.current
     val coverUrl = rememberSongDisplayCoverUrl(song)
-    val classical = ClassicalLowPower.enabled
-    val display = if (classical) {
-        val language = AppContainer.settingsRepo.classicalMetadataLanguageFlow.collectAsStateWithLifecycle(initialValue = ClassicalMetadataLanguage.ENGLISH).value
-        val fields = rememberClassicalDisplay(song)
-        remember(fields, language) { ClassicalDisplayNormalizer.localized(fields, language) }
-    } else null
-    val coverSize = if (classical) 40.dp else 52.dp
-    val rowText = display?.let {
-        val credit = remember(song) { classicalRecordingCredit(song) }
-        classicalRecordingRowText(
-            display = it,
-            fallbackPerformer = credit.performer,
-            uploader = credit.uploader,
-            customTitle = song.customName,
-            customPerformer = song.customArtist,
-        )
+    val downloaded = remember(downloadPresenceVersion, song) {
+        GlobalDownloadManager.hasDownloadedSongCached(song)
     }
-    val primaryTitle = rowText?.title?.ifBlank { song.displayName() } ?: remember(song) {
+    if (recentGroup != null) {
+        val text = rememberRecentRecordingText(recentGroup, language)
+        val colors = MaterialTheme.colorScheme
+        val current = isCurrentSong && !selectionMode
+        val currentLabel = stringResource(R.string.nowplaying_queue_current_item)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 2.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(when {
+                    selected -> colors.secondaryContainer.copy(alpha = 0.64f)
+                    current -> colors.primaryContainer.copy(alpha = 0.55f)
+                    else -> Color.Transparent
+                })
+                .semantics {
+                    if (selectionMode) {
+                        role = Role.Checkbox
+                        toggleableState = ToggleableState(selected)
+                    } else if (current) stateDescription = currentLabel
+                }
+                .combinedClickable(
+                    onClick = if (selectionMode) onToggleSelect else onClick,
+                    onLongClick = onLongPress,
+                )
+                .padding(start = 8.dp, end = if (selectionMode) 8.dp else 0.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (selectionMode) {
+                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                    Checkbox(checked = selected, onCheckedChange = null)
+                }
+            } else {
+                MovRecordingArtwork(coverUrl, offlineMode, recentGroup.source)
+            }
+            MovRecordingContent(
+                title = text.title,
+                subtitle = text.subtitle,
+                durationMs = song.durationMs,
+                current = current,
+                downloaded = downloaded,
+                subtitleLines = 3,
+            )
+            if (!selectionMode) moreMenu()
+        }
+        return
+    }
+
+    val ctx = LocalContext.current
+    val coverSize = 52.dp
+    val primaryTitle = remember(song) {
         if (song.isLocalSong()) {
             song.localFileName?.takeIf { it.isNotBlank() } ?: song.displayName()
         } else {
             song.displayName()
         }
     }
-    val secondaryText = if (classical) "" else remember(song) {
+    val secondaryText = remember(song) {
         buildList {
             if (song.isLocalSong()) {
                 song.displayName()
@@ -802,44 +948,17 @@ private fun RecentRowRich(
         Spacer(Modifier.width(12.dp))
 
         Column(Modifier.weight(1f)) {
-            val downloaded = remember(downloadPresenceVersion, song) {
-                GlobalDownloadManager.hasDownloadedSongCached(song)
-            }
             Text(
                 primaryTitle,
-                maxLines = if (classical) 3 else 1,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.titleMedium
             )
-            if (rowText != null) {
-                ClassicalRecordingRowMetadata(
-                    line = rowText,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    endContent = if (downloaded) {
-                        {
-                            Icon(
-                                Icons.Outlined.DownloadDone,
-                                contentDescription = stringResource(R.string.cd_downloaded),
-                                modifier = Modifier.size(16.dp),
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    } else null,
-                )
-            } else {
-                SongDownloadSubtitle(
-                    text = secondaryText,
-                    downloaded = downloaded,
-                    contentDescription = stringResource(R.string.cd_downloaded),
-                )
-            }
-        }
-
-        if (classical) {
-            val duration = remember(song.durationMs) {
-                song.durationMs.takeIf { it > 0L }?.let(::formatDuration)
-            }
-            ClassicalRecordingRowDuration(duration, MaterialTheme.colorScheme.onSurfaceVariant)
+            SongDownloadSubtitle(
+                text = secondaryText,
+                downloaded = downloaded,
+                contentDescription = stringResource(R.string.cd_downloaded),
+            )
         }
 
         // 右侧更多
