@@ -1,5 +1,7 @@
 package moe.ouom.neriplayer.ui.screen.playlist
 
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalDisplayFields
+
 internal data class BiliPlaylistDisplayTitle(
     val title: String,
     val credit: String? = null,
@@ -13,7 +15,7 @@ private val explicitlyConductedTitle =
     Regex("""^([\p{L}][\p{L} .·-]{1,79}?)\s*指挥\s*([^《》]{1,24})《([^《》]{1,80})》(?:\s*[(（]((?:18|19|20)\d{2})[)）])?\s*$""")
 private val creditedWork =
     Regex("""^【([^【】]{2,80})】\s*([^【】|｜]{2,120}?)(?:\s*[|｜]\s*([^【】|｜]{2,60}))?\s*$""")
-private val workPrefix = Regex("""^[\p{IsHan}·–-]{1,18}[：:]\s*\S""")
+private val workPrefix = Regex("""^[\p{IsHan}·–-]{1,18}(?::|：)\s*\S""")
 private val namedCollection = Regex("""^[\p{IsHan}][\p{IsHan}\s·–-]{0,45}\s+(?:\d+\s*首|[一二三四五六七八九十]+\s*首).{1,80}$""")
 private val historicalNote = Regex("""^\d{4}s(?:[–-]\d{2,4}s)?\s*历史录音$""")
 
@@ -50,4 +52,20 @@ internal fun splitBiliPlaylistDisplayTitle(original: String): BiliPlaylistDispla
         }
     }
     return BiliPlaylistDisplayTitle(original)
+}
+
+internal data class BiliNormalizedPlaylistRow(val title: String, val secondary: String, val uploader: String?)
+
+internal fun biliNormalizedPlaylistRow(
+    display: ClassicalDisplayFields,
+    uploader: String,
+): BiliNormalizedPlaylistRow {
+    // Keep the older lightweight presentation for forms the normalizer leaves unchanged.
+    val fallback = if (display.isNormalized) null else splitBiliPlaylistDisplayTitle(display.rawTitle)
+    return BiliNormalizedPlaylistRow(
+        title = fallback?.title ?: display.listTitle,
+        secondary = fallback?.let { listOfNotNull(it.credit, it.recordingNote).joinToString(" · ") }
+            ?: display.secondaryLine(includeCatalogue = true),
+        uploader = uploader.trim().takeIf(String::isNotEmpty)?.let { "UP · $it" },
+    )
 }

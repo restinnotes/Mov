@@ -46,6 +46,8 @@ import moe.ouom.neriplayer.core.classical.ClassicalRecentPlayback
 import moe.ouom.neriplayer.data.local.playlist.model.LocalPlaylist
 import moe.ouom.neriplayer.data.local.playlist.system.SystemLocalPlaylists
 import moe.ouom.neriplayer.data.model.SongItem
+import moe.ouom.neriplayer.ui.screen.tab.classicalRecordingCredit
+import moe.ouom.neriplayer.ui.screen.tab.isRedundantSubtitle
 import moe.ouom.neriplayer.ui.util.rememberPlaylistDisplayCoverUrl
 import moe.ouom.neriplayer.ui.util.rememberSongDisplayCoverUrl
 import moe.ouom.neriplayer.util.media.fastScrollableImageRequest
@@ -71,7 +73,23 @@ internal fun ClassicalRecentShelf(
     ) {
         recordings.take(4).forEach { recording ->
             val coverUrl = rememberSongDisplayCoverUrl(recording.song)
-            val partTitle = recording.lastPartTitle
+            val display = rememberClassicalDisplay(recording.song)
+            val title = recording.song.customName?.takeIf { it.isNotBlank() }
+                ?: display.listTitle.takeIf {
+                    it.isNotBlank() && it.lowercase(java.util.Locale.ROOT) !in setOf("视频", "視頻", "video")
+                }
+                ?: rememberClassicalTitleDisplay(recording.title).listTitle.ifBlank { recording.title }
+            val lastPart = recording.lastPartTitle?.let { rememberClassicalTitleDisplay(it).listTitle }
+                ?.takeIf { it.isNotBlank() && !isRedundantSubtitle(title, it) }
+            val recordingCredit = remember(recording.song) { classicalRecordingCredit(recording.song) }
+            val secondary = display.copy(
+                performer = recording.song.customArtist?.takeIf { it.isNotBlank() }
+                    ?: display.performer ?: recordingCredit.performer,
+            ).secondaryLine(includeCatalogue = true)
+            val subtitle = (secondary.split(" · ") + listOfNotNull(lastPart))
+                .filter { it.isNotBlank() && !it.equals(title, ignoreCase = true) }
+                .distinctBy { it.lowercase(java.util.Locale.ROOT) }
+                .joinToString(" · ")
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -83,7 +101,7 @@ internal fun ClassicalRecentShelf(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(52.dp)
+                        .size(40.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                     contentAlignment = Alignment.Center
@@ -91,7 +109,7 @@ internal fun ClassicalRecentShelf(
                     if (!coverUrl.isNullOrBlank()) {
                         AsyncImage(
                             model = fastScrollableImageRequest(context, coverUrl, sizePx = 192, offlineMode = offlineMode),
-                            contentDescription = recording.title,
+                            contentDescription = title,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
@@ -111,7 +129,7 @@ internal fun ClassicalRecentShelf(
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        text = recording.title,
+                        text = title,
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontSize = 15.sp,
                             lineHeight = 20.sp,
@@ -120,12 +138,12 @@ internal fun ClassicalRecentShelf(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (!partTitle.isNullOrBlank()) {
+                    if (subtitle.isNotBlank()) {
                         Text(
-                            text = partTitle,
+                            text = subtitle,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                     }

@@ -27,4 +27,19 @@ class ClassicalSearchRowTextTest {
         assertTrue(isRedundantSubtitle(long, short))
         assertFalse(isRedundantSubtitle(short, long + "u"))
     }
+
+    @Test fun normalizerFieldsKeepCreditsAndProviderWithoutRepeatingTheRawUpload() {
+        val raw = "Ferdinand Grossmann指挥莫扎特《安魂曲》 (1957)"
+        assertEquals(
+            "Ferdinand Grossmann 指挥 · 1957 · B 站",
+            classicalSearchSubtitleLine("莫扎特 · 安魂曲", raw, "Ferdinand Grossmann 指挥 · 1957", raw, "B 站"),
+        )
+        assertEquals(
+            "Edwin Fischer · 1954.7.28 · B 站 · Beethoven recordings",
+            classicalSearchSubtitleLine(
+                "Piano Sonata No. 32", "Piano Sonata No. 32 1954.7.28",
+                "Edwin Fischer · 1954.7.28", "Beethoven recordings", "B 站",
+            ),
+        )
+    }
 }

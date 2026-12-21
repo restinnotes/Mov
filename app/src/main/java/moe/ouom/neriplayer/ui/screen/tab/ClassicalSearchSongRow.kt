@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
@@ -33,11 +34,14 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.api.bili.biliVideoTitleOrNull
+import moe.ouom.neriplayer.core.classical.MovRecordingSource
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalDisplayFields
 import moe.ouom.neriplayer.core.classical.movRecordingSource
 import moe.ouom.neriplayer.data.local.media.displayAlbum
 import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.data.model.displayName
 import moe.ouom.neriplayer.ui.component.classical.MovCoverSourceBadge
+import moe.ouom.neriplayer.ui.component.classical.rememberClassicalDisplay
 import moe.ouom.neriplayer.ui.haptic.HapticIconButton
 import moe.ouom.neriplayer.ui.haptic.performHapticFeedback
 import moe.ouom.neriplayer.ui.util.rememberSongDisplayCoverUrl
@@ -53,9 +57,11 @@ internal fun ClassicalSearchSongRow(
 ) {
     val context = LocalContext.current
     val cover = rememberSongDisplayCoverUrl(song)
-    val title = remember(song) { classicalSearchDisplayText(song.displayName()) }
-    val subtitle = classicalSearchSongSubtitle(song, title)
+    val display = rememberClassicalDisplay(song)
+    val title = song.customName?.takeIf { it.isNotBlank() }?.let(::classicalSearchDisplayText)
+        ?: display.listTitle.ifBlank { classicalSearchDisplayText(song.displayName()) }
     val source = song.movRecordingSource()
+    val subtitle = classicalSearchSongSubtitle(song, title, display, source)
     val rowActionLabel = stringResource(
         if (isClassicalBiliSearchResult(song)) R.string.mov_explore_open_parts_or_play
         else R.string.explore_classical_play_result
@@ -77,7 +83,7 @@ internal fun ClassicalSearchSongRow(
         ) {
             Box(
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(40.dp)
                     .testTag("mov-artwork")
                     .clip(RoundedCornerShape(10.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh),
@@ -139,28 +145,62 @@ internal fun ClassicalSearchSongRow(
 @Composable
 internal fun ClassicalSearchPlayButton(onClick: () -> Unit) {
     HapticIconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
-        Icon(
-            Icons.Filled.PlayArrow,
-            contentDescription = stringResource(R.string.search_result_play_keep_queue),
-        )
+        Box(
+            modifier = Modifier.size(38.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Filled.PlayArrow,
+                contentDescription = stringResource(R.string.search_result_play_keep_queue),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        }
     }
 }
 
 @Composable
-private fun classicalSearchSongSubtitle(song: SongItem, title: String): String {
+private fun classicalSearchSongSubtitle(
+    song: SongItem,
+    title: String,
+    display: ClassicalDisplayFields,
+    source: MovRecordingSource,
+): String {
     val context = LocalContext.current
-    val credit = classicalRecordingCredit(song)
-    val platformCredit = credit.platform?.let { stringResource(R.string.explore_classical_platform_credit, it) }
-    val isBili = isClassicalBiliSearchResult(song)
-    val rawAlbum = if (isBili) song.biliVideoTitleOrNull() else song.displayAlbum(context)
-    val album = rawAlbum?.let(::classicalSearchDisplayText)?.takeIf {
-        it.isNotBlank() && !it.equals(credit.performer, ignoreCase = true) &&
-            !isRedundantSubtitle(title, it)
+    val credit = remember(song) { classicalRecordingCredit(song) }
+    val performer = song.customArtist?.trim()?.takeIf { it.isNotBlank() }
+        ?: display.performer ?: credit.performer
+    val provider = when (source) {
+        MovRecordingSource.BILIBILI -> stringResource(R.string.mov_bili)
+        MovRecordingSource.NETEASE -> stringResource(R.string.platform_netease_short)
+        MovRecordingSource.YOUTUBE -> stringResource(R.string.explore_tab_youtube)
+        else -> null
     }
-    return listOfNotNull(
-        credit.performer,
-        credit.uploader?.takeUnless { it.equals(credit.performer, ignoreCase = true) },
-        platformCredit,
-        album,
-    ).distinct().joinToString(" · ")
+    val channel = credit.platform?.let { stringResource(R.string.explore_classical_platform_credit, it) }
+    val rawAlbum = if (isClassicalBiliSearchResult(song)) song.biliVideoTitleOrNull() else song.displayAlbum(context)
+    return classicalSearchSubtitleLine(
+        title = title,
+        rawTitle = display.rawTitle,
+        metadata = display.copy(performer = performer).secondaryLine(uploader = credit.uploader),
+        album = rawAlbum?.takeUnless { it.trim().equals(performer, ignoreCase = true) },
+        provider = provider,
+        channel = channel,
+    )
+}
+
+/** The normalizer may lift credits out of the raw title. Check both titles before showing the album. */
+internal fun classicalSearchSubtitleLine(
+    title: String,
+    rawTitle: String,
+    metadata: String,
+    album: String?,
+    provider: String?,
+    channel: String? = null,
+): String {
+    val distinctAlbum = album?.let(::classicalSearchDisplayText)?.takeIf {
+        it.isNotBlank() && !isRedundantSubtitle(title, it) && !isRedundantSubtitle(rawTitle, it)
+    }
+    return (metadata.split(" · ") + listOfNotNull(provider, channel, distinctAlbum))
+        .filter { it.isNotBlank() && !it.equals(title, ignoreCase = true) }
+        .distinctBy { it.lowercase(java.util.Locale.ROOT) }
+        .joinToString(" · ")
 }

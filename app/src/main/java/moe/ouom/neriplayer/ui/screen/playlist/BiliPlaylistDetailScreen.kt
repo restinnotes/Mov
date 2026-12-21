@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -54,10 +55,14 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.SkipNext
+import androidx.compose.material.icons.outlined.Repeat
+import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -93,6 +98,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.media3.common.Player
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -104,6 +110,7 @@ import moe.ouom.neriplayer.core.api.bili.buildBiliSongAlbum
 import moe.ouom.neriplayer.core.classical.ClassicalLowPower
 import moe.ouom.neriplayer.core.classical.MovRecordingSource
 import moe.ouom.neriplayer.ui.component.classical.MovCoverSourceBadge
+import moe.ouom.neriplayer.ui.component.classical.rememberClassicalTitleDisplay
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.data.playlist.favorite.FavoritePlaylistRepository
 import moe.ouom.neriplayer.data.local.playlist.system.FavoritesPlaylist
@@ -130,6 +137,8 @@ import moe.ouom.neriplayer.ui.viewmodel.playlist.BiliPlaylistDetailViewModel
 import moe.ouom.neriplayer.ui.viewmodel.playlist.BiliVideoItem
 import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.data.model.sameIdentityAs
+import moe.ouom.neriplayer.ui.haptic.HapticButton
+import moe.ouom.neriplayer.ui.haptic.HapticFilledIconButton
 import moe.ouom.neriplayer.ui.haptic.HapticIconButton
 import moe.ouom.neriplayer.ui.haptic.HapticFloatingActionButton
 import moe.ouom.neriplayer.core.logging.NPLogger
@@ -750,7 +759,16 @@ fun BiliPlaylistDetailScreen(
                                 offlineMode = offlineMode,
                                 hasCustomBackground = hasCustomBackground
                             ) {
-                                    PlaylistModernPlaybackActions(
+                                    if (redesignedFavorites) {
+                                        BiliSleevePlaybackActions(
+                                            hasSongs = ui.videos.isNotEmpty(),
+                                            shuffleEnabled = shuffleEnabled,
+                                            repeatMode = repeatMode,
+                                            onPlay = { playBiliPlaylist(shuffle = shuffleEnabled) },
+                                            onToggleShuffle = { PlayerManager.setShuffle(!shuffleEnabled) },
+                                            onCycleRepeatMode = { PlayerManager.cycleRepeatMode() },
+                                        )
+                                    } else PlaylistModernPlaybackActions(
                                         songCount = ui.videos.size,
                                         shuffleEnabled = shuffleEnabled,
                                         repeatMode = repeatMode,
@@ -1271,9 +1289,7 @@ private fun BiliCollectionTitleHeader(
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.headlineSmall.copy(
-                fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold
-            ),
+            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.semantics { heading() }
         )
@@ -1283,6 +1299,64 @@ private fun BiliCollectionTitleHeader(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         actions?.invoke()
+    }
+}
+
+@Composable
+private fun BiliSleevePlaybackActions(
+    hasSongs: Boolean,
+    shuffleEnabled: Boolean,
+    repeatMode: Int,
+    onPlay: () -> Unit,
+    onToggleShuffle: () -> Unit,
+    onCycleRepeatMode: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        HapticButton(
+            onClick = onPlay,
+            enabled = hasSongs,
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            shape = CircleShape,
+            colors = ButtonDefaults.buttonColors(containerColor = colors.primary, contentColor = colors.onPrimary),
+        ) {
+            Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(stringResource(if (shuffleEnabled) R.string.player_shuffle_play else R.string.player_play_all))
+        }
+        HapticFilledIconButton(
+            onClick = onToggleShuffle,
+            enabled = hasSongs,
+            modifier = Modifier.size(48.dp),
+            shape = CircleShape,
+            colors = IconButtonDefaults.filledIconButtonColors(
+                containerColor = if (shuffleEnabled) colors.primaryContainer else colors.surfaceContainerHigh,
+                contentColor = if (shuffleEnabled) colors.onPrimaryContainer else colors.onSurfaceVariant,
+            ),
+        ) {
+            Icon(Icons.Outlined.Shuffle, stringResource(
+                if (shuffleEnabled) R.string.playlist_mode_shuffle else R.string.playlist_mode_order
+            ))
+        }
+        val repeatActive = repeatMode != Player.REPEAT_MODE_OFF
+        HapticFilledIconButton(
+            onClick = onCycleRepeatMode,
+            modifier = Modifier.size(48.dp),
+            shape = CircleShape,
+            colors = IconButtonDefaults.filledIconButtonColors(
+                containerColor = if (repeatActive) colors.primaryContainer else colors.surfaceContainerHigh,
+                contentColor = if (repeatActive) colors.onPrimaryContainer else colors.onSurfaceVariant,
+            ),
+        ) {
+            Icon(
+                if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Outlined.Repeat,
+                stringResource(playlistRepeatModeLabelRes(repeatMode)),
+            )
+        }
     }
 }
 
@@ -1310,13 +1384,12 @@ private fun VideoRow(
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     var showOriginalTitle by remember(video.bvid, video.id) { mutableStateOf(false) }
-    val line = remember(video.title, redesignedFavorites) {
-        if (redesignedFavorites) splitBiliPlaylistDisplayTitle(video.title) else BiliPlaylistDisplayTitle(video.title)
+    val line = if (redesignedFavorites) {
+        biliNormalizedPlaylistRow(rememberClassicalTitleDisplay(video.title), video.uploader)
+    } else null
+    val duration = remember(video.durationSec, redesignedFavorites) {
+        if (!redesignedFavorites || video.durationSec > 0) formatDurationSec(video.durationSec) else null
     }
-    val uploader = video.uploader.takeIf { it.isNotBlank() }?.let {
-        stringResource(R.string.bili_playlist_row_uploader, it)
-    }
-    val duration = remember(video.durationSec) { formatDurationSec(video.durationSec) }
     val nowPlaying = stringResource(R.string.player_now_playing)
     val selectionState = stringResource(
         if (selected) R.string.bili_playlist_item_selected else R.string.bili_playlist_item_not_selected
@@ -1441,7 +1514,7 @@ private fun VideoRow(
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = line.title,
+                text = line?.title ?: video.title,
                 maxLines = if (redesignedFavorites) 3 else 2,
                 overflow = TextOverflow.Ellipsis,
                 style = if (redesignedFavorites) MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp)
@@ -1449,16 +1522,15 @@ private fun VideoRow(
                 fontWeight = if (redesignedFavorites) FontWeight.Medium else null,
                 color = playlistModernListPrimaryContentColor()
             )
-            if (line.credit != null) {
-                Text(
-                    text = line.credit,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
-                    color = playlistModernListSecondaryContentColor()
-                )
-            }
-            if (redesignedFavorites) {
-                // Keep descriptive credits out of the upload/date line so each can wrap independently.
-                val sourceLine = listOfNotNull(line.recordingNote, uploader).joinToString(" · ")
+            if (line != null) {
+                if (line.secondary.isNotBlank()) {
+                    Text(
+                        text = line.secondary,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                        color = playlistModernListSecondaryContentColor()
+                    )
+                }
+                val sourceLine = line.uploader.orEmpty()
                 if (isCurrentSong || sourceLine.isNotBlank()) Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -1486,7 +1558,7 @@ private fun VideoRow(
             // Reserve the same width even when no duration is known; scale with system text.
             val durationColumnWidth = with(LocalDensity.current) { 64.sp.toDp() }
             Box(Modifier.width(durationColumnWidth), contentAlignment = Alignment.CenterEnd) {
-                if (video.durationSec > 0) Text(
+                if (duration != null) Text(
                     text = duration,
                     maxLines = 1,
                     softWrap = false,
@@ -1499,7 +1571,7 @@ private fun VideoRow(
             Spacer(Modifier.width(8.dp))
             if (isCurrentSong) {
                 PlayingIndicator(color = MaterialTheme.colorScheme.primary, animate = animatePlayingIndicator)
-            } else {
+            } else if (duration != null) {
                 Text(
                     text = duration,
                     style = MaterialTheme.typography.bodySmall,
