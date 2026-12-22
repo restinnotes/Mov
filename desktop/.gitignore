@@ -1,0 +1,51 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Tauri build output
+src-tauri/target/
+src-tauri/gen/
+
+# IDE personal state is ignored inside .idea/.gitignore
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Cache
+.cache/
+.turbo/
+
+# Local agent/tooling state
+.omc/
+.spec-workflow/
+src-tauri/.omc/
+src-tauri/src/.omc/
+AGENTS.md
+CLAUDE.md
+docs-private/
+
+# Audit report (local only)
+.report/
+
+# TypeScript incremental build info
+*.tsbuildinfo
+
+# 内部审查/对齐文档只留本地，不入库
+.report/
+docs/
