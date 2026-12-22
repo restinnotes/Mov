@@ -27,6 +27,7 @@ pub struct AppSettings {
     pub dark_mode: String,
     pub theme_color: String,
     pub locale: String,
+    pub classical_metadata_language: String,
     pub default_screen: String,
     pub show_cover_badge: bool,
     pub show_now_playing_title: bool,
@@ -93,6 +94,7 @@ impl Default for AppSettings {
             dark_mode: "dark".into(),
             theme_color: "purple".into(),
             locale: "zh-CN".into(),
+            classical_metadata_language: "en".into(),
             default_screen: "home".into(),
             show_cover_badge: true,
             show_now_playing_title: true,
@@ -167,6 +169,11 @@ impl AppSettings {
             &self.locale,
             &["zh-CN", "zh-TW", "en", "ja"],
             "zh-CN",
+        );
+        self.classical_metadata_language = normalize_choice(
+            &self.classical_metadata_language,
+            &["en", "zh"],
+            "en",
         );
         self.default_screen = normalize_choice(
             &self.default_screen,

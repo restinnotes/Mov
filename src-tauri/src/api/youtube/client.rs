@@ -10,6 +10,11 @@ use crate::api::transport::FallbackHttp;
 pub use super::account::YouTubeAccountProfile;
 
 const INNERTUBE_URL: &str = "https://music.youtube.com/youtubei/v1";
+const YOUTUBE_WEB_ORIGIN: &str = "https://www.youtube.com";
+const YOUTUBE_WEB_CLIENT_NAME: &str = "WEB";
+const YOUTUBE_WEB_CLIENT_NAME_NUM: &str = "1";
+const YOUTUBE_WEB_CLIENT_VERSION: &str = "2.20250101.00.00";
+const YOUTUBE_WEB_SEARCH_VIDEO_PARAMS: &str = "EgIQAQ%3D%3D";
 pub(super) const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36";
 
 // 默认 API key（可能随时变化，需要从页面 bootstrap 获取）
@@ -30,6 +35,8 @@ pub struct YtSearchResult {
     pub album: String,
     pub duration_ms: u64,
     pub thumbnail_url: Option<String>,
+    #[serde(default)]
+    pub play_count: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -98,7 +105,7 @@ impl YouTubeClient {
         crate::api::transport::parse_json_response(resp, &format!("youtube {endpoint}")).await
     }
 
-    /// 搜索音乐
+    /// 搜索 YouTube Music 歌曲
     pub async fn search(&self, query: &str) -> AppResult<Value> {
         let body = json!({
             "context": self.build_context(),
@@ -107,6 +114,114 @@ impl YouTubeClient {
         });
 
         self.innertube_post("search", &body).await
+    }
+
+    /// 全站 YouTube Web InnerTube POST（对齐手机端 YouTubeMusicClient.postWebSearch）
+    async fn web_innertube_search(&self, query: Option<&str>, continuation: Option<&str>) -> AppResult<Value> {
+        let (hl, gl) = super::innertube_locale();
+        let mut body = json!({
+            "context": {
+                "client": {
+                    "clientName": YOUTUBE_WEB_CLIENT_NAME,
+                    "clientVersion": YOUTUBE_WEB_CLIENT_VERSION,
+                    "hl": hl,
+                    "gl": gl,
+                    "utcOffsetMinutes": 480,
+                    "userAgent": USER_AGENT,
+                    "platform": "DESKTOP"
+                },
+                "user": { "lockedSafetyMode": false }
+            }
+        });
+        if let Some(token) = continuation.filter(|t| !t.trim().is_empty()) {
+            body["continuation"] = Value::String(token.trim().to_string());
+        } else if let Some(q) = query {
+            body["query"] = Value::String(q.to_string());
+            body["params"] = Value::String(YOUTUBE_WEB_SEARCH_VIDEO_PARAMS.to_string());
+        }
+
+        let url = format!("{}/youtubei/v1/search?prettyPrint=false", YOUTUBE_WEB_ORIGIN);
+        let resp = self
+            .http
+            .send(|client| {
+                client
+                    .post(&url)
+                    .header("User-Agent", USER_AGENT)
+                    .header("Content-Type", "application/json")
+                    .header("Origin", YOUTUBE_WEB_ORIGIN)
+                    .header("Referer", format!("{}/", YOUTUBE_WEB_ORIGIN))
+                    .header("X-YouTube-Client-Name", YOUTUBE_WEB_CLIENT_NAME_NUM)
+                    .header("X-YouTube-Client-Version", YOUTUBE_WEB_CLIENT_VERSION)
+                    .json(&body)
+            })
+            .await?;
+
+        crate::api::transport::parse_json_response(resp, "youtube web search").await
+    }
+
+    /// 搜索全站 YouTube 视频（对齐手机端 YouTubeMusicClient.searchWebVideos）
+    pub async fn search_web_videos(&self, query: &str, limit: usize) -> AppResult<Vec<YtSearchResult>> {
+        let trimmed = query.trim();
+        if trimmed.is_empty() {
+            return Ok(Vec::new());
+        }
+        let target = limit.max(1);
+        let mut items = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut continuation: Option<String> = None;
+
+        for page in 0..2 {
+            if items.len() >= target {
+                break;
+            }
+            let root = match self.web_innertube_search(
+                if continuation.is_none() { Some(trimmed) } else { None },
+                continuation.as_deref(),
+            ).await {
+                Ok(v) => v,
+                Err(err) if page == 0 => return Err(err),
+                Err(_) => break,
+            };
+            for item in parse_web_search_results(&root, target - items.len()) {
+                if seen.insert(item.video_id.clone()) {
+                    items.push(item);
+                }
+            }
+            continuation = extract_web_search_continuation(&root);
+            if continuation.is_none() {
+                break;
+            }
+        }
+        Ok(items)
+    }
+
+    /// 解析 YouTube Music 歌曲搜索结果
+    pub async fn search_music_songs(&self, query: &str, limit: usize) -> AppResult<Vec<YtSearchResult>> {
+        let trimmed = query.trim();
+        if trimmed.is_empty() {
+            return Ok(Vec::new());
+        }
+        let resp = self.search(trimmed).await?;
+        Ok(parse_music_search_results(&resp, limit.max(1)))
+    }
+
+    /// 合并 YouTube 全站视频 + YouTube Music 歌曲搜索（对齐手机端 YouTubeMusicClient.searchAll）
+    pub async fn search_all(&self, query: &str, limit: usize) -> AppResult<Vec<YtSearchResult>> {
+        let trimmed = query.trim();
+        if trimmed.is_empty() {
+            return Ok(Vec::new());
+        }
+        let target = limit.max(1);
+        let (web_res, music_res) = tokio::join!(
+            self.search_web_videos(trimmed, target),
+            self.search_music_songs(trimmed, target),
+        );
+        match (music_res, web_res) {
+            (Ok(music), Ok(web)) => Ok(merge_youtube_search_results(music, web, target)),
+            (Ok(music), Err(_)) => Ok(music.into_iter().take(target).collect()),
+            (Err(_), Ok(web)) => Ok(web.into_iter().take(target).collect()),
+            (Err(_), Err(web_err)) => Err(web_err),
+        }
     }
 
     /// 获取音频流 (兼容入口: 委托 playback; 无 auth 时仅 guest 路径)
@@ -543,6 +658,309 @@ fn extract_message_renderer_text(data: &Value) -> Option<String> {
     }
 }
 
+fn extract_yt_text(node: &Value) -> String {
+    if let Some(simple) = node["simpleText"].as_str() {
+        return simple.trim().to_string();
+    }
+    if let Some(runs) = node["runs"].as_array() {
+        let joined: String = runs
+            .iter()
+            .filter_map(|r| r["text"].as_str())
+            .collect();
+        return joined.trim().to_string();
+    }
+    String::new()
+}
+
+fn is_live_or_upcoming_web_video(renderer: &Value) -> bool {
+    if let Some(badges) = renderer["badges"].as_array() {
+        for badge in badges {
+            let style = badge["metadataBadgeRenderer"]["style"]
+                .as_str()
+                .unwrap_or("")
+                .to_ascii_uppercase();
+            if style.contains("LIVE") || style.contains("UPCOMING") {
+                return true;
+            }
+        }
+    }
+    if let Some(overlays) = renderer["thumbnailOverlays"].as_array() {
+        for overlay in overlays {
+            let style = overlay["thumbnailOverlayTimeStatusRenderer"]["style"]
+                .as_str()
+                .unwrap_or("")
+                .to_ascii_uppercase();
+            if style == "LIVE" || style == "UPCOMING" {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn parse_view_count_text(text: &str) -> Option<u64> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let digits: String = trimmed.chars().filter(|c| c.is_ascii_digit()).collect();
+    if digits.is_empty() {
+        return None;
+    }
+    // 带中文“万/亿”或英文 K/M/B 缩写时不强拼纯数字，避免误导
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.contains('万') || lower.contains('亿') || lower.contains('k') || lower.contains('m') || lower.contains('b') {
+        return None;
+    }
+    digits.parse::<u64>().ok()
+}
+
+fn find_web_search_sections(root: &Value) -> Vec<&Value> {
+    let mut sections = Vec::new();
+    if let Some(arr) = root["contents"]["twoColumnSearchResultsRenderer"]["primaryContents"]
+        ["sectionListRenderer"]["contents"]
+        .as_array()
+    {
+        sections.extend(arr.iter());
+    }
+    if let Some(cmds) = root["onResponseReceivedCommands"].as_array() {
+        for cmd in cmds {
+            if let Some(arr) = cmd["appendContinuationItemsAction"]["continuationItems"].as_array() {
+                sections.extend(arr.iter());
+            }
+        }
+    }
+    sections
+}
+
+pub(crate) fn parse_web_search_results(root: &Value, limit: usize) -> Vec<YtSearchResult> {
+    let mut results = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    for section in find_web_search_sections(root) {
+        let Some(contents) = section["itemSectionRenderer"]["contents"].as_array() else {
+            continue;
+        };
+        for item in contents {
+            let renderer = if item["videoRenderer"].is_object() {
+                &item["videoRenderer"]
+            } else if item["richItemRenderer"]["content"]["videoRenderer"].is_object() {
+                &item["richItemRenderer"]["content"]["videoRenderer"]
+            } else {
+                continue;
+            };
+
+            if is_live_or_upcoming_web_video(renderer) {
+                continue;
+            }
+
+            let video_id = renderer["videoId"].as_str().unwrap_or("").trim();
+            let title = extract_yt_text(&renderer["title"]);
+            if video_id.is_empty() || title.is_empty() || !seen.insert(video_id.to_string()) {
+                continue;
+            }
+
+            let artist = [
+                extract_yt_text(&renderer["ownerText"]),
+                extract_yt_text(&renderer["longBylineText"]),
+                extract_yt_text(&renderer["shortBylineText"]),
+            ]
+            .into_iter()
+            .find(|s| !s.is_empty())
+            .unwrap_or_default();
+
+            let duration_ms = super::duration::extract_track_duration_ms(renderer);
+            let thumbnail_url = renderer["thumbnail"]["thumbnails"]
+                .as_array()
+                .and_then(|arr| arr.last())
+                .and_then(|t| t["url"].as_str())
+                .map(|u| {
+                    if u.starts_with("//") {
+                        format!("https:{u}")
+                    } else {
+                        u.to_string()
+                    }
+                });
+            let play_count = parse_view_count_text(&extract_yt_text(&renderer["viewCountText"]));
+
+            results.push(YtSearchResult {
+                video_id: video_id.to_string(),
+                title,
+                artist,
+                album: String::new(),
+                duration_ms,
+                thumbnail_url,
+                play_count,
+            });
+            if results.len() >= limit {
+                return results;
+            }
+        }
+    }
+
+    results
+}
+
+fn extract_web_search_continuation(root: &Value) -> Option<String> {
+    for section in find_web_search_sections(root) {
+        if let Some(token) = section["continuationItemRenderer"]["continuationEndpoint"]
+            ["continuationCommand"]["token"]
+            .as_str()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+        {
+            return Some(token.to_string());
+        }
+    }
+    None
+}
+
+pub(crate) fn parse_music_search_results(resp: &Value, limit: usize) -> Vec<YtSearchResult> {
+    let mut results = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    let Some(contents) = resp["contents"]["tabbedSearchResultsRenderer"]["tabs"]
+        .get(0)
+        .and_then(|t| t["tabRenderer"]["content"]["sectionListRenderer"]["contents"].as_array())
+    else {
+        return results;
+    };
+
+    for section in contents {
+        let Some(items) = section["musicShelfRenderer"]["contents"].as_array() else {
+            continue;
+        };
+        for item in items {
+            let renderer = &item["musicResponsiveListItemRenderer"];
+            let video_id = renderer["overlay"]["musicItemThumbnailOverlayRenderer"]
+                ["content"]["musicPlayButtonRenderer"]["playNavigationEndpoint"]
+                ["watchEndpoint"]["videoId"]
+                .as_str()
+                .or_else(|| {
+                    renderer["flexColumns"].get(0).and_then(|c| {
+                        c["musicResponsiveListItemFlexColumnRenderer"]["text"]["runs"]
+                            .get(0)
+                            .and_then(|r| {
+                                r["navigationEndpoint"]["watchEndpoint"]["videoId"].as_str()
+                            })
+                    })
+                });
+
+            let Some(vid) = video_id.map(str::trim).filter(|s| !s.is_empty()) else {
+                continue;
+            };
+            if !seen.insert(vid.to_string()) {
+                continue;
+            }
+
+            let title = renderer["flexColumns"]
+                .get(0)
+                .and_then(|c| {
+                    c["musicResponsiveListItemFlexColumnRenderer"]["text"]["runs"]
+                        .get(0)
+                        .and_then(|r| r["text"].as_str())
+                })
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if title.is_empty() {
+                continue;
+            }
+
+            let artist = renderer["flexColumns"]
+                .get(1)
+                .and_then(|c| {
+                    c["musicResponsiveListItemFlexColumnRenderer"]["text"]["runs"]
+                        .get(0)
+                        .and_then(|r| r["text"].as_str())
+                })
+                .unwrap_or("")
+                .trim()
+                .to_string();
+
+            let thumbnail_url = renderer["thumbnail"]["musicThumbnailRenderer"]
+                ["thumbnail"]["thumbnails"]
+                .as_array()
+                .and_then(|arr| arr.last())
+                .and_then(|t| t["url"].as_str())
+                .map(String::from);
+
+            let duration_ms = super::duration::extract_track_duration_ms(renderer);
+
+            results.push(YtSearchResult {
+                video_id: vid.to_string(),
+                title,
+                artist,
+                album: String::new(),
+                duration_ms,
+                thumbnail_url,
+                play_count: None,
+            });
+            if results.len() >= limit {
+                return results;
+            }
+        }
+    }
+
+    results
+}
+
+/// 合并全站视频与 YouTube Music 歌曲结果：按 video_id 去重，并优先保留完整古典/音乐会全站视频与 YTM 音轨
+pub(crate) fn merge_youtube_search_results(
+    music_results: Vec<YtSearchResult>,
+    web_results: Vec<YtSearchResult>,
+    limit: usize,
+) -> Vec<YtSearchResult> {
+    let mut merged: Vec<YtSearchResult> = Vec::new();
+    let mut index_by_id: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+
+    // 交错放入全站视频与 YTM 歌曲，既能立刻搜到全站音乐会/完整录音，又保留 YTM 高清音轨
+    let mut web_iter = web_results.into_iter();
+    let mut music_iter = music_results.into_iter();
+    let push_item = |merged: &mut Vec<YtSearchResult>,
+                     index_by_id: &mut std::collections::HashMap<String, usize>,
+                     item: YtSearchResult| {
+        if let Some(&idx) = index_by_id.get(&item.video_id) {
+            let existing = &mut merged[idx];
+            if existing.duration_ms == 0 && item.duration_ms > 0 {
+                existing.duration_ms = item.duration_ms;
+            }
+            if existing.artist.is_empty() && !item.artist.is_empty() {
+                existing.artist = item.artist;
+            }
+            if existing.thumbnail_url.is_none() && item.thumbnail_url.is_some() {
+                existing.thumbnail_url = item.thumbnail_url;
+            }
+            if existing.play_count.is_none() && item.play_count.is_some() {
+                existing.play_count = item.play_count;
+            }
+        } else {
+            index_by_id.insert(item.video_id.clone(), merged.len());
+            merged.push(item);
+        }
+    };
+
+    loop {
+        let w = web_iter.next();
+        let m = music_iter.next();
+        if w.is_none() && m.is_none() {
+            break;
+        }
+        if let Some(item) = w {
+            push_item(&mut merged, &mut index_by_id, item);
+        }
+        if let Some(item) = m {
+            push_item(&mut merged, &mut index_by_id, item);
+        }
+        if merged.len() >= limit {
+            break;
+        }
+    }
+
+    merged.truncate(limit);
+    merged
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -594,5 +1012,99 @@ mod tests {
         unique.sort_unstable();
         unique.dedup();
         assert_eq!(names.len(), unique.len(), "duplicate cookie names: {header}");
+    }
+
+    #[test]
+    fn parses_youtube_web_search_videos_and_skips_live() {
+        let payload = json!({
+            "contents": {
+                "twoColumnSearchResultsRenderer": {
+                    "primaryContents": {
+                        "sectionListRenderer": {
+                            "contents": [{
+                                "itemSectionRenderer": {
+                                    "contents": [
+                                        {
+                                            "videoRenderer": {
+                                                "videoId": "abc123XYZ",
+                                                "title": { "runs": [{ "text": "Bach: Goldberg Variations BWV 988 - Glenn Gould" }] },
+                                                "ownerText": { "runs": [{ "text": "Classical Vault" }] },
+                                                "lengthText": { "simpleText": "51:12" },
+                                                "viewCountText": { "simpleText": "1,234,567 views" },
+                                                "thumbnail": { "thumbnails": [{ "url": "https://i.ytimg.com/vi/abc123XYZ/hqdefault.jpg" }] }
+                                            }
+                                        },
+                                        {
+                                            "videoRenderer": {
+                                                "videoId": "live999",
+                                                "title": { "runs": [{ "text": "24/7 Classical Radio LIVE" }] },
+                                                "badges": [{ "metadataBadgeRenderer": { "style": "BADGE_STYLE_TYPE_LIVE_NOW" } }]
+                                            }
+                                        }
+                                    ]
+                                }
+                            }]
+                        }
+                    }
+                }
+            }
+        });
+
+        let parsed = parse_web_search_results(&payload, 10);
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].video_id, "abc123XYZ");
+        assert_eq!(parsed[0].artist, "Classical Vault");
+        assert_eq!(parsed[0].duration_ms, (51 * 60 + 12) * 1000);
+        assert_eq!(parsed[0].play_count, Some(1_234_567));
+    }
+
+    #[test]
+    fn merges_web_and_music_results_deduplicating_by_video_id() {
+        let web = vec![
+            YtSearchResult {
+                video_id: "v1".into(),
+                title: "Full Concert".into(),
+                artist: "Philharmonic".into(),
+                album: String::new(),
+                duration_ms: 3600_000,
+                thumbnail_url: Some("https://i.ytimg.com/vi/v1/hq.jpg".into()),
+                play_count: Some(50000),
+            },
+            YtSearchResult {
+                video_id: "v2".into(),
+                title: "Web Recording".into(),
+                artist: "Pianist".into(),
+                album: String::new(),
+                duration_ms: 0,
+                thumbnail_url: None,
+                play_count: None,
+            },
+        ];
+        let music = vec![
+            YtSearchResult {
+                video_id: "v2".into(),
+                title: "YTM Track".into(),
+                artist: "Pianist".into(),
+                album: String::new(),
+                duration_ms: 240_000,
+                thumbnail_url: Some("https://lh3.googleusercontent.com/v2".into()),
+                play_count: None,
+            },
+            YtSearchResult {
+                video_id: "v3".into(),
+                title: "YTM Exclusive".into(),
+                artist: "Orchestra".into(),
+                album: String::new(),
+                duration_ms: 300_000,
+                thumbnail_url: None,
+                play_count: None,
+            },
+        ];
+
+        let merged = merge_youtube_search_results(music, web, 10);
+        let ids: Vec<&str> = merged.iter().map(|r| r.video_id.as_str()).collect();
+        assert_eq!(ids, vec!["v1", "v2", "v3"]);
+        assert_eq!(merged[1].duration_ms, 240_000);
+        assert!(merged[1].thumbnail_url.is_some());
     }
 }

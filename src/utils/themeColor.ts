@@ -255,22 +255,33 @@ export function getSwatchColor(key: string): string {
   return scheme?.dark['--md-primary'] || 'rgb(208, 188, 255)'
 }
 
-// 深色模式下会通过行内样式覆盖的 surface 变量列表
+// 深浅色模式下会通过行内样式更新的 surface/outline 变量列表（杜绝 global.scss 紫色残留）
 const SURFACE_PROPS = [
   '--md-surface', '--md-background', '--md-surface-dim',
   '--md-surface-container', '--md-surface-container-low',
   '--md-surface-container-high', '--md-surface-container-highest',
   '--md-surface-container-lowest', '--md-surface-bright',
+  '--md-surface-variant', '--md-on-surface-variant',
+  '--md-outline', '--md-outline-variant',
+  '--md-on-secondary', '--md-on-secondary-container',
+  '--md-on-tertiary', '--md-on-tertiary-container',
 ] as const
 
+function mixChannel(base: number, accent: number, ratio: number): number {
+  return Math.max(0, Math.min(255, Math.round(base * (1 - ratio) + accent * ratio)))
+}
+
+function mixNeutral(base: number, r: number, g: number, b: number, ratio: number): string {
+  return `rgb(${mixChannel(base, r, ratio)}, ${mixChannel(base, g, ratio)}, ${mixChannel(base, b, ratio)})`
+}
+
 /**
- * 应用一套颜色令牌到 :root 行内样式（含深色 surface 微混）。
- * 由预设主题与动态取色共用，避免重复实现
+ * 应用一套颜色令牌到 :root 行内样式（深浅色均基于中性灰按种子微调，对齐 Android MaterialKolor）。
+ * 彻底替换 surface / surface-variant / outline / on-secondary 等角色，不残留硬编码紫色。
  */
 export function applyThemeVars(vars: Record<string, string>, seed: string, dark: boolean) {
   const root = document.documentElement.style
 
-  // 先清除所有 surface 行内样式，确保 CSS class 的值能生效
   for (const prop of SURFACE_PROPS) {
     root.removeProperty(prop)
   }
@@ -280,19 +291,50 @@ export function applyThemeVars(vars: Record<string, string>, seed: string, dark:
   }
   root.setProperty('--md-seed', seed)
 
-  // 深色模式下给 surface 微混主题色 ~1.5%（浅色不动，保持中性白底）
+  const seedMatch = seed.match(/(\d+),\s*(\d+),\s*(\d+)/)
+  const primaryMatch = vars['--md-primary']?.match(/rgb\((\d+),\s*(\d+),\s*(\d+)\)/)
+  const [sr, sg, sb] = seedMatch
+    ? seedMatch.slice(1).map(Number)
+    : (primaryMatch ? primaryMatch.slice(1).map(Number) : [128, 128, 128])
+
   if (dark) {
-    const primaryRgb = vars['--md-primary']
-    const match = primaryRgb?.match(/rgb\((\d+),\s*(\d+),\s*(\d+)\)/)
-    if (match) {
-      const [, r, g, b] = match.map(Number)
-      const mix = 0.015
-      root.setProperty('--md-surface', `rgb(${Math.round(20 + r * mix)}, ${Math.round(18 + g * mix)}, ${Math.round(24 + b * mix)})`)
-      root.setProperty('--md-background', `rgb(${Math.round(20 + r * mix)}, ${Math.round(18 + g * mix)}, ${Math.round(24 + b * mix)})`)
-      root.setProperty('--md-surface-container', `rgb(${Math.round(33 + r * 0.02)}, ${Math.round(31 + g * 0.02)}, ${Math.round(38 + b * 0.02)})`)
-      root.setProperty('--md-surface-container-low', `rgb(${Math.round(29 + r * 0.015)}, ${Math.round(27 + g * 0.015)}, ${Math.round(32 + b * 0.015)})`)
-      root.setProperty('--md-surface-container-high', `rgb(${Math.round(43 + r * 0.02)}, ${Math.round(41 + g * 0.02)}, ${Math.round(48 + b * 0.02)})`)
-      root.setProperty('--md-surface-container-highest', `rgb(${Math.round(54 + r * 0.02)}, ${Math.round(52 + g * 0.02)}, ${Math.round(59 + b * 0.02)})`)
+    root.setProperty('--md-surface', mixNeutral(19, sr, sg, sb, 0.035))
+    root.setProperty('--md-background', mixNeutral(19, sr, sg, sb, 0.035))
+    root.setProperty('--md-surface-dim', mixNeutral(17, sr, sg, sb, 0.035))
+    root.setProperty('--md-surface-container-lowest', mixNeutral(14, sr, sg, sb, 0.03))
+    root.setProperty('--md-surface-container-low', mixNeutral(26, sr, sg, sb, 0.04))
+    root.setProperty('--md-surface-container', mixNeutral(31, sr, sg, sb, 0.045))
+    root.setProperty('--md-surface-container-high', mixNeutral(41, sr, sg, sb, 0.05))
+    root.setProperty('--md-surface-container-highest', mixNeutral(52, sr, sg, sb, 0.055))
+    root.setProperty('--md-surface-bright', mixNeutral(58, sr, sg, sb, 0.05))
+    root.setProperty('--md-surface-variant', mixNeutral(68, sr, sg, sb, 0.06))
+    root.setProperty('--md-on-surface-variant', mixNeutral(198, sr, sg, sb, 0.08))
+    root.setProperty('--md-outline', mixNeutral(142, sr, sg, sb, 0.07))
+    root.setProperty('--md-outline-variant', mixNeutral(68, sr, sg, sb, 0.07))
+    if (!vars['--md-on-secondary-container']) {
+      root.setProperty('--md-on-secondary-container', mixNeutral(232, sr, sg, sb, 0.14))
+    }
+    if (!vars['--md-on-tertiary-container']) {
+      root.setProperty('--md-on-tertiary-container', mixNeutral(235, sr, sg, sb, 0.12))
+    }
+  } else {
+    root.setProperty('--md-surface', mixNeutral(251, sr, sg, sb, 0.025))
+    root.setProperty('--md-background', mixNeutral(251, sr, sg, sb, 0.025))
+    root.setProperty('--md-surface-dim', mixNeutral(220, sr, sg, sb, 0.035))
+    root.setProperty('--md-surface-container-lowest', 'rgb(255, 255, 255)')
+    root.setProperty('--md-surface-container-low', mixNeutral(245, sr, sg, sb, 0.03))
+    root.setProperty('--md-surface-container', mixNeutral(240, sr, sg, sb, 0.035))
+    root.setProperty('--md-surface-container-high', mixNeutral(234, sr, sg, sb, 0.04))
+    root.setProperty('--md-surface-container-highest', mixNeutral(228, sr, sg, sb, 0.045))
+    root.setProperty('--md-surface-variant', mixNeutral(226, sr, sg, sb, 0.05))
+    root.setProperty('--md-on-surface-variant', mixNeutral(72, sr, sg, sb, 0.08))
+    root.setProperty('--md-outline', mixNeutral(118, sr, sg, sb, 0.07))
+    root.setProperty('--md-outline-variant', mixNeutral(198, sr, sg, sb, 0.07))
+    if (!vars['--md-on-secondary-container']) {
+      root.setProperty('--md-on-secondary-container', mixNeutral(28, sr, sg, sb, 0.18))
+    }
+    if (!vars['--md-on-tertiary-container']) {
+      root.setProperty('--md-on-tertiary-container', mixNeutral(28, sr, sg, sb, 0.16))
     }
   }
 }

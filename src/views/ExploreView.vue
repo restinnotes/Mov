@@ -1,41 +1,114 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { ref, computed, watch } from 'vue'
+import { useRoute } from 'vue-router'
 
 defineOptions({ name: 'ExploreView' })
+
 import { useI18n } from 'vue-i18n'
-import { useSearchStore } from '@/stores/search'
-import { usePlayerStore } from '@/stores/player'
-import { useAuthStore } from '@/stores/auth'
-import { useRecommendStore, type PlaylistInfo } from '@/stores/recommend'
-import { useSettingsStore } from '@/stores/settings'
-import { invoke } from '@tauri-apps/api/core'
+import { useSearchStore, type SearchResult } from '@/stores/search'
+import { usePlayerStore, type TrackInfo } from '@/stores/player'
+import { useToastStore } from '@/stores/toast'
+import { useMovWorkspaceStore } from '@/stores/movWorkspace'
+import { useClassicalCatalogStore } from '@/stores/classicalCatalog'
+import {
+  classicalRecordingCredit,
+  classicalSearchDisplayText,
+  classicalSearchSubtitleLine,
+  titleWithWorkNumber,
+} from '@/modules/classical/presentation'
+import { displaySecondaryLine } from '@/modules/classical/displayNormalizer'
+import { openOriginal } from '@/modules/sourceInspector/openOriginal'
+import { openUrl } from '@tauri-apps/plugin-opener'
+import { resolveTrackSource, resolveYouTubeWatchUrl } from '@/utils/trackSource'
 import BilibiliCoverImage from '@/components/BilibiliCoverImage.vue'
-import AddToPlaylistDialog from '@/components/AddToPlaylistDialog.vue'
 import BiliPartsDialog from '@/components/BiliPartsDialog.vue'
+import MovIcon from '@/components/mov/MovIcon.vue'
+import MovSourceMark from '@/components/mov/MovSourceMark.vue'
 import {
   fetchBiliVideoPages,
   buildBiliPartTracks,
   type BiliVideoPageItem,
 } from '@/modules/playback/biliParts'
-import type { TrackInfo } from '@/stores/player'
 import { formatTrackDuration as formatDuration } from '@/utils/timeFormat'
-import { ClassicalLowPower } from '@/classical'
 
-const router = useRouter()
 const route = useRoute()
 const { t } = useI18n()
 const searchStore = useSearchStore()
 const player = usePlayerStore()
-const auth = useAuthStore()
-const recommend = useRecommendStore()
-const settings = useSettingsStore()
+const toast = useToastStore()
+const ws = useMovWorkspaceStore()
+const classical = useClassicalCatalogStore()
 
+type Provider = 'bilibili' | 'netease' | 'youtube'
+type PlatformTab = 'aggregate' | Provider
+
+const PROVIDERS: Provider[] = ['bilibili', 'netease', 'youtube']
+const AGG_SOURCES_KEY = 'mov:aggregate-sources'
+const SEARCH_HISTORY_KEY = 'mov:search-history-v1'
+
+const selectedSources = ref<Provider[]>(['bilibili', 'netease'])
+try {
+  const saved = JSON.parse(localStorage.getItem(AGG_SOURCES_KEY) || 'null')
+  if (Array.isArray(saved) && PROVIDERS.some(p => saved.includes(p))) {
+    selectedSources.value = PROVIDERS.filter(p => saved.includes(p))
+  }
+} catch { /* defaults */ }
+
+const searchHistory = ref<string[]>([])
+try {
+  const saved = JSON.parse(localStorage.getItem(SEARCH_HISTORY_KEY) || 'null')
+  if (Array.isArray(saved)) {
+    searchHistory.value = saved.filter((s): s is string => typeof s === 'string' && s.trim().length > 0).slice(0, 12)
+  }
+} catch { /* ignore */ }
+
+const showSourcesModal = ref(false)
+const searchQuery = ref(typeof route.query.q === 'string' ? route.query.q : '')
+const isFocused = ref(false)
+
+watch(() => route.query.q, (q) => {
+  if (typeof q === 'string' && q.trim() && q !== searchQuery.value) {
+    searchQuery.value = q
+  }
+})
+
+const PLATFORM_KEYS: PlatformTab[] = ['aggregate', ...PROVIDERS]
+const initialPlatform: PlatformTab = PLATFORM_KEYS.includes(String(route.query.platform) as PlatformTab)
+  ? (String(route.query.platform) as PlatformTab)
+  : 'aggregate'
+const activeTab = ref<PlatformTab>(initialPlatform)
+
+const platformTabs: Array<{ key: PlatformTab; label: string }> = [
+  { key: 'aggregate', label: '聚合' },
+  { key: 'bilibili', label: 'B 站' },
+  { key: 'netease', label: '网易云' },
+  { key: 'youtube', label: 'YouTube' },
+]
+
+// B 站多 P 弹窗
 const showBiliPartsDialog = ref(false)
-const dialogVideo = ref<any | null>(null)
+const dialogVideo = ref<SearchResult | null>(null)
 const dialogSelectAll = ref(false)
-const showAddToPlaylistDialog = ref(false)
-const tracksForPlaylist = ref<TrackInfo[]>([])
+
+function toggleSource(source: Provider) {
+  const next = selectedSources.value.includes(source)
+    ? selectedSources.value.filter(v => v !== source)
+    : [...selectedSources.value, source]
+  if (next.length) selectedSources.value = next
+}
+
+function recordSearchHistory(q: string) {
+  const trimmed = q.trim()
+  if (!trimmed) return
+  const next = [trimmed, ...searchHistory.value.filter(item => item !== trimmed)].slice(0, 12)
+  searchHistory.value = next
+  try { localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(next)) } catch { /* ignore */ }
+}
+
+function clearSearchHistory() {
+  searchHistory.value = []
+  try { localStorage.removeItem(SEARCH_HISTORY_KEY) } catch { /* ignore */ }
+}
 
 function formatCount(value?: number | null): string {
   if (value === undefined || value === null || !Number.isFinite(value) || value < 0) return ''
@@ -44,7 +117,17 @@ function formatCount(value?: number | null): string {
   return String(value)
 }
 
-function searchResultToTrack(r: any): TrackInfo {
+function platformLabel(source?: string): string {
+  switch ((source || '').toLowerCase()) {
+    case 'bilibili': return 'B 站'
+    case 'netease': return '网易云'
+    case 'youtube': return 'YouTube'
+    case 'qq': return t('player.source_qq')
+    default: return source || ''
+  }
+}
+
+function searchResultToTrack(r: SearchResult): TrackInfo {
   return {
     id: r.id,
     title: r.title,
@@ -57,7 +140,94 @@ function searchResultToTrack(r: any): TrackInfo {
   }
 }
 
-async function onResultClick(r: any) {
+// 对齐手机端 ClassicalSearchSongRow：规范化标题 + 作曲家/演奏者/录音资料/来源/专辑去重副标题
+function searchRowDisplay(r: SearchResult) {
+  const track = searchResultToTrack(r)
+  const display = classical.displayForTrack(track)
+  const title = titleWithWorkNumber(display, false) || classicalSearchDisplayText(r.title)
+  const credit = classicalRecordingCredit(track)
+  const performer = display.performer || credit.performer
+  const composer = display.composer?.trim() && !title.toLowerCase().includes(display.composer.trim().toLowerCase())
+    ? display.composer.trim()
+    : null
+  const secondary = displaySecondaryLine({ ...display, performer }, credit.uploader, false)
+  const metaParts = [composer, secondary].filter((s): s is string => Boolean(s))
+  const subtitle = classicalSearchSubtitleLine({
+    title,
+    rawTitle: display.rawTitle,
+    metadata: metaParts.join(' · '),
+    album: r.source === 'bilibili' ? null : (r.album && r.album.trim().toLowerCase() !== (performer || '').toLowerCase() ? r.album : null),
+    provider: null,
+    channel: credit.platform,
+  })
+  return { title, subtitle }
+}
+
+function toBiliThumb(url?: string | null): string {
+  const raw = (url || '').trim()
+  if (!raw) return ''
+  if (!/\.(hdslb|biliimg)\.com/i.test(raw) || raw.includes('@')) return raw
+  return `${raw}@160w_160h_1c.webp`
+}
+
+const isSearching = computed(() => searchQuery.value.trim().length > 0)
+
+// 按来源分组结果（严格对齐 Mov-desktop.html：每个来源独立分组块 + 计数）
+const groupedResults = computed(() => {
+  const map = new Map<string, SearchResult[]>()
+  for (const r of searchStore.results) {
+    const key = (r.source || 'other').toLowerCase()
+    const list = map.get(key)
+    if (list) list.push(r)
+    else map.set(key, [r])
+  }
+  const order = activeTab.value === 'aggregate'
+    ? selectedSources.value
+    : [activeTab.value]
+  const groups: Array<{ source: string; label: string; items: SearchResult[] }> = []
+  for (const src of order) {
+    const items = map.get(src)
+    if (items && items.length > 0) {
+      groups.push({ source: src, label: platformLabel(src), items })
+      map.delete(src)
+    }
+  }
+  for (const [src, items] of map.entries()) {
+    if (items.length > 0) groups.push({ source: src, label: platformLabel(src), items })
+  }
+  return groups
+})
+
+let searchTimer: ReturnType<typeof setTimeout> | null = null
+watch([searchQuery, activeTab, selectedSources], ([q, tab, sources], _, onCleanup) => {
+  if (searchTimer) clearTimeout(searchTimer)
+  searchStore.clear()
+  const trimmed = q.trim()
+  if (!trimmed) return
+  searchTimer = setTimeout(() => {
+    recordSearchHistory(trimmed)
+    void searchStore.search(trimmed, tab, tab === 'aggregate' ? sources : undefined)
+  }, 240)
+  onCleanup(() => { if (searchTimer) clearTimeout(searchTimer) })
+})
+
+watch(selectedSources, (sources) => {
+  try { localStorage.setItem(AGG_SOURCES_KEY, JSON.stringify(sources)) } catch { /* ignore */ }
+})
+
+watch(() => route.query.platform, (platform) => {
+  if (typeof platform === 'string' && PLATFORM_KEYS.includes(platform as PlatformTab)) {
+    activeTab.value = platform as PlatformTab
+  }
+})
+
+function retrySearch() {
+  const q = searchQuery.value.trim()
+  if (!q) return
+  void searchStore.search(q, activeTab.value, activeTab.value === 'aggregate' ? selectedSources.value : undefined)
+}
+
+async function onResultClick(r: SearchResult) {
   if (r.source === 'bilibili' || r.id.startsWith('bilibili:')) {
     const bvid = r.id.replace(/^bilibili:/, '')
     const pages = await fetchBiliVideoPages(bvid)
@@ -68,10 +238,29 @@ async function onResultClick(r: any) {
       return
     }
   }
-  playResult(r)
+  player.playPreservingQueue(searchResultToTrack(r))
 }
 
-async function onAddToPlaylistClick(r: any) {
+function playResultDirect(r: SearchResult) {
+  player.playPreservingQueue(searchResultToTrack(r))
+}
+
+function queueResultNext(r: SearchResult) {
+  player.addToQueueNext(searchResultToTrack(r))
+  toast.show('已加入下一首播放')
+}
+
+function openResultExternal(r: SearchResult) {
+  const track = searchResultToTrack(r)
+  if (r.source === 'bilibili' || r.id.startsWith('bilibili:')) {
+    void openOriginal(track)
+    return
+  }
+  const yt = resolveYouTubeWatchUrl(track)
+  if (yt) void openUrl(yt).catch(() => {})
+}
+
+async function onAddToPlaylistClick(r: SearchResult) {
   if (r.source === 'bilibili' || r.id.startsWith('bilibili:')) {
     const bvid = r.id.replace(/^bilibili:/, '')
     const pages = await fetchBiliVideoPages(bvid)
@@ -82,15 +271,14 @@ async function onAddToPlaylistClick(r: any) {
       return
     }
   }
-  tracksForPlaylist.value = [searchResultToTrack(r)]
-  showAddToPlaylistDialog.value = true
+  ws.openSaveDialog(searchResultToTrack(r))
 }
 
-function handleDialogPlayPart(page: BiliVideoPageItem, allPages: BiliVideoPageItem[]) {
+function handleDialogPlayPart(page: BiliVideoPageItem) {
   if (!dialogVideo.value) return
   const r = dialogVideo.value
   const bvid = r.id.replace(/^bilibili:/, '')
-  const track: TrackInfo = {
+  player.playPreservingQueue({
     id: `bilibili:${bvid}`,
     title: page.part.trim() || r.title,
     artist: r.artist,
@@ -99,12 +287,8 @@ function handleDialogPlayPart(page: BiliVideoPageItem, allPages: BiliVideoPageIt
     coverUrl: r.cover_url || '',
     audioUrl: '',
     source: 'bilibili',
-    syncPayload: {
-      bvid,
-      page:page.page, subAudioId: String(page.cid),
-    },
-  }
-  player.play(track)
+    syncPayload: { bvid, page: page.page, subAudioId: String(page.cid) },
+  })
 }
 
 function handleDialogPlayAll(allPages: BiliVideoPageItem[]) {
@@ -124,9 +308,9 @@ function handleDialogPlayAll(allPages: BiliVideoPageItem[]) {
   }
   const parts = buildBiliPartTracks(bvid, baseTrack, allPages)
   if (parts.length > 0) {
-    player.playAll(parts, parts[0].id, undefined, allPages[0]?.cid ?? null)
+    void player.playAll(parts, parts[0].id, undefined, allPages[0]?.cid ?? null)
   } else {
-    playResult(r)
+    void player.play(searchResultToTrack(r))
   }
 }
 
@@ -146,494 +330,203 @@ function handleDialogAddToPlaylist(chosenPages: BiliVideoPageItem[]) {
     syncPayload: { bvid },
   }
   const parts = buildBiliPartTracks(bvid, baseTrack, chosenPages)
-  if (parts.length > 0) {
-    tracksForPlaylist.value = parts
-    showAddToPlaylistDialog.value = true
-  }
+  if (parts.length > 0) ws.openSaveDialog(parts)
 }
-
-// 搜索
-const searchQuery = ref('')
-const isFocused = ref(false)
-
-// 平台 Tab
-// 探索页不含 QQ 音乐（QQ 的搜索/播放/账号能力仍保留在其它模块）
-type Provider = 'netease' | 'bilibili' | 'youtube'
-type PlatformTab = 'aggregate' | Provider
-const providers: Provider[]=['bilibili','netease','youtube']
-const selectedSources = ref<Provider[]>(['bilibili','netease'])
-try {
-  const saved=JSON.parse(localStorage.getItem('mov:aggregate-sources') || 'null')
-  if (Array.isArray(saved) && providers.some(p=>saved.includes(p))) selectedSources.value=providers.filter(p=>saved.includes(p))
-} catch { /* defaults */ }
-const showSources=ref(false)
-function toggleSource(source:Provider) {
-  const next=selectedSources.value.includes(source) ? selectedSources.value.filter(v=>v!==source) : [...selectedSources.value,source]
-  if (next.length) selectedSources.value=next
-}
-
-const PLATFORM_KEYS: PlatformTab[] = ClassicalLowPower.enabled ? ['aggregate',...providers] : providers
-// 国际化开启时 YouTube Music 为高优先级来源: tab 提前且作为默认平台; Classical 模式默认 Bilibili
-const ytmFirst = settings.internationalizationEnabled
-const initialPlatform = PLATFORM_KEYS.includes(String(route.query.platform) as PlatformTab)
-  ? String(route.query.platform) as PlatformTab
-  : (ClassicalLowPower.enabled ? 'aggregate' : (ytmFirst ? 'youtube' : 'netease'))
-const activeTab = ref<PlatformTab>(initialPlatform)
-
-const platformTabs = computed(() => {
-  if (ClassicalLowPower.enabled) {
-    return [
-      { key: 'aggregate' as PlatformTab, label:'聚合',icon:'' },
-      { key: 'bilibili' as PlatformTab, label: t('settings.bilibili_account'), icon: '/icons/ic_bilibili.svg' },
-      { key: 'youtube' as PlatformTab, label: t('settings.youtube_account'), icon: '/icons/ic_youtube.svg' },
-      { key: 'netease' as PlatformTab, label: t('settings.netease_account'), icon: '/icons/ic_netease.svg' },
-    ]
-  }
-  const tabs = [
-    { key: 'netease' as PlatformTab, label: t('settings.netease_account'), icon: '/icons/ic_netease.svg' },
-    { key: 'bilibili' as PlatformTab, label: t('settings.bilibili_account'), icon: '/icons/ic_bilibili.svg' },
-    { key: 'youtube' as PlatformTab, label: t('settings.youtube_account'), icon: '/icons/ic_youtube.svg' },
-  ]
-  if (settings.internationalizationEnabled) {
-    tabs.unshift(...tabs.splice(2, 1))
-  }
-  return tabs
-})
-
-// 网易云歌单 Tag
-const TAG_KEYS = [
-  'tag_all', 'tag_pop', 'tag_soundtrack', 'tag_chinese', 'tag_nostalgia', 'tag_rock',
-  'tag_acg', 'tag_western', 'tag_fresh', 'tag_night', 'tag_children', 'tag_folk',
-  'tag_japanese', 'tag_romantic', 'tag_study', 'tag_korean', 'tag_work', 'tag_electronic',
-  'tag_cantonese', 'tag_dance', 'tag_sad', 'tag_game', 'tag_afternoon_tea', 'tag_healing',
-  'tag_rap', 'tag_light_music',
-] as const
-
-// Tag key -> 网易云 API 的 cat 参数值
-const TAG_TO_CAT: Record<string, string> = {
-  tag_all: '全部', tag_pop: '流行', tag_soundtrack: '影视原声', tag_chinese: '华语',
-  tag_nostalgia: '怀旧', tag_rock: '摇滚', tag_acg: 'ACG', tag_western: '欧美',
-  tag_fresh: '清新', tag_night: '夜晚', tag_children: '儿童', tag_folk: '民谣',
-  tag_japanese: '日语', tag_romantic: '浪漫', tag_study: '学习', tag_korean: '韩语',
-  tag_work: '工作', tag_electronic: '电子', tag_cantonese: '粤语', tag_dance: '舞曲',
-  tag_sad: '伤感', tag_game: '游戏', tag_afternoon_tea: '下午茶', tag_healing: '治愈',
-  tag_rap: '说唱', tag_light_music: '轻音乐',
-}
-
-const DEFAULT_TAG_COUNT = 26  // 桌面端屏幕足够大，默认显示全部
-const tagsExpanded = ref(true)
-const selectedTag = ref('tag_all')
-const visibleTags = computed(() =>
-  tagsExpanded.value ? TAG_KEYS : TAG_KEYS.slice(0, DEFAULT_TAG_COUNT)
-)
-
-// 精品歌单（按 Tag）
-const qualityPlaylists = ref<PlaylistInfo[]>([])
-const isLoadingPlaylists = ref(false)
-
-interface SearchResult {
-  id: string
-  title: string
-  artist: string
-  album: string
-  duration_ms: number
-  source: string
-  cover_url: string | null
-}
-
-interface DiscoveryShelf {
-  key: string
-  title: string
-  subtitle: string
-  platform: PlatformTab
-  items: SearchResult[]
-}
-
-const biliDiscoveryShelves = ref<DiscoveryShelf[]>([])
-const youtubeDiscoveryShelves = ref<DiscoveryShelf[]>([])
-const isLoadingBiliDiscovery = ref(false)
-const isLoadingYoutubeDiscovery = ref(false)
-
-const biliDiscoveryQueries = [
-  { key: 'bili-hot', title: 'B站音乐现场', subtitle: 'Live / 翻唱 / 演奏', query: '音乐现场' },
-  { key: 'bili-vocal', title: '热门翻唱', subtitle: 'UP 主精选音乐内容', query: '翻唱 音乐' },
-  { key: 'bili-acg', title: 'ACG 音乐', subtitle: '动画 / 游戏 / 虚拟歌手', query: 'ACG 音乐' },
-]
-
-const youtubeDiscoveryQueries = [
-  { key: 'yt-new', title: 'YouTube Music 新鲜听', subtitle: 'New music and mixes', query: 'new music mix' },
-  { key: 'yt-live', title: 'Live Sessions', subtitle: '现场 / Session / Acoustic', query: 'live session music' },
-  { key: 'yt-focus', title: 'Focus & Chill', subtitle: '学习 / 工作 / 放松', query: 'focus chill music' },
-]
-
-async function loadDiscoveryShelves(platform: 'bilibili' | 'youtube') {
-  const queries = platform === 'bilibili' ? biliDiscoveryQueries : youtubeDiscoveryQueries
-  const loading = platform === 'bilibili' ? isLoadingBiliDiscovery : isLoadingYoutubeDiscovery
-  const target = platform === 'bilibili' ? biliDiscoveryShelves : youtubeDiscoveryShelves
-  if (target.value.length > 0 || loading.value) return
-
-  loading.value = true
-  try {
-    const results = await Promise.all(queries.map(async q => {
-      try {
-        const items = await invoke<SearchResult[]>('search', { query: q.query, platform })
-        return { key: q.key, title: q.title, subtitle: q.subtitle, platform, items: items.slice(0, 10) }
-      } catch {
-        return { key: q.key, title: q.title, subtitle: q.subtitle, platform, items: [] }
-      }
-    }))
-    target.value = results.filter(shelf => shelf.items.length > 0)
-  } finally {
-    loading.value = false
-  }
-}
-
-async function loadYoutubeHomeFeedIfAvailable() {
-  if (!auth.youtube.loggedIn || recommend.homeFeedShelves.length > 0) return
-  await recommend.fetchHomeFeed()
-}
-
-// 登录态是启动后异步拉回来的：只在挂载/切 tab 时判一次，
-// 若挂载时正停在 YouTube tab 且登录态尚未到位就会永远空着
-watch(
-  () => auth.youtube.loggedIn,
-  (loggedIn) => {
-    if (!loggedIn || activeTab.value !== 'youtube') return
-    void loadDiscoveryShelves('youtube')
-    void loadYoutubeHomeFeedIfAvailable()
-  },
-)
-
-async function loadQualityByTag(tagKey: string) {
-  selectedTag.value = tagKey
-  isLoadingPlaylists.value = true
-  try {
-    const cat = TAG_TO_CAT[tagKey] || '全部'
-    qualityPlaylists.value = await recommend.fetchHighQualityPlaylists(cat, 30)
-  } finally {
-    isLoadingPlaylists.value = false
-  }
-}
-
-// 搜索逻辑
-const isSearching = computed(() => !!searchQuery.value.trim())
-
-let searchTimer: ReturnType<typeof setTimeout> | null = null
-watch([searchQuery,activeTab,selectedSources],([q,tab,sources],_,onCleanup)=>{
-  if (searchTimer) clearTimeout(searchTimer)
-  searchStore.clear()
-  if (!q.trim()) return
-  searchTimer=setTimeout(()=>void searchStore.search(q,tab,tab==='aggregate'?sources:undefined),220)
-  onCleanup(()=>{ if (searchTimer) clearTimeout(searchTimer) })
-})
-watch(selectedSources,(sources)=>{try {localStorage.setItem('mov:aggregate-sources',JSON.stringify(sources))} catch {/* optional */}})
-watch(() => route.query.platform, (platform) => {
-  if (typeof platform === 'string' && PLATFORM_KEYS.includes(platform as PlatformTab)) {
-    activeTab.value = platform as PlatformTab
-  }
-})
-
-// 切换平台 Tab 时，如果有搜索关键词则重新搜索
-watch(activeTab, (tab) => {
-  if (searchQuery.value.trim()) {
-    return
-  }
-  if (!ClassicalLowPower.enabled) {
-    if (tab === 'bilibili') void loadDiscoveryShelves('bilibili')
-    if (tab === 'youtube') {
-      void loadDiscoveryShelves('youtube')
-      void loadYoutubeHomeFeedIfAvailable()
-    }
-  }
-})
-
-// 工具函数
-function playResult(r: any) {
-  player.play(searchResultToTrack(r))
-}
-
-function goToPlaylist(pl: PlaylistInfo) {
-  router.push({ name: 'netease-playlist', params: { id: pl.id } })
-}
-
-function playDiscoveryItem(item: SearchResult) {
-  playResult(item)
-}
-
-function platformLabel(source?: string) {
-  switch ((source || '').toLowerCase()) {
-    case 'netease': return t('player.source_netease')
-    case 'qq': return t('player.source_qq')
-    case 'bilibili': return t('player.source_bilibili')
-    case 'youtube': return t('player.source_youtube')
-    case 'local': return t('player.source_local')
-    default: return source || ''
-  }
-}
-
-function goToYoutubeShelfItem(item: any) {
-  if (item.browseId) {
-    router.push({ name: 'youtube-playlist', params: { browseId: item.browseId } })
-    return
-  }
-  if (item.videoId) {
-    player.play({
-      id: `youtube:${item.videoId}`,
-      title: item.title,
-      artist: item.subtitle || 'YouTube Music',
-      album: '',
-      durationMs: 0,
-      coverUrl: item.coverUrl || '',
-      audioUrl: '',
-    })
-  }
-}
-
-// 初始化
-onMounted(() => {
-  if (ClassicalLowPower.enabled) return
-  // 首次加载网易云精品歌单
-  if (qualityPlaylists.value.length === 0) {
-    loadQualityByTag('tag_all')
-  }
-  if (activeTab.value === 'bilibili') void loadDiscoveryShelves('bilibili')
-  if (activeTab.value === 'youtube') {
-    void loadDiscoveryShelves('youtube')
-    void loadYoutubeHomeFeedIfAvailable()
-  }
-})
 </script>
 
 <template>
-  <div class="explore-view">
-    <h1 class="page-title">{{ t('explore.title') }}</h1>
+  <div class="mov-explore">
+    <h1 class="explore-title">探索</h1>
 
     <!-- 搜索栏 -->
     <div class="search-bar" :class="{ focused: isFocused }">
-      <span class="material-symbols-rounded search-icon">search</span>
+      <MovIcon name="search" :size="18" />
       <input
         v-model="searchQuery"
         type="text"
-        :placeholder="t('explore.search_placeholder')"
+        placeholder="搜索作品、作曲家、演奏者或分 P"
         data-shortcut-search
         @focus="isFocused = true"
         @blur="isFocused = false"
       />
-      <button v-if="searchQuery" class="clear-btn" @click="searchQuery = ''; searchStore.clear()">
-        <span class="material-symbols-rounded" style="font-size: 20px">close</span>
+      <button v-if="searchQuery" class="clear-btn" title="清空" @click="searchQuery = ''; searchStore.clear()">
+        <MovIcon name="close" :size="16" />
       </button>
     </div>
 
-    <!-- 三平台 Tab -->
-    <div class="platform-tabs">
-      <button
-        v-for="tab in platformTabs"
-        :key="tab.key"
-        class="platform-tab"
-        :class="{ active: activeTab === tab.key }"
-        @click="activeTab = tab.key"
-      >
-        <span v-if="tab.key==='aggregate'" class="material-symbols-rounded">grid_view</span><span v-else
-          class="tab-icon"
-          :style="{ maskImage: `url(${tab.icon})` }"
-        ></span>
-        <span class="tab-label">{{ tab.label }}</span>
-      </button>
-      <button v-if="ClassicalLowPower.enabled" class="platform-tab" aria-label="聚合来源" :aria-expanded="showSources" @click="showSources=!showSources"><span class="material-symbols-rounded">tune</span></button>
-    </div>
-    <div v-if="showSources" class="aggregate-sources"><label v-for="p in providers" :key="p">
-      <input type="checkbox" :checked="selectedSources.includes(p)" :disabled="selectedSources.length===1 && selectedSources[0]===p" @change="toggleSource(p)"/> {{platformLabel(p)}}
-    </label></div>
-    <p v-if="isSearching && searchStore.failed.length" role="status">暂未取得 {{ searchStore.failed.map(platformLabel).join('、') }} 的结果。<button @click="searchStore.search(searchQuery,activeTab,activeTab==='aggregate'?selectedSources:undefined)">重试</button></p>
-    <!-- 加载状态 -->
-    <div v-if="searchStore.isSearching" class="loading-state">
-      <span class="material-symbols-rounded spinning">progress_activity</span>
-    </div>
-
-    <!-- 搜索结果 (全屏列表，每首歌右侧带加入歌单按钮) -->
-    <div v-else-if="isSearching && searchStore.results.length > 0" class="search-results">
-      <div
-        v-for="r in searchStore.results"
-        :key="r.source+':'+r.id"
-        class="result-item"
-        @click="onResultClick(r)"
-      >
-        <div class="result-cover">
-          <BilibiliCoverImage v-if="r.cover_url" :src="r.cover_url" loading="lazy">
-            <span class="material-symbols-rounded filled">music_note</span>
-          </BilibiliCoverImage>
-          <span v-else class="material-symbols-rounded filled">music_note</span>
-        </div>
-        <div class="result-info">
-          <div class="result-title">{{ r.title }}</div>
-          <div class="result-meta">
-            <span class="result-artist">{{ r.artist }}</span>
-            <span v-if="r.album"> · {{ r.album }}</span>
-            <span v-if="r.play_count !== undefined && r.play_count !== null" class="result-play-chip">
-              <span class="material-symbols-rounded">play_circle</span>
-              {{ formatCount(r.play_count) }} 播放
-            </span>
-          </div>
-        </div>
-        <div class="result-source">{{ platformLabel(r.source) }}</div>
-        <div class="result-duration">{{ formatDuration(r.duration_ms) }}</div>
+    <!-- 平台切换栏 + 右侧聚合来源配置 -->
+    <div class="platforms">
+      <div class="platform-pills">
         <button
-          class="result-action-btn"
-          title="添加到歌单"
-          @click.stop="onAddToPlaylistClick(r)"
+          v-for="tab in platformTabs"
+          :key="tab.key"
+          class="plat-btn"
+          :class="{ on: activeTab === tab.key }"
+          @click="activeTab = tab.key"
         >
-          <span class="material-symbols-rounded">playlist_add</span>
+          <MovIcon v-if="tab.key === 'aggregate'" name="grid" :size="14" />
+          <MovSourceMark v-else :source="tab.key" :size="15" colored />
+          <span>{{ tab.label }}</span>
         </button>
       </div>
+      <button class="sources-btn" @click="showSourcesModal = true">
+        <MovIcon name="filter" :size="15" />
+        <span>聚合来源 ({{ selectedSources.map(platformLabel).join(' · ') }})</span>
+      </button>
     </div>
 
-    <!-- 搜索无结果 -->
-    <div v-else-if="isSearching && searchStore.results.length === 0" class="empty-state" style="padding: 40px 0">
-      <span class="material-symbols-rounded" style="font-size: 32px; opacity: 0.4">search_off</span>
-      <p class="empty-desc" style="margin-top: 8px">{{ t('explore.empty_desc') }}</p>
+    <!-- 部分来源失败提示 -->
+    <div v-if="isSearching && searchStore.failed.length > 0" class="partial-banner" role="status">
+      <span>暂未取得 {{ searchStore.failed.map(platformLabel).join('、') }} 的结果</span>
+      <button class="retry-btn" @click="retrySearch">重试</button>
     </div>
 
-    <!-- 默认内容（按平台） -->
-    <template v-else>
+    <!-- 古典多语言扩展检索提示 -->
+    <div v-if="isSearching && searchStore.expandedQueries.length > 1" class="expanded-hint">
+      <span>已同步扩展检索：</span>
+      <span v-for="q in searchStore.expandedQueries.slice(1)" :key="q" class="expanded-chip">{{ q }}</span>
+    </div>
 
-      <!-- 网易云 Tab：Tag 选择 + 精品歌单 -->
-      <template v-if="activeTab === 'netease'">
-        <div v-if="ClassicalLowPower.enabled" class="platform-hero">
-          <span class="tab-icon large" :style="{ maskImage: 'url(/icons/ic_netease.svg)' }"></span>
-          <div>
-            <h2>{{ t('settings.netease_account') }}</h2>
-            <p>输入搜索词探索曲库音频</p>
-          </div>
+    <!-- 搜索中 -->
+    <div v-if="searchStore.isSearching" class="state-box">
+      <p>正在检索曲库…</p>
+    </div>
+
+    <!-- 分组搜索结果 -->
+    <div v-else-if="isSearching && groupedResults.length > 0" class="result-groups">
+      <section v-for="group in groupedResults" :key="group.source" class="result-group">
+        <div class="group-head">
+          <MovSourceMark :source="group.source" :size="17" colored />
+          <h2>{{ group.label }}</h2>
+          <span class="group-count">{{ group.items.length }} 条结果</span>
         </div>
-        <template v-else>
-          <div class="tag-section">
-            <div class="tag-flow">
+
+        <div class="group-list">
+          <div
+            v-for="r in group.items"
+            :key="`${r.source}:${r.id}`"
+            class="result-row"
+            @click="onResultClick(r)"
+            @contextmenu.prevent="ws.openOriginalTitleDialog(searchResultToTrack(r))"
+          >
+            <div class="result-cover">
+              <BilibiliCoverImage v-if="r.cover_url" :src="toBiliThumb(r.cover_url)" loading="lazy">
+                <MovIcon name="equal" :size="16" />
+              </BilibiliCoverImage>
+              <MovIcon v-else name="equal" :size="16" />
+              <MovSourceMark :source="r.source" badge />
+            </div>
+
+            <div class="result-info">
+              <div class="result-title mov-trunc" :title="r.title">{{ searchRowDisplay(r).title }}</div>
+              <div class="result-meta mov-trunc">
+                <span>{{ searchRowDisplay(r).subtitle || r.artist }}</span>
+                <span v-if="r.play_count !== undefined && r.play_count !== null && r.play_count >= 0">
+                  · {{ formatCount(r.play_count) }} 播放
+                </span>
+              </div>
+            </div>
+
+            <div class="result-dur">{{ formatDuration(r.duration_ms) }}</div>
+
+            <div class="result-ops">
               <button
-                v-for="tagKey in visibleTags"
-                :key="tagKey"
-                class="tag-chip"
-                :class="{ active: selectedTag === tagKey }"
-                @click="loadQualityByTag(tagKey)"
+                class="op-icon"
+                title="查看原标题"
+                @click.stop="ws.openOriginalTitleDialog(searchResultToTrack(r))"
               >
-                {{ t(`explore.${tagKey}`) }}
+                <MovIcon name="info" :size="15" />
+              </button>
+              <button
+                v-if="r.source === 'bilibili' || r.id.startsWith('bilibili:') || r.source === 'youtube' || r.id.startsWith('youtube:')"
+                class="mov-clip-link mini"
+                :title="r.source === 'youtube' || r.id.startsWith('youtube:') ? '打开 YouTube 原视频' : '打开 B 站原视频'"
+                @click.stop="openResultExternal(r)"
+              >
+                <MovSourceMark :source="resolveTrackSource(searchResultToTrack(r))" :size="15" />
+              </button>
+              <button
+                class="op-icon"
+                title="下一首播放"
+                @click.stop="queueResultNext(r)"
+              >
+                <MovIcon name="queue" :size="15" />
+              </button>
+              <button
+                class="op-icon"
+                title="收藏到歌单"
+                @click.stop="onAddToPlaylistClick(r)"
+              >
+                <MovIcon name="addlist" :size="15" />
+              </button>
+              <button
+                class="play-dot"
+                title="直接播放（保留当前队列）"
+                @click.stop="playResultDirect(r)"
+              >
+                <MovIcon name="play" :size="13" />
               </button>
             </div>
           </div>
+        </div>
+      </section>
+    </div>
 
-          <!-- 精品歌单网格 -->
-          <div v-if="isLoadingPlaylists" class="loading-state">
-            <span class="material-symbols-rounded spinning">progress_activity</span>
-          </div>
-          <div v-else-if="qualityPlaylists.length > 0" class="playlist-grid">
-            <div
-              v-for="pl in qualityPlaylists"
-              :key="pl.id"
-              class="playlist-card"
-              @click="goToPlaylist(pl)"
-            >
-              <div class="playlist-cover">
-                <BilibiliCoverImage v-if="pl.coverUrl" :src="pl.coverUrl" loading="lazy" />
-                <span v-else class="material-symbols-rounded filled">queue_music</span>
-              </div>
-              <div class="playlist-name">{{ pl.name }}</div>
-              <div v-if="pl.trackCount" class="playlist-count">{{ t('library.track_count', { count: pl.trackCount }) }}</div>
-            </div>
-          </div>
-        </template>
-      </template>
+    <!-- 无搜索结果 -->
+    <div v-else-if="isSearching && searchStore.results.length === 0" class="state-box">
+      <p>{{ t('explore.empty_desc') }}</p>
+    </div>
 
-      <!-- B站 Tab：默认发现内容 -->
-      <template v-else-if="activeTab === 'bilibili'">
-        <div class="platform-hero bilibili">
-          <span class="tab-icon large" :style="{ maskImage: 'url(/icons/ic_bilibili.svg)' }"></span>
-          <div>
-            <h2>{{ t('settings.bilibili_account') }}</h2>
-            <p v-if="ClassicalLowPower.enabled">输入曲目名称、作品号、演奏家或指挥乐团探索音频资源</p>
-            <p v-else>{{ t('explore.bili_hint') }} · 为你预置音乐现场、翻唱和 ACG 音乐入口</p>
+    <!-- 未输入搜索词：搜索历史与简洁提示 -->
+    <div v-else class="explore-idle">
+      <section v-if="searchHistory.length > 0" class="history-section">
+        <div class="history-head">
+          <h2>搜索历史</h2>
+          <button class="clear-history" @click="clearSearchHistory">清空</button>
+        </div>
+        <div class="history-chips">
+          <button
+            v-for="item in searchHistory"
+            :key="item"
+            class="history-chip"
+            @click="searchQuery = item"
+          >
+            {{ item }}
+          </button>
+        </div>
+      </section>
+
+      <section class="idle-hint">
+        <p>可按作品号（如 BWV 1007、Op. 27 No. 2）、指挥、演奏者或 B 站多 P 合集关键词检索。</p>
+        <p class="idle-sub">聚合模式下将按来源分别展示，点击多 P 视频可挑选单个乐章或整部加入队列。</p>
+      </section>
+    </div>
+
+    <!-- 聚合来源弹窗 -->
+    <Teleport to="body">
+      <div v-if="showSourcesModal" class="mov-modal-backdrop" @click.self="showSourcesModal = false">
+        <div class="mov-modal-card">
+          <div class="mov-modal-head">
+            <h3>聚合搜索来源</h3>
+            <button class="mov-modal-close" @click="showSourcesModal = false">
+              <MovIcon name="close" :size="18" />
+            </button>
+          </div>
+          <div class="source-checks">
+            <label v-for="p in PROVIDERS" :key="p" class="source-check-row">
+              <input
+                type="checkbox"
+                :checked="selectedSources.includes(p)"
+                :disabled="selectedSources.length === 1 && selectedSources[0] === p"
+                @change="toggleSource(p)"
+              />
+              <MovSourceMark :source="p" :size="16" colored />
+              <span>{{ platformLabel(p) }}</span>
+            </label>
           </div>
         </div>
-        <template v-if="!ClassicalLowPower.enabled">
-          <div v-if="isLoadingBiliDiscovery" class="loading-state">
-            <span class="material-symbols-rounded spinning">progress_activity</span>
-          </div>
-          <div v-else-if="biliDiscoveryShelves.length > 0" class="discovery-stack">
-            <section v-for="shelf in biliDiscoveryShelves" :key="shelf.key" class="discovery-shelf">
-              <div class="discovery-header">
-                <div>
-                  <h2 class="section-title">{{ shelf.title }}</h2>
-                  <p>{{ shelf.subtitle }}</p>
-                </div>
-              </div>
-              <div class="discovery-row">
-                <div v-for="item in shelf.items" :key="item.id" class="discovery-card video" @click="playDiscoveryItem(item)">
-                  <div class="discovery-cover wide">
-                    <BilibiliCoverImage v-if="item.cover_url" :src="item.cover_url" loading="lazy">
-                      <span class="material-symbols-rounded filled">movie</span>
-                    </BilibiliCoverImage>
-                    <span v-else class="material-symbols-rounded filled">movie</span>
-                  </div>
-                  <div class="discovery-title">{{ item.title }}</div>
-                  <div class="discovery-meta">{{ item.artist }}</div>
-                </div>
-              </div>
-            </section>
-          </div>
-        </template>
-      </template>
-
-      <!-- YouTube Tab：默认发现内容 -->
-      <template v-else-if="activeTab === 'youtube'">
-        <div class="platform-hero youtube">
-          <span class="tab-icon large" :style="{ maskImage: 'url(/icons/ic_youtube.svg)' }"></span>
-          <div>
-            <h2>{{ t('settings.youtube_account') }}</h2>
-            <p>{{ auth.youtube.loggedIn ? '优先展示 YouTube Music 首页 Feed，并补充默认搜索发现' : t('explore.yt_hint') }}</p>
-          </div>
-        </div>
-
-        <div v-if="auth.youtube.loggedIn && recommend.homeFeedShelves.length > 0" class="discovery-stack">
-          <section v-for="shelf in recommend.homeFeedShelves.slice(0, 4)" :key="shelf.title" class="discovery-shelf">
-            <div class="discovery-header">
-              <h2 class="section-title">{{ shelf.title }}</h2>
-            </div>
-            <div class="discovery-row">
-              <div v-for="item in shelf.items.slice(0, 10)" :key="item.browseId || item.videoId || item.title" class="discovery-card" @click="goToYoutubeShelfItem(item)">
-                <div class="discovery-cover">
-                  <BilibiliCoverImage v-if="item.coverUrl" :src="item.coverUrl" loading="lazy" />
-                  <span v-else class="material-symbols-rounded filled">music_note</span>
-                </div>
-                <div class="discovery-title">{{ item.title }}</div>
-                <div class="discovery-meta">{{ item.subtitle }}</div>
-              </div>
-            </div>
-          </section>
-        </div>
-
-        <div v-if="isLoadingYoutubeDiscovery" class="loading-state">
-          <span class="material-symbols-rounded spinning">progress_activity</span>
-        </div>
-        <div v-else-if="youtubeDiscoveryShelves.length > 0" class="discovery-stack">
-          <section v-for="shelf in youtubeDiscoveryShelves" :key="shelf.key" class="discovery-shelf">
-            <div class="discovery-header">
-              <div>
-                <h2 class="section-title">{{ shelf.title }}</h2>
-                <p>{{ shelf.subtitle }}</p>
-              </div>
-            </div>
-            <div class="discovery-row">
-              <div v-for="item in shelf.items" :key="item.id" class="discovery-card" @click="playDiscoveryItem(item)">
-                <div class="discovery-cover">
-                  <BilibiliCoverImage v-if="item.cover_url" :src="item.cover_url" loading="lazy" />
-                  <span v-else class="material-symbols-rounded filled">music_note</span>
-                </div>
-                <div class="discovery-title">{{ item.title }}</div>
-                <div class="discovery-meta">{{ item.artist }}</div>
-              </div>
-            </div>
-          </section>
-        </div>
-      </template>
-    </template>
+      </div>
+    </Teleport>
 
     <BiliPartsDialog
       v-model:open="showBiliPartsDialog"
@@ -643,496 +536,412 @@ onMounted(() => {
       @play-all="handleDialogPlayAll"
       @add-to-playlist="handleDialogAddToPlaylist"
     />
-    <AddToPlaylistDialog
-      v-model:open="showAddToPlaylistDialog"
-      :tracks="tracksForPlaylist"
-    />
   </div>
 </template>
 
 <style scoped lang="scss">
-.explore-view { padding: 20px 28px 32px; }
-
-.page-title {
-  font-size: 28px;
-  font-weight: 700;
-  letter-spacing: -0.5px;
-  margin-bottom: 20px;
+.mov-explore {
+  padding: clamp(22px, 3vh, 36px) var(--mov-side-pad) 48px;
+  max-width: 1120px;
 }
 
-/* 搜索栏 */
+.explore-title {
+  margin: 0 0 18px;
+  font: 600 clamp(24px, 2.2vw, 32px)/1.18 var(--mov-serif);
+  color: var(--mov-text);
+}
+
 .search-bar {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 0 16px;
-  height: 48px;
-  background: var(--md-surface-container-high);
-  border-radius: var(--radius-xl);
-  border: 2px solid transparent;
-  transition: background var(--duration-short), border-color var(--duration-short), box-shadow var(--duration-medium);
-  margin-bottom: 16px;
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 9px;
+  background: var(--mov-surface);
+  border: 1px solid var(--mov-line);
+  color: var(--mov-sub);
+  transition: border-color 0.15s;
 
   &.focused {
-    background: var(--md-surface-container-highest);
-    border-color: var(--md-primary);
-    box-shadow: 0 0 0 4px rgba(208, 188, 255, 0.08);
-  }
-
-  .search-icon {
-    color: var(--md-on-surface-variant);
-    font-size: 22px;
-    flex-shrink: 0;
+    border-color: color-mix(in srgb, var(--mov-gold) 55%, transparent);
+    color: var(--mov-gold);
   }
 
   input {
     flex: 1;
-    border: none;
+    min-width: 0;
+    border: 0;
     background: none;
-    color: var(--md-on-surface);
-    font-size: 14px;
     outline: none;
-    font-family: inherit;
+    color: var(--mov-text);
+    font-size: 14px;
 
-    &::placeholder { color: var(--md-on-surface-variant); }
+    &::placeholder { color: var(--mov-sub); }
   }
 }
 
 .clear-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-full);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--md-on-surface-variant);
-  transition: background var(--duration-short);
-
-  &:hover { background: var(--md-surface-variant); }
-}
-
-/* 三平台 Tab */
-.platform-tabs {
-  display: flex;
-  gap: 0;
-  margin-bottom: 20px;
-  border-bottom: 1px solid var(--md-outline-variant);
-}
-
-.platform-tab {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 12px 0;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--md-on-surface-variant);
-  border-bottom: 2px solid transparent;
-  border-radius: var(--radius-md, 12px) var(--radius-md, 12px) 0 0;
-  transition: color var(--duration-short), border-color var(--duration-short);
-  cursor: pointer;
-  user-select: none;
-  position: relative;
-
-  &:hover {
-    color: var(--md-on-surface);
-    background: var(--md-surface-container);
-  }
-
-  &.active {
-    color: var(--md-primary);
-    border-bottom-color: var(--md-primary);
-
-    .tab-icon {
-      background: var(--md-primary);
-    }
-  }
-}
-
-.tab-icon {
-  display: block;
-  width: 20px;
-  height: 20px;
-  background: var(--md-on-surface-variant);
-  mask-size: contain;
-  mask-repeat: no-repeat;
-  mask-position: center;
-  -webkit-mask-size: contain;
-  -webkit-mask-repeat: no-repeat;
-  -webkit-mask-position: center;
-  flex-shrink: 0;
-  transition: background var(--duration-short);
-
-  &.large {
-    width: 36px;
-    height: 36px;
-  }
-}
-
-.tab-label {
-  white-space: nowrap;
-}
-
-/* Tag 选择区 */
-.tag-section {
-  margin-bottom: 20px;
-}
-
-.tag-flow {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-
-.tag-chip {
-  height: 32px;
-  padding: 0 14px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 500;
-  border: 1px solid var(--md-outline-variant);
-  background: var(--md-surface);
-  color: var(--md-on-surface);
-  cursor: pointer;
-  transition: background var(--duration-short), border-color var(--duration-short), color var(--duration-short);
-  user-select: none;
-
-  &:hover {
-    background: var(--md-surface-container-high);
-    border-color: var(--md-outline);
-  }
-
-  &.active {
-    background: var(--md-secondary-container);
-    color: var(--md-on-secondary-container);
-    border-color: var(--md-secondary);
-  }
-}
-
-.expand-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  color: var(--md-primary);
-  padding: 4px 8px;
-  border-radius: var(--radius-sm);
+  justify-content: center;
+  background: none;
+  border: 0;
+  color: var(--mov-sub);
   cursor: pointer;
-  transition: background var(--duration-short);
 
   &:hover {
-    background: color-mix(in srgb, var(--md-primary) 8%, transparent);
+    background: var(--mov-hover);
+    color: var(--mov-text);
   }
 }
 
-/* 歌单网格 */
-.playlist-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-  gap: 14px;
+.platforms {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 14px 0 22px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--mov-line);
 }
 
-.playlist-card {
+.platform-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.plat-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--mov-sub);
+  font-size: 13.5px;
   cursor: pointer;
-  border-radius: var(--radius-md);
-  overflow: hidden;
-  transition: transform var(--duration-short) var(--ease-standard);
+  transition: background 0.14s, color 0.14s, border-color 0.14s;
 
-  &:hover { transform: translateY(-2px); }
+  &:hover {
+    background: var(--mov-hover);
+    color: var(--mov-text);
+  }
+
+  &.on {
+    background: var(--mov-tint);
+    border-color: color-mix(in srgb, var(--mov-gold) 42%, transparent);
+    color: var(--mov-gold);
+    font-weight: 500;
+  }
 }
 
-.playlist-cover {
-  aspect-ratio: 1;
-  border-radius: var(--radius-md);
-  background: var(--md-surface-variant);
-  overflow: hidden;
+.sources-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 7px;
+  border: 1px solid var(--mov-line);
+  background: var(--mov-surface);
+  color: var(--mov-sub);
+  font-size: 12.5px;
+  cursor: pointer;
+
+  &:hover {
+    border-color: color-mix(in srgb, var(--mov-gold) 42%, transparent);
+    color: var(--mov-gold);
+  }
+}
+
+.expanded-hint {
   display: flex;
   align-items: center;
-  justify-content: center;
-
-  img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
-
-  .material-symbols-rounded {
-    font-size: 32px;
-    opacity: 0.4;
-  }
-}
-
-.playlist-name {
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 14px;
   font-size: 12px;
-  font-weight: 500;
-  margin-top: 6px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--mov-sub);
 }
 
-.playlist-count {
-  font-size: 11px;
-  color: var(--md-on-surface-variant);
-  margin-top: 2px;
+.expanded-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--mov-tint);
+  border: 1px solid color-mix(in srgb, var(--mov-gold) 28%, transparent);
+  color: var(--mov-gold);
+  font-size: 11.5px;
 }
 
-
-/* 多平台默认发现 */
-.platform-hero {
+.partial-banner {
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 18px 20px;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 14px;
   margin-bottom: 18px;
-  border-radius: 24px;
-  background:
-    radial-gradient(circle at 14% 18%, color-mix(in srgb, var(--platform-color) 24%, transparent), transparent 36%),
-    var(--md-surface-container);
-  border: 1px solid color-mix(in srgb, var(--platform-color) 26%, var(--md-outline-variant));
+  border-radius: 8px;
+  background: var(--mov-surface);
+  border: 1px solid var(--mov-line);
+  font-size: 13px;
+  color: var(--mov-low);
+}
 
-  &.bilibili { --platform-color: #00a1d6; }
-  &.youtube { --platform-color: #ff0033; }
+.retry-btn {
+  padding: 4px 12px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--mov-gold) 42%, transparent);
+  background: var(--mov-tint);
+  color: var(--mov-gold);
+  font-size: 12.5px;
+  cursor: pointer;
 
-  .tab-icon { background: var(--platform-color); }
+  &:hover {
+    background: var(--mov-gold);
+    color: var(--mov-gold-ink);
+  }
+}
+
+.state-box {
+  padding: 56px 20px;
+  text-align: center;
+  color: var(--mov-sub);
+  font-size: 14px;
+}
+
+.result-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--mov-line);
+  color: var(--mov-gold);
 
   h2 {
-    font-size: 18px;
-    font-weight: 800;
-    margin-bottom: 3px;
-  }
-
-  p {
-    font-size: 13px;
-    color: var(--md-on-surface-variant);
+    margin: 0;
+    font: 600 17px/1.2 var(--mov-serif);
+    color: var(--mov-text);
   }
 }
 
-.discovery-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-}
-
-.discovery-header {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  margin-bottom: 10px;
-
-  p {
-    margin-top: 2px;
-    font-size: 12px;
-    color: var(--md-on-surface-variant);
-  }
-}
-
-.discovery-row {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
-  gap: 14px 12px;
-}
-
-.discovery-card {
-  min-width: 0;
-  cursor: pointer;
-  border-radius: 14px;
-  transition: transform var(--duration-short) var(--ease-standard);
-
-  &:hover { transform: translateY(-2px); }
-}
-
-.discovery-cover {
-  aspect-ratio: 1;
-  border-radius: 14px;
-  overflow: hidden;
-  background: var(--md-surface-variant);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-
-  &.wide { aspect-ratio: 16 / 9; }
-
-  img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
-
-  .material-symbols-rounded { opacity: 0.45; }
-}
-
-.discovery-title {
-  margin-top: 7px;
+.group-count {
   font-size: 12px;
-  font-weight: 700;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--mov-sub);
 }
 
-.discovery-meta {
-  margin-top: 2px;
-  font-size: 11px;
-  color: var(--md-on-surface-variant);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* 空状态 */
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 60px 0;
-}
-
-.empty-circle {
-  width: 80px;
-  height: 80px;
-  border-radius: var(--radius-full);
-  background: var(--md-surface-container);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--md-on-surface-variant);
-  margin-bottom: 20px;
-  opacity: 0.6;
-}
-
-.empty-title {
-  font-size: 18px;
-  font-weight: 600;
-  margin-bottom: 6px;
-  color: var(--md-on-surface-variant);
-}
-
-.empty-desc {
-  font-size: 13px;
-  color: var(--md-on-surface-variant);
-  opacity: 0.6;
-}
-
-/* 加载 & 搜索结果 */
-.loading-state {
-  display: flex;
-  justify-content: center;
-  padding: 40px 0;
-  color: var(--md-on-surface-variant);
-}
-
-.spinning {
-  font-size: 32px;
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin { to { transform: rotate(360deg); } }
-
-.search-results {
+.group-list {
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
-.result-item {
-  display: flex;
+.result-row {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) 58px auto;
   align-items: center;
-  gap: 12px;
-  padding: 10px 14px;
-  border-radius: var(--radius-lg);
+  gap: 14px;
+  padding: 8px 10px;
+  border-radius: 7px;
   cursor: pointer;
-  transition: background var(--duration-short);
+  transition: background 0.14s;
 
-  &:hover { background: var(--md-surface-container); }
-  &:active { transform: scale(0.99); }
+  &:hover {
+    background: var(--mov-hover);
+  }
 }
 
 .result-cover {
-  width: 44px;
-  height: 44px;
-  border-radius: var(--radius-sm);
-  background: var(--md-surface-container-high);
+  position: relative;
+  width: 48px;
+  height: 48px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--mov-surface);
   display: flex;
   align-items: center;
   justify-content: center;
-  flex-shrink: 0;
-  overflow: hidden;
-  color: var(--md-on-surface-variant);
+  color: var(--mov-sub);
 
-  img {
+  :deep(img) {
     width: 100%;
     height: 100%;
     object-fit: cover;
+    display: block;
   }
 }
 
 .result-info {
-  flex: 1;
   min-width: 0;
 }
 
 .result-title {
   font-size: 14px;
   font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--mov-text);
 }
 
 .result-meta {
-  font-size: 12px;
-  color: var(--md-on-surface-variant);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--mov-sub);
+  margin-top: 3px;
 }
 
-.result-source {
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--md-primary);
-  padding: 2px 8px;
-  border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--md-primary) 10%, transparent);
-  text-transform: capitalize;
-  flex-shrink: 0;
-}
-
-.result-duration {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--md-on-surface-variant);
+.result-dur {
+  text-align: right;
+  font-size: 12.5px;
+  color: var(--mov-sub);
   font-variant-numeric: tabular-nums;
-  flex-shrink: 0;
 }
 
-/* 左右分栏与分P面板 */
-.result-action-btn {
-  border: none;
-  background: transparent;
-  color: var(--md-on-surface-variant);
-  cursor: pointer;
-  padding: 6px;
-  border-radius: var(--radius-full);
+.result-ops {
   display: flex;
   align-items: center;
+  gap: 4px;
+}
+
+.op-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
   justify-content: center;
-  flex-shrink: 0;
-  transition: background var(--duration-short), color var(--duration-short);
+  color: var(--mov-sub);
+  background: none;
+  border: 0;
+  cursor: pointer;
 
   &:hover {
-    background: var(--md-surface-container-highest);
-    color: var(--md-primary);
-  }
-
-  .material-symbols-rounded {
-    font-size: 20px;
+    background: var(--mov-tint);
+    color: var(--mov-gold);
   }
 }
-.aggregate-sources{display:flex;gap:16px;padding:8px 16px}.aggregate-sources label{cursor:pointer}
+
+.play-dot {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: var(--mov-tint);
+  color: var(--mov-gold);
+  cursor: pointer;
+
+  &:hover {
+    background: var(--mov-gold);
+    color: var(--mov-gold-ink);
+  }
+}
+
+.explore-idle {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding-top: 8px;
+}
+
+.history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+
+  h2 {
+    margin: 0;
+    font: 600 16px/1.2 var(--mov-serif);
+    color: var(--mov-text);
+  }
+}
+
+.clear-history {
+  background: none;
+  border: 0;
+  font-size: 12.5px;
+  color: var(--mov-sub);
+  cursor: pointer;
+
+  &:hover { color: var(--mov-gold); }
+}
+
+.history-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.history-chip {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--mov-line);
+  background: var(--mov-surface);
+  color: var(--mov-low);
+  font-size: 13px;
+  cursor: pointer;
+
+  &:hover {
+    border-color: color-mix(in srgb, var(--mov-gold) 42%, transparent);
+    background: var(--mov-tint);
+    color: var(--mov-gold);
+  }
+}
+
+.idle-hint {
+  padding: 20px 22px;
+  border-radius: 9px;
+  background: var(--mov-surface);
+  border: 1px solid var(--mov-line);
+  font-size: 13.5px;
+  color: var(--mov-low);
+  line-height: 1.6;
+
+  p { margin: 0; }
+  .idle-sub {
+    margin-top: 6px;
+    font-size: 12.5px;
+    color: var(--mov-sub);
+  }
+}
+
+.source-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.source-check-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--mov-line);
+  background: var(--mov-base);
+  color: var(--mov-low);
+  font-size: 14px;
+  cursor: pointer;
+
+  input {
+    accent-color: var(--mov-gold);
+    width: 16px;
+    height: 16px;
+  }
+}
 </style>

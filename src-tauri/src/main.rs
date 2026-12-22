@@ -1,13 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use neri_player_desktop::audio::analyzer::SharedAudioLevel;
-use neri_player_desktop::audio::media_session::{MediaAction, MediaSessionController};
-use neri_player_desktop::auth;
-use neri_player_desktop::classical::ClassicalLowPower;
-use neri_player_desktop::commands::{
+use mov_desktop::audio::analyzer::SharedAudioLevel;
+use mov_desktop::audio::media_session::{MediaAction, MediaSessionController};
+use mov_desktop::auth;
+use mov_desktop::classical::ClassicalLowPower;
+use mov_desktop::commands::{
     auth_cmd, download_cmd, image_cmd, library_cmd, listen_together_cmd, lyrics_cmd, player_cmd,
     recommend_cmd, search_cmd, settings_cmd, source_cmd, stats_cmd, storage_cmd, sync_cmd, debug_cmd, marker_cmd,};
-use neri_player_desktop::state::AppState;
+use mov_desktop::state::AppState;
 use std::sync::mpsc;
 use std::time::Duration;
 use tauri::{Emitter, Manager};
@@ -43,7 +43,7 @@ fn classify_playback_finish(
 
 fn main() {
     // 崩溃收集必须最早安装：之后任何线程 panic 都会把现场落盘
-    neri_player_desktop::logging::install_panic_hook(env!("CARGO_PKG_VERSION"));
+    mov_desktop::logging::install_panic_hook(env!("CARGO_PKG_VERSION"));
     // 强制 WebView2 (Chromium) 启用 GPU 硬件加速
     // 仅 Windows 生效：WEBVIEW2_* 对 macOS 的 WKWebView、Linux 的 WebKitGTK 均为 no-op
     #[cfg(target_os = "windows")]
@@ -60,7 +60,7 @@ fn main() {
 
     // 在其余插件之前初始化统一日志：启动期直接读取持久化设置决定
     // 是否写文件与日志级别（此时尚无 app handle）
-    let log_cfg = neri_player_desktop::logging::load_bootstrap_config();
+    let log_cfg = mov_desktop::logging::load_bootstrap_config();
 
     tauri::Builder::default()
         // 单实例保护必须最先注册：双实例会共享 deviceId 与 causal counter，
@@ -73,7 +73,7 @@ fn main() {
                 let _ = win.set_focus();
             }
         }))
-        .plugin(neri_player_desktop::logging::build_plugin(
+        .plugin(mov_desktop::logging::build_plugin(
             log_cfg.log_to_file,
             log_cfg.level,
         ))
@@ -158,7 +158,7 @@ fn main() {
             }
 
             log::info!(
-                target: "NeriPowerDesktop",
+                target: "MovDesktop",
                 "ClassicalLowPower initialized: enabled={}, audio_level_disabled={}, lyrics_disabled={}, youtube_prewarm_disabled={}",
                 ClassicalLowPower::is_enabled(),
                 ClassicalLowPower::is_audio_level_disabled(),
@@ -277,7 +277,7 @@ fn main() {
                     if last_logged_playing != Some(snap_playing) {
                         last_logged_playing = Some(snap_playing);
                         log::info!(
-                            target: "NeriPowerDesktop",
+                            target: "MovDesktop",
                             "StateChanged: isPlaying={}, positionMs={}, durationMs={}, generation={}",
                             snap_playing,
                             snap_pos,
@@ -537,6 +537,7 @@ fn main() {
             recommend_cmd::get_user_stared_albums,
             recommend_cmd::get_bili_fav_folder_info,
             recommend_cmd::get_bili_favorite_items,
+            recommend_cmd::get_bili_music_updates,
             recommend_cmd::validate_auth,
             recommend_cmd::get_netease_playlist_detail,
             recommend_cmd::get_youtube_playlist_detail,
@@ -558,6 +559,8 @@ fn main() {
             sync_cmd::import_config,
             sync_cmd::get_webdav_sync_config,
             sync_cmd::configure_webdav_sync,
+            sync_cmd::mov_cloud_auth,
+            sync_cmd::mov_cloud_logout,
             sync_cmd::sync_webdav,
             sync_cmd::disconnect_webdav_sync,
             download_cmd::download_track,

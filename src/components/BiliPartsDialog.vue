@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { useI18n } from 'vue-i18n'
 import {
   fetchBiliVideoPages,
   extractTrackBvid,
   extractVideoTitle,
   type BiliVideoPageItem,
 } from '@/modules/playback/biliParts'
-import type { TrackInfo } from '@/stores/player'
+import { biliPartCatalogue } from '@/modules/classical/biliCredits'
+import { createBiliVideoPartPresentation, type BiliVideoPartPresentation } from '@/modules/classical/presentation'
+import { useClassicalCatalogStore } from '@/stores/classicalCatalog'
 import { formatTrackDuration as formatDuration } from '@/utils/timeFormat'
+import MovSourceMark from '@/components/mov/MovSourceMark.vue'
 
 const props = defineProps<{
   open: boolean
@@ -23,11 +25,13 @@ const emit = defineEmits<{
   'add-to-playlist': [pages: BiliVideoPageItem[]]
 }>()
 
-const { t } = useI18n()
+const classical = useClassicalCatalogStore()
 
 const pages = ref<BiliVideoPageItem[]>([])
 const isLoading = ref(false)
 const selectedPages = ref<Set<number>>(new Set())
+const query = ref('')
+const showOriginalTitles = ref(false)
 
 watch(
   () => [props.open, props.video],
@@ -35,6 +39,8 @@ watch(
     if (!open || !video) {
       pages.value = []
       selectedPages.value = new Set()
+      query.value = ''
+      showOriginalTitles.value = false
       return
     }
 
@@ -44,6 +50,7 @@ watch(
     isLoading.value = true
     pages.value = []
     selectedPages.value = new Set()
+    query.value = ''
 
     try {
       const result = await fetchBiliVideoPages(bvid)
@@ -58,25 +65,74 @@ watch(
   { immediate: true },
 )
 
-const allSelected = computed(() => {
-  return pages.value.length > 0 && selectedPages.value.size === pages.value.length
+const videoTitle = computed(() => {
+  if (!props.video) return ''
+  return extractVideoTitle(props.video) || props.video.title || ''
 })
 
-function toggleSelectAll() {
-  if (allSelected.value) {
-    selectedPages.value = new Set()
-  } else {
-    selectedPages.value = new Set(pages.value.map(p => p.page))
+interface PartRow {
+  page: BiliVideoPageItem
+  presentation: BiliVideoPartPresentation
+}
+
+// 对齐手机端 BiliVideoPartsSheet：用相邻分P目录编号继承 + RecognitionEngine + ClassicalDisplayNormalizer 规范化每个分P
+const allRows = computed<PartRow[]>(() => {
+  const list = pages.value
+  if (!list.length) return []
+  const parent = videoTitle.value
+  const titlesByPage = new Map<number, string>()
+  for (const p of list) {
+    if (p.page > 0) titlesByPage.set(p.page, p.part || '')
   }
+  return list.map((page, index) => {
+    const pageNumber = page.page > 0 ? page.page : index + 1
+    const rawTitle = (page.part || '').trim() || `第 ${pageNumber} 部分`
+    const inheritedCat = biliPartCatalogue(rawTitle, pageNumber, () => titlesByPage)
+    const display = classical.displayForTitle(rawTitle, {
+      parentTitle: parent,
+      partIndex: pageNumber,
+      partCatalogue: inheritedCat,
+    })
+    return {
+      page,
+      presentation: createBiliVideoPartPresentation(pageNumber, rawTitle, display),
+    }
+  })
+})
+
+const visibleRows = computed<PartRow[]>(() => {
+  const q = query.value.trim()
+  if (!q) return allRows.value
+  return allRows.value.filter(r =>
+    r.presentation.matches(q) ||
+    classical.matchesText(q, [
+      r.presentation.title,
+      r.presentation.details,
+      r.presentation.rawTitle,
+      videoTitle.value,
+      `P${r.page.page}`,
+    ]),
+  )
+})
+
+const allVisibleSelected = computed(() => {
+  return visibleRows.value.length > 0 && visibleRows.value.every(r => selectedPages.value.has(r.page.page))
+})
+
+function toggleSelectVisible() {
+  const next = new Set(selectedPages.value)
+  if (allVisibleSelected.value) {
+    for (const r of visibleRows.value) next.delete(r.page.page)
+  } else {
+    for (const r of visibleRows.value) next.add(r.page.page)
+  }
+  selectedPages.value = next
 }
 
 function toggleSelect(pageNo: number) {
   const next = new Set(selectedPages.value)
-  if (next.has(pageNo)) {
-    next.delete(pageNo)
-  } else {
-    next.add(pageNo)
-  }
+  if (next.has(pageNo)) next.delete(pageNo)
+  else next.add(pageNo)
   selectedPages.value = next
 }
 
@@ -100,11 +156,6 @@ function onAddToPlaylistClick() {
 function close() {
   emit('update:open', false)
 }
-
-const videoTitle = computed(() => {
-  if (!props.video) return ''
-  return extractVideoTitle(props.video) || props.video.title || ''
-})
 </script>
 
 <template>
@@ -115,39 +166,61 @@ const videoTitle = computed(() => {
           <!-- 弹窗顶栏 -->
           <div class="bpd-header">
             <div class="bpd-header-title">
-              <span class="material-symbols-rounded bpd-icon">video_library</span>
+              <MovSourceMark source="bilibili" :size="22" colored class="bpd-icon" />
               <div class="bpd-title-text">
-                <h3>{{ videoTitle }}</h3>
+                <h3 :title="videoTitle">{{ videoTitle }}</h3>
                 <span class="bpd-count">
                   {{ pages.length > 0 ? `共 ${pages.length} 个分P` : '分P读取中...' }}
                 </span>
               </div>
             </div>
+            <button
+              v-if="pages.length > 0"
+              class="bpd-chip"
+              :class="{ active: showOriginalTitles }"
+              title="切换显示原题或规范化曲名"
+              @click="showOriginalTitles = !showOriginalTitles"
+            >
+              原题
+            </button>
             <button class="bpd-close-btn" @click="close">
               <span class="material-symbols-rounded">close</span>
             </button>
           </div>
 
-          <!-- 操作条 -->
-          <div v-if="pages.length > 1" class="bpd-actions">
-            <button class="bpd-btn bpd-btn--primary" @click="onPlayAllClick">
-              <span class="material-symbols-rounded">play_arrow</span>
-              <span>全部播放</span>
-            </button>
-            <button class="bpd-btn" @click="toggleSelectAll">
-              <span class="material-symbols-rounded">
-                {{ allSelected ? 'check_box' : 'check_box_outline_blank' }}
-              </span>
-              <span>{{ allSelected ? '取消全选' : '全选' }}</span>
-            </button>
-            <button
-              class="bpd-btn"
-              :disabled="selectedPages.size === 0"
-              @click="onAddToPlaylistClick"
-            >
-              <span class="material-symbols-rounded">playlist_add</span>
-              <span>{{ selectedPages.size > 0 ? `加入歌单 (${selectedPages.size})` : '加入歌单' }}</span>
-            </button>
+          <!-- 搜索 + 操作条（对齐手机端：可按规范名、作曲家、演奏者、原题或分P号检索） -->
+          <div v-if="pages.length > 1" class="bpd-toolbar">
+            <div class="bpd-search">
+              <span class="material-symbols-rounded">search</span>
+              <input
+                v-model="query"
+                type="search"
+                placeholder="搜分P号、曲名、作品编号、演奏者或原题…"
+              />
+              <button v-if="query" class="bpd-search-clear" @click="query = ''">
+                <span class="material-symbols-rounded">close</span>
+              </button>
+            </div>
+            <div class="bpd-actions">
+              <button class="bpd-btn bpd-btn--primary" @click="onPlayAllClick">
+                <span class="material-symbols-rounded">play_arrow</span>
+                <span>全部播放</span>
+              </button>
+              <button class="bpd-btn" @click="toggleSelectVisible">
+                <span class="material-symbols-rounded">
+                  {{ allVisibleSelected ? 'check_box' : 'check_box_outline_blank' }}
+                </span>
+                <span>{{ allVisibleSelected ? '取消全选' : '全选' }}</span>
+              </button>
+              <button
+                class="bpd-btn"
+                :disabled="selectedPages.size === 0"
+                @click="onAddToPlaylistClick"
+              >
+                <span class="material-symbols-rounded">playlist_add</span>
+                <span>{{ selectedPages.size > 0 ? `加入歌单 (${selectedPages.size})` : '加入歌单' }}</span>
+              </button>
+            </div>
           </div>
 
           <!-- 列表区 -->
@@ -160,23 +233,46 @@ const videoTitle = computed(() => {
             <p>未能读取到分P信息</p>
           </div>
 
+          <div v-else-if="visibleRows.length === 0" class="bpd-empty">
+            <p>没有匹配的分P</p>
+          </div>
+
           <div v-else class="bpd-list">
             <div
-              v-for="page in pages"
-              :key="page.cid"
+              v-for="row in visibleRows"
+              :key="row.page.cid"
               class="bpd-item"
-              @click="onPartClick(page)"
+              @click="onPartClick(row.page)"
             >
               <label class="bpd-checkbox-wrap" @click.stop>
                 <input
                   type="checkbox"
-                  :checked="selectedPages.has(page.page)"
-                  @change="toggleSelect(page.page)"
+                  :checked="selectedPages.has(row.page.page)"
+                  @change="toggleSelect(row.page.page)"
                 />
               </label>
-              <span class="bpd-num">P{{ page.page }}</span>
-              <span class="bpd-item-title">{{ page.part || `第 ${page.page} 部分` }}</span>
-              <span class="bpd-item-duration">{{ formatDuration(page.duration * 1000) }}</span>
+              <span class="bpd-num">P{{ row.presentation.pageNumber }}</span>
+              <div class="bpd-item-copy">
+                <template v-if="showOriginalTitles">
+                  <div class="bpd-item-title" :title="row.presentation.rawTitle">{{ row.presentation.rawTitle }}</div>
+                  <div v-if="row.presentation.hasDistinctRawTitle" class="bpd-item-sub">
+                    {{ row.presentation.title }}
+                  </div>
+                </template>
+                <template v-else>
+                  <div class="bpd-item-title" :title="row.presentation.rawTitle">{{ row.presentation.title }}</div>
+                  <div
+                    v-if="row.presentation.display.performer || row.presentation.details"
+                    class="bpd-item-sub"
+                  >
+                    {{ [row.presentation.display.performer, row.presentation.details].filter(Boolean).join(' · ') }}
+                  </div>
+                  <div v-if="row.presentation.hasDistinctRawTitle" class="bpd-item-raw" :title="row.presentation.rawTitle">
+                    原题：{{ row.presentation.rawTitle }}
+                  </div>
+                </template>
+              </div>
+              <span class="bpd-item-duration">{{ formatDuration(row.page.duration * 1000) }}</span>
             </div>
           </div>
         </div>
@@ -199,23 +295,24 @@ const videoTitle = computed(() => {
 }
 
 .bpd-modal {
-  width: min(100%, 640px);
-  max-height: 80vh;
-  background: var(--md-surface-container, #221f26);
-  border: 1px solid var(--md-outline-variant, rgba(255, 255, 255, 0.12));
-  border-radius: 20px;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+  width: min(100%, 680px);
+  max-height: 82vh;
+  background: var(--mov-panel-bg, var(--md-surface-container, #221f26));
+  border: 1px solid var(--mov-line, var(--md-outline-variant, rgba(255, 255, 255, 0.12)));
+  border-radius: 16px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.52);
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  color: var(--mov-text, #fff);
 }
 
 .bpd-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 10px;
   padding: 16px 20px 12px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid var(--mov-line, rgba(255, 255, 255, 0.08));
 }
 
 .bpd-header-title {
@@ -228,7 +325,7 @@ const videoTitle = computed(() => {
 
 .bpd-icon {
   font-size: 24px;
-  color: var(--md-primary, #9d8df0);
+  color: var(--mov-gold, var(--md-primary, #9d8df0));
   flex-shrink: 0;
 }
 
@@ -239,7 +336,7 @@ const videoTitle = computed(() => {
   h3 {
     font-size: 15px;
     font-weight: 600;
-    color: #fff;
+    color: var(--mov-text, #fff);
     margin: 0 0 2px;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -249,35 +346,105 @@ const videoTitle = computed(() => {
 
 .bpd-count {
   font-size: 11.5px;
-  color: var(--md-on-surface-variant, rgba(255, 255, 255, 0.6));
+  color: var(--mov-sub, var(--md-on-surface-variant, rgba(255, 255, 255, 0.6)));
+}
+
+.bpd-chip {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--mov-line, rgba(255, 255, 255, 0.16));
+  background: transparent;
+  color: var(--mov-sub, rgba(255, 255, 255, 0.72));
+  font-size: 12px;
+  cursor: pointer;
+  flex-shrink: 0;
+
+  &:hover {
+    background: var(--mov-hover, rgba(255, 255, 255, 0.08));
+    color: var(--mov-text, #fff);
+  }
+
+  &.active {
+    background: var(--mov-tint, rgba(255, 193, 140, 0.16));
+    border-color: color-mix(in srgb, var(--mov-gold, #ffc18c) 45%, transparent);
+    color: var(--mov-gold, #ffc18c);
+    font-weight: 500;
+  }
 }
 
 .bpd-close-btn {
   border: none;
   background: transparent;
-  color: rgba(255, 255, 255, 0.6);
+  color: var(--mov-sub, rgba(255, 255, 255, 0.6));
   cursor: pointer;
   padding: 6px;
   border-radius: 50%;
   display: flex;
 
   &:hover {
-    background: rgba(255, 255, 255, 0.1);
-    color: #fff;
+    background: var(--mov-hover, rgba(255, 255, 255, 0.1));
+    color: var(--mov-text, #fff);
   }
+}
+
+.bpd-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 20px 10px;
+  border-bottom: 1px solid var(--mov-line, rgba(255, 255, 255, 0.06));
+}
+
+.bpd-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--mov-line, rgba(255, 255, 255, 0.12));
+  background: var(--mov-hover, rgba(255, 255, 255, 0.05));
+  color: var(--mov-sub, rgba(255, 255, 255, 0.6));
+
+  .material-symbols-rounded {
+    font-size: 17px;
+  }
+
+  input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    background: transparent;
+    outline: none;
+    color: var(--mov-text, #fff);
+    font-size: 13px;
+
+    &::placeholder {
+      color: var(--mov-sub, rgba(255, 255, 255, 0.5));
+    }
+  }
+}
+
+.bpd-search-clear {
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  padding: 2px;
 }
 
 .bpd-actions {
   display: flex;
   gap: 8px;
-  padding: 12px 20px 8px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  flex-wrap: wrap;
 }
 
 .bpd-btn {
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  background: rgba(255, 255, 255, 0.08);
-  color: #fff;
+  border: 1px solid var(--mov-line, rgba(255, 255, 255, 0.15));
+  background: var(--mov-surface, rgba(255, 255, 255, 0.06));
+  color: var(--mov-text, #fff);
   border-radius: 8px;
   padding: 6px 12px;
   font-size: 12px;
@@ -288,12 +455,14 @@ const videoTitle = computed(() => {
   gap: 4px;
 
   &:hover {
-    background: rgba(255, 255, 255, 0.14);
+    background: var(--mov-hover, rgba(255, 255, 255, 0.12));
   }
 
   &--primary {
-    background: var(--md-primary, #6750a4);
+    background: var(--mov-gold, var(--md-primary, #6750a4));
+    color: var(--mov-gold-ink, #1b1613);
     border-color: transparent;
+    font-weight: 600;
   }
 
   &:disabled {
@@ -313,7 +482,7 @@ const videoTitle = computed(() => {
   justify-content: center;
   gap: 10px;
   padding: 48px 20px;
-  color: rgba(255, 255, 255, 0.6);
+  color: var(--mov-sub, rgba(255, 255, 255, 0.6));
   font-size: 13px;
 }
 
@@ -329,7 +498,7 @@ const videoTitle = computed(() => {
 
 .bpd-item {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
   padding: 10px 12px;
   border-radius: 8px;
@@ -337,18 +506,19 @@ const videoTitle = computed(() => {
   transition: background 120ms;
 
   &:hover {
-    background: rgba(255, 255, 255, 0.08);
+    background: var(--mov-hover, rgba(255, 255, 255, 0.08));
   }
 }
 
 .bpd-checkbox-wrap {
   display: flex;
   align-items: center;
+  margin-top: 2px;
   cursor: pointer;
 
   input[type="checkbox"] {
     cursor: pointer;
-    accent-color: var(--md-primary, #9d8df0);
+    accent-color: var(--mov-gold, var(--md-primary, #9d8df0));
     width: 16px;
     height: 16px;
   }
@@ -357,28 +527,51 @@ const videoTitle = computed(() => {
 .bpd-num {
   font-size: 11px;
   font-weight: 700;
-  color: var(--md-primary, #9d8df0);
-  background: rgba(157, 141, 240, 0.15);
-  padding: 1px 6px;
+  color: var(--mov-gold, var(--md-primary, #9d8df0));
+  background: var(--mov-tint, rgba(157, 141, 240, 0.15));
+  padding: 2px 6px;
   border-radius: 4px;
   flex-shrink: 0;
+  margin-top: 1px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bpd-item-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .bpd-item-title {
-  flex: 1;
-  min-width: 0;
-  font-size: 13px;
-  color: rgba(255, 255, 255, 0.9);
-  white-space: nowrap;
+  font-size: 13.5px;
+  color: var(--mov-text, rgba(255, 255, 255, 0.92));
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.bpd-item-sub {
+  font-size: 12px;
+  color: var(--mov-sub, rgba(255, 255, 255, 0.65));
+  font-variant-numeric: tabular-nums;
+}
+
+.bpd-item-raw {
+  font-size: 11.5px;
+  color: var(--mov-sub, rgba(255, 255, 255, 0.5));
+  opacity: 0.78;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .bpd-item-duration {
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.5);
+  color: var(--mov-sub, rgba(255, 255, 255, 0.5));
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
+  margin-top: 2px;
 }
 
 .parts-dialog-fade-enter-active,

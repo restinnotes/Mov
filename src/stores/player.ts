@@ -371,45 +371,85 @@ export const usePlayerStore = defineStore('player', () => {
   // 当前会话是否命中播放缓存 (非下载文件)
   const isPlayingFromCache = ref(false)
 
-  // 睡眠定时器
+  // 睡眠定时器（对齐 Android SleepTimerManager 四模式）
+  const SLEEP_FINISH_CURRENT_KEY = 'mov:sleep-finish-current'
   const sleepTimerEndMs = ref(0) // 0 = 未启用
-  const sleepTimerMode = ref<'countdown' | 'end_of_track' | 'end_of_queue' | null>(null)
+  const sleepTimerTotalSeconds = ref(0)
+  const sleepTimerMode = ref<'countdown' | 'countdown_finish_current' | 'end_of_track' | 'end_of_queue' | null>(null)
   const sleepTimerNowMs = ref(Date.now())
+  const sleepTimerFinishCurrentOnExpiry = ref(localStorage.getItem(SLEEP_FINISH_CURRENT_KEY) === '1')
   let _sleepTimerInterval: ReturnType<typeof setInterval> | null = null
 
-  /** 剩余睡眠时间（秒） */
+  const isSleepTimerActive = computed(() => sleepTimerMode.value !== null)
+
+  function setSleepTimerFinishCurrentOnExpiry(enabled: boolean) {
+    sleepTimerFinishCurrentOnExpiry.value = enabled
+    try { localStorage.setItem(SLEEP_FINISH_CURRENT_KEY, enabled ? '1' : '0') } catch { /* ignore */ }
+  }
+
+  /** 剩余睡眠时间（秒）；-1 = 播完当前曲目，-2 = 播完播放列表 */
   const sleepRemainingSeconds = computed(() => {
     if (!sleepTimerMode.value || sleepTimerEndMs.value <= 0) return 0
-    if (sleepTimerMode.value === 'end_of_track') return -1 // 特殊标记
+    if (sleepTimerMode.value === 'end_of_track') return -1
+    if (sleepTimerMode.value === 'end_of_queue') return -2
     return Math.max(0, Math.ceil((sleepTimerEndMs.value - sleepTimerNowMs.value) / 1000))
   })
 
-  function startSleepTimer(minutes: number) {
+  function startSleepTimer(minutes: number, finishCurrentOnExpiry = sleepTimerFinishCurrentOnExpiry.value) {
     cancelSleepTimer()
+    const safeMinutes = Math.max(1, Math.round(minutes))
     const now = Date.now()
-    sleepTimerMode.value = 'countdown'
+    const totalMs = safeMinutes * 60 * 1000
+    sleepTimerMode.value = finishCurrentOnExpiry ? 'countdown_finish_current' : 'countdown'
     sleepTimerNowMs.value = now
-    sleepTimerEndMs.value = now + minutes * 60 * 1000
+    sleepTimerEndMs.value = now + totalMs
+    sleepTimerTotalSeconds.value = safeMinutes * 60
     _sleepTimerInterval = setInterval(() => {
-      const now = Date.now()
-      sleepTimerNowMs.value = now
-      if (now >= sleepTimerEndMs.value) {
-        pause()
-        cancelSleepTimer()
+      const tickNow = Date.now()
+      sleepTimerNowMs.value = tickNow
+      if (tickNow >= sleepTimerEndMs.value) {
+        if (sleepTimerMode.value === 'countdown_finish_current') {
+          if (_sleepTimerInterval) {
+            clearInterval(_sleepTimerInterval)
+            _sleepTimerInterval = null
+          }
+          sleepTimerMode.value = 'end_of_track'
+          sleepTimerEndMs.value = 1
+          sleepTimerTotalSeconds.value = 0
+        } else {
+          void pause()
+          cancelSleepTimer()
+        }
       }
     }, 1000)
+  }
+
+  function extendSleepTimer(deltaMinutes: number) {
+    if (sleepTimerMode.value !== 'countdown' && sleepTimerMode.value !== 'countdown_finish_current') {
+      return
+    }
+    const deltaMs = Math.round(deltaMinutes) * 60 * 1000
+    const now = Date.now()
+    sleepTimerNowMs.value = now
+    sleepTimerEndMs.value = Math.max(now + 60_000, sleepTimerEndMs.value + deltaMs)
+    sleepTimerTotalSeconds.value = Math.max(
+      sleepTimerTotalSeconds.value,
+      Math.ceil((sleepTimerEndMs.value - now) / 1000),
+    )
   }
 
   function startSleepTimerEndOfTrack() {
     cancelSleepTimer()
     sleepTimerMode.value = 'end_of_track'
     sleepTimerEndMs.value = 1 // 非零表示启用
+    sleepTimerTotalSeconds.value = 0
   }
 
   function startSleepTimerEndOfQueue() {
     cancelSleepTimer()
     sleepTimerMode.value = 'end_of_queue'
     sleepTimerEndMs.value = 1
+    sleepTimerTotalSeconds.value = 0
   }
 
   function cancelSleepTimer() {
@@ -419,6 +459,7 @@ export const usePlayerStore = defineStore('player', () => {
     }
     sleepTimerMode.value = null
     sleepTimerEndMs.value = 0
+    sleepTimerTotalSeconds.value = 0
     sleepTimerNowMs.value = Date.now()
   }
 
@@ -493,12 +534,59 @@ export const usePlayerStore = defineStore('player', () => {
     return state
   }
 
+  const RESUME_MIN_DURATION_MS = 2 * 60 * 1000 // 对齐手机端：>= 2 分钟曲目/分 P 记录并同步续播时间
+  const RESUME_MIN_POSITION_MS = 5 * 1000
+  const RESUME_COMPLETION_TOLERANCE_MS = 30 * 1000
+
+  function resolveRememberedResumePosition(track: TrackInfo | null | undefined): number {
+    if (!track) return 0
+    const saved = useHistoryStore().getResumePosition(track)
+    if (saved < RESUME_MIN_POSITION_MS) return 0
+    const dur = Math.max(0, track.durationMs || 0)
+    if (dur > 0) {
+      if (dur < RESUME_MIN_DURATION_MS) return 0
+      const maxPos = Math.max(0, dur - RESUME_COMPLETION_TOLERANCE_MS)
+      return saved < maxPos ? saved : 0
+    }
+    return saved
+  }
+
+  function persistTrackResumePosition(
+    track: TrackInfo | null | undefined,
+    posMs: number,
+    durMs: number,
+    options?: { emitSync?: boolean; forceZero?: boolean },
+  ) {
+    if (!track || !track.id) return
+    const effectiveDur = Math.max(0, durMs || track.durationMs || 0)
+    if (options?.forceZero) {
+      useHistoryStore().updateResumePosition(track, 0, { emitSync: options.emitSync })
+      return
+    }
+    if (effectiveDur > 0 && effectiveDur < RESUME_MIN_DURATION_MS) return
+    const safePos = Math.max(0, Math.round(posMs))
+    const latestPos = effectiveDur > 0 ? Math.max(0, effectiveDur - RESUME_COMPLETION_TOLERANCE_MS) : Number.MAX_SAFE_INTEGER
+    if (effectiveDur > 0 && safePos >= latestPos) {
+      useHistoryStore().updateResumePosition(track, 0, { emitSync: options?.emitSync })
+      return
+    }
+    if (safePos >= RESUME_MIN_POSITION_MS) {
+      useHistoryStore().updateResumePosition(track, safePos, { emitSync: options?.emitSync })
+    }
+  }
+
   /** 退出前立即落盘，避免防抖定时器尚未执行 */
   function flushPlayerState() {
     if (_persistDebounceTimer) {
       clearTimeout(_persistDebounceTimer)
       _persistDebounceTimer = null
     }
+    persistTrackResumePosition(
+      currentTrack.value,
+      currentRenderedPosition(),
+      durationMs.value || currentTrack.value?.durationMs || 0,
+      { emitSync: false },
+    )
     try {
       localStorage.setItem(PLAYER_STATE_KEY, JSON.stringify(persistedPlayerState()))
       uiLog.info('state persisted', {
@@ -596,6 +684,11 @@ export const usePlayerStore = defineStore('player', () => {
     if (now - _progressPersistTime >= PROGRESS_PERSIST_INTERVAL_MS) {
       _progressPersistTime = now
       savePlayerState()
+      persistTrackResumePosition(
+        currentTrack.value,
+        currentRenderedPosition(),
+        durationMs.value || currentTrack.value?.durationMs || 0,
+      )
     }
   }
 
@@ -1089,6 +1182,7 @@ export const usePlayerStore = defineStore('player', () => {
     commandSource: PlaybackCommandSource = 'local',
     startPositionMs = 0,
     forceResolve = false,
+    allowRememberedPosition = true,
   ) {
     initEvents()
     markCommandSource(commandSource)
@@ -1124,13 +1218,20 @@ export const usePlayerStore = defineStore('player', () => {
     replacePlaybackDemand(track)
     playbackStartupWatchdog.cancel()
     const previousTrack = currentTrack.value
+    const isSwitchingTrack = !!previousTrack && !isSameTrackIdentity(previousTrack, track)
+    if (isSwitchingTrack && previousTrack) {
+      persistTrackResumePosition(
+        previousTrack,
+        currentRenderedPosition(),
+        durationMs.value || previousTrack.durationMs || 0,
+      )
+    }
     // 直链只在本次请求确认有效时共享，切歌或强制刷新先清掉旧 URL
     currentStreamUrl.value = !forceResolve && isDirectStreamUrl(track.audioUrl)
       ? track.audioUrl.trim()
       : null
     const wasPlayingBeforeSwitch = isPlaying.value
     const hadPlaybackSessionBeforeRequest = hasPlaybackSession.value
-    const isSwitchingTrack = !!previousTrack && previousTrack.id !== track.id
     const settings = useSettingsStore()
     const fadeInDurationMs = ClassicalLowPower.enabled ? 0 : Math.max(0, Math.round(settings.fadeInDuration))
     const fadeOutDurationMs = Math.max(0, Math.round(settings.fadeOutDuration))
@@ -1151,10 +1252,15 @@ export const usePlayerStore = defineStore('player', () => {
       && !useOverlapCrossfade
       && fadeInDurationMs > 0
     let trackCommitted = false
-    const requestedStartMs = startPositionMs > 1000
+    const effectiveStartPositionMs = startPositionMs > 1000
+      ? startPositionMs
+      : (allowRememberedPosition && commandSource === 'local'
+        ? resolveRememberedResumePosition(track)
+        : 0)
+    const requestedStartMs = effectiveStartPositionMs > 1000
       ? track.durationMs > 0
-        ? clampPlaybackPosition(startPositionMs, track.durationMs)
-        : Math.max(0, Math.round(startPositionMs))
+        ? clampPlaybackPosition(effectiveStartPositionMs, track.durationMs)
+        : Math.max(0, Math.round(effectiveStartPositionMs))
       : 0
     const useInitialFadeIn = !ClassicalLowPower.enabled && settings.fadeIn
       && !wasPlayingBeforeSwitch
@@ -1727,6 +1833,11 @@ export const usePlayerStore = defineStore('player', () => {
     } else {
       _interpIsPlaying = false
       freezeRenderedPosition()
+      persistTrackResumePosition(
+        currentTrack.value,
+        currentRenderedPosition(),
+        durationMs.value || currentTrack.value?.durationMs || 0,
+      )
     }
 
     try {
@@ -1764,6 +1875,11 @@ export const usePlayerStore = defineStore('player', () => {
     isPlaying.value = false
     _interpIsPlaying = false
     freezeRenderedPosition()
+    persistTrackResumePosition(
+      currentTrack.value,
+      currentRenderedPosition(),
+      durationMs.value || currentTrack.value?.durationMs || 0,
+    )
     if (isLoadingAudio.value && shouldDeferPlaybackSeek(
       playbackRequestToken,
       loadedPlaybackRequestToken,
@@ -1845,6 +1961,7 @@ export const usePlayerStore = defineStore('player', () => {
     const maxSeekMs = durationMs.value || currentTrack.value?.durationMs || 0
     const posMs = maxSeekMs > 0 ? Math.min(roundedMs, maxSeekMs) : roundedMs
     const safePosMs = markOptimisticSeek(posMs, commandSource, { durationMs: maxSeekMs })
+    persistTrackResumePosition(currentTrack.value, safePosMs, maxSeekMs)
     const seekSeq = lastSeekCommand.value.seq
     const requestGeneration = playbackRequestToken
 
@@ -1938,6 +2055,11 @@ export const usePlayerStore = defineStore('player', () => {
       return
     }
 
+    // 曲目完整播放完毕：清除该曲目续播点，下次重听从头开始
+    persistTrackResumePosition(currentTrack.value, 0, durationMs.value || currentTrack.value?.durationMs || 0, {
+      forceZero: true,
+    })
+
     // 睡眠定时器
     const isLast = !shuffleEnabled.value && queueIndex.value >= queue.value.length - 1
     if (sleepTimerMode.value === 'end_of_track') {
@@ -1946,7 +2068,7 @@ export const usePlayerStore = defineStore('player', () => {
       return
     }
     if (sleepTimerMode.value === 'end_of_queue') {
-      if (isLast && repeatMode.value !== 'all') {
+      if (isLast) {
         await pause()
         cancelSleepTimer()
         return
@@ -1956,15 +2078,15 @@ export const usePlayerStore = defineStore('player', () => {
     if (repeatMode.value === 'one') {
       // 单曲循环：重新播放当前曲目
       if (currentTrack.value) {
-        await play(currentTrack.value)
+        await play(currentTrack.value, 'local', 0, false, false)
       }
     } else if (repeatMode.value === 'all') {
       // 列表循环：强制推进到下一首（到末尾回到开头）
-      await next(true)
+      await next(true, 'local', false)
     } else {
       // 顺序播放：还有下一首则推进，否则停止
       if (shuffleEnabled.value || queueIndex.value < queue.value.length - 1) {
-        await next(false)
+        await next(false, 'local', false)
       } else {
         // 停止播放但保留队列（对齐 Android stopPlaybackPreservingQueue）
         await pause()
@@ -1979,7 +2101,11 @@ export const usePlayerStore = defineStore('player', () => {
    * - force=true 时列表末尾回绕
    * - Shuffle 模式使用三栈模型
    */
-  async function next(force: boolean = false, commandSource: PlaybackCommandSource = 'local') {
+  async function next(
+    force: boolean = false,
+    commandSource: PlaybackCommandSource = 'local',
+    allowRememberedPosition = false,
+  ) {
     markCommandSource(commandSource)
     log.info('next:', { source: commandSource, force, shuffle: shuffleEnabled.value, repeat: repeatMode.value, index: queueIndex.value, queueLen: queue.value.length })
     if (queue.value.length === 0) return
@@ -2027,7 +2153,7 @@ export const usePlayerStore = defineStore('player', () => {
         }
       }
     }
-    await play(queue.value[nextIdx], commandSource)
+    await play(queue.value[nextIdx], commandSource, 0, false, allowRememberedPosition)
   }
 
   /**
@@ -2374,7 +2500,34 @@ export const usePlayerStore = defineStore('player', () => {
   }
 
   // 插入到当前曲目之后
+  /**
+   * 对齐手机端 Mov. `playSongAppendingToQueue` / `planQueueAppendAndPlay`：
+   * 若队列中已存在同一曲目则直接跳转播放，否则追加到队列末尾并播放，绝不清空当前队列。
+   */
+  function playPreservingQueue(track: TrackInfo) {
+    const existing = queue.value.findIndex(t => isSameTrackIdentity(t, track))
+    if (existing >= 0) {
+      queueIndex.value = existing
+      savePlayerState()
+      void play(queue.value[existing])
+      return
+    }
+    queue.value.push(track)
+    const idx = queue.value.length - 1
+    if (shuffleEnabled.value) {
+      shuffleBag.push(idx)
+    }
+    queueIndex.value = idx
+    savePlayerState()
+    void play(track)
+  }
+
+  // 插入到当前播放曲目的下一首（队列为空时自动开始播放，对齐手机端 addToQueueNextImpl）
   function addToQueueNext(track: TrackInfo) {
+    if (queue.value.length === 0) {
+      playPreservingQueue(track)
+      return
+    }
     const existing = queue.value.findIndex(t => isSameTrackIdentity(t, track))
     if (existing >= 0 && existing === queueIndex.value) return
     if (existing !== -1) {
@@ -2388,9 +2541,13 @@ export const usePlayerStore = defineStore('player', () => {
     savePlayerState()
   }
 
-  // 追加到队列末尾
+  // 追加到队列末尾（按完整曲目身份去重以兼容 B 站多 P，队列为空时自动播放）
   function addToQueueEnd(track: TrackInfo) {
-    if (!queue.value.find(t => t.id === track.id)) {
+    if (queue.value.length === 0) {
+      playPreservingQueue(track)
+      return
+    }
+    if (!queue.value.some(t => isSameTrackIdentity(t, track))) {
       queue.value.push(track)
       if (shuffleEnabled.value) {
         shuffleBag.push(queue.value.length - 1)
@@ -2515,7 +2672,9 @@ export const usePlayerStore = defineStore('player', () => {
     hasPlaybackSession,
     audioLevel, beatImpulse, audioInfo, isPlayingFromDownload, isPlayingFromCache,
     lastCommandSource, lastSeekCommand, isRemoteSyncGuardActive,
-    playbackSpeed, currentStreamUrl, sleepTimerMode, sleepRemainingSeconds,
+    playbackSpeed, currentStreamUrl,
+    sleepTimerMode, sleepRemainingSeconds, sleepTimerEndMs, sleepTimerTotalSeconds,
+    sleepTimerFinishCurrentOnExpiry, isSleepTimerActive,
     loudnessGainMb, equalizerEnabled, equalizerPresetId, equalizerBands, hasActiveEffects,
     progress, interpolatedPositionMs, interpolatedProgress,
     currentTimeFormatted, durationFormatted,
@@ -2525,8 +2684,9 @@ export const usePlayerStore = defineStore('player', () => {
     playMode, setVolume, setSpeed, setListenTogetherSyncPlaybackRate, getCurrentStreamUrl,
     setLoudnessGain, setEqualizer, setEqualizerPreset, resetAudioEffects,
     applyPersistedSettings,
-    startSleepTimer, startSleepTimerEndOfTrack, startSleepTimerEndOfQueue, cancelSleepTimer,
-    playAll, shufflePlay, addToQueueNext, addToQueueEnd, removeFromQueue, clearQueue,
+    startSleepTimer, extendSleepTimer, startSleepTimerEndOfTrack, startSleepTimerEndOfQueue,
+    cancelSleepTimer, setSleepTimerFinishCurrentOnExpiry,
+    playAll, playPreservingQueue, shufflePlay, addToQueueNext, addToQueueEnd, removeFromQueue, clearQueue,
     prefetchPlaybackTracks,
     updateCurrentTrackInfo, patchCurrentTrackSyncPayload, restoreOriginalTrackInfo, hasOriginalTrackInfo,
     handleDownloadedFileRemoved, replayWithQuality,

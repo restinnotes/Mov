@@ -2867,6 +2867,60 @@ dependencies = [
 ]
 
 [[package]]
+name = "mov-desktop"
+version = "1.0.0"
+dependencies = [
+ "aes",
+ "base64 0.22.1",
+ "cbc",
+ "chrono",
+ "cpal",
+ "dirs-next",
+ "ecb",
+ "flate2",
+ "futures-util",
+ "hex",
+ "hmac",
+ "image",
+ "keyring",
+ "lofty",
+ "log",
+ "md-5",
+ "objc2",
+ "objc2-app-kit",
+ "parking_lot",
+ "prost",
+ "rand 0.8.6",
+ "raw-window-handle",
+ "regex",
+ "reqwest 0.12.28",
+ "rsa",
+ "serde",
+ "serde_json",
+ "sha1",
+ "sha2",
+ "souvlaki",
+ "symphonia",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-clipboard-manager",
+ "tauri-plugin-dialog",
+ "tauri-plugin-log",
+ "tauri-plugin-opener",
+ "tauri-plugin-single-instance",
+ "tauri-plugin-store",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tokio",
+ "tokio-tungstenite",
+ "url",
+ "urlencoding",
+ "uuid",
+ "walkdir",
+ "whoami",
+]
+
+[[package]]
 name = "moxcms"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2965,60 +3019,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ee6cda3051665f1fb8d9e08fc35c96d5a244fb1be711a03b71118828afc9a873"
 dependencies = [
  "jni-sys 0.3.1",
-]
-
-[[package]]
-name = "neri-player-desktop"
-version = "1.0.0"
-dependencies = [
- "aes",
- "base64 0.22.1",
- "cbc",
- "chrono",
- "cpal",
- "dirs-next",
- "ecb",
- "flate2",
- "futures-util",
- "hex",
- "hmac",
- "image",
- "keyring",
- "lofty",
- "log",
- "md-5",
- "objc2",
- "objc2-app-kit",
- "parking_lot",
- "prost",
- "rand 0.8.6",
- "raw-window-handle",
- "regex",
- "reqwest 0.12.28",
- "rsa",
- "serde",
- "serde_json",
- "sha1",
- "sha2",
- "souvlaki",
- "symphonia",
- "tauri",
- "tauri-build",
- "tauri-plugin-clipboard-manager",
- "tauri-plugin-dialog",
- "tauri-plugin-log",
- "tauri-plugin-opener",
- "tauri-plugin-single-instance",
- "tauri-plugin-store",
- "tempfile",
- "thiserror 2.0.18",
- "tokio",
- "tokio-tungstenite",
- "url",
- "urlencoding",
- "uuid",
- "walkdir",
- "whoami",
 ]
 
 [[package]]

@@ -5,7 +5,6 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::{self, Cursor, Read, Write};
 use std::path::{Path, PathBuf};
-use std::time::Instant;
 use tauri::{AppHandle, Manager, State};
 use url::Url;
 
@@ -44,6 +43,78 @@ struct CoverCacheMarker {
     file_name: String,
 }
 
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+const COVER_SETTINGS_CACHE_TTL: Duration = Duration::from_secs(5);
+const COVER_PRUNE_INTERVAL: Duration = Duration::from_secs(60);
+
+struct CoverRuntimeCache {
+    settings: Option<(Instant, u64, bool)>,
+    last_prune: Option<Instant>,
+    client_proxy: Option<reqwest::Client>,
+    client_no_proxy: Option<reqwest::Client>,
+}
+
+fn cover_runtime_cache() -> &'static Mutex<CoverRuntimeCache> {
+    static CACHE: OnceLock<Mutex<CoverRuntimeCache>> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        Mutex::new(CoverRuntimeCache {
+            settings: None,
+            last_prune: None,
+            client_proxy: None,
+            client_no_proxy: None,
+        })
+    })
+}
+
+fn get_or_build_cover_client(
+    cookie_jar: std::sync::Arc<reqwest::cookie::Jar>,
+    bypass_proxy: bool,
+) -> AppResult<reqwest::Client> {
+    let mut guard = cover_runtime_cache().lock().unwrap_or_else(|e| e.into_inner());
+    let slot = if bypass_proxy {
+        &mut guard.client_no_proxy
+    } else {
+        &mut guard.client_proxy
+    };
+    if let Some(client) = slot.as_ref() {
+        return Ok(client.clone());
+    }
+    let mut client_builder = reqwest::Client::builder()
+        .cookie_provider(cookie_jar)
+        .user_agent(COVER_USER_AGENT)
+        .pool_max_idle_per_host(8)
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 5 || validate_cover_url(attempt.url()).is_err() {
+                attempt.stop()
+            } else {
+                attempt.follow()
+            }
+        }));
+    if bypass_proxy {
+        client_builder = client_builder.no_proxy();
+    }
+    let client = client_builder
+        .build()
+        .map_err(|err| AppError::Other(err.to_string()))?;
+    *slot = Some(client.clone());
+    Ok(client)
+}
+
+fn should_prune_cover_cache() -> bool {
+    let mut guard = cover_runtime_cache().lock().unwrap_or_else(|e| e.into_inner());
+    let now = Instant::now();
+    if guard
+        .last_prune
+        .is_some_and(|last| now.duration_since(last) < COVER_PRUNE_INTERVAL)
+    {
+        return false;
+    }
+    guard.last_prune = Some(now);
+    true
+}
+
 #[tauri::command]
 pub async fn fetch_bilibili_cover(
     url: String,
@@ -53,20 +124,33 @@ pub async fn fetch_bilibili_cover(
 ) -> AppResult<String> {
     let cover_url = normalize_cover_url(&url)?;
     let cover_host = cover_url.host_str().unwrap_or("unknown").to_string();
-    let cache_setup_started = Instant::now();
-    let cache_setup_queued_at = Instant::now();
     let app_for_setup = app.clone();
     let cache_key_url = cover_url.clone();
-    let setup_host = cover_host.clone();
-    let (settings, cache) = tokio::task::spawn_blocking(move || {
-        log::info!(
-            target: "cover-cache",
-            "setup worker started host={}, queued_ms={}",
-            setup_host,
-            cache_setup_queued_at.elapsed().as_millis(),
-        );
-        let settings = store::load_settings(&app_for_setup)?.settings;
-        let cache_limit_mb = settings.max_cache_size as u64;
+    let (bypass_proxy, cache) = tokio::task::spawn_blocking(move || {
+        let (cache_limit_mb, bypass_proxy) = {
+            let guard = cover_runtime_cache().lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((at, limit_mb, bypass)) = guard.settings {
+                if at.elapsed() < COVER_SETTINGS_CACHE_TTL {
+                    (limit_mb, bypass)
+                } else {
+                    drop(guard);
+                    let settings = store::load_settings(&app_for_setup)?.settings;
+                    let limit_mb = settings.max_cache_size as u64;
+                    let bypass = settings.bypass_proxy;
+                    cover_runtime_cache().lock().unwrap_or_else(|e| e.into_inner()).settings =
+                        Some((Instant::now(), limit_mb, bypass));
+                    (limit_mb, bypass)
+                }
+            } else {
+                drop(guard);
+                let settings = store::load_settings(&app_for_setup)?.settings;
+                let limit_mb = settings.max_cache_size as u64;
+                let bypass = settings.bypass_proxy;
+                cover_runtime_cache().lock().unwrap_or_else(|e| e.into_inner()).settings =
+                    Some((Instant::now(), limit_mb, bypass));
+                (limit_mb, bypass)
+            }
+        };
         let cache_limit_bytes = cache_limit_mb.saturating_mul(1024 * 1024);
         let cache_root = app_for_setup
             .path()
@@ -74,20 +158,12 @@ pub async fn fetch_bilibili_cover(
             .map_err(|err| AppError::Other(err.to_string()))?
             .join(IMAGE_CACHE_DIRECTORY);
         let cache = CoverDiskCache::new(cache_root, cache_key_url.as_str(), cache_limit_bytes)?;
-        Ok::<_, AppError>((settings, cache))
+        Ok::<_, AppError>((bypass_proxy, cache))
     })
     .await
     .map_err(|err| AppError::Other(err.to_string()))??;
-    log::info!(
-        target: "cover-fetch",
-        "cache ready host={}, setup_ms={}, force_refresh={}",
-        cover_host,
-        cache_setup_started.elapsed().as_millis(),
-        force_refresh == Some(true),
-    );
 
     if force_refresh != Some(true) {
-        let lookup_started = Instant::now();
         let cache_for_lookup = cache.clone();
         let cached = tokio::task::spawn_blocking(move || {
             cache_for_lookup.read().map(|cached| {
@@ -99,48 +175,13 @@ pub async fn fetch_bilibili_cover(
         })
         .await
         .map_err(|err| AppError::Other(err.to_string()))?;
-        log::info!(
-            target: "cover-cache",
-            "lookup host={}, hit={}, elapsed_ms={}",
-            cover_host,
-            cached.is_some(),
-            lookup_started.elapsed().as_millis(),
-        );
-        if let Some((data_url, bytes)) = cached {
-            log::info!(
-                target: "cover-cache",
-                "hit host={}, bytes={}, data_url_chars={}",
-                cover_host,
-                bytes,
-                data_url.len(),
-            );
+        if let Some((data_url, _bytes)) = cached {
             return Ok(data_url);
         }
     }
 
     let request_started = Instant::now();
-    log::info!(
-        target: "cover-fetch",
-        "request start host={}, force_refresh={}",
-        cover_host,
-        force_refresh == Some(true),
-    );
-    let mut client_builder = reqwest::Client::builder()
-        .cookie_provider(state.cookie_jar.clone())
-        .user_agent(COVER_USER_AGENT)
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            if attempt.previous().len() >= 5 || validate_cover_url(attempt.url()).is_err() {
-                attempt.stop()
-            } else {
-                attempt.follow()
-            }
-        }));
-    if settings.bypass_proxy {
-        client_builder = client_builder.no_proxy();
-    }
-    let client = client_builder
-        .build()
-        .map_err(|err| AppError::Other(err.to_string()))?;
+    let client = get_or_build_cover_client(state.cookie_jar.clone(), bypass_proxy)?;
     let response = client
         .get(cover_url.clone())
         .header(REFERER, cover_referer(&cover_url))
@@ -306,11 +347,13 @@ impl CoverDiskCache {
         validate_image_decode(bytes)
             .map_err(|err| AppError::Api(format!("Cover image decode failed: {}", err)))?;
 
-        prune_cover_cache(
-            &self.root,
-            self.max_cache_bytes.saturating_sub(bytes.len() as u64),
-            &self.digest,
-        );
+        if should_prune_cover_cache() {
+            prune_cover_cache(
+                &self.root,
+                self.max_cache_bytes.saturating_sub(bytes.len() as u64),
+                &self.digest,
+            );
+        }
 
         let sha256 = sha256_bytes(bytes);
         let mut temporary = tempfile::Builder::new()
@@ -375,8 +418,6 @@ fn validate_cached_cover(path: &Path, marker: &CoverCacheMarker) -> Result<Cache
         .map_err(|err| format!("cache read failed: {}", err))?;
     let mime_type = detect_image_mime(&bytes)
         .ok_or_else(|| "cover cache is not a supported image".to_string())?;
-    validate_image_decode(&bytes)
-        .map_err(|err| format!("cover cache decode failed: {}", err))?;
     if mime_type != marker.mime_type || sha256_bytes(&bytes) != marker.sha256 {
         return Err("cover cache content hash or MIME mismatch".into());
     }

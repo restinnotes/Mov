@@ -16,6 +16,8 @@ const GITHUB_CONFIG_KEY: &str = "githubSync";
 const WEBDAV_CONFIG_KEY: &str = "webdavSync";
 const SYNC_PREFERENCES_KEY: &str = "syncPreferences";
 const SYNC_STORE: &str = "sync-config.json";
+const MOV_CLOUD_SYNC_URL: &str = "https://sync.restinnotes.me";
+const MOV_CLOUD_USER_AGENT: &str = "Mov-Sync/1.0 (Desktop)";
 const CONFIG_FILE_KIND: &str = "moe.ouom.neriplayer.config";
 const CONFIG_FILE_VERSION: u32 = 1;
 
@@ -613,11 +615,117 @@ pub async fn get_webdav_sync_config(app: AppHandle) -> AppResult<Value> {
     Ok(serde_json::json!({
         "configured": !config.server_url.is_empty(),
         "serverUrl": config.server_url,
+        "username": config.username,
         "basePath": config.base_path,
         "autoSync": config.auto_sync,
         "lastSyncTime": config.last_sync_time,
         "historyUpdateMode": preferences.history_update_mode,
     }))
+}
+
+/// Mov. 官方云同步账号注册/登录（sync.restinnotes.me，无需手动配置 WebDAV）
+#[tauri::command]
+pub async fn mov_cloud_auth(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    mode: String,
+    username: String,
+    password: String,
+) -> AppResult<Value> {
+    let endpoint = if mode.eq_ignore_ascii_case("register") {
+        "/v1/auth/register"
+    } else {
+        "/v1/auth/login"
+    };
+    let hostname = std::env::var("COMPUTERNAME")
+        .or_else(|_| std::env::var("HOSTNAME"))
+        .unwrap_or_else(|_| "Desktop".into());
+    let payload = serde_json::json!({
+        "username": username.trim(),
+        "password": password,
+        "deviceName": format!("Mov. Desktop ({hostname})"),
+    });
+
+    let resp = state
+        .http()
+        .post(format!("{MOV_CLOUD_SYNC_URL}{endpoint}"))
+        .header(reqwest::header::USER_AGENT, MOV_CLOUD_USER_AGENT)
+        .json(&payload)
+        .send()
+        .await?;
+
+    let status = resp.status();
+    let body: Value = resp
+        .json()
+        .await
+        .unwrap_or_else(|_| serde_json::json!({}));
+
+    if !status.is_success() {
+        let msg = body["error"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .map(String::from)
+            .unwrap_or_else(|| format!("登录失败 (HTTP {})", status.as_u16()));
+        return Err(AppError::Api(msg));
+    }
+
+    let account = body["account"]
+        .as_str()
+        .or_else(|| body["username"].as_str())
+        .unwrap_or(username.trim())
+        .to_string();
+    let display_name = body["username"].as_str().unwrap_or(&account).to_string();
+    let token = body["token"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| AppError::Api("服务器未返回同步令牌".into()))?
+        .to_string();
+    let server_url = body["serverUrl"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .unwrap_or(MOV_CLOUD_SYNC_URL)
+        .to_string();
+    let base_path = body["basePath"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .unwrap_or("dav")
+        .to_string();
+
+    let config = WebDavSyncConfig {
+        server_url: server_url.clone(),
+        username: account.clone(),
+        password: token,
+        base_path: base_path.clone(),
+        auto_sync: true,
+        data_saver: true,
+        ..Default::default()
+    };
+    save_webdav_config(&app, &config);
+
+    Ok(serde_json::json!({
+        "success": true,
+        "username": display_name,
+        "account": account,
+        "serverUrl": server_url,
+        "basePath": base_path,
+    }))
+}
+
+/// 退出 Mov. 官方云同步账号（吊销远端会话令牌并清除本地同步配置）
+#[tauri::command]
+pub async fn mov_cloud_logout(app: AppHandle, state: State<'_, AppState>) -> AppResult<()> {
+    let config = load_webdav_config(&app);
+    if config.server_url.contains("sync.restinnotes.me") && !config.password.is_empty() {
+        let _ = state
+            .http()
+            .post(format!("{}/v1/auth/logout", config.server_url.trim_end_matches('/')))
+            .header(reqwest::header::USER_AGENT, MOV_CLOUD_USER_AGENT)
+            .basic_auth(&config.username, Some(&config.password))
+            .send()
+            .await;
+    }
+    save_webdav_config(&app, &WebDavSyncConfig::default());
+    Ok(())
 }
 
 /// 配置 WebDAV 同步
@@ -833,7 +941,7 @@ pub async fn export_playlists(app: AppHandle) -> AppResult<Value> {
     let json_data = serde_json::to_string_pretty(&backup_data)
         .map_err(|e| AppError::Other(format!("Serialize failed: {}", e)))?;
 
-    let Some(path) = pick_file_path(&app, Some("neriplayer-playlists.json".into())).await? else {
+    let Some(path) = pick_file_path(&app, Some("mov-playlists.json".into())).await? else {
         return Ok(dialog_cancelled());
     };
     std::fs::write(&path, &json_data)
@@ -993,7 +1101,7 @@ pub async fn export_config(
         kind: CONFIG_FILE_KIND.into(),
         format_version: CONFIG_FILE_VERSION,
         platform: "pc".into(),
-        platform_name: "NeriPlayer Desktop".into(),
+        platform_name: "Mov. Desktop".into(),
         exported_at: chrono::Utc::now().timestamp_millis(),
         listen_together: Some(ConfigListenTogether {
             user_uuid: listen_together_user_uuid,
@@ -1013,7 +1121,7 @@ pub async fn export_config(
     let content = serde_json::to_string_pretty(&config)
         .map_err(|e| AppError::Other(format!("Serialize config failed: {}", e)))?;
     let file_name = format!(
-        "neriplayer-desktop-config-{}.json",
+        "mov-desktop-config-{}.json",
         chrono::Utc::now().format("%Y%m%d-%H%M%S")
     );
     let path = pick_file_path(&app, Some(file_name)).await?;
@@ -1025,7 +1133,7 @@ pub async fn export_config(
             Ok(serde_json::json!({
                 "success": true,
                 "platform": "pc",
-                "platformName": "NeriPlayer Desktop",
+                "platformName": "Mov. Desktop",
             }))
         }
         None => Ok(serde_json::json!({ "success": false, "reason": "cancelled" })),
@@ -1169,7 +1277,7 @@ mod tests {
             kind: CONFIG_FILE_KIND.into(),
             format_version: CONFIG_FILE_VERSION,
             platform: "pc".into(),
-            platform_name: "NeriPlayer Desktop".into(),
+            platform_name: "Mov. Desktop".into(),
             exported_at: 1,
             settings: AppSettings::default(),
             listen_together: Some(Default::default()),
@@ -1182,7 +1290,7 @@ mod tests {
         .unwrap();
 
         assert_eq!(value["platform"], "pc");
-        assert_eq!(value["platformName"], "NeriPlayer Desktop");
+        assert_eq!(value["platformName"], "Mov. Desktop");
         assert_eq!(value["githubSync"]["token"], "token");
         assert_eq!(value["webdavSync"]["password"], "password");
     }

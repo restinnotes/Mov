@@ -30,7 +30,7 @@ fn main() {
     println!("cargo:rustc-env=BUILD_TIMESTAMP={}", timestamp);
     println!("cargo:rustc-env=BUILD_VERSION={}", build_version);
     // 方便 CI 从编译日志回收本次构建 UUID
-    println!("cargo:warning=NeriPlayer build metadata: uuid={uuid} version={build_version}");
+    println!("cargo:warning=Mov. build metadata: uuid={uuid} version={build_version}");
 
     tauri_build::build()
 }

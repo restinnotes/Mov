@@ -22,10 +22,13 @@ import {
   fetchBiliVideoPages,
   extractTrackBvid,
   extractTrackCid,
+  extractVideoTitle,
   buildBiliPartTracks,
   type BiliVideoPageItem,
 } from '@/modules/playback/biliParts'
 import BilibiliCoverImage from '@/components/BilibiliCoverImage.vue'
+import MovSourceMark from '@/components/mov/MovSourceMark.vue'
+import { resolveTrackSource } from '@/utils/trackSource'
 import ContextMenu from '@/components/ui/ContextMenu.vue'
 import LocateTrackFab from '@/components/LocateTrackFab.vue'
 import { useLocateCurrentTrack } from '@/composables/useLocateCurrentTrack'
@@ -36,6 +39,9 @@ import {
 } from '@/utils/contextMenu'
 import { createLogger } from '@/utils/logger'
 import { formatTrackDuration as formatDuration } from '@/utils/timeFormat'
+import { useMovWorkspaceStore } from '@/stores/movWorkspace'
+import { useClassicalCatalogStore } from '@/stores/classicalCatalog'
+import { classicalRecordingCredit, classicalRecordingRowText } from '@/modules/classical/presentation'
 
 const log = createLogger('local-playlist-view')
 
@@ -45,6 +51,8 @@ const player = usePlayerStore()
 const downloadStore = useDownloadStore()
 const toast = useToastStore()
 const likes=useLikedSongsStore()
+const ws = useMovWorkspaceStore()
+const classical = useClassicalCatalogStore()
 const { t } = useI18n()
 
 const isLoading = ref(true)
@@ -145,17 +153,47 @@ function scheduleDragGlassActivation() {
   })
 }
 
+function localTrackDisplay(track: TrackInfo) {
+  const fields = classical.displayForTrack(track)
+  const credit = classicalRecordingCredit(track)
+  const row = classicalRecordingRowText(fields, {
+    fallbackPerformer: credit.performer,
+    uploader: credit.uploader,
+  })
+  const albumLabel = credit.uploader ? '' : displayAlbum(track.album || '')
+  const metaParts = [row.composer, row.performer, row.recordingInfo, row.uploader, albumLabel].filter(
+    (s): s is string => Boolean(s && s.toLowerCase() !== row.title.toLowerCase()),
+  )
+  const dedupMeta: string[] = []
+  const seen = new Set<string>()
+  for (const part of metaParts) {
+    const lower = part.toLowerCase()
+    if (!seen.has(lower)) {
+      seen.add(lower)
+      dedupMeta.push(part)
+    }
+  }
+  return {
+    title: row.title || track.title,
+    meta: dedupMeta.join(' · ') || track.artist,
+  }
+}
+
 const trackSort = ref<'original' | 'title' | 'artist' | 'duration'>('original')
 const filteredTracks = computed(() => {
-  const q = searchQuery.value.toLowerCase()
-  const result = tracks.value.filter(t => !q ||
-    t.title.toLowerCase().includes(q)
-    || t.artist.toLowerCase().includes(q)
-    || displayAlbum(t.album || '').toLowerCase().includes(q)
-  )
+  const q = searchQuery.value.trim()
+  const result = tracks.value.filter(t => {
+    if (!q) return true
+    const d = localTrackDisplay(t)
+    return classical.matchesQuery(q, t, [d.title, d.meta, displayAlbum(t.album || '')])
+  })
   const key = trackSort.value
   if (key === 'original') return result
-  return result.sort((a,b) => key === 'duration' ? a.durationMs - b.durationMs : a[key].localeCompare(b[key], undefined, { numeric: true }))
+  return result.sort((a, b) => {
+    if (key === 'duration') return a.durationMs - b.durationMs
+    if (key === 'title') return localTrackDisplay(a).title.localeCompare(localTrackDisplay(b).title, undefined, { numeric: true })
+    return localTrackDisplay(a).meta.localeCompare(localTrackDisplay(b).meta, undefined, { numeric: true })
+  })
 })
 
 // 大歌单窗口渲染：首屏只画一批，滚动触底再扩，避免 800+ DOM 卡死
@@ -269,6 +307,15 @@ async function loadDetail(options: { silent?: boolean } = {}) {
     // 静默刷新不重复预取，减少 IO
     if (!silent) {
       player.prefetchPlaybackTracks(tracks.value)
+      if (playlistName.value) {
+        ws.recordBrowsed({
+          key: `local:${id}`,
+          title: playlistName.value,
+          coverUrl: tracks.value[0]?.coverUrl || '',
+          subtitle: `${tracks.value.length} 首`,
+          route: { name: 'local-playlist', params: { id } },
+        })
+      }
     }
     log.info('playlist load committed:', {
       playlistId: id,
@@ -407,6 +454,7 @@ function addToQueueEnd(track: TrackInfo) {
 
 const trackMenuItems = computed<ContextMenuItem[]>(() => [
   createContextMenuItem(t('common.multi_select'), { id: 'select', icon: 'checklist' }),
+  createContextMenuItem('查看原标题', { id: 'original-title', icon: 'info' }),
     ...(hasOriginal(trackMenu.value.track) ? [createContextMenuItem('打开 B 站原视频', {id:'original',icon:'open_in_new'})] : []),
   createContextMenuItem(t('player.play_next'), { id: 'play-next', icon: 'queue_play_next' }),
   createContextMenuItem(t('player.add_to_queue'), { id: 'add-to-queue', icon: 'add_to_queue' }),
@@ -421,6 +469,7 @@ const trackMenuItems = computed<ContextMenuItem[]>(() => [
 function handleTrackMenuClick(item: ContextMenuActionItem) {
   const track = trackMenu.value.track
   if (!track) return
+  if (item.id === 'original-title') { closeTrackMenu(); ws.openOriginalTitleDialog(track); return }
   if (item.id === 'original') { closeTrackMenu(); void openOriginal(track); return }
 
   switch (item.id) {
@@ -808,17 +857,20 @@ function handleDialogPlayPart(page: BiliVideoPageItem) {
   const track = dialogVideo.value
   const bvid = extractTrackBvid(track)
   if (!bvid) return
-  player.play({
+  const submissionTitle = extractVideoTitle(track) || track.title
+  player.playPreservingQueue({
     id: `bilibili:${bvid}`,
-    title: page.part.trim() || track.title,
+    title: page.part.trim() || submissionTitle,
     artist: track.artist,
-    album: `Bilibili|${page.cid}|${bvid}|${track.title}`,
+    album: `Bilibili|${page.cid}|${bvid}|${submissionTitle}`,
     durationMs: (page.duration || 0) * 1000,
     coverUrl: track.coverUrl,
     audioUrl: '',
     source: 'bilibili',
     syncPayload: {
       bvid,
+      page: page.page,
+      submissionTitle,
       subAudioId: String(page.cid),
     },
   })
@@ -1058,10 +1110,11 @@ onUnmounted(() => {
               <span class="material-symbols-rounded filled">music_note</span>
             </BilibiliCoverImage>
             <span v-else class="material-symbols-rounded filled">music_note</span>
+            <MovSourceMark :source="resolveTrackSource(track)" badge />
           </div>
           <div class="track-info">
-            <div class="track-title">{{ track.title }}</div>
-            <div class="track-meta">{{ track.artist }}<template v-if="track.album"> · {{ displayAlbum(track.album) }}</template></div>
+            <div class="track-title" :title="track.title">{{ localTrackDisplay(track).title }}</div>
+            <div class="track-meta">{{ localTrackDisplay(track).meta }}</div>
           </div>
           <span
             v-if="downloadStore.isDownloaded(track.id)"

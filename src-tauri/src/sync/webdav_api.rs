@@ -18,6 +18,7 @@ pub struct WebDavApiClient {
 }
 
 const SYNC_FILENAME: &str = "neriplayer-sync.json";
+const SYNC_USER_AGENT: &str = "Mov-Sync/1.0 (Desktop)";
 
 /// 412 并发冲突的可识别错误文案前缀
 ///
@@ -64,6 +65,7 @@ impl WebDavApiClient {
     pub async fn validate_connection(&self) -> AppResult<()> {
         let url = self.remote_url();
         let resp = self.http.get(&url)
+            .header(reqwest::header::USER_AGENT, SYNC_USER_AGENT)
             .basic_auth(&self.username, Some(&self.password))
             .send().await?;
 
@@ -80,6 +82,7 @@ impl WebDavApiClient {
     pub async fn get_file_content(&self) -> AppResult<Option<(Vec<u8>, String, Option<String>)>> {
         let url = self.remote_url();
         let resp = self.http.get(&url)
+            .header(reqwest::header::USER_AGENT, SYNC_USER_AGENT)
             .basic_auth(&self.username, Some(&self.password))
             .send().await?;
 
@@ -147,6 +150,7 @@ impl WebDavApiClient {
             "application/json; charset=utf-8"
         };
         let mut request = self.http.put(&url)
+            .header(reqwest::header::USER_AGENT, SYNC_USER_AGENT)
             .basic_auth(&self.username, Some(&self.password))
             .header("Content-Type", media_type);
         if let Some(etag) = if_match {

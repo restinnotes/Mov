@@ -1,6 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/tauri-apps/tauri/dev/crates/tauri-config-schema/schema.json",
-  "productName": "Neri Classical Desktop",
+  "productName": "Mov.",
   "version": "../package.json",
   "identifier": "moe.ouom.neriplayer.classical.desktop",
   "build": {
@@ -12,11 +12,11 @@
   "app": {
     "windows": [
       {
-        "title": "Neri Classical Desktop",
-        "width": 1280,
-        "height": 800,
-        "minWidth": 800,
-        "minHeight": 600,
+        "title": "Mov.",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 680,
+        "minHeight": 540,
         "decorations": true,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,

@@ -6,6 +6,7 @@ import { trackPlaybackIdentityKey } from '@/modules/playback/biliParts'
 export interface PlayedEntry {
   track: TrackInfo
   playedAt: number
+  resumePositionMs?: number
 }
 
 export interface HistoryDeletion {
@@ -17,6 +18,8 @@ interface BackendHistoryEntry {
   track?: Record<string, unknown>
   playedAt?: number
   played_at?: number
+  resumePositionMs?: number
+  resume_position_ms?: number
 }
 
 interface BackendHistoryDeletion {
@@ -147,6 +150,7 @@ export const useHistoryStore = defineStore('history', () => {
           .map((entry: any) => ({
             track: normalizeTrack(entry?.track),
             playedAt: Number(entry?.playedAt ?? entry?.played_at ?? 0),
+            resumePositionMs: Math.max(0, Math.round(Number(entry?.resumePositionMs ?? entry?.resume_position_ms ?? 0) || 0)),
           }))
           .filter((entry: PlayedEntry) => entry.track.id && entry.playedAt > 0)
           .slice(0, MAX_ENTRIES)
@@ -166,15 +170,56 @@ export const useHistoryStore = defineStore('history', () => {
     }
   }
 
-  function record(track: TrackInfo) {
+  function record(track: TrackInfo, resumePositionMs?: number) {
     const key = trackPlaybackIdentityKey(track)
     const idx = entries.value.findIndex(entry => trackPlaybackIdentityKey(entry.track) === key)
+    const prevResume = idx >= 0 ? Math.max(0, Math.round(entries.value[idx].resumePositionMs ?? 0)) : 0
     if (idx >= 0) entries.value.splice(idx, 1)
     deletions.value = deletions.value.filter(deletion => trackPlaybackIdentityKey(deletion.track) !== key)
-    entries.value.unshift({ track, playedAt: Date.now() })
+    const nextResume = resumePositionMs !== undefined
+      ? Math.max(0, Math.round(resumePositionMs))
+      : prevResume
+    entries.value.unshift({ track, playedAt: Date.now(), resumePositionMs: nextResume })
     if (entries.value.length > MAX_ENTRIES) entries.value = entries.value.slice(0, MAX_ENTRIES)
     save()
     emitHistoryChanged('record')
+  }
+
+  function getResumePosition(track: TrackInfo | null | undefined): number {
+    if (!track) return 0
+    const key = trackPlaybackIdentityKey(track)
+    const hit = entries.value.find(entry => trackPlaybackIdentityKey(entry.track) === key)
+    return Math.max(0, Math.round(hit?.resumePositionMs ?? 0))
+  }
+
+  function updateResumePosition(
+    track: TrackInfo | null | undefined,
+    positionMs: number,
+    options?: { emitSync?: boolean },
+  ) {
+    if (!track || !track.id) return
+    const normalizedPos = Math.max(0, Math.round(positionMs))
+    const key = trackPlaybackIdentityKey(track)
+    const idx = entries.value.findIndex(entry => trackPlaybackIdentityKey(entry.track) === key)
+    const existing = idx >= 0 ? entries.value[idx] : null
+    if (!existing && normalizedPos === 0) return
+    const prevPos = Math.max(0, Math.round(existing?.resumePositionMs ?? 0))
+    if (existing && Math.abs(prevPos - normalizedPos) < 1500 && !(normalizedPos === 0 && prevPos > 0)) {
+      return
+    }
+    const now = Date.now()
+    const nextEntry: PlayedEntry = {
+      track: existing ? { ...existing.track, ...track } : track,
+      playedAt: Math.max(existing?.playedAt ?? 0, now),
+      resumePositionMs: normalizedPos,
+    }
+    if (idx >= 0) entries.value.splice(idx, 1)
+    entries.value.unshift(nextEntry)
+    if (entries.value.length > MAX_ENTRIES) entries.value = entries.value.slice(0, MAX_ENTRIES)
+    save()
+    if (options?.emitSync !== false) {
+      emitHistoryChanged('record')
+    }
   }
 
   function remove(trackId: string, trackKey?: string) {
@@ -209,6 +254,7 @@ export const useHistoryStore = defineStore('history', () => {
       entries: entries.value.map(entry => ({
         track: toBackendTrack(entry.track),
         playedAt: entry.playedAt,
+        resumePositionMs: Math.max(0, Math.round(entry.resumePositionMs ?? 0)),
       })),
       deletions: deletions.value.map(deletion => ({
         track: toBackendTrack(deletion.track),
@@ -240,8 +286,12 @@ export const useHistoryStore = defineStore('history', () => {
       .map(entry => ({
         track: normalizeTrack(entry.track),
         playedAt: Number(entry.playedAt ?? entry.played_at ?? 0),
+        resumePositionMs: Math.max(
+          0,
+          Math.round(Number(entry.resumePositionMs ?? entry.resume_position_ms ?? 0) || 0),
+        ),
       }))
-      .filter(entry => entry.track.id && entry.playedAt > 0)
+      .filter(entry => entry.track.id && entry.track.title.trim().length > 0 && entry.playedAt > 0)
       .sort((left, right) => right.playedAt - left.playedAt)
 
     entries.value = nextEntries.slice(0, MAX_ENTRIES)
@@ -277,6 +327,8 @@ export const useHistoryStore = defineStore('history', () => {
     entries,
     deletions,
     record,
+    getResumePosition,
+    updateResumePosition,
     remove,
     clear,
     getSyncSnapshot,

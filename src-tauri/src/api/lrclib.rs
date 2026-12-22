@@ -52,7 +52,7 @@ impl LrcLibClient {
                         ("artist_name", artist),
                         ("duration", duration_text.as_str()),
                     ])
-                    .header("User-Agent", "NeriPlayer/1.0.0")
+                    .header("User-Agent", "Mov/1.0.0")
             })
             .await?;
 
@@ -72,7 +72,7 @@ impl LrcLibClient {
                 client
                     .get(format!("{}/search", BASE_URL))
                     .query(&[("q", query)])
-                    .header("User-Agent", "NeriPlayer/1.0.0")
+                    .header("User-Agent", "Mov/1.0.0")
             })
             .await?;
 

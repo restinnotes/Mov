@@ -16,8 +16,15 @@ import { createLogger } from '@/utils/logger'
 const log = createLogger('playbackStats')
 
 export type StatsPeriod = 'day' | 'week' | 'month' | 'year' | 'all'
+export type StatsSortMode = 'listenTime' | 'playCount'
 
 export const STATS_PERIODS: StatsPeriod[] = ['day', 'week', 'month', 'year', 'all']
+
+export interface PlaybackTrendPoint {
+  label: string
+  listenMs: number
+  playCount: number
+}
 
 export interface TrackStat {
   identityKey: string
@@ -41,6 +48,7 @@ export interface StatsSummary {
   totalListenMs: number
   trackCount: number
   items: TrackStat[]
+  trend: PlaybackTrendPoint[]
 }
 
 interface TrackedPlayback extends StatsTrackKey {
@@ -48,7 +56,7 @@ interface TrackedPlayback extends StatsTrackKey {
 }
 
 function emptySummary(period: StatsPeriod): StatsSummary {
-  return { period, totalPlayCount: 0, totalListenMs: 0, trackCount: 0, items: [] }
+  return { period, totalPlayCount: 0, totalListenMs: 0, trackCount: 0, items: [], trend: [] }
 }
 
 export const usePlaybackStatsStore = defineStore('playbackStats', () => {
@@ -60,7 +68,9 @@ export const usePlaybackStatsStore = defineStore('playbackStats', () => {
     all: emptySummary('all'),
   })
   const loading = ref(false)
-  const activePeriod = ref<StatsPeriod>('all')
+  // 默认周期与排序对齐 Android PlaybackStatsScreen（近7天 + 按收听时长）
+  const activePeriod = ref<StatsPeriod>('week')
+  const sortMode = ref<StatsSortMode>('listenTime')
   const current = computed(() => summaries.value[activePeriod.value])
 
   const tracker = new PlaybackStatsTracker<TrackedPlayback>()
@@ -107,8 +117,10 @@ export const usePlaybackStatsStore = defineStore('playbackStats', () => {
     attached = true
     const player = usePlayerStore()
 
+    // 必须按 trackPlaybackIdentityKey 监听（包含 B 站分 P 的 cid），
+    // 否则同一稿件内切 P1->P2 不会触发 onTrackChanged，导致分 P 时长错记到上一 P
     watchStops.push(watch(
-      () => (player.currentTrack ? `${player.currentTrack.source}:${player.currentTrack.id}` : null),
+      () => (player.currentTrack ? trackPlaybackIdentityKey(player.currentTrack) : null),
       () => void submit(tracker.onTrackChanged(toTracked(player.currentTrack))),
       { immediate: true },
     ))
@@ -195,6 +207,7 @@ export const usePlaybackStatsStore = defineStore('playbackStats', () => {
     summaries,
     current,
     activePeriod,
+    sortMode,
     loading,
     attach,
     detach,

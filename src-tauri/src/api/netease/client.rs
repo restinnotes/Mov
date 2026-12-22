@@ -9,8 +9,72 @@ use super::crypto;
 use crate::api::transport::{parse_json_response, FallbackHttp};
 
 const BASE_URL: &str = "https://music.163.com";
+const INTERFACE_URL: &str = "https://interface.music.163.com";
+/// 大陆住宅 IP（对齐 Android NeteaseRealIpResolver，避免海外出口搜索/接口触发风控或返回空）
+const DEFAULT_REAL_IP: &str = "116.25.146.177";
 
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+
+/// 移植自 Android NeteaseAbroadCipher.kt：海外出口搜索返回 `{"abroad":true,"result":"<hex>"}` 时解出明文 JSON
+const ABROAD_SEARCH_KEY: &[u8] = b"fuck~#$%^&*(458";
+const ABROAD_INVERSE_SBOX: [u8; 256] = [
+    0x52, 0x09, 0x6a, 0xd5, 0x30, 0x36, 0xa5, 0x38, 0xbf, 0x40, 0xa3, 0x9e, 0x81, 0xf3, 0xd7, 0xfb,
+    0x7c, 0xe3, 0x39, 0x82, 0x9b, 0x2f, 0xff, 0x87, 0x34, 0x8e, 0x43, 0x44, 0xc4, 0xde, 0xe9, 0xcb,
+    0x54, 0x7b, 0x94, 0x32, 0xa6, 0xc2, 0x23, 0x3d, 0xee, 0x4c, 0x95, 0x0b, 0x42, 0xfa, 0xc3, 0x4e,
+    0x08, 0x2e, 0xa1, 0x66, 0x28, 0xd9, 0x24, 0xb2, 0x76, 0x5b, 0xa2, 0x49, 0x6d, 0x8b, 0xd1, 0x25,
+    0x72, 0xf8, 0xf6, 0x64, 0x86, 0x68, 0x98, 0x16, 0xd4, 0xa4, 0x5c, 0xcc, 0x5d, 0x65, 0xb6, 0x92,
+    0x6c, 0x70, 0x48, 0x50, 0xfd, 0xed, 0xb9, 0xda, 0x5e, 0x15, 0x46, 0x57, 0xa7, 0x8d, 0x9d, 0x84,
+    0x90, 0xd8, 0xab, 0x00, 0x8c, 0xbc, 0xd3, 0x0a, 0xf7, 0xe4, 0x58, 0x05, 0xb8, 0xb3, 0x45, 0x06,
+    0xd0, 0x2c, 0x1e, 0x8f, 0xca, 0x3f, 0x0f, 0x02, 0xc1, 0xaf, 0xbd, 0x03, 0x01, 0x13, 0x8a, 0x6b,
+    0x3a, 0x91, 0x11, 0x41, 0x4f, 0x67, 0xdc, 0xea, 0x97, 0xf2, 0xcf, 0xce, 0xf0, 0xb4, 0xe6, 0x73,
+    0x96, 0xac, 0x74, 0x22, 0xe7, 0xad, 0x35, 0x85, 0xe2, 0xf9, 0x37, 0xe8, 0x1c, 0x75, 0xdf, 0x6e,
+    0x47, 0xf1, 0x1a, 0x71, 0x1d, 0x29, 0xc5, 0x89, 0x6f, 0xb7, 0x62, 0x0e, 0xaa, 0x18, 0xbe, 0x1b,
+    0xfc, 0x56, 0x3e, 0x4b, 0xc6, 0xd2, 0x79, 0x20, 0x9a, 0xdb, 0xc0, 0xfe, 0x78, 0xcd, 0x5a, 0xf4,
+    0x1f, 0xdd, 0xa8, 0x33, 0x88, 0x07, 0xc7, 0x31, 0xb1, 0x12, 0x10, 0x59, 0x27, 0x80, 0xec, 0x5f,
+    0x60, 0x51, 0x7f, 0xa9, 0x19, 0xb5, 0x4a, 0x0d, 0x2d, 0xe5, 0x7a, 0x9f, 0x93, 0xc9, 0x9c, 0xef,
+    0xa0, 0xe0, 0x3b, 0x4d, 0xae, 0x2a, 0xf5, 0xb0, 0xc8, 0xeb, 0xbb, 0x3c, 0x83, 0x53, 0x99, 0x61,
+    0x17, 0x2b, 0x04, 0x7e, 0xba, 0x77, 0xd6, 0x26, 0xe1, 0x69, 0x14, 0x63, 0x55, 0x21, 0x0c, 0x7d,
+];
+
+fn decrypt_abroad_search_result(cipher_hex: &str) -> Option<Value> {
+    let cipher = hex::decode(cipher_hex.trim()).ok()?;
+    if cipher.is_empty() || cipher.len() % 64 != 0 || cipher.len() < 4 {
+        return None;
+    }
+    let mut expanded = [0u8; 64];
+    for i in 0..64 {
+        expanded[i] = ABROAD_SEARCH_KEY[i % ABROAD_SEARCH_KEY.len()];
+    }
+    let mut plain = vec![0u8; cipher.len()];
+    let mut chain = expanded;
+    for chunk_start in (0..cipher.len()).step_by(64) {
+        let block = &cipher[chunk_start..chunk_start + 64];
+        for i in 0..64 {
+            let sub = ABROAD_INVERSE_SBOX[ABROAD_INVERSE_SBOX[block[i] as usize] as usize];
+            let unchained = (sub ^ chain[i]).wrapping_sub(chain[i]);
+            plain[chunk_start + i] = unchained ^ expanded[i];
+        }
+        chain.copy_from_slice(block);
+    }
+    let len_bytes: [u8; 4] = plain[plain.len() - 4..].try_into().ok()?;
+    let declared_len = u32::from_be_bytes(len_bytes) as usize;
+    if declared_len > plain.len() - 4 {
+        return None;
+    }
+    let text = std::str::from_utf8(&plain[..declared_len]).ok()?;
+    serde_json::from_str(text).ok()
+}
+
+fn decode_abroad_if_needed(mut body: Value) -> Value {
+    if body["abroad"].as_bool() == Some(true) {
+        if let Some(hex_str) = body["result"].as_str() {
+            if let Some(decoded) = decrypt_abroad_search_result(hex_str) {
+                body["result"] = decoded;
+            }
+        }
+    }
+    body
+}
 
 pub struct NeteaseClient {
     http: FallbackHttp,
@@ -110,13 +174,15 @@ impl NeteaseClient {
 
     /// 访问一次站点首页，通常会下发 __csrf 等 Cookie，用于取流 code==301 后预热重试
     /// 对齐 Android NeteaseClient.ensureWeapiSession
-    async fn ensure_weapi_session(&self) {
+    pub async fn ensure_weapi_session(&self) {
         let _ = self
             .send_with_fallback(|client| {
                 client
                     .get(BASE_URL)
                     .header("User-Agent", USER_AGENT)
                     .header("Referer", "https://music.163.com")
+                    .header("X-Real-IP", DEFAULT_REAL_IP)
+                    .header("X-Forwarded-For", DEFAULT_REAL_IP)
             })
             .await;
     }
@@ -143,6 +209,8 @@ impl NeteaseClient {
                 .query(&[("csrf_token", csrf.as_str())])
                 .header("User-Agent", USER_AGENT)
                 .header("Referer", "https://music.163.com")
+                .header("X-Real-IP", DEFAULT_REAL_IP)
+                .header("X-Forwarded-For", DEFAULT_REAL_IP)
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .form(&[("params", &encrypted_params), ("encSecKey", &enc_sec_key)])
         };
@@ -156,42 +224,119 @@ impl NeteaseClient {
         parse_json_response(resp, "netease weapi").await
     }
 
-    /// 搜索歌曲
+    /// EAPI POST 请求（对齐 Android PC/EAPI 链路）
+    async fn eapi_post(&self, api_path: &str, params: &Value) -> AppResult<Value> {
+        let eapi_path = api_path.replace("/api/", "/eapi/");
+        let url = format!("{INTERFACE_URL}{eapi_path}");
+        let json_str = serde_json::to_string(params)?;
+        let encrypted = crypto::eapi_encrypt(api_path, &json_str);
+        let resp = self
+            .send_with_fallback(|client| {
+                client
+                    .post(&url)
+                    .header("User-Agent", USER_AGENT)
+                    .header("Referer", "https://music.163.com")
+                    .header("X-Real-IP", DEFAULT_REAL_IP)
+                    .header("X-Forwarded-For", DEFAULT_REAL_IP)
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .form(&[("params", encrypted.as_str())])
+            })
+            .await?;
+        let status = resp.status();
+        let bytes = resp.bytes().await?;
+        if !status.is_success() {
+            return Err(AppError::Api(format!("netease eapi: HTTP {status}")));
+        }
+        if let Ok(text) = std::str::from_utf8(&bytes) {
+            if text.trim_start().starts_with('{') {
+                return serde_json::from_str(text)
+                    .map_err(|e| AppError::Api(format!("netease eapi json: {e}")));
+            }
+        }
+        let decrypted = crypto::eapi_decrypt(&bytes)
+            .ok_or_else(|| AppError::Api("netease eapi decrypt failed".into()))?;
+        serde_json::from_str(&decrypted)
+            .map_err(|e| AppError::Api(format!("netease eapi decrypted json: {e}")))
+    }
+
+    /// 搜索歌曲（对齐 Android：WEAPI -> 海外解密 -> PC 搜索回退；空结果不再误报失败）
     pub async fn search(&self, keyword: &str, limit: u32, offset: u32) -> AppResult<Vec<NeteaseSearchResult>> {
         let params = json!({
             "s": keyword,
             "type": "1",
             "limit": limit.to_string(),
             "offset": offset.to_string(),
-            "total": "true"
+            "total": "true",
+            "csrf_token": ""
         });
 
-        let body = self.weapi_post(
-            &format!("{}/weapi/cloudsearch/get/web", BASE_URL),
-            &params,
-        ).await?;
+        let weapi_body = self
+            .weapi_post(&format!("{}/weapi/cloudsearch/get/web", BASE_URL), &params)
+            .await
+            .map(decode_abroad_if_needed);
 
-        let songs = body["result"]["songs"].as_array()
-            .ok_or_else(|| AppError::Api("No search results".into()))?;
+        let body = match weapi_body {
+            Ok(ref v) if v["code"].as_i64() == Some(200) && v["result"].is_object() => v.clone(),
+            _ => {
+                // 网页搜索需要登录/风控时，回退到 PC 搜索端点（与 Android searchSongs 对齐）
+                let pc_resp = self
+                    .send_with_fallback(|client| {
+                        client
+                            .post(format!("{}/api/cloudsearch/pc", BASE_URL))
+                            .header("User-Agent", USER_AGENT)
+                            .header("Referer", "https://music.163.com")
+                            .header("X-Real-IP", DEFAULT_REAL_IP)
+                            .header("X-Forwarded-For", DEFAULT_REAL_IP)
+                            .form(&[
+                                ("s", keyword),
+                                ("type", "1"),
+                                ("limit", &limit.to_string()),
+                                ("offset", &offset.to_string()),
+                                ("total", "true"),
+                            ])
+                    })
+                    .await?;
+                let parsed: Value = parse_json_response(pc_resp, "netease pc search").await?;
+                decode_abroad_if_needed(parsed)
+            }
+        };
+
+        let code = body["code"].as_i64().unwrap_or(0);
+        if code != 200 {
+            let msg = body["message"].as_str().or(body["msg"].as_str()).unwrap_or("search failed");
+            return Err(AppError::Api(format!("NetEase search error ({code}): {msg}")));
+        }
+
+        let Some(songs) = body["result"]["songs"].as_array() else {
+            return Ok(Vec::new());
+        };
 
         let results = songs.iter().filter_map(|s| {
             Some(NeteaseSearchResult {
                 id: s["id"].as_u64()?,
                 name: s["name"].as_str()?.to_string(),
-                artists: s["ar"].as_array()?
+                artists: s["ar"].as_array()
+                    .or_else(|| s["artists"].as_array())?
                     .iter()
                     .filter_map(|a| a["name"].as_str().map(String::from))
                     .collect(),
-                album: s["al"]["name"].as_str().unwrap_or("").to_string(),
-                duration_ms: s["dt"].as_u64().unwrap_or(0),
-                cover_url: s["al"]["picUrl"].as_str().map(String::from),
+                album: s["al"]["name"].as_str()
+                    .or_else(|| s["album"]["name"].as_str())
+                    .unwrap_or("")
+                    .to_string(),
+                duration_ms: s["dt"].as_u64()
+                    .or_else(|| s["duration"].as_u64())
+                    .unwrap_or(0),
+                cover_url: s["al"]["picUrl"].as_str()
+                    .or_else(|| s["album"]["picUrl"].as_str())
+                    .map(|u| u.replace("http://", "https://")),
             })
         }).collect();
 
         Ok(results)
     }
 
-    /// 获取歌曲播放 URL（WEAPI，稳定可靠）
+    /// 获取歌曲播放 URL（优先 WEAPI，失败或 301/无流时回退 EAPI，对齐 Android）
     pub async fn get_song_url(&self, song_id: u64, quality: &str) -> AppResult<NeteaseSongUrl> {
         let level = match quality {
             "standard" => "standard",
@@ -235,6 +380,17 @@ impl NeteaseClient {
         }
 
         let result = parse_song_url_response(&body);
+        if result.url.is_none() {
+            if let Ok(eapi_body) = self
+                .eapi_post("/api/song/enhance/player/url/v1", &params)
+                .await
+            {
+                let eapi_result = parse_song_url_response(&eapi_body);
+                if eapi_result.url.is_some() {
+                    return Ok(eapi_result);
+                }
+            }
+        }
         log::debug!(target: "netease", "song url result: url={}, br={}",
             result.url.as_deref().unwrap_or("null"), result.br);
         Ok(result)

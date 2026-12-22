@@ -14,6 +14,7 @@ import {
   extractBiliSourceIdentity,
   type SourceTrackLike,
 } from '@/modules/sourceInspector/identity'
+import { observeBiliSourceInfo } from '@/stores/classicalCatalog'
 import { LruCache } from '@/modules/sourceInspector/lru'
 import {
   applyCommentPageFailure,
@@ -98,6 +99,7 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
   function rememberInfo(key: string, value: BiliSourceInfo) {
     const entry = inspectorCache.peek(key) || { info: null, firstPage: null }
     inspectorCache.set(key, { ...entry, info: value })
+    observeBiliSourceInfo(value)
   }
 
   async function fetchSourceInfo(generation: number, key: string, bvid: string | null, avid: number | null) {

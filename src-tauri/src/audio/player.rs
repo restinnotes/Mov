@@ -2103,7 +2103,7 @@ fn prepare_session(
     });
 
     log::info!(
-        target: "NeriPowerDesktop",
+        target: "MovDesktop",
         "PlaybackStarted: sampleRate={} channels={} speed={} startPosMs={}",
         sample_rate,
         channels,

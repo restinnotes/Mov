@@ -257,33 +257,90 @@ impl BiliClient {
         Ok(key)
     }
 
-    /// 带 Wbi 签名的 GET 请求
-    async fn wbi_get(&self, url: &str, mut params: BTreeMap<String, String>) -> AppResult<Value> {
-        let mixin_key = self.ensure_mixin_key().await?;
-        wbi::sign_params(&mut params, &mixin_key);
+    /// 带 Wbi 签名的 GET 请求（遇瞬时 403/412 自动短退避重试一次）
+    async fn wbi_get(&self, url: &str, params: BTreeMap<String, String>) -> AppResult<Value> {
+        let mut last_err = None;
+        for attempt in 0..2 {
+            if attempt > 0 {
+                tokio::time::sleep(Duration::from_millis(350)).await;
+            }
+            let mixin_key = self.ensure_mixin_key().await?;
+            let mut signed = params.clone();
+            wbi::sign_params(&mut signed, &mixin_key);
 
-        let query: String = params.iter()
-            .map(|(k, v)| format!("{}={}", urlencoding::encode(k), urlencoding::encode(v)))
-            .collect::<Vec<_>>()
-            .join("&");
+            let query: String = signed.iter()
+                .map(|(k, v)| format!("{}={}", urlencoding::encode(k), urlencoding::encode(v)))
+                .collect::<Vec<_>>()
+                .join("&");
 
-        let full_url = format!("{}?{}", url, query);
-        let resp: Value = self
-            .http
-            .send(|client| {
-                client
-                    .get(&full_url)
-                    .header("User-Agent", USER_AGENT)
-                    .header("Referer", "https://www.bilibili.com")
-            })
-            .await
-            .map(|response| parse_json_response::<Value>(response, "bilibili wbi"))?
-            .await?;
-
-        if resp["code"].as_i64() != Some(0) {
-            return Err(AppError::Api(format!("Bili API error: {}", resp["message"])));
+            let full_url = format!("{}?{}", url, query);
+            let resp = self
+                .http
+                .send(|client| {
+                    client
+                        .get(&full_url)
+                        .header("User-Agent", USER_AGENT)
+                        .header("Referer", "https://www.bilibili.com/")
+                        .header("Origin", "https://www.bilibili.com")
+                })
+                .await?;
+            let status = resp.status().as_u16();
+            if matches!(status, 403 | 412) && attempt == 0 {
+                // 失效一次 mixin_key 缓存并短退避重试
+                *mixin_key_cache().lock().await = None;
+                last_err = Some(AppError::Api(format!("bilibili wbi: HTTP {status}")));
+                continue;
+            }
+            let body: Value = parse_json_response(resp, "bilibili wbi").await?;
+            let code = body["code"].as_i64();
+            if matches!(code, Some(-403) | Some(-412) | Some(-352)) && attempt == 0 {
+                *mixin_key_cache().lock().await = None;
+                last_err = Some(AppError::Api(format!("Bili API error: {}", body["message"])));
+                continue;
+            }
+            if code != Some(0) {
+                return Err(AppError::Api(format!("Bili API error: {}", body["message"])));
+            }
+            return Ok(body);
         }
-        Ok(resp)
+        Err(last_err.unwrap_or_else(|| AppError::Api("Bili WBI request failed".into())))
+    }
+
+    /// 普通 GET 请求（收藏夹类接口对齐 Android BiliClient，不走冗余 WBI，减少风控 403/412）
+    async fn plain_get(&self, url: &str, params: &BTreeMap<String, String>, referer: &str) -> AppResult<Value> {
+        let mut last_err = None;
+        for attempt in 0..2 {
+            if attempt > 0 {
+                tokio::time::sleep(Duration::from_millis(400)).await;
+            }
+            let resp = self
+                .http
+                .send(|client| {
+                    client
+                        .get(url)
+                        .query(params)
+                        .header("User-Agent", USER_AGENT)
+                        .header("Referer", referer)
+                        .header("Origin", "https://space.bilibili.com")
+                })
+                .await?;
+            let status = resp.status().as_u16();
+            if matches!(status, 403 | 412 | 429) && attempt == 0 {
+                last_err = Some(AppError::Api(format!("bilibili api: HTTP {status}")));
+                continue;
+            }
+            let body: Value = parse_json_response(resp, "bilibili api").await?;
+            let code = body["code"].as_i64();
+            if matches!(code, Some(-403) | Some(-412) | Some(-352)) && attempt == 0 {
+                last_err = Some(AppError::Api(format!("Bili API error: {}", body["message"])));
+                continue;
+            }
+            if code != Some(0) {
+                return Err(AppError::Api(format!("Bili API error: {}", body["message"])));
+            }
+            return Ok(body);
+        }
+        Err(last_err.unwrap_or_else(|| AppError::Api("Bili request failed".into())))
     }
 
     /// 获取视频信息
@@ -431,23 +488,30 @@ impl BiliClient {
         parse_json_response(resp, "bilibili nav").await
     }
 
-    /// 获取用户创建的收藏夹列表（分页版，包含封面）
+    /// 获取用户创建的收藏夹列表（对齐 Android，普通 GET 避免冗余 WBI 风控）
     pub async fn get_user_favorites(&self, mid: u64) -> AppResult<Value> {
         let mut params = BTreeMap::new();
         params.insert("up_mid".into(), mid.to_string());
         params.insert("pn".into(), "1".into());
         params.insert("ps".into(), "50".into());
-        self.wbi_get("https://api.bilibili.com/x/v3/fav/folder/created/list", params).await
+        let referer = format!("https://space.bilibili.com/{mid}/favlist");
+        self.plain_get("https://api.bilibili.com/x/v3/fav/folder/created/list", &params, &referer).await
     }
 
-    /// 获取收藏夹内容
+    /// 获取收藏夹内容（对齐 Android，普通 GET + order=mtime + 403/412 退避重试）
     pub async fn get_favorite_items(&self, media_id: u64, page: u32) -> AppResult<Value> {
         let mut params = BTreeMap::new();
         params.insert("media_id".into(), media_id.to_string());
         params.insert("pn".into(), page.to_string());
         params.insert("ps".into(), "20".into());
+        params.insert("order".into(), "mtime".into());
+        params.insert("type".into(), "0".into());
         params.insert("platform".into(), "web".into());
-        self.wbi_get("https://api.bilibili.com/x/v3/fav/resource/list", params).await
+        self.plain_get(
+            "https://api.bilibili.com/x/v3/fav/resource/list",
+            &params,
+            "https://space.bilibili.com/",
+        ).await
     }
 
     /// 验证登录会话是否有效
@@ -462,7 +526,11 @@ impl BiliClient {
     pub async fn get_fav_folder_info(&self, media_id: u64) -> AppResult<Value> {
         let mut params = BTreeMap::new();
         params.insert("media_id".into(), media_id.to_string());
-        self.wbi_get("https://api.bilibili.com/x/v3/fav/folder/info", params).await
+        self.plain_get(
+            "https://api.bilibili.com/x/v3/fav/folder/info",
+            &params,
+            "https://space.bilibili.com/",
+        ).await
     }
 
     /// Source Inspector 用：按 bvid 或 avid 获取完整来源简介（含描述与统计）。
@@ -612,7 +680,7 @@ impl BiliClient {
     pub async fn get_parsed_video_pages(&self, bvid: &str) -> AppResult<Vec<BiliVideoPageItem>> {
         if let Ok(resp) = self.get_video_pages(bvid).await {
             let pages = parse_video_pages_value(&resp);
-            if (!pages.is_empty()) {
+            if !pages.is_empty() {
                 return Ok(pages);
             }
         }
@@ -635,6 +703,219 @@ impl BiliClient {
             .find(|item| item.page == page)
             .map(|item| item.cid))
     }
+
+    /// 拉取已关注 UP 主发在 B 站音乐区的视频更新（对齐 Android BiliClient.kt + MusicUpdatesViewModel.kt）
+    pub async fn get_music_updates(&self, initial_offset: Option<&str>, target_count: usize) -> AppResult<BiliMusicUpdatesPage> {
+        let mut offset = initial_offset.unwrap_or("").trim().to_string();
+        let mut has_more = true;
+        let mut accepted: Vec<BiliMusicUpdateItem> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let max_pages = if offset.is_empty() { 4 } else { 2 };
+
+        for _ in 0..max_pages {
+            if !has_more || accepted.len() >= target_count {
+                break;
+            }
+            let mut params: BTreeMap<String, String> = BTreeMap::new();
+            params.insert("timezone_offset".into(), "-480".into());
+            params.insert("type".into(), "video".into());
+            params.insert(
+                "features".into(),
+                "itemOpusStyle,listOnlyfans,opusBigCover,onlyfansVote,decorationCard,forwardListHidden,ugcDelete".into(),
+            );
+            if !offset.is_empty() {
+                params.insert("offset".into(), offset.clone());
+            }
+
+            let resp = self
+                .http
+                .send(|client| {
+                    client
+                        .get("https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/all")
+                        .query(&params)
+                        .header("User-Agent", USER_AGENT)
+                        .header("Referer", "https://t.bilibili.com/")
+                        .header("Origin", "https://t.bilibili.com")
+                })
+                .await?;
+            let body: Value = parse_json_response(resp, "bilibili dynamic feed").await?;
+            if body["code"].as_i64() != Some(0) {
+                return Err(AppError::Api(format!("Bili dynamic feed error: {}", body["message"])));
+            }
+            let data = &body["data"];
+            offset = data["offset"].as_str().unwrap_or("").trim().to_string();
+            has_more = data["has_more"].as_bool().unwrap_or(false) && !offset.is_empty();
+
+            let mut candidates: Vec<BiliMusicUpdateItem> = Vec::new();
+            if let Some(items) = data["items"].as_array() {
+                for item in items {
+                    if !item["visible"].as_bool().unwrap_or(true) {
+                        continue;
+                    }
+                    let modules = &item["modules"];
+                    let author = &modules["module_author"];
+                    let archive = &modules["module_dynamic"]["major"]["archive"];
+                    let bvid = archive["bvid"].as_str().unwrap_or("").trim();
+                    if bvid.is_empty() || !seen.insert(bvid.to_string()) {
+                        continue;
+                    }
+                    let aid = archive["aid"]
+                        .as_str()
+                        .and_then(|s| s.parse::<u64>().ok())
+                        .or_else(|| archive["aid"].as_u64())
+                        .unwrap_or(0);
+                    let cover_raw = archive["cover"].as_str().unwrap_or("");
+                    let cover = if cover_raw.starts_with("//") {
+                        format!("https:{cover_raw}")
+                    } else {
+                        cover_raw.replace("http://", "https://")
+                    };
+                    let avatar_raw = author["face"].as_str().unwrap_or("");
+                    let author_avatar = if avatar_raw.starts_with("//") {
+                        format!("https:{avatar_raw}")
+                    } else {
+                        avatar_raw.replace("http://", "https://")
+                    };
+                    candidates.push(BiliMusicUpdateItem {
+                        bvid: bvid.to_string(),
+                        aid,
+                        title: archive["title"].as_str().unwrap_or("").trim().to_string(),
+                        author: author["name"].as_str().unwrap_or("").trim().to_string(),
+                        author_mid: author["mid"].as_u64().unwrap_or(0),
+                        author_avatar,
+                        cover,
+                        duration_ms: parse_duration_text_ms(archive["duration_text"].as_str().unwrap_or("")),
+                        pubdate: author["pub_ts"].as_i64().unwrap_or(0),
+                        partition_name: String::new(),
+                    });
+                }
+            }
+
+            // 分批 4 并发检查分区（并走内存分区缓存），对齐 Android PARTITION_CONCURRENCY = 4
+            for chunk in candidates.chunks(4) {
+                let mut futs = Vec::with_capacity(chunk.len());
+                for cand in chunk {
+                    let bvid = cand.bvid.clone();
+                    let cached = music_partition_cache()
+                        .lock()
+                        .ok()
+                        .and_then(|m| m.get(&bvid).cloned());
+                    futs.push(async move {
+                        if let Some(hit) = cached {
+                            return Some(hit);
+                        }
+                        let mut p = BTreeMap::new();
+                        p.insert("bvid".into(), bvid.clone());
+                        let view = self.plain_get("https://api.bilibili.com/x/web-interface/view", &p, "https://www.bilibili.com/").await.ok()?;
+                        let d = &view["data"];
+                        let tid = d["tid"].as_i64().unwrap_or(0);
+                        let tname = d["tname"].as_str().unwrap_or("").trim().to_string();
+                        let tid_v2 = d["tid_v2"].as_i64().unwrap_or(0);
+                        let tname_v2 = d["tname_v2"].as_str().unwrap_or("").trim().to_string();
+                        let pubdate = d["pubdate"].as_i64().unwrap_or(0);
+                        let is_music = is_bili_music_partition(tid, &tname, tid_v2, &tname_v2);
+                        let display = if !tname.is_empty() { tname } else { tname_v2 };
+                        let entry = (is_music, display, pubdate);
+                        if let Ok(mut map) = music_partition_cache().lock() {
+                            if map.len() > 600 {
+                                map.clear();
+                            }
+                            map.insert(bvid, entry.clone());
+                        }
+                        Some(entry)
+                    });
+                }
+                let results = futures_util::future::join_all(futs).await;
+                for (cand, res) in chunk.iter().zip(results) {
+                    if let Some((is_music, part_name, pubdate)) = res {
+                        if is_music {
+                            let mut item = cand.clone();
+                            item.partition_name = part_name;
+                            if item.pubdate <= 0 && pubdate > 0 {
+                                item.pubdate = pubdate;
+                            }
+                            accepted.push(item);
+                        }
+                    }
+                }
+                if accepted.len() >= target_count {
+                    break;
+                }
+            }
+        }
+
+        accepted.sort_by_key(|item| std::cmp::Reverse(item.pubdate));
+        Ok(BiliMusicUpdatesPage {
+            items: accepted,
+            offset,
+            has_more,
+        })
+    }
+}
+
+/// 首页「新更新」：关注的 UP 主发布在 B 站音乐区的投稿（对齐 Android MusicUpdatesViewModel）
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BiliMusicUpdateItem {
+    pub bvid: String,
+    pub aid: u64,
+    pub title: String,
+    pub author: String,
+    pub author_mid: u64,
+    pub author_avatar: String,
+    pub cover: String,
+    pub duration_ms: u64,
+    pub pubdate: i64,
+    pub partition_name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BiliMusicUpdatesPage {
+    pub items: Vec<BiliMusicUpdateItem>,
+    pub offset: String,
+    pub has_more: bool,
+}
+
+fn is_bili_music_partition(tid: i64, tname: &str, tid_v2: i64, tname_v2: &str) -> bool {
+    const MUSIC_TIDS: &[i64] = &[3, 28, 29, 30, 31, 59, 130, 193, 194, 243, 244, 265, 266, 267];
+    const MUSIC_TID_V2S: &[i64] = &[1003, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026, 2027];
+    const MUSIC_TNAMES: &[&str] = &[
+        "音乐", "原创音乐", "音乐现场", "VOCALOID·UTAU", "VOCALOID", "翻唱", "演奏",
+        "音乐综合", "MV", "电音", "乐评盘点", "音乐教学", "AI音乐", "音乐粉丝饭拍", "乐迷饭拍",
+    ];
+    if MUSIC_TIDS.contains(&tid) || MUSIC_TID_V2S.contains(&tid_v2) {
+        return true;
+    }
+    let clean = tname.trim();
+    let clean2 = tname_v2.trim();
+    (!clean.is_empty() && MUSIC_TNAMES.contains(&clean))
+        || (!clean2.is_empty() && MUSIC_TNAMES.contains(&clean2))
+}
+
+fn parse_duration_text_ms(text: &str) -> u64 {
+    let parts: Vec<&str> = text.trim().split(':').collect();
+    match parts.len() {
+        2 => {
+            let m = parts[0].parse::<u64>().unwrap_or(0);
+            let s = parts[1].parse::<u64>().unwrap_or(0);
+            (m * 60 + s) * 1000
+        }
+        3 => {
+            let h = parts[0].parse::<u64>().unwrap_or(0);
+            let m = parts[1].parse::<u64>().unwrap_or(0);
+            let s = parts[2].parse::<u64>().unwrap_or(0);
+            (h * 3600 + m * 60 + s) * 1000
+        }
+        _ => text.trim().parse::<u64>().unwrap_or(0) * 1000,
+    }
+}
+
+type PartitionCache = std::sync::Mutex<std::collections::HashMap<String, (bool, String, i64)>>;
+
+fn music_partition_cache() -> &'static PartitionCache {
+    static CACHE: OnceLock<PartitionCache> = OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
 /// 解析分 P 列表，兼容两种返回形状：

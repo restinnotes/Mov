@@ -27,6 +27,14 @@ const pageCache = new Map<string, CacheEntry>()
 const PAGE_CACHE_TTL_MS = 30 * 60 * 1000
 const PAGE_CACHE_MAX_SIZE = 32
 
+export type BiliPagesObserver = (bvid: string, pages: BiliVideoPageItem[]) => void
+const pageObservers = new Set<BiliPagesObserver>()
+
+export function registerBiliPagesObserver(observer: BiliPagesObserver): () => void {
+  pageObservers.add(observer)
+  return () => pageObservers.delete(observer)
+}
+
 export async function fetchBiliVideoPages(bvid: string): Promise<BiliVideoPageItem[]> {
   const canonical = canonicalBilibiliBvid(bvid)
   if (!canonical) return []
@@ -44,6 +52,9 @@ export async function fetchBiliVideoPages(bvid: string): Promise<BiliVideoPageIt
         if (oldestKey) pageCache.delete(oldestKey)
       }
       pageCache.set(canonical, { pages, time: Date.now() })
+      for (const observer of pageObservers) {
+        try { observer(canonical, pages) } catch { /* ignore */ }
+      }
       return pages
     }
   } catch {
@@ -52,20 +63,52 @@ export async function fetchBiliVideoPages(bvid: string): Promise<BiliVideoPageIt
   return []
 }
 
+function extractAlbumStrings(track: TrackInfo | null | undefined): string[] {
+  if (!track) return []
+  const out: string[] = []
+  if (typeof track.album === 'string' && track.album.trim()) out.push(track.album)
+  const spAlbum = track.syncPayload?.album
+  if (typeof spAlbum === 'string' && spAlbum.trim() && spAlbum !== track.album) {
+    out.push(spAlbum)
+  }
+  return out
+}
+
 export function extractTrackBvid(track: TrackInfo | null | undefined): string | null {
   if (!track) return null
-  const rawBvid = (typeof track.syncPayload?.bvid === 'string' ? track.syncPayload.bvid : undefined)
-    || track.album?.match(/^Bilibili\|\d+\|([^|]+)/i)?.[1]
-    || track.id.match(/^bilibili:([^:]+)/i)?.[1]
-  return rawBvid ? canonicalBilibiliBvid(rawBvid) : null
+  const candidates: Array<string | undefined> = [
+    typeof track.syncPayload?.bvid === 'string' ? track.syncPayload.bvid : undefined,
+    typeof track.syncPayload?.audioId === 'string' ? track.syncPayload.audioId : undefined,
+    typeof track.syncPayload?.audio_id === 'string' ? track.syncPayload.audio_id : undefined,
+  ]
+  for (const album of extractAlbumStrings(track)) {
+    const m = album.match(/^Bilibili\|\d*\|([^|]+)/i)
+    if (m?.[1]) candidates.push(m[1])
+  }
+  const idMatch = track.id.match(/^bilibili:([^:]+)/i)
+  if (idMatch?.[1]) candidates.push(idMatch[1])
+  for (const raw of candidates) {
+    if (!raw) continue
+    const canonical = canonicalBilibiliBvid(raw)
+    if (canonical) return canonical
+  }
+  return null
 }
 
 export function extractTrackCid(track: TrackInfo | null | undefined): number | null {
   if (!track) return null
-  const cidValue = track.syncPayload?.subAudioId ?? track.syncPayload?.sub_audio_id ?? track.syncPayload?.cid
-    ?? track.album?.match(/^Bilibili\|(\d+)/i)?.[1]
-  const cid = Number(cidValue)
-  return Number.isSafeInteger(cid) && cid > 0 ? cid : null
+  const sp = track.syncPayload
+  const direct = sp?.subAudioId ?? sp?.sub_audio_id ?? sp?.cid
+  const directCid = Number(direct)
+  if (Number.isSafeInteger(directCid) && directCid > 0) return directCid
+  for (const album of extractAlbumStrings(track)) {
+    const m = album.match(/^Bilibili\|(\d+)/i)
+    if (m?.[1]) {
+      const cid = Number(m[1])
+      if (Number.isSafeInteger(cid) && cid > 0) return cid
+    }
+  }
+  return null
 }
 
 /** 生成包含分 P 区分的稳定身份键（B站同一视频多分 P 靠 cid 隔离统计和历史） */
@@ -90,9 +133,11 @@ export function extractVideoTitle(track: TrackInfo | null | undefined): string {
   if (!track) return ''
   const saved = track.syncPayload?.submissionTitle
   if (typeof saved === 'string' && saved.trim()) return saved.trim()
-  const parts = track.album?.split('|')
-  if (parts && parts.length >= 4 && parts[3].trim()) {
-    return parts.slice(3).join('|').trim()
+  for (const album of extractAlbumStrings(track)) {
+    const parts = album.split('|')
+    if (parts.length >= 4 && parts[3].trim()) {
+      return parts.slice(3).join('|').trim()
+    }
   }
   return track.title
 }
@@ -135,6 +180,8 @@ export interface BiliQueueRowGroupHeader {
   groupKey: string
   bvid: string
   title: string
+  coverUrl: string
+  totalDurationMs: number
   count: number
   firstQueueIndex: number
 }
@@ -172,11 +219,19 @@ export function groupConsecutiveBiliRuns(queue: TrackInfo[]): BiliQueueRow[] {
 
     const groupKey = `${bvid}@${index}`
     const title = extractVideoTitle(track) || track.title
+    let coverUrl = ''
+    let totalDurationMs = 0
+    for (let i = index; i < end; i += 1) {
+      if (!coverUrl && queue[i].coverUrl) coverUrl = queue[i].coverUrl
+      totalDurationMs += Math.max(0, queue[i].durationMs || 0)
+    }
     rows.push({
       type: 'group',
       groupKey,
       bvid,
       title,
+      coverUrl,
+      totalDurationMs,
       count: end - index,
       firstQueueIndex: index,
     })

@@ -29,6 +29,8 @@ async fn acquire_sync_lock() -> MutexGuard<'static, ()> {
 pub struct SyncHistoryEntry {
     pub track: TrackInfo,
     pub played_at: i64,
+    #[serde(default)]
+    pub resume_position_ms: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -510,6 +512,7 @@ fn history_entries_to_sync(entries: &[SyncHistoryEntry], device_id: &str) -> Vec
                 song,
                 played_at: entry.played_at.max(0),
                 device_id: device_id.to_string(),
+                resume_position_ms: entry.resume_position_ms.max(0),
             }
         })
         .collect()
@@ -582,6 +585,7 @@ fn with_history(mut result: SyncResult, data: &SyncData) -> SyncResult {
         .map(|entry| SyncHistoryEntry {
             track: sync_song_to_track(&entry.song),
             played_at: entry.played_at,
+            resume_position_ms: entry.resume_position_ms.max(0),
         })
         .collect();
     result.history = Some(serde_json::json!({
@@ -729,17 +733,59 @@ pub fn track_to_playlist_song_deletion_pub(
 
 /// TrackInfo -> SyncSong 转换（内部使用）
 fn track_to_sync_song(track: &TrackInfo) -> SyncSong {
+    let platform = sync_platform_identity(track);
+
     if let Some(payload) = &track.sync_payload {
         let mut preserved = payload.normalized_for_sync();
+        let has_complete_identity = !preserved.id.trim().is_empty()
+            && preserved.id.trim() != "0"
+            && !preserved.name.trim().is_empty();
+
+        // 前端播放/收藏构造的局部 syncPayload（例如仅含 { bvid, subAudioId }）
+        // 缺少 name/artist/album/id/channelId，必须用 track 主字段补齐，绝不能覆盖为空！
+        if preserved.id.trim().is_empty() || preserved.id.trim() == "0" {
+            preserved.id = platform.id.clone();
+        }
+        if preserved.name.trim().is_empty() {
+            preserved.name = track.title.clone();
+        }
+        if preserved.artist.trim().is_empty() {
+            preserved.artist = track.artist.clone();
+        }
+        if preserved.album.trim().is_empty() {
+            preserved.album = track.album.clone();
+        }
+        if preserved.duration_ms <= 0 && track.duration_ms > 0 {
+            preserved.duration_ms = track.duration_ms as i64;
+        }
+        if preserved.cover_url.trim().is_empty() {
+            if let Some(cover) = track.cover_url.as_deref().filter(|c| !c.trim().is_empty()) {
+                preserved.cover_url = cover.to_string();
+            }
+        }
+        if preserved.channel_id.is_none() {
+            preserved.channel_id = platform.channel_id.clone();
+        }
+        if preserved.audio_id.is_none() {
+            preserved.audio_id = platform.audio_id.clone();
+        }
+        if preserved.sub_audio_id.is_none() {
+            preserved.sub_audio_id = platform.sub_audio_id.clone();
+        }
+        if preserved.media_uri.trim().is_empty() {
+            if let Some(uri) = platform.media_uri.clone() {
+                preserved.media_uri = uri;
+            } else if preserved.channel_id.is_none() {
+                preserved.media_uri = track.id.clone();
+            }
+        }
         preserved.added_at = track.added_at.max(0);
-        // 有完整载荷时标记为 CURRENT, 对齐 Android SyncSong.fromSongItem
-        if preserved.sync_metadata_version < CURRENT_SYNC_METADATA_VERSION {
+        // 仅在原有完整远端载荷时标记为 CURRENT，避免局部前端载荷阻止三向合并补全远端字段
+        if has_complete_identity && preserved.sync_metadata_version < CURRENT_SYNC_METADATA_VERSION {
             preserved.sync_metadata_version = CURRENT_SYNC_METADATA_VERSION;
         }
         return preserved;
     }
-
-    let platform = sync_platform_identity(track);
 
     // 本地/未知来源无 payload 时的兜底身份：把唯一路径写进 media_uri，
     // 否则同专辑本地曲目 stable_key 全部坍缩为 "0|album|"（SC-3/SC-4：
@@ -858,7 +904,9 @@ fn numeric_id_or_zero(value: &str) -> i64 {
 fn bilibili_cid_from_album(album: &str) -> Option<String> {
     album
         .strip_prefix("Bilibili|")
-        .filter(|cid| !cid.is_empty())
+        .and_then(|rest| rest.split('|').next())
+        .map(str::trim)
+        .filter(|cid| !cid.is_empty() && *cid != "0" && cid.chars().all(|c| c.is_ascii_digit()))
         .map(String::from)
 }
 
@@ -920,11 +968,33 @@ fn sync_song_to_track(song: &SyncSong) -> TrackInfo {
         .cloned()
         .or_else(|| (!song.cover_url.is_empty()).then(|| song.cover_url.clone()));
     let playback_album = if is_bilibili {
-        song.sub_audio_id
+        let sub = song
+            .sub_audio_id
             .as_deref()
-            .filter(|cid| !cid.trim().is_empty())
-            .map(|cid| format!("Bilibili|{}", cid.trim()))
-            .unwrap_or_else(|| song.album.clone())
+            .map(str::trim)
+            .filter(|cid| !cid.is_empty());
+        if song.album.starts_with("Bilibili|") {
+            // 保留已有的 |bvid|submissionTitle，不覆写丢失父稿标题和 BV 号；若 cid 段为空则补齐 sub_audio_id
+            let parts: Vec<&str> = song.album.splitn(4, '|').collect();
+            if let Some(cid) = sub {
+                if parts.get(1).copied().unwrap_or("").trim().is_empty() {
+                    let rest = parts.get(2..).map(|slice| slice.join("|")).unwrap_or_default();
+                    if rest.is_empty() {
+                        format!("Bilibili|{}", cid)
+                    } else {
+                        format!("Bilibili|{}|{}", cid, rest)
+                    }
+                } else {
+                    song.album.clone()
+                }
+            } else {
+                song.album.clone()
+            }
+        } else if let Some(cid) = sub {
+            format!("Bilibili|{}", cid)
+        } else {
+            song.album.clone()
+        }
     } else {
         song.album.clone()
     };

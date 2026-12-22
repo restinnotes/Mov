@@ -3,8 +3,13 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { hasOriginal, openOriginal } from '@/modules/sourceInspector/openOriginal'
 import { storedPart } from '@/modules/sourceInspector/originalVideo'
 import { usePlayerStore, type TrackInfo } from '@/stores/player'
+import { useMovWorkspaceStore } from '@/stores/movWorkspace'
+import { useClassicalCatalogStore } from '@/stores/classicalCatalog'
+import { classicalRecordingCredit, classicalRecordingRowText } from '@/modules/classical/presentation'
 import { useI18n } from 'vue-i18n'
 import BilibiliCoverImage from './BilibiliCoverImage.vue'
+import MovSourceMark from './mov/MovSourceMark.vue'
+import { resolveTrackSource } from '@/utils/trackSource'
 import ContextMenu from '@/components/ui/ContextMenu.vue'
 import {
   createContextMenuItem,
@@ -23,6 +28,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{ close: [] }>()
 const player = usePlayerStore()
+const ws = useMovWorkspaceStore()
+const classical = useClassicalCatalogStore()
 const { t } = useI18n()
 
 const queueListRef = ref<HTMLElement | null>(null)
@@ -64,21 +71,46 @@ function toggleGroup(groupKey: string) {
   collapsedGroups.value = next
 }
 
+function queueTrackDisplay(track: TrackInfo) {
+  const fields = classical.displayForTrack(track)
+  const credit = classicalRecordingCredit(track)
+  const row = classicalRecordingRowText(fields, {
+    fallbackPerformer: credit.performer,
+    uploader: credit.uploader,
+  })
+  const metaParts = [row.composer, row.performer, row.recordingInfo].filter((s): s is string => Boolean(s))
+  return {
+    title: row.title || track.title,
+    meta: metaParts.join(' · ') || credit.uploader || track.artist || '',
+    composer: row.composer || '',
+    catalogue: fields.catalogue || '',
+    performer: row.performer || '',
+  }
+}
+
 const query = ref('')
 const allRows = computed(() => groupConsecutiveBiliRuns(player.queue))
 const queueRows = computed(() => {
-  const word = query.value.trim().toLocaleLowerCase()
+  const word = query.value.trim()
   if (!word) return allRows.value
   const found = new Set<string>()
   const songs = allRows.value.filter(r => {
     if (r.type !== 'song') return false
     const p = storedPart(r.track)
-    const match = [r.track.title, r.track.artist, r.track.album, p ? 'P'+p : ''].some(v=>v?.toLocaleLowerCase().includes(word))
+    const d = queueTrackDisplay(r.track)
+    const match = classical.matchesQuery(word, r.track, [
+      d.title,
+      d.meta,
+      d.composer,
+      d.performer,
+      d.catalogue,
+      p ? `P${p}` : '',
+    ])
     if (match && r.groupKey) found.add(r.groupKey)
     return match
   })
   const visible = new Set(songs)
-  return allRows.value.filter(r => r.type==='group' ? found.has(r.groupKey) : visible.has(r))
+  return allRows.value.filter(r => r.type === 'group' ? found.has(r.groupKey) : visible.has(r))
 })
 function locate() {
   query.value=''
@@ -114,6 +146,10 @@ const queueContextMenuItems = computed<readonly ContextMenuItem[]>(() => {
     createContextMenuItem(t('player.add_to_queue'), {
       id: 'queue-end',
       icon: 'add_to_queue',
+    }),
+    createContextMenuItem('查看原标题', {
+      id: 'original-title',
+      icon: 'info',
     }),
     ...(hasOriginal(player.queue[queueContextMenuIndex.value]) ? [createContextMenuItem('打开 B 站原视频', {id:'original', icon:'open_in_new'})] : []),
     createContextMenuSeparator('queue-actions'),
@@ -162,6 +198,7 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
   const index = player.queue.indexOf(track)
 
   switch (item.id) {
+    case 'original-title': ws.openOriginalTitleDialog(track); break
     case 'original': void openOriginal(track); break
     case 'play':
       player.play(track)
@@ -201,18 +238,28 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
     <p v-else-if="query && !queueRows.length" class="qi-empty">没有匹配的队列项目</p>
     <div v-else ref="queueListRef" class="qi-list">
       <template v-for="row in queueRows" :key="row.type === 'group' ? row.groupKey : row.track.id + row.queueIndex">
-        <!-- 分 P 合集大标题 -->
+        <!-- 分 P 合集大标题（仅合集头显示封面，子分 P 不重复显示封面，对齐手机端） -->
         <div
           v-if="row.type === 'group'"
           class="qi-group-header"
           @click="toggleGroup(row.groupKey)"
         >
+          <div class="qi-group-cover">
+            <BilibiliCoverImage v-if="row.coverUrl" :src="row.coverUrl" loading="lazy">
+              <span class="material-symbols-rounded filled">music_note</span>
+            </BilibiliCoverImage>
+            <span v-else class="material-symbols-rounded filled">music_note</span>
+            <MovSourceMark source="bilibili" badge />
+          </div>
+          <div class="qi-group-copy">
+            <span class="qi-group-title" :title="row.title">{{ row.title }}</span>
+            <span class="qi-group-sub">
+              {{ row.count }} P<template v-if="row.totalDurationMs > 0"> · {{ formatDuration(row.totalDurationMs) }}</template>
+            </span>
+          </div>
           <span class="material-symbols-rounded qi-group-arrow">
             {{ collapsedGroups.has(row.groupKey) ? 'chevron_right' : 'expand_more' }}
           </span>
-          <span class="material-symbols-rounded qi-group-icon">video_library</span>
-          <span class="qi-group-title">{{ row.title }}</span>
-          <span class="qi-group-count">{{ row.count }} P</span>
         </div>
 
         <!-- 歌曲行 -->
@@ -230,17 +277,20 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
             <div v-if="row.queueIndex === player.queueIndex && player.isPlaying" class="equalizer-bars">
               <span class="bar" /><span class="bar" /><span class="bar" />
             </div>
-            <span v-else class="qi-num">{{ row.queueIndex + 1 }}</span>
+            <span v-else class="qi-num">{{ row.groupKey && storedPart(row.track) ? `P${storedPart(row.track)}` : row.queueIndex + 1 }}</span>
           </div>
-          <div class="qi-cover">
+          <div v-if="!row.groupKey" class="qi-cover">
             <BilibiliCoverImage v-if="row.track.coverUrl" :src="row.track.coverUrl" loading="lazy">
               <span class="material-symbols-rounded filled">music_note</span>
             </BilibiliCoverImage>
             <span v-else class="material-symbols-rounded filled">music_note</span>
+            <MovSourceMark :source="resolveTrackSource(row.track)" badge />
           </div>
           <div class="qi-info">
-            <div class="qi-title">{{ row.track.title }}</div>
-            <div class="qi-meta"><span v-if="storedPart(row.track)">P{{ storedPart(row.track) }} · </span>{{ row.track.artist }}</div>
+            <div class="qi-title" :title="row.track.title">{{ queueTrackDisplay(row.track).title }}</div>
+            <div v-if="queueTrackDisplay(row.track).meta || (!row.groupKey && storedPart(row.track))" class="qi-meta">
+              <span v-if="!row.groupKey && storedPart(row.track)">P{{ storedPart(row.track) }}<template v-if="queueTrackDisplay(row.track).meta"> · </template></span>{{ queueTrackDisplay(row.track).meta }}
+            </div>
           </div>
           <div class="qi-duration">{{ formatDuration(row.track.durationMs) }}</div>
           <button class="qi-more" :title="t('player.more_options')" @click.stop="openQueueContextMenu($event, row.queueIndex)">
@@ -290,12 +340,22 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
             class="qi-group-header"
             @click="toggleGroup(row.groupKey)"
           >
+            <div class="qi-group-cover">
+              <BilibiliCoverImage v-if="row.coverUrl" :src="row.coverUrl" loading="lazy">
+                <span class="material-symbols-rounded filled">music_note</span>
+              </BilibiliCoverImage>
+              <span v-else class="material-symbols-rounded filled">music_note</span>
+              <MovSourceMark source="bilibili" badge />
+            </div>
+            <div class="qi-group-copy">
+              <span class="qi-group-title" :title="row.title">{{ row.title }}</span>
+              <span class="qi-group-sub">
+                {{ row.count }} P<template v-if="row.totalDurationMs > 0"> · {{ formatDuration(row.totalDurationMs) }}</template>
+              </span>
+            </div>
             <span class="material-symbols-rounded qi-group-arrow">
               {{ collapsedGroups.has(row.groupKey) ? 'chevron_right' : 'expand_more' }}
             </span>
-            <span class="material-symbols-rounded qi-group-icon">video_library</span>
-            <span class="qi-group-title">{{ row.title }}</span>
-            <span class="qi-group-count">{{ row.count }} P</span>
           </div>
 
           <div
@@ -310,17 +370,20 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
           >
             <div class="qi-index">
               <div v-if="row.queueIndex === player.queueIndex && player.isPlaying" class="equalizer-bars"><span class="bar"/><span class="bar"/><span class="bar"/></div>
-              <span v-else class="qi-num">{{ row.queueIndex + 1 }}</span>
+              <span v-else class="qi-num">{{ row.groupKey && storedPart(row.track) ? `P${storedPart(row.track)}` : row.queueIndex + 1 }}</span>
             </div>
-            <div class="qi-cover">
+            <div v-if="!row.groupKey" class="qi-cover">
               <BilibiliCoverImage v-if="row.track.coverUrl" :src="row.track.coverUrl" loading="lazy">
                 <span class="material-symbols-rounded filled">music_note</span>
               </BilibiliCoverImage>
               <span v-else class="material-symbols-rounded filled">music_note</span>
+              <MovSourceMark :source="resolveTrackSource(row.track)" badge />
             </div>
             <div class="qi-info">
-              <div class="qi-title">{{ row.track.title }}</div>
-              <div class="qi-meta"><span v-if="storedPart(row.track)">P{{ storedPart(row.track) }} · </span>{{ row.track.artist }}</div>
+              <div class="qi-title" :title="row.track.title">{{ queueTrackDisplay(row.track).title }}</div>
+              <div v-if="queueTrackDisplay(row.track).meta || (!row.groupKey && storedPart(row.track))" class="qi-meta">
+                <span v-if="!row.groupKey && storedPart(row.track)">P{{ storedPart(row.track) }}<template v-if="queueTrackDisplay(row.track).meta"> · </template></span>{{ queueTrackDisplay(row.track).meta }}
+              </div>
             </div>
             <div class="qi-duration">{{ formatDuration(row.track.durationMs) }}</div>
             <button class="qi-more" :title="t('player.more_options')" @click.stop="openQueueContextMenu($event, row.queueIndex)">
@@ -364,19 +427,19 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
   align-items: center;
   padding: 4px 4px 10px;
   flex-shrink: 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  border-bottom: 1px solid var(--md-outline-variant);
   margin-bottom: 6px;
 }
 
 .qi-embedded-count {
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.55);
+  color: var(--md-on-surface-variant);
 }
 
 .qi-clear-btn {
   border: none;
   background: transparent;
-  color: rgba(255, 255, 255, 0.5);
+  color: var(--md-on-surface-variant);
   font-size: 12px;
   cursor: pointer;
   display: inline-flex;
@@ -387,8 +450,8 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
   transition: background 150ms, color 150ms;
 
   &:hover {
-    background: rgba(255, 255, 255, 0.08);
-    color: #ffb4ab;
+    background: var(--mov-hover, rgba(255, 255, 255, 0.08));
+    color: var(--mov-gold, var(--md-primary));
   }
 
   .material-symbols-rounded {
@@ -403,7 +466,7 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
   justify-content: center;
   flex: 1;
   gap: 10px;
-  color: rgba(255, 255, 255, 0.4);
+  color: var(--md-on-surface-variant);
   font-size: 13px;
   padding: 40px 0;
 
@@ -442,36 +505,51 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
     background: rgba(255, 255, 255, 0.08);
   }
 
-  .qi-group-arrow {
-    font-size: 18px;
-    color: rgba(255, 255, 255, 0.5);
+  .qi-group-cover {
+    position: relative;
+    width: 44px;
+    height: 44px;
+    border-radius: 7px;
+    overflow: hidden;
     flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--mov-surface, rgba(255, 255, 255, 0.08));
+
+    .material-symbols-rounded {
+      font-size: 20px;
+      color: var(--md-on-surface-variant);
+    }
   }
 
-  .qi-group-icon {
+  .qi-group-copy {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .qi-group-arrow {
     font-size: 18px;
-    color: var(--md-primary, #9d8df0);
+    color: var(--md-on-surface-variant);
     flex-shrink: 0;
   }
 
   .qi-group-title {
-    flex: 1;
     font-size: 13px;
     font-weight: 600;
-    color: rgba(255, 255, 255, 0.95);
+    color: var(--md-on-surface);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
-  .qi-group-count {
-    font-size: 11px;
-    font-weight: 500;
-    color: rgba(255, 255, 255, 0.6);
-    background: rgba(255, 255, 255, 0.1);
-    padding: 1px 8px;
-    border-radius: 999px;
-    flex-shrink: 0;
+  .qi-group-sub {
+    font-size: 11.5px;
+    color: var(--md-on-surface-variant);
+    font-variant-numeric: tabular-nums;
   }
 }
 
@@ -487,13 +565,13 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
   box-sizing: border-box;
 
   &:hover {
-    background: rgba(255, 255, 255, 0.06);
+    background: var(--mov-hover, rgba(255, 255, 255, 0.06));
   }
 
   &.active {
-    background: rgba(255, 255, 255, 0.12);
+    background: var(--mov-tint, rgba(255, 255, 255, 0.12));
     .qi-title {
-      color: var(--md-primary, #9d8df0);
+      color: var(--mov-gold, var(--md-primary));
       font-weight: 600;
     }
   }
@@ -501,7 +579,7 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
   &.qi-item--grouped {
     margin-left: 14px;
     padding-left: 10px;
-    border-left: 2px solid rgba(255, 255, 255, 0.12);
+    border-left: 2px solid var(--md-outline-variant);
     border-radius: 0 8px 8px 0;
     width: calc(100% - 14px);
   }
@@ -515,11 +593,12 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
 
 .qi-num {
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.4);
+  color: var(--md-on-surface-variant);
   font-weight: 500;
 }
 
 .qi-cover {
+  position: relative;
   width: 36px;
   height: 36px;
   border-radius: 6px;
@@ -528,11 +607,11 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--mov-surface, rgba(255, 255, 255, 0.08));
 
   .material-symbols-rounded {
     font-size: 18px;
-    color: rgba(255, 255, 255, 0.3);
+    color: var(--md-on-surface-variant);
   }
 }
 
@@ -544,7 +623,7 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
 .qi-title {
   font-size: 13px;
   font-weight: 500;
-  color: rgba(255, 255, 255, 0.9);
+  color: var(--md-on-surface);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -552,7 +631,7 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
 
 .qi-meta {
   font-size: 11px;
-  color: rgba(255, 255, 255, 0.5);
+  color: var(--md-on-surface-variant);
   margin-top: 1px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -562,7 +641,7 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
 .qi-duration {
   font-size: 12px;
   font-weight: 500;
-  color: rgba(255, 255, 255, 0.5);
+  color: var(--md-on-surface-variant);
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
 }
@@ -575,7 +654,7 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: rgba(255, 255, 255, 0.4);
+  color: var(--md-on-surface-variant);
   background: transparent;
   border: none;
   cursor: pointer;
@@ -583,8 +662,8 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
   transition: background 150ms, color 150ms;
 
   &:hover {
-    background: rgba(255, 255, 255, 0.1);
-    color: #fff;
+    background: var(--mov-hover, rgba(255, 255, 255, 0.1));
+    color: var(--md-on-surface);
   }
 
   .material-symbols-rounded {

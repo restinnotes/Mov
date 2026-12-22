@@ -122,6 +122,8 @@ pub struct ProtoSyncRecentPlay {
     pub played_at: i64,
     #[prost(string, tag = "4")]
     pub device_id: String,
+    #[prost(int64, tag = "5")]
+    pub resume_position_ms: i64,
 }
 
 #[derive(Clone, PartialEq, prost::Message)]

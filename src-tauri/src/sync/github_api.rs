@@ -121,7 +121,7 @@ impl GitHubApiClient {
             "name": repo_name,
             "private": true,
             "auto_init": true,
-            "description": "NeriPlayer backup data"
+            "description": "Mov. backup data"
         });
         let response = self
             .request(self.http.post(self.endpoint("user/repos")))

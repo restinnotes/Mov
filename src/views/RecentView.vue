@@ -1,12 +1,22 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { usePlayerStore, type TrackInfo } from '@/stores/player'
+import { usePlayerStore, displayAlbum, type TrackInfo } from '@/stores/player'
+import { useMovWorkspaceStore } from '@/stores/movWorkspace'
 import { useHistoryStore } from '@/stores/history'
 import { useDownloadStore } from '@/stores/download'
+import { useToastStore } from '@/stores/toast'
+import { useClassicalCatalogStore } from '@/stores/classicalCatalog'
+import { ClassicalLowPower } from '@/classical'
+import { classicalRecentWorks, recentRecordingText } from '@/modules/classical/presentation'
+import { hasOriginal, openOriginal } from '@/modules/sourceInspector/openOriginal'
+import { openUrl } from '@tauri-apps/plugin-opener'
+import { resolveTrackSource, resolveYouTubeWatchUrl } from '@/utils/trackSource'
 import { useI18n } from 'vue-i18n'
 import AddToPlaylistDialog from '@/components/AddToPlaylistDialog.vue'
 import BiliPartsDialog from '@/components/BiliPartsDialog.vue'
+import MovIcon from '@/components/mov/MovIcon.vue'
+import MovSourceMark from '@/components/mov/MovSourceMark.vue'
 import {
   fetchBiliVideoPages,
   extractTrackBvid,
@@ -29,8 +39,11 @@ import { formatTrackDuration as formatDuration } from '@/utils/timeFormat'
 
 const router = useRouter()
 const player = usePlayerStore()
+const ws = useMovWorkspaceStore()
 const history = useHistoryStore()
 const downloadStore = useDownloadStore()
+const toast = useToastStore()
+const classical = useClassicalCatalogStore()
 const { t } = useI18n()
 
 const searchQuery = ref('')
@@ -42,13 +55,58 @@ const showAddToPlaylist = ref(false)
 const addToPlaylistTarget = ref<TrackInfo | null>(null)
 const addToPlaylistTargets = ref<TrackInfo[]>([])
 
+interface RecentDisplayEntry {
+  key: string
+  track: TrackInfo
+  playedAt: number
+  resumePositionMs: number
+  title: string
+  subtitle: string
+}
+
+// 对齐手机端 RecentScreen：古典模式下按稿件（BVID/AID）聚合去重，并展示规范化曲名与演出信息
+const displayEntries = computed<RecentDisplayEntry[]>(() => {
+  if (!ClassicalLowPower.enabled) {
+    return history.entries.map(e => ({
+      key: `${e.track.id}:${e.playedAt}`,
+      track: e.track,
+      playedAt: e.playedAt,
+      resumePositionMs: Math.max(0, Math.round(e.resumePositionMs ?? 0)),
+      title: e.track.title,
+      subtitle: [e.track.artist, displayAlbum(e.track.album || '')].filter(Boolean).join(' · '),
+    }))
+  }
+  const entryByTrack = new Map<TrackInfo, { playedAt: number; resumePositionMs: number }>()
+  for (const e of history.entries) {
+    entryByTrack.set(e.track, {
+      playedAt: e.playedAt,
+      resumePositionMs: Math.max(0, Math.round(e.resumePositionMs ?? 0)),
+    })
+  }
+  const works = classicalRecentWorks(history.entries.map(e => e.track), null)
+  return works.map(recording => {
+    const display = classical.displayForTrack(recording.track)
+    const text = recentRecordingText(recording, display, classical.language)
+    const fallbackMeta = [recording.track.artist, displayAlbum(recording.track.album || '')]
+      .filter(Boolean)
+      .join(' · ')
+    const meta = entryByTrack.get(recording.track)
+    return {
+      key: recording.key,
+      track: recording.track,
+      playedAt: meta?.playedAt ?? 0,
+      resumePositionMs: meta?.resumePositionMs ?? 0,
+      title: text.title || recording.title,
+      subtitle: text.subtitle || fallbackMeta,
+    }
+  })
+})
+
 const filteredEntries = computed(() => {
-  if (!searchQuery.value) return history.entries
-  const q = searchQuery.value.toLowerCase()
-  return history.entries.filter(e =>
-    e.track.title.toLowerCase().includes(q) ||
-    e.track.artist.toLowerCase().includes(q) ||
-    e.track.album.toLowerCase().includes(q)
+  const q = searchQuery.value.trim()
+  if (!q) return displayEntries.value
+  return displayEntries.value.filter(e =>
+    classical.matchesQuery(q, e.track, [e.title, e.subtitle]),
   )
 })
 
@@ -114,6 +172,11 @@ async function playEntry(index: number) {
     toggleSelected(target.id)
     return
   }
+  // 对齐手机端 Mov. RecentScreen：点击最近播放保留当前队列并追加/跳转播放，不覆盖当前队列
+  if (ClassicalLowPower.enabled) {
+    player.playPreservingQueue(target)
+    return
+  }
   const bvid = extractTrackBvid(target)
   const cid = extractTrackCid(target)
   if (bvid && !cid) {
@@ -126,6 +189,15 @@ async function playEntry(index: number) {
   }
   const tracks = filteredEntries.value.map(e => e.track)
   player.playAll(tracks, target.id, undefined, cid)
+}
+
+function openExternalSource(track: TrackInfo) {
+  if (hasOriginal(track)) {
+    void openOriginal(track)
+    return
+  }
+  const yt = resolveYouTubeWatchUrl(track)
+  if (yt) void openUrl(yt).catch(() => {})
 }
 
 function handleDialogPlayPart(page: BiliVideoPageItem) {
@@ -193,11 +265,13 @@ function closeTrackMenu() {
 function addToQueueNext(track: TrackInfo) {
   closeTrackMenu()
   player.addToQueueNext(track)
+  toast.show('已加入下一首播放')
 }
 
 function addToQueueEnd(track: TrackInfo) {
   closeTrackMenu()
   player.addToQueueEnd(track)
+  toast.show('已加入播放队列')
 }
 
 function openAddToPlaylist(track: TrackInfo) {
@@ -235,6 +309,8 @@ function downloadSelected() {
 
 const trackMenuItems = computed<ContextMenuItem[]>(() => [
   createContextMenuItem(t('common.multi_select'), { id: 'select', icon: 'checklist' }),
+  createContextMenuItem('查看原标题', { id: 'original-title', icon: 'info' }),
+  ...(hasOriginal(trackMenu.value.track) ? [createContextMenuItem('打开 B 站原视频', { id: 'original', icon: 'open_in_new' })] : []),
   createContextMenuItem(t('player.play_next'), { id: 'play-next', icon: 'queue_play_next' }),
   createContextMenuItem(t('player.add_to_queue'), { id: 'add-to-queue', icon: 'add_to_queue' }),
   createContextMenuItem(t('player.add_to_playlist'), { id: 'add-to-playlist', icon: 'playlist_add' }),
@@ -248,6 +324,14 @@ function handleTrackMenuClick(item: ContextMenuActionItem) {
     case 'select':
       closeTrackMenu()
       enterSelectionMode(track)
+      break
+    case 'original-title':
+      closeTrackMenu()
+      ws.openOriginalTitleDialog(track)
+      break
+    case 'original':
+      closeTrackMenu()
+      void openOriginal(track)
       break
     case 'play-next':
       addToQueueNext(track)
@@ -331,19 +415,47 @@ function handleTrackMenuClick(item: ContextMenuActionItem) {
           <div class="track-cover">
             <BilibiliCoverImage v-if="entry.track.coverUrl" :src="entry.track.coverUrl" loading="lazy" />
             <span v-else class="material-symbols-rounded filled">music_note</span>
+            <MovSourceMark :source="resolveTrackSource(entry.track)" badge />
           </div>
           <div class="track-info">
-            <div class="track-title">{{ entry.track.title }}</div>
-            <div class="track-meta">{{ entry.track.artist }}<template v-if="entry.track.album"> · {{ entry.track.album }}</template></div>
+            <div class="track-title" :title="entry.track.title">{{ entry.title }}</div>
+            <div class="track-meta">
+              {{ entry.subtitle }}
+              <template v-if="entry.resumePositionMs >= 5000"> · 续播 {{ formatDuration(entry.resumePositionMs) }}</template>
+            </div>
           </div>
           <div class="track-time-ago">{{ formatRelativeTime(entry.playedAt) }}</div>
           <div class="track-duration">{{ formatDuration(entry.track.durationMs) }}</div>
-          <button v-if="!selectionMode" class="track-more" @click.stop="openTrackMenu($event, entry.track)">
-            <span class="material-symbols-rounded">more_vert</span>
-          </button>
-          <button v-if="!selectionMode" class="track-remove" @click.stop="history.remove(entry.track.id)">
-            <span class="material-symbols-rounded">close</span>
-          </button>
+          <div v-if="!selectionMode" class="recent-row-ops">
+            <button
+              v-if="hasOriginal(entry.track) || resolveYouTubeWatchUrl(entry.track)"
+              class="mov-clip-link mini"
+              :title="hasOriginal(entry.track) ? '打开 B 站原视频' : '打开 YouTube 原视频'"
+              @click.stop="openExternalSource(entry.track)"
+            >
+              <MovSourceMark :source="resolveTrackSource(entry.track)" :size="15" />
+            </button>
+            <button
+              class="recent-op-btn"
+              title="下一首播放"
+              @click.stop="addToQueueNext(entry.track)"
+            >
+              <MovIcon name="queue" :size="15" />
+            </button>
+            <button
+              class="recent-op-btn"
+              title="收藏到歌单"
+              @click.stop="openAddToPlaylist(entry.track)"
+            >
+              <MovIcon name="addlist" :size="15" />
+            </button>
+            <button class="track-more" title="更多" @click.stop="openTrackMenu($event, entry.track)">
+              <span class="material-symbols-rounded">more_vert</span>
+            </button>
+            <button class="track-remove" title="移除记录" @click.stop="history.remove(entry.track.id)">
+              <span class="material-symbols-rounded">close</span>
+            </button>
+          </div>
         </div>
       </div>
     </template>
@@ -416,6 +528,35 @@ function handleTrackMenuClick(item: ContextMenuActionItem) {
   &:hover { background: var(--md-surface-container-high); }
   &.danger:hover { color: var(--md-error, #FFB4AB); }
   .material-symbols-rounded { font-size: 22px; }
+}
+
+.track-cover {
+  position: relative;
+}
+
+.recent-row-ops {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.recent-op-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--md-on-surface-variant);
+  background: none;
+  border: 0;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--mov-tint, var(--md-surface-container-high));
+    color: var(--mov-gold, var(--md-primary));
+  }
 }
 
 .track-time-ago {

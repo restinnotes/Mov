@@ -35,6 +35,8 @@ import { persistTrackSyncPayload, withUpdatedCustomInfoPayload } from '@/modules
 import { useLyricOffsetStore } from '@/stores/lyricOffset'
 import CoverBlurBackground from './CoverBlurBackground.vue'
 import BilibiliCoverImage from './BilibiliCoverImage.vue'
+import MovSourceMark from './mov/MovSourceMark.vue'
+import { resolveTrackSource } from '@/utils/trackSource'
 import PlaybackProgressSlider from './PlaybackProgressSlider.vue'
 import MarkerOverlay from './MarkerOverlay.vue'
 import SourceInspector from './SourceInspector.vue'
@@ -269,13 +271,14 @@ const playbackSourceLabel = computed(() => {
   if (id.startsWith('local:') || player.currentTrack?.audioUrl?.startsWith('file:')) return t('player.source_local')
   return ''
 })
+const playbackSourceKind = computed(() => resolveTrackSource(player.currentTrack))
 const playbackSourceIcon = computed(() => {
   const id = player.currentTrack?.id || ''
   if (id.startsWith('netease:')) return 'netease'
-  if (id.startsWith('qq:')) return 'music_note'
-  if (id.startsWith('bilibili:')) return 'smart_display'
-  if (id.startsWith('youtube:')) return 'play_circle'
-  return 'folder'
+  if (id.startsWith('qq:')) return 'qq'
+  if (id.startsWith('bilibili:')) return 'bilibili'
+  if (id.startsWith('youtube:')) return 'youtube'
+  return 'local'
 })
 const showSourceBadge = computed(() => settings.showCoverBadge && playbackSourceLabel.value !== '')
 const sourceBadgeKey = computed(() => `${nowPlayingTrackKey.value}:${playbackSourceIcon.value}:${playbackSourceLabel.value || 'none'}`)
@@ -2218,12 +2221,13 @@ const sliderActiveColor = computed(() => {
           <!-- 来源徽章（对齐 Android PlaybackSourceBadge） -->
           <transition name="np-badge-swap" mode="out-in">
             <div v-if="showSourceBadge && settings.coverStyle === 'card'" :key="sourceBadgeKey" class="source-badge">
-              <span
-                v-if="playbackSourceIcon === 'netease'"
-                class="source-badge-icon source-badge-icon--netease"
-                aria-hidden="true"
+              <MovSourceMark
+                v-if="playbackSourceKind !== 'unknown'"
+                :source="playbackSourceKind"
+                :size="14"
+                class="source-badge-icon"
               />
-              <span v-else class="material-symbols-rounded source-badge-icon">{{ playbackSourceIcon }}</span>
+              <span v-else class="material-symbols-rounded source-badge-icon">folder</span>
               <span class="source-badge-label">{{ playbackSourceLabel }}</span>
             </div>
           </transition>
@@ -2246,7 +2250,7 @@ const sliderActiveColor = computed(() => {
             class="np-parts-chip"
             @click.stop="showBiliPartsSheet = true"
           >
-            <span class="material-symbols-rounded np-parts-icon">video_library</span>
+            <MovSourceMark source="bilibili" :size="15" class="np-parts-icon" />
             <span class="np-parts-text">
               选集：P{{ currentPartIndex + 1 }}/{{ currentBiliPages.length }} {{ currentPartTitle }}
             </span>
@@ -2602,7 +2606,7 @@ const sliderActiveColor = computed(() => {
           <div class="np-more-sheet np-parts-sheet" @click.stop>
             <div class="np-parts-sheet-header">
               <div class="np-parts-sheet-title">
-                <span class="material-symbols-rounded">video_library</span>
+                <MovSourceMark source="bilibili" :size="20" colored />
                 <span>选集 (共 {{ currentBiliPages.length }} 个分P)</span>
               </div>
               <button class="np-parts-sheet-close" @click="showBiliPartsSheet = false">

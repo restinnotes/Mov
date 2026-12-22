@@ -1,0 +1,324 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import type { UnlistenFn } from '@tauri-apps/api/event'
+import { useMovWorkspaceStore } from '@/stores/movWorkspace'
+import { usePlayerStore } from '@/stores/player'
+import MovIcon from './MovIcon.vue'
+
+const route = useRoute()
+const router = useRouter()
+const ws = useMovWorkspaceStore()
+const player = usePlayerStore()
+
+const isMac = /Mac|iPhone|iPad/.test(
+  (navigator as any).userAgentData?.platform || navigator.platform || navigator.userAgent,
+)
+const isMaximized = ref(false)
+let unlistenResize: UnlistenFn | null = null
+const appWindow = getCurrentWindow()
+
+const ROUTE_TITLES: Record<string, string> = {
+  home: '首页',
+  explore: '探索',
+  library: '媒体库',
+  smart: '智能歌单',
+  recent: '最近播放',
+  'playback-stats': '播放统计',
+  'music-feed': '音乐区投稿',
+  settings: '设置',
+  downloads: '下载管理',
+  'local-playlist': '本地歌单',
+  'bili-playlist': 'B 站收藏',
+  'netease-playlist': '网易云歌单',
+  'netease-album': '网易云专辑',
+  'netease-artist': '艺术家',
+  'youtube-playlist': 'YouTube 歌单',
+  'favorite-playlist': '我的收藏',
+  'local-artist': '本地艺人',
+  debug: '调试',
+}
+
+const crumb = computed(() => ROUTE_TITLES[String(route.name || 'home')] || 'Mov.')
+const hasTimer = computed(() => player.isSleepTimerActive)
+const sleepBadgeText = computed(() => {
+  if (!player.isSleepTimerActive) return ''
+  if (player.sleepTimerMode === 'end_of_track') return '曲末'
+  if (player.sleepTimerMode === 'end_of_queue') return '列末'
+  const sec = Math.max(0, player.sleepRemainingSeconds)
+  const h = Math.floor(sec / 3600)
+  const m = Math.floor((sec % 3600) / 60)
+  const s = sec % 60
+  return h > 0
+    ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+    : `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+})
+
+async function refreshMaximized() {
+  try {
+    isMaximized.value = await appWindow.isMaximized()
+  } catch {
+    isMaximized.value = false
+  }
+}
+
+function goBack() {
+  router.back()
+}
+
+function goForward() {
+  router.forward()
+}
+
+function openGlobalSearch() {
+  if (ws.listenOpen) ws.listenOpen = false
+  void router.push({ name: 'explore' }).then(() => {
+    requestAnimationFrame(() => {
+      const input = document.querySelector<HTMLInputElement>('[data-shortcut-search]')
+      input?.focus()
+      input?.select()
+    })
+  })
+}
+
+function minimize() { appWindow.minimize().catch(() => {}) }
+function toggleMaximize() { appWindow.toggleMaximize().then(refreshMaximized).catch(() => {}) }
+function close() { appWindow.close().catch(() => {}) }
+
+onMounted(async () => {
+  await refreshMaximized()
+  try {
+    unlistenResize = await appWindow.onResized(() => refreshMaximized())
+  } catch { /* ignore */ }
+})
+
+onUnmounted(() => {
+  if (unlistenResize) unlistenResize()
+})
+</script>
+
+<template>
+  <header id="mov-top" data-tauri-drag-region>
+    <button class="top-icon-btn flip" title="折叠或展开导航" data-tauri-drag-region="false" @click="ws.toggleRail()">
+      <MovIcon name="panel" :size="18" />
+    </button>
+    <span class="top-divider" />
+    <button class="top-icon-btn" title="后退" data-tauri-drag-region="false" @click="goBack">
+      <MovIcon name="left" :size="18" />
+    </button>
+    <button class="top-icon-btn" title="前进" data-tauri-drag-region="false" @click="goForward">
+      <MovIcon name="right" :size="18" />
+    </button>
+    <span class="top-crumb" data-tauri-drag-region>{{ crumb }}</span>
+
+    <div class="top-spacer" data-tauri-drag-region />
+
+    <button class="global-search-btn" title="全局搜索 (Ctrl+K)" data-tauri-drag-region="false" @click="openGlobalSearch">
+      <MovIcon name="search" :size="16" />
+      <span class="global-search-label">搜索作品、作曲家、演奏者</span>
+      <kbd>Ctrl K</kbd>
+    </button>
+
+    <button
+      class="top-icon-btn"
+      :class="{ on: hasTimer, 'timer-pill': hasTimer }"
+      title="睡眠定时器"
+      data-tauri-drag-region="false"
+      @click="ws.showSleepModal = true"
+    >
+      <MovIcon name="clock" :size="18" />
+      <span v-if="sleepBadgeText" class="top-timer-badge">{{ sleepBadgeText }}</span>
+    </button>
+
+    <button
+      v-if="player.hasPlaybackSession"
+      class="top-icon-btn"
+      :class="{ on: ws.sidePanelOpen }"
+      title="播放队列与简介 (Q)"
+      data-tauri-drag-region="false"
+      @click="ws.toggleSidePanel()"
+    >
+      <MovIcon name="queue" :size="18" />
+    </button>
+
+    <div v-if="!isMac" class="win-controls" data-tauri-drag-region="false">
+      <button class="win-btn" type="button" title="最小化" @click="minimize">
+        <svg width="11" height="11" viewBox="0 0 12 12"><rect x="1.5" y="5.5" width="9" height="1" fill="currentColor" /></svg>
+      </button>
+      <button class="win-btn" type="button" :title="isMaximized ? '还原' : '最大化'" @click="toggleMaximize">
+        <svg v-if="!isMaximized" width="11" height="11" viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1" /></svg>
+        <svg v-else width="11" height="11" viewBox="0 0 12 12">
+          <rect x="3.5" y="1.8" width="6.7" height="6.7" fill="none" stroke="currentColor" stroke-width="1" />
+          <rect x="1.8" y="3.5" width="6.7" height="6.7" fill="var(--mov-base)" stroke="currentColor" stroke-width="1" />
+        </svg>
+      </button>
+      <button class="win-btn win-close" type="button" title="关闭" @click="close">
+        <svg width="11" height="11" viewBox="0 0 12 12">
+          <line x1="2" y1="2" x2="10" y2="10" stroke="currentColor" stroke-width="1.1" />
+          <line x1="10" y1="2" x2="2" y2="10" stroke="currentColor" stroke-width="1.1" />
+        </svg>
+      </button>
+    </div>
+  </header>
+</template>
+
+<style scoped lang="scss">
+#mov-top {
+  grid-row: 1;
+  grid-column: 2 / -1;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 0 0 var(--mov-side-pad);
+  border-bottom: 1px solid var(--mov-line);
+  background: var(--mov-base);
+  user-select: none;
+  z-index: 4;
+  min-width: 0;
+}
+
+.top-icon-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--mov-low);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  flex: none;
+  transition: background 0.15s, color 0.15s;
+
+  &:hover {
+    background: var(--mov-hover);
+    color: var(--mov-gold);
+  }
+
+  &.on {
+    color: var(--mov-gold);
+    background: var(--mov-tint);
+  }
+
+  &.flip :deep(svg) {
+    transform: scaleX(-1);
+  }
+}
+
+.top-divider {
+  width: 1px;
+  height: 15px;
+  background: var(--mov-line);
+  margin: 0 6px;
+  flex: none;
+}
+
+.top-crumb {
+  margin-left: 10px;
+  font-size: 13px;
+  color: var(--mov-low);
+  white-space: nowrap;
+}
+
+.top-spacer {
+  flex: 1;
+  min-width: 12px;
+  height: 100%;
+}
+
+.global-search-btn {
+  height: 32px;
+  background: var(--mov-hover);
+  border: 1px solid var(--mov-line);
+  border-radius: 7px;
+  padding: 0 10px;
+  gap: 9px;
+  color: var(--mov-sub);
+  width: clamp(200px, 23vw, 380px);
+  font-size: 13px;
+  margin-right: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s;
+
+  &:hover {
+    border-color: color-mix(in srgb, var(--mov-gold) 45%, transparent);
+    color: var(--mov-low);
+  }
+
+  kbd {
+    font: 11px "Segoe UI", sans-serif;
+    border: 1px solid var(--mov-line);
+    padding: 1px 5px;
+    border-radius: 4px;
+    margin-left: auto;
+    color: var(--mov-sub);
+  }
+}
+
+.global-search-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.top-icon-btn.timer-pill {
+  width: auto;
+  padding: 0 9px;
+  gap: 5px;
+  border-radius: 999px;
+  background: var(--mov-tint);
+}
+
+.top-timer-badge {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.win-controls {
+  display: flex;
+  align-items: stretch;
+  height: 100%;
+  margin-left: 10px;
+  flex: none;
+}
+
+.win-btn {
+  width: 44px;
+  height: 100%;
+  border-radius: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--mov-low);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+
+  &:hover {
+    background: var(--mov-hover);
+    color: var(--mov-text);
+  }
+
+  &.win-close:hover {
+    background: #c42b1c;
+    color: #fff;
+  }
+}
+
+@media (max-width: 860px) {
+  .global-search-btn {
+    width: auto;
+    .global-search-label,
+    kbd {
+      display: none;
+    }
+  }
+}
+</style>

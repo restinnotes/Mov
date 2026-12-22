@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { useToastStore } from './toast'
 import { useHistoryStore } from './history'
@@ -65,6 +65,7 @@ export interface GitHubSyncConfig extends SyncConfig {
 
 export interface WebDavSyncConfig extends SyncConfig {
   serverUrl: string
+  username: string
   basePath: string
 }
 
@@ -85,7 +86,10 @@ export const useSyncStore = defineStore('sync', () => {
     dataSaver: true, silentFailures: false,
     historyUpdateMode: 'immediate',
   })
-  const webdav = ref<WebDavSyncConfig>({ configured: false, serverUrl: '', basePath: '', autoSync: false, lastSyncTime: 0 })
+  const webdav = ref<WebDavSyncConfig>({ configured: false, serverUrl: '', username: '', basePath: '', autoSync: false, lastSyncTime: 0 })
+  const isMovCloudConnected = computed(() =>
+    webdav.value.configured && webdav.value.serverUrl.includes('sync.restinnotes.me'),
+  )
   const syncFrequency = ref<SyncFrequency>('immediate')
 
   const isSyncing = ref(false)
@@ -122,6 +126,7 @@ export const useSyncStore = defineStore('sync', () => {
       webdav.value = {
         configured: wd.configured ?? false,
         serverUrl: wd.serverUrl ?? '',
+        username: wd.username ?? '',
         basePath: wd.basePath ?? '',
         autoSync: wd.autoSync ?? false,
         lastSyncTime: wd.lastSyncTime ?? 0,
@@ -306,14 +311,50 @@ export const useSyncStore = defineStore('sync', () => {
     }
   }
 
-  /** 配置 WebDAV 同步 */
+  /** Mov. 官方云同步账号注册/登录（sync.restinnotes.me） */
+  async function movCloudAuth(mode: 'login' | 'register', username: string, password: string) {
+    dialogError.value = null
+    const toast = useToastStore()
+    try {
+      const res = await invoke<any>('mov_cloud_auth', { mode, username, password })
+      webdav.value = {
+        configured: true,
+        serverUrl: res.serverUrl || 'https://sync.restinnotes.me',
+        username: res.account || res.username || username.trim(),
+        basePath: res.basePath || 'dav',
+        autoSync: true,
+        lastSyncTime: 0,
+      }
+      toast.success(mode === 'register' ? '注册成功，正在同步云端数据…' : '登录成功，正在同步云端数据…')
+      void syncWebDav(false)
+      return true
+    } catch (e: any) {
+      dialogError.value = e?.toString() || '登录失败'
+      return false
+    }
+  }
+
+  /** 退出 Mov. 官方云同步账号 */
+  async function movCloudLogout() {
+    const toast = useToastStore()
+    try {
+      await invoke('mov_cloud_logout')
+      webdav.value = { configured: false, serverUrl: '', username: '', basePath: '', autoSync: false, lastSyncTime: 0 }
+      toast.success('已退出 Mov. 云同步账号')
+    } catch (e: any) {
+      toast.error(e?.toString() || '退出失败')
+    }
+  }
+
+  /** 配置 WebDAV 同步（对齐手机端：配置成功后立即启用自动同步并触发首次同步） */
   async function configureWebDav(serverUrl: string, username: string, password: string, basePath?: string) {
     dialogError.value = null
     try {
       await invoke('configure_webdav_sync', { serverUrl, username, password, basePath })
       webdav.value = {
-        configured: true, serverUrl, basePath: basePath || '', autoSync: true, lastSyncTime: 0,
+        configured: true, serverUrl, username, basePath: basePath || '', autoSync: true, lastSyncTime: 0,
       }
+      void syncWebDav(false)
       return true
     } catch (e: any) {
       dialogError.value = e?.toString() || 'Failed to configure WebDAV sync'
@@ -360,7 +401,7 @@ export const useSyncStore = defineStore('sync', () => {
     const toast = useToastStore()
     try {
       await invoke('disconnect_webdav_sync')
-      webdav.value = { configured: false, serverUrl: '', basePath: '', autoSync: false, lastSyncTime: 0 }
+      webdav.value = { configured: false, serverUrl: '', username: '', basePath: '', autoSync: false, lastSyncTime: 0 }
       toast.success(t('settings.webdav_disconnected'))
     } catch (e) {
       log.error('disconnectWebDav:', e)
@@ -466,10 +507,11 @@ export const useSyncStore = defineStore('sync', () => {
   }
 
   return {
-    github, webdav, syncFrequency, isSyncing, lastResult, dialogError,
+    github, webdav, isMovCloudConnected, syncFrequency, isSyncing, lastResult, dialogError,
     loadConfigs,
     validateGitHubToken, createGitHubRepo, useExistingGitHubRepo,
     configureGitHub, syncGitHub, syncAuto, disconnectGitHub,
+    movCloudAuth, movCloudLogout,
     configureWebDav, syncWebDav, disconnectWebDav,
     clearCache, exportPlaylists, importPlaylists, exportConfig, importConfig,
   }

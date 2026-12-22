@@ -58,12 +58,21 @@ pub enum StatsPeriod {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct PlaybackTrendPoint {
+    pub label: String,
+    pub listen_ms: i64,
+    pub play_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PlaybackStatsSummary {
     pub period: StatsPeriod,
     pub total_play_count: i64,
     pub total_listen_ms: i64,
     pub track_count: usize,
     pub items: Vec<SyncTrackStat>,
+    pub trend: Vec<PlaybackTrendPoint>,
 }
 
 // 按天数据的保留窗口：语义对齐 sync/merge.rs 的 STAT_BUCKET_RETENTION_DAYS
@@ -109,7 +118,8 @@ pub fn day_start_at(millis: i64) -> i64 {
         .unwrap_or(millis)
 }
 
-/// 区间起点（闭），All 返回 None
+/// 区间起点（闭），对齐 Android PlaybackStatsPeriod 滚动窗口：
+/// Day = 今天(1天)，Week = 近7天，Month = 近30天，Year = 近365天，All = None
 pub fn period_start_at(period: StatsPeriod, now_ms: i64) -> Option<i64> {
     if period == StatsPeriod::All {
         return None;
@@ -118,12 +128,9 @@ pub fn period_start_at(period: StatsPeriod, now_ms: i64) -> Option<i64> {
     let date = moment.date_naive();
     let start_date = match period {
         StatsPeriod::Day => date,
-        // 与 Android moveToWeekStart 一致：周一为一周起点
-        StatsPeriod::Week => date - chrono::Duration::days(i64::from(
-            date.weekday().num_days_from_monday(),
-        )),
-        StatsPeriod::Month => date.with_day(1)?,
-        StatsPeriod::Year => date.with_month(1)?.with_day(1)?,
+        StatsPeriod::Week => date - chrono::Duration::days(6),
+        StatsPeriod::Month => date - chrono::Duration::days(29),
+        StatsPeriod::Year => date - chrono::Duration::days(364),
         StatsPeriod::All => return None,
     };
     start_date
@@ -414,13 +421,16 @@ impl StatsStore {
         };
 
         items.retain(|stat| stat.play_count > 0 || stat.total_listen_ms > 0);
+        // 默认按收听时长降序、再按播放次数降序（对齐 Android PlaybackStatsScreen 默认排序）
         items.sort_by(|left, right| {
             right
-                .play_count
-                .cmp(&left.play_count)
-                .then_with(|| right.total_listen_ms.cmp(&left.total_listen_ms))
+                .total_listen_ms
+                .cmp(&left.total_listen_ms)
+                .then_with(|| right.play_count.cmp(&left.play_count))
                 .then_with(|| left.identity_key.cmp(&right.identity_key))
         });
+
+        let trend = self.build_trend(period, now_ms);
 
         PlaybackStatsSummary {
             period,
@@ -428,6 +438,89 @@ impl StatsStore {
             total_listen_ms: items.iter().map(|stat| stat.total_listen_ms).sum(),
             track_count: items.len(),
             items,
+            trend,
+        }
+    }
+
+    fn build_trend(&self, period: StatsPeriod, now_ms: i64) -> Vec<PlaybackTrendPoint> {
+        let Some(moment) = Local.timestamp_millis_opt(now_ms).single() else {
+            return Vec::new();
+        };
+        let today = moment.date_naive();
+        match period {
+            StatsPeriod::Day => {
+                let day_start = day_start_at(now_ms);
+                let (listen_ms, play_count) = self
+                    .buckets
+                    .iter()
+                    .filter(|b| b.day_start_at == day_start)
+                    .fold((0i64, 0i64), |(lm, pc), b| {
+                        (lm.saturating_add(b.total_listen_ms.max(0)), pc.saturating_add(i64::from(b.play_count.max(0))))
+                    });
+                vec![PlaybackTrendPoint {
+                    label: format!("{}/{}", today.month(), today.day()),
+                    listen_ms,
+                    play_count,
+                }]
+            }
+            StatsPeriod::Week | StatsPeriod::Month => {
+                let days = if period == StatsPeriod::Week { 7 } else { 30 };
+                let mut by_day: HashMap<i64, (i64, i64)> = HashMap::new();
+                let start = period_start_at(period, now_ms).unwrap_or(0);
+                for b in self.buckets.iter().filter(|b| b.day_start_at >= start) {
+                    let entry = by_day.entry(b.day_start_at).or_insert((0, 0));
+                    entry.0 = entry.0.saturating_add(b.total_listen_ms.max(0));
+                    entry.1 = entry.1.saturating_add(i64::from(b.play_count.max(0)));
+                }
+                (0..days)
+                    .rev()
+                    .map(|offset| {
+                        let d = today - chrono::Duration::days(offset);
+                        let ds = d
+                            .and_hms_opt(0, 0, 0)
+                            .and_then(|n| Local.from_local_datetime(&n).single())
+                            .map(|dt| dt.timestamp_millis())
+                            .unwrap_or(0);
+                        let (listen_ms, play_count) = by_day.get(&ds).copied().unwrap_or((0, 0));
+                        PlaybackTrendPoint {
+                            label: format!("{}/{}", d.month(), d.day()),
+                            listen_ms,
+                            play_count,
+                        }
+                    })
+                    .collect()
+            }
+            StatsPeriod::Year | StatsPeriod::All => {
+                let mut by_month: HashMap<(i32, u32), (i64, i64)> = HashMap::new();
+                let start = period_start_at(period, now_ms);
+                for b in self.buckets.iter().filter(|b| start.is_none_or(|s| b.day_start_at >= s)) {
+                    if let Some(dt) = Local.timestamp_millis_opt(b.day_start_at).single() {
+                        let key = (dt.year(), dt.month());
+                        let entry = by_month.entry(key).or_insert((0, 0));
+                        entry.0 = entry.0.saturating_add(b.total_listen_ms.max(0));
+                        entry.1 = entry.1.saturating_add(i64::from(b.play_count.max(0)));
+                    }
+                }
+                let mut points = Vec::with_capacity(12);
+                let mut y = today.year();
+                let mut m = today.month();
+                for _ in 0..12 {
+                    let (listen_ms, play_count) = by_month.get(&(y, m)).copied().unwrap_or((0, 0));
+                    points.push(PlaybackTrendPoint {
+                        label: format!("{}月", m),
+                        listen_ms,
+                        play_count,
+                    });
+                    if m == 1 {
+                        m = 12;
+                        y -= 1;
+                    } else {
+                        m -= 1;
+                    }
+                }
+                points.reverse();
+                points
+            }
         }
     }
 }

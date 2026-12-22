@@ -9,6 +9,7 @@ import { useI18n } from 'vue-i18n'
 import { invoke } from '@tauri-apps/api/core'
 import AddToPlaylistDialog from '@/components/AddToPlaylistDialog.vue'
 import BilibiliCoverImage from '@/components/BilibiliCoverImage.vue'
+import MovSourceMark from '@/components/mov/MovSourceMark.vue'
 import ContextMenu from '@/components/ui/ContextMenu.vue'
 import TrackSelectionToolbar from '@/components/TrackSelectionToolbar.vue'
 import LocateTrackFab from '@/components/LocateTrackFab.vue'
@@ -26,11 +27,16 @@ import {
 } from '@/modules/library/playlistDetailCache'
 import { formatTrackDuration as formatDuration } from '@/utils/timeFormat'
 import { canonicalBilibiliBvid } from '@/modules/markers'
+import { useMovWorkspaceStore } from '@/stores/movWorkspace'
+import { useClassicalCatalogStore } from '@/stores/classicalCatalog'
+import { biliNormalizedPlaylistRow } from '@/modules/classical/presentation'
 
 const route = useRoute()
 const router = useRouter()
 const player = usePlayerStore()
 const downloadStore = useDownloadStore()
+const ws = useMovWorkspaceStore()
+const classical = useClassicalCatalogStore()
 const { t } = useI18n()
 
 const isLoading = ref(true)
@@ -67,12 +73,25 @@ function saveDetailCache(cacheKey: string) {
   })
 }
 
-const filteredTracks = computed(() => {
-  if (!searchQuery.value) return tracks.value
-  const q = searchQuery.value.toLowerCase()
-  return tracks.value.filter(t =>
-    t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q)
+function trackDisplay(track: TrackInfo) {
+  const fields = classical.displayForTrack(track)
+  const row = biliNormalizedPlaylistRow(fields, track.artist)
+  const metaParts = [row.composer, row.performer, row.recordingInfo, row.uploader].filter(
+    (s): s is string => Boolean(s),
   )
+  return {
+    title: row.title || track.title,
+    meta: metaParts.join(' · ') || track.artist,
+  }
+}
+
+const filteredTracks = computed(() => {
+  const q = searchQuery.value.trim()
+  if (!q) return tracks.value
+  return tracks.value.filter(t => {
+    const d = trackDisplay(t)
+    return classical.matchesQuery(q, t, [d.title, d.meta])
+  })
 })
 
 const {
@@ -101,6 +120,42 @@ const { fabVisible: locateFabVisible, locate: locateCurrentTrack } = useLocateCu
   suppressed: selectionMode,
 })
 
+function toBiliThumbUrl(url?: string | null, suffix = '@200w_125h_1c.webp'): string {
+  const raw = (url || '').trim()
+  if (!raw) return ''
+  if (!/\.(hdslb|biliimg)\.com/i.test(raw) || raw.includes('@')) return raw
+  return `${raw}${suffix}`
+}
+
+function mapBiliFavItems(items: any[]): TrackInfo[] {
+  return items
+    .filter((item: any) => item.type === 2) // 仅视频
+    .map((item: any) => {
+      const bvid = canonicalBilibiliBvid(String(item.bvid || item.bv_id || ''))
+      const cid = Number(item.cid ?? item.first_cid)
+      const hasCid = Number.isSafeInteger(cid) && cid > 0
+      const rawDuration = Number(item.duration || 0)
+      const durationMs = rawDuration > 100_000 ? rawDuration : rawDuration * 1000
+      return {
+        id: `bilibili:${bvid || item.bvid || item.bv_id || item.id || item.aid || ''}`,
+        title: item.title || '',
+        artist: item.upper?.name || '',
+        // Keep CID and BVID with the materialized track so marker identity is
+        // isolated per Bilibili page rather than per video only.
+        album: hasCid ? `Bilibili|${String(cid)}${bvid ? `|${bvid}` : ''}` : 'Bilibili',
+        durationMs,
+        coverUrl: item.cover || '',
+        audioUrl: '',
+        source: 'bilibili',
+        syncPayload: {
+          ...(bvid ? { bvid } : {}),
+          avid: item.id || item.aid || 0,
+          ...(hasCid ? { subAudioId: String(cid) } : {}),
+        },
+      }
+    })
+}
+
 async function loadDetail() {
   const mediaId = Number(route.params.mediaId)
   if (!mediaId) return
@@ -116,56 +171,66 @@ async function loadDetail() {
   error.value = null
 
   try {
-    // 获取收藏夹信息
-    const infoData = await invoke<any>('get_bili_fav_folder_info', { mediaId })
-    const info = infoData?.data || {}
-    folderName.value = info.title || ''
-    coverUrl.value = info.cover || ''
-    mediaCount.value = info.media_count || 0
+    // 第 1 页直接带回 data.info（收藏夹标题/封面/总数），省去一次多余的 folder/info 请求并立刻首屏渲染
+    const firstPage = await invoke<any>('get_bili_favorite_items', { mediaId, page: 1 })
+    const info = firstPage?.data?.info || {}
+    if (info.title) folderName.value = info.title
+    if (info.cover) coverUrl.value = info.cover
+    if (typeof info.media_count === 'number') mediaCount.value = info.media_count
 
-    // 获取收藏夹内容（分页加载所有）
-    let page = 1
-    const allItems: any[] = []
-    let hasMore = true
+    const allItems: any[] = [...(firstPage?.data?.medias || [])]
+    tracks.value = mapBiliFavItems(allItems)
+    isLoading.value = false
 
-    while (hasMore) {
-      const data = await invoke<any>('get_bili_favorite_items', { mediaId, page })
-      const items = data?.data?.medias || []
-      allItems.push(...items)
-      hasMore = data?.data?.has_more || false
-      page++
-      if (page > 50) break // 安全上限
+    const hasMore = Boolean(firstPage?.data?.has_more)
+    const totalCount = Number(info.media_count || allItems.length)
+    const totalPages = Math.min(50, Math.max(1, Math.ceil(totalCount / 20)))
+
+    if (hasMore && totalPages > 1) {
+      // 对齐 Android 分批受限并发（每批 3 页，防 403/412 风控），且每批完成立即渐进渲染
+      const BATCH_SIZE = 3
+      for (let start = 2; start <= totalPages; start += BATCH_SIZE) {
+        const batchPages: number[] = []
+        for (let p = start; p < start + BATCH_SIZE && p <= totalPages; p++) {
+          batchPages.push(p)
+        }
+        const batchResults = await Promise.allSettled(
+          batchPages.map(page => invoke<any>('get_bili_favorite_items', { mediaId, page })),
+        )
+        let batchHasMore = true
+        for (const res of batchResults) {
+          if (res.status !== 'fulfilled') continue
+          const medias = res.value?.data?.medias || []
+          if (medias.length > 0) allItems.push(...medias)
+          if (!res.value?.data?.has_more) batchHasMore = false
+        }
+        tracks.value = mapBiliFavItems(allItems)
+        if (!batchHasMore) break
+      }
     }
 
-    tracks.value = allItems
-      .filter((item: any) => item.type === 2) // 仅视频
-      .map((item: any) => {
-        const bvid = canonicalBilibiliBvid(String(item.bvid || item.bv_id || ''))
-        const cid = Number(item.cid ?? item.first_cid)
-        const hasCid = Number.isSafeInteger(cid) && cid > 0
-        const rawDuration = Number(item.duration || 0)
-        const durationMs = rawDuration > 100_000 ? rawDuration : rawDuration * 1000
-        return {
-          id: `bilibili:${bvid || item.bvid || item.bv_id || item.id || item.aid || ''}`,
-          title: item.title || '',
-          artist: item.upper?.name || '',
-          // Keep CID and BVID with the materialized track so marker identity is
-          // isolated per Bilibili page rather than per video only.
-          album: hasCid ? `Bilibili|${String(cid)}${bvid ? `|${bvid}` : ''}` : 'Bilibili',
-          durationMs,
-          coverUrl: item.cover || '',
-          audioUrl: '',
-          source: 'bilibili',
-          syncPayload: {
-            ...(bvid ? { bvid } : {}),
-            avid: item.id || item.aid || 0,
-            ...(hasCid ? { subAudioId: String(cid) } : {}),
-          },
-        }
-      })
+    if (!folderName.value) {
+      try {
+        const infoData = await invoke<any>('get_bili_fav_folder_info', { mediaId })
+        const fallbackInfo = infoData?.data || {}
+        folderName.value = fallbackInfo.title || ''
+        coverUrl.value = fallbackInfo.cover || coverUrl.value
+        mediaCount.value = fallbackInfo.media_count || tracks.value.length
+      } catch { /* non-fatal */ }
+    }
+
     saveDetailCache(cacheKey)
+    if (folderName.value) {
+      ws.recordBrowsed({
+        key: `bili:${mediaId}`,
+        title: folderName.value,
+        coverUrl: coverUrl.value || tracks.value[0]?.coverUrl || '',
+        subtitle: `B 站收藏 · ${mediaCount.value || tracks.value.length} 项`,
+        route: { name: 'bili-playlist', params: { mediaId } },
+      })
+    }
   } catch (e: any) {
-    if (!cached) {
+    if (!cached && tracks.value.length === 0) {
       error.value = e?.toString() || t('player.load_failed')
     }
   } finally {
@@ -305,6 +370,7 @@ const trackMenuItems = computed<ContextMenuItem[]>(() => {
   const track = trackMenu.value.track
   return [
     createContextMenuItem(t('common.multi_select'), { id: 'select', icon: 'checklist' }),
+    createContextMenuItem('查看原标题', { id: 'original-title', icon: 'info' }),
     ...(hasOriginal(trackMenu.value.track) ? [createContextMenuItem('打开 B 站原视频', {id:'original',icon:'open_in_new'})] : []),
     createContextMenuItem(t('player.play_next'), { id: 'play-next', icon: 'queue_play_next' }),
     createContextMenuItem(t('player.add_to_queue'), { id: 'add-to-queue', icon: 'add_to_queue' }),
@@ -323,6 +389,7 @@ const trackMenuItems = computed<ContextMenuItem[]>(() => {
 function handleTrackMenuClick(item: ContextMenuActionItem) {
   const track = trackMenu.value.track
   if (!track) return
+  if (item.id === 'original-title') { closeTrackMenu(); ws.openOriginalTitleDialog(track); return }
   if (item.id === 'original') { closeTrackMenu(); void openOriginal(track); return }
 
   switch (item.id) {
@@ -381,9 +448,9 @@ onMounted(() => {
       <div class="detail-hero">
         <div class="hero-cover">
           <BilibiliCoverImage v-if="coverUrl" :src="coverUrl">
-            <span class="material-symbols-rounded filled" style="font-size: 48px; opacity: 0.3">video_library</span>
+            <MovSourceMark source="bilibili" :size="48" colored />
           </BilibiliCoverImage>
-          <span v-else class="material-symbols-rounded filled" style="font-size: 48px; opacity: 0.3">video_library</span>
+          <MovSourceMark v-else source="bilibili" :size="48" colored />
         </div>
         <div class="hero-info">
           <h1 class="hero-title">{{ folderName }}</h1>
@@ -438,14 +505,14 @@ onMounted(() => {
               <span v-else class="index-num">{{ index + 1 }}</span>
             </div>
             <div class="track-cover-wide">
-              <BilibiliCoverImage v-if="track.coverUrl" :src="track.coverUrl" loading="lazy">
+              <BilibiliCoverImage v-if="track.coverUrl" :src="toBiliThumbUrl(track.coverUrl)" loading="lazy">
                 <span class="material-symbols-rounded filled">movie</span>
               </BilibiliCoverImage>
               <span v-else class="material-symbols-rounded filled">movie</span>
             </div>
             <div class="track-info">
-              <div class="track-title">{{ track.title }}</div>
-              <div class="track-meta">{{ track.artist }}</div>
+              <div class="track-title" :title="track.title">{{ trackDisplay(track).title }}</div>
+              <div class="track-meta">{{ trackDisplay(track).meta }}</div>
             </div>
             <div class="track-duration">{{ formatDuration(track.durationMs) }}</div>
             <button v-if="!selectionMode" class="track-more" @click.stop="openTrackMenu($event, track)">
@@ -477,4 +544,9 @@ onMounted(() => {
 
 <style scoped lang="scss">
 @use '@/styles/detail-view.scss' as *;
+
+.track-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 60px;
+}
 </style>

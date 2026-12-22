@@ -17,6 +17,7 @@ import M3Dialog from '@/components/ui/M3Dialog.vue'
 import M3Input from '@/components/ui/M3Input.vue'
 import ContextMenu from '@/components/ui/ContextMenu.vue'
 import BilibiliCoverImage from '@/components/BilibiliCoverImage.vue'
+import MovSourceMark from '@/components/mov/MovSourceMark.vue'
 import {
   createContextMenuItem,
   type ContextMenuActionItem,
@@ -49,14 +50,14 @@ const toast = useToastStore()
 const likedCount = computed(() => recommend.likedSongIds.size)
 
 const tabs = computed(() => [
-  { label: t('library.tab_local'), icon: 'folder_open', key: 'local' },
-  { label: t('library.tab_favorites'), icon: 'favorite', key: 'favorites' },
-  { label: t('library.tab_downloads'), icon: 'download', key: 'downloads' },
+  { label: t('library.tab_local'), icon: 'folder_open', source: null as string | null, key: 'local' },
+  { label: t('library.tab_favorites'), icon: 'favorite', source: null as string | null, key: 'favorites' },
+  { label: t('library.tab_downloads'), icon: 'download', source: null as string | null, key: 'downloads' },
   // 网易云歌单与专辑合成一个板块，内部再分类（对齐 Android
   // LibraryTab.NETEASEALBUM.asVisibleLibraryTab() == NETEASE）
-  { label: t('library.tab_netease'), icon: 'queue_music', key: 'netease' },
-  { label: t('library.bilibili_favorites'), icon: 'video_library', key: 'bilibili_favorites' },
-  { label: 'YouTube Music', icon: 'subscriptions', key: 'youtube_playlists' },
+  { label: t('library.tab_netease'), icon: 'queue_music', source: 'netease', key: 'netease' },
+  { label: t('library.bilibili_favorites'), icon: 'video_library', source: 'bilibili', key: 'bilibili_favorites' },
+  { label: 'YouTube Music', icon: 'subscriptions', source: 'youtube', key: 'youtube_playlists' },
 ])
 // 根据路由 query 参数设置初始标签；旧的 netease_albums / netease_playlists 仍可用
 const tabKeyToIndex: Record<string, number> = {
@@ -1021,7 +1022,8 @@ onUnmounted(() => {
         :class="{ active: activeTab === i }"
         @click="activeTab = i"
       >
-        <span class="material-symbols-rounded" :class="{ filled: activeTab === i }" style="font-size: 18px">{{ tab.icon }}</span>
+        <MovSourceMark v-if="tab.source" :source="tab.source" :size="18" colored />
+        <span v-else class="material-symbols-rounded" :class="{ filled: activeTab === i }" style="font-size: 18px">{{ tab.icon }}</span>
         <span>{{ tab.label }}</span>
       </button>
     </div>
@@ -1497,7 +1499,7 @@ onUnmounted(() => {
               class="pl-cover-img"
               @error="markLibraryCoverFailed('netease-playlist', npl.id, npl.coverUrl)"
             />
-            <span v-else class="material-symbols-rounded filled" style="font-size: 22px">library_music</span>
+            <MovSourceMark v-else source="netease" :size="22" colored />
           </div>
           <div class="pl-info">
             <div class="pl-name">{{ npl.name }}</div>
@@ -1507,7 +1509,7 @@ onUnmounted(() => {
         </div>
       </TransitionGroup>
       <div v-else class="empty-tab">
-        <div class="empty-circle"><span class="material-symbols-rounded" style="font-size: 40px">cloud_queue</span></div>
+        <div class="empty-circle platform-empty netease"><MovSourceMark source="netease" :size="40" colored /></div>
         <p class="empty-title">{{ t('explore.no_playlists') }}</p>
         <p class="empty-desc">{{ t('explore.login_for_playlists') }}</p>
       </div>
@@ -1519,7 +1521,7 @@ onUnmounted(() => {
     <div v-else-if="activeTab === 4" key="tab-bilibili" class="playlist-list">
       <template v-if="biliPlaylists.length > 0">
         <div class="platform-summary bilibili">
-          <span class="platform-icon-mask" style="mask-image: url('/icons/ic_bilibili.svg')"></span>
+          <MovSourceMark source="bilibili" :size="26" colored />
           <div>
             <div class="platform-title">{{ t('library.bilibili_favorites') }}</div>
             <div class="platform-desc">{{ t('player.video_count', { count: biliPlaylists.reduce((sum, p) => sum + (p.trackCount || 0), 0) }) }}</div>
@@ -1534,9 +1536,9 @@ onUnmounted(() => {
         >
           <div class="pl-icon bilibili" :class="{ 'has-cover': bpl.coverUrl }">
             <BilibiliCoverImage v-if="bpl.coverUrl" :src="bpl.coverUrl" class="pl-cover-img">
-              <span class="material-symbols-rounded filled" style="font-size: 22px">video_library</span>
+              <MovSourceMark source="bilibili" :size="22" colored />
             </BilibiliCoverImage>
-            <span v-else class="material-symbols-rounded filled" style="font-size: 22px">video_library</span>
+            <MovSourceMark v-else source="bilibili" :size="22" colored />
           </div>
           <div class="pl-info">
             <div class="pl-name">{{ bpl.name }}</div>
@@ -1547,7 +1549,7 @@ onUnmounted(() => {
         </TransitionGroup>
       </template>
       <div v-else class="empty-tab">
-        <div class="empty-circle platform-empty bilibili"><span class="platform-icon-mask" style="mask-image: url('/icons/ic_bilibili.svg')"></span></div>
+        <div class="empty-circle platform-empty bilibili"><MovSourceMark source="bilibili" :size="40" colored /></div>
         <p class="empty-title">{{ t('library.bilibili_favorites') }}</p>
         <p class="empty-desc">{{ auth.bilibili.loggedIn ? t('explore.no_playlists') : t('explore.login_for_playlists') }}</p>
       </div>
@@ -1557,7 +1559,7 @@ onUnmounted(() => {
     <div v-else-if="activeTab === 5" key="tab-youtube" class="playlist-list">
       <template v-if="youtubePlaylists.length > 0">
         <div class="platform-summary youtube">
-          <span class="platform-icon-mask" style="mask-image: url('/icons/ic_youtube.svg')"></span>
+          <MovSourceMark source="youtube" :size="26" colored />
           <div>
             <div class="platform-title">YouTube Music</div>
             <div class="platform-desc">{{ t('player.track_count', { count: youtubePlaylists.length }) }}</div>
@@ -1578,7 +1580,7 @@ onUnmounted(() => {
               class="pl-cover-img"
               @error="markLibraryCoverFailed('youtube', ypl.id, ypl.coverUrl)"
             />
-            <span v-else class="material-symbols-rounded filled" style="font-size: 22px">subscriptions</span>
+            <MovSourceMark v-else source="youtube" :size="22" colored />
           </div>
           <div class="pl-info">
             <div class="pl-name">{{ ypl.name }}</div>
@@ -1589,7 +1591,7 @@ onUnmounted(() => {
         </TransitionGroup>
       </template>
       <div v-else class="empty-tab">
-        <div class="empty-circle platform-empty youtube"><span class="platform-icon-mask" style="mask-image: url('/icons/ic_youtube.svg')"></span></div>
+        <div class="empty-circle platform-empty youtube"><MovSourceMark source="youtube" :size="40" colored /></div>
         <p class="empty-title">YouTube Music</p>
         <p class="empty-desc">{{ auth.youtube.loggedIn ? t('explore.no_playlists') : t('explore.login_for_playlists') }}</p>
       </div>

@@ -7,6 +7,7 @@ import App from './App.vue'
 import i18n from './i18n'
 import { initTheme } from './utils/theme'
 import './styles/global.scss'
+import './styles/mov-desktop.scss'
 
 // 在 DOM 挂载前应用主题（class 已在 index.html 内联脚本中预设）
 initTheme()
@@ -15,6 +16,7 @@ const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/', name: 'home', meta: { section: 'home' }, component: () => import('./views/HomeView.vue') },
+    { path: '/feed', name: 'music-feed', meta: { section: 'home' }, component: () => import('./views/MusicFeedView.vue') },
     { path: '/explore', name: 'explore', meta: { section: 'explore' }, component: () => import('./views/ExploreView.vue') },
     { path: '/library', name: 'library', meta: { section: 'library' }, component: () => import('./views/LibraryView.vue') },
     { path: '/settings', name: 'settings', meta: { section: 'settings' }, component: () => import('./views/SettingsView.vue') },

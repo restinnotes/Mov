@@ -69,8 +69,8 @@ impl MediaSessionController {
             .name("media-session".into())
             .spawn(move || {
                 let config = PlatformConfig {
-                    dbus_name: "neri_player",
-                    display_name: "Neri Player",
+                    dbus_name: "mov_desktop",
+                    display_name: "Mov.",
                     hwnd: hwnd_usize.map(|u| u as *mut std::ffi::c_void),
                 };
 

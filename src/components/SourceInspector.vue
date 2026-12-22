@@ -7,6 +7,7 @@ import { usePlayerStore } from '@/stores/player'
 import { useSourceInspectorStore } from '@/stores/sourceInspector'
 import { splitTimestampSegments } from '@/modules/markers'
 import QueuePanel from './QueuePanel.vue'
+import MovSourceMark from '@/components/mov/MovSourceMark.vue'
 import type { BiliCommentItem } from '@/modules/sourceInspector/types'
 
 const { t } = useI18n()
@@ -210,7 +211,8 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
       <div class="source-heading">
         <h2>投稿简介</h2>
         <button v-if="inspector.isBilibili" class="external" @click="openOriginal(player.currentTrack)">
-          打开 B 站原视频 <span aria-hidden="true">↗</span>
+          <MovSourceMark source="bilibili" :size="14" />
+          <span>打开 B 站原视频</span>
         </button>
       </div>
       <template v-if="inspector.isBilibili">
@@ -606,13 +608,14 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
 
 .si-comment-body { flex: 1; min-width: 0; }
 .si-comment-head { display: flex; align-items: baseline; gap: 8px; }
-.si-uname { font-size: 13px; font-weight: 500; color: rgba(255, 255, 255, 0.9); }
-.si-ctime { font-size: 11px; color: rgba(255, 255, 255, 0.4); }
+.si-uname { font-size: 13px; font-weight: 500; color: var(--md-on-surface); }
+.si-ctime { font-size: 11px; color: var(--md-on-surface-variant); opacity: 0.72; }
 
 .si-message {
   font-size: 13px;
   line-height: 1.65;
-  color: rgba(255, 255, 255, 0.85);
+  color: var(--md-on-surface);
+  opacity: 0.9;
   margin: 4px 0;
   word-break: break-word;
   white-space: pre-wrap;
@@ -620,25 +623,25 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
 
 .si-timestamp {
   border: none;
-  background: rgba(103, 80, 164, 0.35);
-  color: #d6c8ff;
+  background: var(--mov-tint, color-mix(in srgb, var(--md-primary) 18%, transparent));
+  color: var(--mov-gold, var(--md-primary));
   border-radius: 4px;
-  padding: 0 4px;
+  padding: 0 5px;
   margin: 0 1px;
   cursor: pointer;
   font-size: inherit;
   line-height: inherit;
 }
-.si-timestamp:hover { background: rgba(103, 80, 164, 0.6); color: #fff; }
+.si-timestamp:hover { background: var(--mov-gold, var(--md-primary)); color: var(--mov-gold-ink, var(--md-on-primary)); }
 
 .si-comment-foot { display: flex; align-items: center; gap: 12px; }
-.si-like { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: rgba(255,255,255,0.55); }
+.si-like { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--md-on-surface-variant); }
 .si-like .material-symbols-rounded { font-size: 14px; }
 
 .si-reply-toggle {
   border: none;
   background: transparent;
-  color: #9d8df0;
+  color: var(--mov-gold, var(--md-primary));
   font-size: 12px;
   cursor: pointer;
   padding: 0;
@@ -648,7 +651,7 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
 .si-replies {
   margin-top: 8px;
   padding-left: 10px;
-  border-left: 2px solid rgba(255, 255, 255, 0.12);
+  border-left: 2px solid var(--md-outline-variant);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -660,14 +663,14 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
   align-items: center;
   gap: 8px;
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.55);
+  color: var(--md-on-surface-variant);
 }
 
 .si-reply-more {
   align-self: flex-start;
   border: none;
   background: transparent;
-  color: #9d8df0;
+  color: var(--mov-gold, var(--md-primary));
   font-size: 12px;
   cursor: pointer;
   padding: 0;
@@ -693,7 +696,7 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
 .source-heading { justify-content:space-between; }
 .source-heading h2 { margin:0; font-size:16px; font-weight:650; }
 .source-heading button,.source-facts button,.source-status button { color:var(--np-primary,var(--md-primary)); background:none; border:0; padding:5px 0; cursor:pointer; }
-.source-heading .external { padding:6px 10px; border:1px solid var(--md-outline); border-radius:6px; white-space:nowrap; }
+.source-heading .external { display:inline-flex; align-items:center; gap:6px; padding:5px 10px; border:1px solid var(--md-outline); border-radius:6px; white-space:nowrap; font-size:12.5px; }
 .source-title { margin:12px 0 6px; font-family:Georgia,"Noto Serif CJK SC",serif; font-size:clamp(17px,1.4vw,23px); line-height:1.28; overflow-wrap:anywhere; }
 .source-current,.source-facts,.source-status,.source-desc { font-size:13px; line-height:1.5; color:var(--np-on-surface-variant,var(--md-on-surface-variant)); }
 .source-current b { color:var(--np-primary,var(--md-primary)); }

@@ -49,29 +49,35 @@ pub async fn get_user_playlists(
             let client = state.bilibili();
             let mut resp = client.get_user_favorites(mid).await?;
 
-            // For folders with empty cover but non-zero media_count,
-            // concurrently fetch the first item's cover as fallback.
+            // 限流补全无封面收藏夹：分批最多 2 并发，避免瞬时并发触发 B 站 403/412 风控
             if let Some(list) = resp["data"]["list"].as_array() {
-                let mut futures = Vec::new();
+                let mut missing: Vec<(usize, u64)> = Vec::new();
                 for (idx, folder) in list.iter().enumerate() {
                     let cover = folder["cover"].as_str().unwrap_or("");
                     let media_count = folder["media_count"].as_u64().unwrap_or(0);
                     if cover.is_empty() && media_count > 0 {
                         if let Some(media_id) = folder["id"].as_u64() {
-                            let c = state.bilibili();
-                            futures.push(async move {
-                                let pic = c.get_fav_folder_info(media_id).await.ok()
-                                    .and_then(|r| r["data"]["cover"].as_str().map(|s| s.to_string()))
-                                    .unwrap_or_default();
-                                (idx, pic)
-                            });
+                            missing.push((idx, media_id));
                         }
                     }
                 }
 
-                let results = futures_util::future::join_all(futures).await;
+                let mut resolved: Vec<(usize, String)> = Vec::new();
+                for chunk in missing.chunks(2) {
+                    let batch = chunk.iter().map(|&(idx, media_id)| {
+                        let c = state.bilibili();
+                        async move {
+                            let pic = c.get_fav_folder_info(media_id).await.ok()
+                                .and_then(|r| r["data"]["cover"].as_str().map(|s| s.to_string()))
+                                .unwrap_or_default();
+                            (idx, pic)
+                        }
+                    });
+                    resolved.extend(futures_util::future::join_all(batch).await);
+                }
+
                 if let Some(list) = resp["data"]["list"].as_array_mut() {
-                    for (idx, cover) in results {
+                    for (idx, cover) in resolved {
                         if !cover.is_empty() {
                             if let Some(folder) = list.get_mut(idx) {
                                 folder["cover"] = serde_json::Value::String(cover);
@@ -416,6 +422,26 @@ pub async fn get_youtube_playlist_detail(
     }
 
     Ok(detail)
+}
+
+/// 获取已关注 UP 主的 B 站音乐区投稿更新（对齐 Android 首页「新更新」）
+#[tauri::command]
+pub async fn get_bili_music_updates(
+    offset: Option<String>,
+    target_count: Option<usize>,
+    state: State<'_, AppState>,
+) -> AppResult<crate::api::bilibili::client::BiliMusicUpdatesPage> {
+    let logged_in = {
+        let auth = state.auth.lock();
+        auth.bilibili.as_ref().and_then(|a| a.mid).is_some()
+    };
+    if !logged_in {
+        return Err(AppError::Api("Bilibili not logged in".into()));
+    }
+    let client = state.bilibili();
+    client
+        .get_music_updates(offset.as_deref(), target_count.unwrap_or(18).clamp(3, 40))
+        .await
 }
 
 /// 验证平台登录状态是否仍有效

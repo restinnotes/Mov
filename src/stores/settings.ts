@@ -5,12 +5,14 @@ import { ClassicalLowPower } from '@/classical'
 
 export type ThemeMode = 'system' | 'dark' | 'light'
 export type CoverStyle = 'disc' | 'card'
+export type ClassicalMetadataLanguage = 'en' | 'zh'
 
 export interface AppSettings {
   formatVersion: number
   darkMode: ThemeMode
   themeColor: string
   locale: string
+  classicalMetadataLanguage: ClassicalMetadataLanguage
   defaultScreen: string
   showCoverBadge: boolean
   showNowPlayingTitle: boolean
@@ -89,6 +91,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   darkMode: 'dark',
   themeColor: 'purple',
   locale: detectLocale(),
+  classicalMetadataLanguage: 'en',
   defaultScreen: 'home',
   showCoverBadge: true,
   showNowPlayingTitle: true,
@@ -151,6 +154,7 @@ const DEFAULT_SETTINGS: AppSettings = {
 const LEGACY_KEYS: Partial<Record<SettingKey, string>> = {
   darkMode: 'dark_mode',
   themeColor: 'theme_color',
+  classicalMetadataLanguage: 'classical_metadata_language',
   defaultScreen: 'default_screen',
   showCoverBadge: 'cover_badge',
   showNowPlayingTitle: 'np_title',
@@ -282,6 +286,9 @@ function normalizeSnapshot(input: unknown): AppSettings {
   if (!['disc', 'card'].includes(result.coverStyle)) result.coverStyle = DEFAULT_SETTINGS.coverStyle
   if (!['home', 'explore', 'library'].includes(result.defaultScreen)) result.defaultScreen = DEFAULT_SETTINGS.defaultScreen
   if (!['zh-CN', 'zh-TW', 'en', 'ja'].includes(result.locale)) result.locale = DEFAULT_SETTINGS.locale
+  if (result.classicalMetadataLanguage !== 'zh' && result.classicalMetadataLanguage !== 'en') {
+    result.classicalMetadataLanguage = DEFAULT_SETTINGS.classicalMetadataLanguage
+  }
   if (!['off', 'error', 'warn', 'info', 'debug', 'trace'].includes(result.logLevel)) result.logLevel = DEFAULT_SETTINGS.logLevel
   if (result.themeColor.startsWith('#')) result.themeColor = result.themeColor === '#6750A4' ? 'purple' : DEFAULT_SETTINGS.themeColor
 
@@ -340,6 +347,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const darkMode = ref<ThemeMode>(initial.darkMode)
   const themeColor = ref(initial.themeColor)
   const locale = ref(initial.locale)
+  const classicalMetadataLanguage = ref<ClassicalMetadataLanguage>(initial.classicalMetadataLanguage)
   const defaultScreen = ref(initial.defaultScreen)
   const showCoverBadge = ref(initial.showCoverBadge)
   const showNowPlayingTitle = ref(initial.showNowPlayingTitle)
@@ -399,7 +407,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const equalizerBands = ref([...initial.equalizerBands])
 
   const settingRefs: SettingRefs = {
-    darkMode, themeColor, locale, defaultScreen, showCoverBadge,
+    darkMode, themeColor, locale, classicalMetadataLanguage, defaultScreen, showCoverBadge,
     showNowPlayingTitle, showToolbarDock, showQualitySwitch, showAudioCodec,
     showAudioSpec, lyricFontScale, crossfade, normalizeVolume, fadeIn,
     fadeInDuration, fadeOutDuration, crossfadeNext, crossfadeInDuration,
@@ -484,7 +492,7 @@ export const useSettingsStore = defineStore('settings', () => {
 
   return {
     isHydrated, hydrate, snapshot, applySnapshot,
-    darkMode, themeColor, locale, coverStyle,
+    darkMode, themeColor, locale, classicalMetadataLanguage, coverStyle,
     defaultScreen, showCoverBadge, showNowPlayingTitle, showToolbarDock,
     showQualitySwitch, showAudioCodec, showAudioSpec, lyricFontScale,
     crossfade, normalizeVolume, fadeIn, fadeInDuration, fadeOutDuration,

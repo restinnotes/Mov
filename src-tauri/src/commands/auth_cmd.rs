@@ -444,8 +444,9 @@ pub async fn login_netease(app: AppHandle, state: State<'_, AppState>) -> AppRes
     // 注入 Jar
     cookies::inject_cookies(&state.cookie_jar, &entries);
 
-    // 调用 API 获取用户信息
+    // 调用 API 获取用户信息（先预热 __csrf 避免首次 account 返回 profile: null）
     let client = state.netease();
+    client.ensure_weapi_session().await;
     let (user_id, nickname, avatar_url) = match client.get_user_account().await {
         Ok(account) => {
             let profile = &account["profile"];
@@ -500,8 +501,8 @@ pub async fn login_bilibili(app: AppHandle, state: State<'_, AppState>) -> AppRe
         &app, label, "SESSDATA", None, cookie_urls, 300, &close_requested,
     ).await?;
 
-    // B 站登录 cookie 必须关联到 .bilibili.com 域，确保 api.bilibili.com 子域名也能发送
-    let bili_core_cookies = ["SESSDATA", "DedeUserID", "DedeUserID__ckMd5", "bili_jct", "sid"];
+    // B 站登录 cookie（含 buvid3/buvid4/b_nut 风控标识）必须关联到 .bilibili.com 域
+    let bili_core_cookies = ["SESSDATA", "DedeUserID", "DedeUserID__ckMd5", "bili_jct", "sid", "buvid3", "buvid4", "b_nut"];
     for entry in &mut entries {
         if bili_core_cookies.contains(&entry.name.as_str()) && !entry.domain.starts_with('.') {
             entry.domain = ".bilibili.com".to_string();
@@ -653,17 +654,44 @@ pub async fn login_with_cookies(
         }
     };
 
+    if platform == "netease" {
+        if !entries.iter().any(|c| c.name == "os") {
+            entries.push(CookieEntry { name: "os".into(), value: "pc".into(), domain: "music.163.com".into() });
+        }
+        if !entries.iter().any(|c| c.name == "appver") {
+            entries.push(CookieEntry { name: "appver".into(), value: "8.10.35".into(), domain: "music.163.com".into() });
+        }
+    }
+    if platform == "bilibili" {
+        let bili_core_cookies = ["SESSDATA", "DedeUserID", "DedeUserID__ckMd5", "bili_jct", "sid", "buvid3", "buvid4", "b_nut"];
+        for entry in &mut entries {
+            if bili_core_cookies.contains(&entry.name.as_str()) && !entry.domain.starts_with('.') {
+                entry.domain = ".bilibili.com".to_string();
+            }
+        }
+    }
+
     // 注入 Jar
     cookies::inject_cookies(&state.cookie_jar, &entries);
 
     let result = match platform.as_str() {
         "netease" => {
             let client = state.netease();
+            client.ensure_weapi_session().await;
             let (user_id, nickname, avatar_url) = match client.get_user_account().await {
                 Ok(account) => {
                     let profile = &account["profile"];
+                    let uid = profile["userId"].as_u64();
+                    if uid.is_none() {
+                        return rollback_cookie_login(
+                            &state.cookie_jar,
+                            &entries,
+                            previous_entries.as_deref(),
+                            AppError::Other("Cookie 验证失败：网易云未返回有效账号，请检查 MUSIC_U 是否过期".into()),
+                        );
+                    }
                     (
-                        profile["userId"].as_u64(),
+                        uid,
                         profile["nickname"].as_str().map(String::from),
                         profile["avatarUrl"].as_str().map(String::from),
                     )

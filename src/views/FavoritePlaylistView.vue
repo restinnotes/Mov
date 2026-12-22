@@ -5,6 +5,8 @@ import { useI18n } from 'vue-i18n'
 import { invoke } from '@tauri-apps/api/core'
 import { normalizeTrack, usePlayerStore, type TrackInfo } from '@/stores/player'
 import BilibiliCoverImage from '@/components/BilibiliCoverImage.vue'
+import MovSourceMark from '@/components/mov/MovSourceMark.vue'
+import { resolveTrackSource } from '@/utils/trackSource'
 import ContextMenu from '@/components/ui/ContextMenu.vue'
 import LocateTrackFab from '@/components/LocateTrackFab.vue'
 import { useLocateCurrentTrack } from '@/composables/useLocateCurrentTrack'
@@ -186,6 +188,7 @@ onMounted(load)
           <div class="track-cover">
             <BilibiliCoverImage v-if="track.coverUrl" :src="track.coverUrl" loading="lazy" />
             <span v-else class="material-symbols-rounded filled">music_note</span>
+            <MovSourceMark :source="resolveTrackSource(track)" badge />
           </div>
           <div class="track-info">
             <div class="track-title">{{ track.title }}</div>

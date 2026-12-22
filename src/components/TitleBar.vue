@@ -95,7 +95,7 @@ onUnmounted(() => {
         <transition name="tb-brand-fade">
           <div v-if="!nowPlaying" key="brand" class="tb-brand" data-tauri-drag-region>
             <img v-if="!ClassicalLowPower.enabled" src="/app-icon.png" alt="logo" class="tb-icon" />
-            <span class="tb-title" :class="{ 'mov-wordmark':ClassicalLowPower.enabled }">{{ ClassicalLowPower.enabled ? 'Mov.' : 'NeriPlayer' }}</span>
+            <span class="tb-title" :class="{ 'mov-wordmark':ClassicalLowPower.enabled }">Mov.</span>
           </div>
         </transition>
         <transition name="tb-arrow-fade">
@@ -122,7 +122,6 @@ onUnmounted(() => {
     <div class="tb-drag" data-tauri-drag-region></div>
     <div v-if="isMac" class="tb-drag" data-tauri-drag-region></div>
 
-    <button v-if="!nowPlaying && hasPlaybackSession && ClassicalLowPower.enabled" class="tb-np-btn" aria-label="打开队列抽屉" title="打开队列抽屉" @click="emit('queue')"><span class="material-symbols-rounded">queue_music</span></button>
     <div class="tb-right-slot">
       <!-- 固定宽度槽，避免 more 显隐时右侧跳动 -->
       <div class="tb-right-stack">

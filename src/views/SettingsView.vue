@@ -20,6 +20,7 @@ import { usePlayerStore } from '@/stores/player'
 import { useToastStore } from '@/stores/toast'
 import { ClassicalLowPower } from '@/classical'
 import BilibiliCoverImage from '@/components/BilibiliCoverImage.vue'
+import MovSourceMark from '@/components/mov/MovSourceMark.vue'
 import { DEFAULT_DOWNLOAD_NAME_TEMPLATE } from '@/stores/settings'
 import StorageManagementDialog from '@/components/StorageManagementDialog.vue'
 import EditableRangeValue from '@/components/ui/EditableRangeValue.vue'
@@ -63,6 +64,7 @@ const {
   maxCacheSize, downloadNameTemplate, downloadDir,
   ltServerUrl, ltNickname, ltAllowMemberControl, ltAutoPauseOnMemberChange, ltShareAudioLinks,
   locale: settingLocale,
+  classicalMetadataLanguage,
 } = storeToRefs(settings)
 
 const syncFrequencyOptions = computed<Array<{ value: SyncFrequency; label: string }>>(() => [
@@ -854,18 +856,18 @@ const githubToken = ref('')
 const githubUsername = ref('')
 const githubIsValidating = ref(false)
 const githubRepoMode = ref<'create' | 'existing'>('create')
-const githubNewRepoName = ref('neriplayer-backup')
+const githubNewRepoName = ref('mov-backup')
 const githubExistingRepo = ref('') // owner/repo 格式
 const githubIsSettingRepo = ref(false)
-const GITHUB_TOKEN_URL = 'https://github.com/settings/tokens/new?scopes=repo&description=NeriPlayer%20Backup'
-const PROJECT_REPOSITORY_URL = 'https://github.com/nicepkg/NeriPlayer'
+const GITHUB_TOKEN_URL = 'https://github.com/settings/tokens/new?scopes=repo&description=Mov%20Backup'
+const PROJECT_REPOSITORY_URL = 'https://github.com/restinnotes/Mov'
 
 function openGitHubSetup() {
   githubPhase.value = 1
   githubToken.value = ''
   githubUsername.value = ''
   githubRepoMode.value = 'create'
-  githubNewRepoName.value = 'neriplayer-backup'
+  githubNewRepoName.value = 'mov-backup'
   githubExistingRepo.value = ''
   syncStore.dialogError = null
   showGitHubDialog.value = true
@@ -888,7 +890,7 @@ async function githubFinishSetup() {
   syncStore.dialogError = null
   let ok = false
   if (githubRepoMode.value === 'create') {
-    ok = await syncStore.createGitHubRepo(githubNewRepoName.value || 'neriplayer-backup')
+    ok = await syncStore.createGitHubRepo(githubNewRepoName.value || 'mov-backup')
   } else {
     // 解析 owner/repo 格式
     const parts = githubExistingRepo.value.split('/')
@@ -915,13 +917,109 @@ async function openGitHubTokenPage() {
   await openExternalUrl(GITHUB_TOKEN_URL)
 }
 
-// WebDAV 同步对话框状态
+// Mov. 官方云同步账号对话框（sync.restinnotes.me，小白 0 配置）
+const showMovCloudDialog = ref(false)
+const movCloudMode = ref<'login' | 'register'>('login')
+const movCloudUsername = ref('')
+const movCloudPassword = ref('')
+const movCloudPasswordConfirm = ref('')
+const movCloudSubmitting = ref(false)
+
+function openMovCloudDialog(mode: 'login' | 'register' = 'login') {
+  syncStore.dialogError = null
+  movCloudMode.value = mode
+  movCloudUsername.value = ''
+  movCloudPassword.value = ''
+  movCloudPasswordConfirm.value = ''
+  showMovCloudDialog.value = true
+}
+
+async function submitMovCloudAuth() {
+  const u = movCloudUsername.value.trim()
+  const p = movCloudPassword.value
+  if (!u || !p) return
+  if (movCloudMode.value === 'register' && p !== movCloudPasswordConfirm.value) {
+    syncStore.dialogError = '两次输入的密码不一致'
+    return
+  }
+  movCloudSubmitting.value = true
+  const ok = await syncStore.movCloudAuth(movCloudMode.value, u, p)
+  movCloudSubmitting.value = false
+  if (ok) {
+    showMovCloudDialog.value = false
+    movCloudPassword.value = ''
+    movCloudPasswordConfirm.value = ''
+  }
+}
+
+// WebDAV 同步对话框状态 + 常用服务一键预设（降低普通用户配置门槛）
 const showWebDavDialog = ref(false)
 const webdavUrl = ref('')
 const webdavUsername = ref('')
 const webdavPassword = ref('')
 const webdavBasePath = ref('')
 const webdavConfiguring = ref(false)
+const webdavPreset = ref<'jianguoyun' | 'alist' | 'custom'>('jianguoyun')
+
+const WEBDAV_PRESETS = [
+  {
+    key: 'jianguoyun' as const,
+    label: '坚果云（推荐）',
+    url: 'https://dav.jianguoyun.com/dav',
+    basePath: 'Mov',
+    usernamePlaceholder: '坚果云注册邮箱',
+    passwordPlaceholder: '应用专用密码（非登录密码）',
+    tip: '坚果云网页端 → 账户信息 → 安全选项 → 第三方应用管理 → 添加应用密码，填入注册邮箱与生成的密码即可，手机端填相同参数自动互通。',
+  },
+  {
+    key: 'alist' as const,
+    label: 'Alist / OpenList',
+    url: 'https://your-alist-domain/dav',
+    basePath: 'Mov',
+    usernamePlaceholder: 'Alist 用户名',
+    passwordPlaceholder: 'Alist 密码',
+    tip: '填入自建 Alist / OpenList 的公网或局域网 WebDAV 地址。',
+  },
+  {
+    key: 'custom' as const,
+    label: '自定义',
+    url: '',
+    basePath: 'Mov',
+    usernamePlaceholder: '用户名',
+    passwordPlaceholder: '密码',
+    tip: '支持任意标准 WebDAV 服务（如 Nextcloud、群晖 NAS、InfiniCLOUD 等）。',
+  },
+]
+
+const activeWebDavPreset = computed(
+  () => WEBDAV_PRESETS.find(p => p.key === webdavPreset.value) || WEBDAV_PRESETS[0],
+)
+
+function applyWebDavPreset(key: 'jianguoyun' | 'alist' | 'custom') {
+  webdavPreset.value = key
+  const preset = WEBDAV_PRESETS.find(p => p.key === key)
+  if (!preset) return
+  if (preset.url) webdavUrl.value = preset.url
+  webdavBasePath.value = preset.basePath
+}
+
+function openWebDavDialog() {
+  syncStore.dialogError = null
+  if (syncStore.webdav.configured && !syncStore.isMovCloudConnected) {
+    webdavUrl.value = syncStore.webdav.serverUrl || ''
+    webdavUsername.value = syncStore.webdav.username || ''
+    webdavBasePath.value = syncStore.webdav.basePath || ''
+    webdavPassword.value = ''
+    if (webdavUrl.value.includes('jianguoyun.com')) webdavPreset.value = 'jianguoyun'
+    else if (webdavUrl.value.includes('/dav')) webdavPreset.value = 'alist'
+    else webdavPreset.value = 'custom'
+  } else {
+    webdavUsername.value = ''
+    webdavPassword.value = ''
+    applyWebDavPreset('jianguoyun')
+  }
+  showWebDavDialog.value = true
+}
 
 async function configureWebDav() {
   if (!webdavUrl.value.trim() || !webdavUsername.value.trim()) return
@@ -1051,7 +1149,7 @@ function confirmDataSaverChange() {
       class="setting-card account-card"
     >
       <div class="setting-icon-wrap">
-        <span class="platform-icon" :style="{ maskImage: `url(${account.iconSvg})` }"></span>
+        <MovSourceMark :source="account.key" :size="22" colored />
       </div>
       <div class="setting-info">
         <div class="setting-title">{{ account.label }}</div>
@@ -1104,7 +1202,7 @@ function confirmDataSaverChange() {
 
     <!-- YouTube 国际化 -->
     <div class="setting-card">
-      <div class="setting-icon-wrap"><span class="material-symbols-rounded">language</span></div>
+      <div class="setting-icon-wrap"><MovSourceMark source="youtube" :size="22" colored /></div>
       <div class="setting-info">
         <div class="setting-title">{{ t('settings.internationalization') }}</div>
         <div class="setting-desc">
@@ -1712,7 +1810,7 @@ function confirmDataSaverChange() {
       </div>
 
       <div class="setting-card">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">music_note</span></div>
+        <div class="setting-icon-wrap"><MovSourceMark source="netease" :size="20" colored /></div>
         <div class="setting-info">
           <div class="setting-title">{{ t('settings.netease_offset') }}</div>
           <EditableRangeValue
@@ -1730,7 +1828,7 @@ function confirmDataSaverChange() {
       </div>
 
       <div class="setting-card">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">music_note</span></div>
+        <div class="setting-icon-wrap"><MovSourceMark source="qq" :size="20" colored /></div>
         <div class="setting-info">
           <div class="setting-title">{{ t('settings.qq_offset') }}</div>
           <EditableRangeValue
@@ -1841,7 +1939,7 @@ function confirmDataSaverChange() {
 
     <Transition @enter="onExpandEnter" @after-enter="onExpandAfterEnter" @leave="onExpandLeave" @after-leave="onExpandAfterLeave"><div v-if="isExpanded('quality')">
       <div class="setting-card quality-card">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">cloud</span></div>
+        <div class="setting-icon-wrap"><MovSourceMark source="netease" :size="22" colored /></div>
         <div class="setting-info">
           <div class="setting-title">{{ t('settings.netease_quality') }}</div>
           <div class="chip-wrap">
@@ -1851,7 +1949,7 @@ function confirmDataSaverChange() {
       </div>
 
       <div class="setting-card quality-card">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">library_music</span></div>
+        <div class="setting-icon-wrap"><MovSourceMark source="qq" :size="22" colored /></div>
         <div class="setting-info">
           <div class="setting-title">{{ t('settings.qq_quality') }}</div>
           <div class="chip-wrap">
@@ -1861,7 +1959,7 @@ function confirmDataSaverChange() {
       </div>
 
       <div class="setting-card quality-card">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">smart_display</span></div>
+        <div class="setting-icon-wrap"><MovSourceMark source="youtube" :size="22" colored /></div>
         <div class="setting-info">
           <div class="setting-title">{{ t('settings.youtube_quality') }}</div>
           <div class="chip-wrap">
@@ -1871,7 +1969,7 @@ function confirmDataSaverChange() {
       </div>
 
       <div class="setting-card quality-card">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">play_circle</span></div>
+        <div class="setting-icon-wrap"><MovSourceMark source="bilibili" :size="22" colored /></div>
         <div class="setting-info">
           <div class="setting-title">{{ t('settings.bili_quality') }}</div>
           <div class="chip-wrap">
@@ -1992,6 +2090,45 @@ function confirmDataSaverChange() {
 
     <Transition @enter="onExpandEnter" @after-enter="onExpandAfterEnter" @leave="onExpandLeave" @after-leave="onExpandAfterLeave"><div v-if="isExpanded('backup')">
 
+      <!-- Mov. 官方云同步账号（sync.restinnotes.me，小白零配置跨端同步） -->
+      <div
+        class="setting-card mov-cloud-card"
+        style="cursor: pointer"
+        @click="syncStore.isMovCloudConnected ? syncStore.syncWebDav() : openMovCloudDialog('login')"
+      >
+        <div class="setting-icon-wrap accent"><span class="material-symbols-rounded">cloud_done</span></div>
+        <div class="setting-info">
+          <div class="setting-title">Mov. 云同步账号</div>
+          <div class="setting-desc">
+            <template v-if="syncStore.isMovCloudConnected">
+              已登录 {{ syncStore.webdav.username || 'Mov. 账号' }}
+              <span v-if="syncStore.webdav.lastSyncTime"> · 上次同步 {{ formatSyncTime(syncStore.webdav.lastSyncTime) }}</span>
+              <span v-else> · 点击立即同步</span>
+            </template>
+            <template v-else>登录 Mov. 账号，手机与电脑免配置自动同步歌单、最近播放与播放统计（sync.restinnotes.me）</template>
+          </div>
+        </div>
+        <span v-if="syncStore.isSyncing && syncStore.isMovCloudConnected" class="material-symbols-rounded spinning" style="font-size: 20px">progress_activity</span>
+        <template v-else-if="syncStore.isMovCloudConnected">
+          <button class="m3-chip sm" type="button" @click.stop="syncStore.syncWebDav()">立即同步</button>
+          <button class="sync-disconnect-btn" title="退出 Mov. 云同步账号" @click.stop="syncStore.movCloudLogout()">
+            <span class="material-symbols-rounded" style="font-size: 18px">logout</span>
+          </button>
+        </template>
+        <template v-else>
+          <button class="m3-chip sm active" type="button" @click.stop="openMovCloudDialog('login')">登录 / 注册</button>
+        </template>
+      </div>
+
+      <div v-if="syncStore.isMovCloudConnected" class="setting-card sub-card">
+        <div class="setting-icon-wrap"><span class="material-symbols-rounded">sync</span></div>
+        <div class="setting-info">
+          <div class="setting-title">{{ t('settings.auto_sync') }}</div>
+          <div class="setting-desc">{{ t('settings.auto_sync_desc') }}</div>
+        </div>
+        <label class="m3-switch"><input type="checkbox" v-model="syncStore.webdav.autoSync" /><span class="track"><span class="thumb"><span v-if="syncStore.webdav.autoSync" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
+      </div>
+
       <!-- 播放历史同步频率：与 Android 一样作为全局偏好 -->
       <div class="setting-card sub-card sync-frequency-card">
         <div class="setting-icon-wrap"><span class="material-symbols-rounded">timer</span></div>
@@ -2087,27 +2224,33 @@ function confirmDataSaverChange() {
         </div>
       </template>
 
-      <!-- WebDAV 同步 -->
-      <div class="setting-card" style="cursor: pointer" @click="syncStore.webdav.configured ? syncStore.syncWebDav() : (showWebDavDialog = true)">
+      <!-- 自定义 WebDAV 同步（仅在未登录官方 Mov. 云同步时展开管理，保留自托管入口） -->
+      <div class="setting-card" style="cursor: pointer" @click="(syncStore.webdav.configured && !syncStore.isMovCloudConnected) ? syncStore.syncWebDav() : openWebDavDialog()">
         <div class="setting-icon-wrap"><span class="material-symbols-rounded">dns</span></div>
         <div class="setting-info">
           <div class="setting-title">{{ t('settings.webdav_sync') }}</div>
           <div class="setting-desc">
-            <template v-if="syncStore.webdav.configured">
+            <template v-if="syncStore.webdav.configured && !syncStore.isMovCloudConnected">
               {{ syncStore.webdav.serverUrl }}
               <span v-if="syncStore.webdav.lastSyncTime"> · {{ formatSyncTime(syncStore.webdav.lastSyncTime) }}</span>
             </template>
+            <template v-else-if="syncStore.isMovCloudConnected">已使用 Mov. 官方云同步，也可点击切换为自定义 WebDAV</template>
             <template v-else>{{ t('settings.webdav_sync_desc') }}</template>
           </div>
         </div>
-        <span v-if="syncStore.isSyncing" class="material-symbols-rounded spinning" style="font-size: 20px">progress_activity</span>
-        <button v-else-if="syncStore.webdav.configured" class="sync-disconnect-btn" @click.stop="syncStore.disconnectWebDav()">
-          <span class="material-symbols-rounded" style="font-size: 18px">link_off</span>
-        </button>
+        <span v-if="syncStore.isSyncing && !syncStore.isMovCloudConnected" class="material-symbols-rounded spinning" style="font-size: 20px">progress_activity</span>
+        <template v-else-if="syncStore.webdav.configured && !syncStore.isMovCloudConnected">
+          <button class="sync-disconnect-btn" title="修改 WebDAV 配置" @click.stop="openWebDavDialog()">
+            <span class="material-symbols-rounded" style="font-size: 18px">edit</span>
+          </button>
+          <button class="sync-disconnect-btn" title="断开 WebDAV" @click.stop="syncStore.disconnectWebDav()">
+            <span class="material-symbols-rounded" style="font-size: 18px">link_off</span>
+          </button>
+        </template>
         <span v-else class="material-symbols-rounded" style="font-size: 20px; opacity: 0.3">chevron_right</span>
       </div>
 
-      <div v-if="syncStore.webdav.configured" class="setting-card sub-card">
+      <div v-if="syncStore.webdav.configured && !syncStore.isMovCloudConnected" class="setting-card sub-card">
         <div class="setting-icon-wrap"><span class="material-symbols-rounded">sync</span></div>
         <div class="setting-info">
           <div class="setting-title">{{ t('settings.auto_sync') }}</div>
@@ -2171,6 +2314,26 @@ function confirmDataSaverChange() {
         <button v-for="loc in SUPPORTED_LOCALES" :key="loc.code" class="m3-chip" :class="{ active: locale === loc.code }" @click="handleLocaleSwitch(loc.code, $event)">{{ loc.label }}</button>
       </div>
     </div>
+
+    <div v-if="ClassicalLowPower.enabled" class="setting-card">
+      <div class="setting-icon-wrap"><span class="material-symbols-rounded">music_note</span></div>
+      <div class="setting-info">
+        <div class="setting-title">古典曲目信息语言</div>
+        <div class="setting-desc">作曲家、作品与演奏者的规范化展示语言（不影响原题与搜索匹配）</div>
+      </div>
+      <div class="chip-row">
+        <button
+          class="m3-chip"
+          :class="{ active: classicalMetadataLanguage === 'en' }"
+          @click="classicalMetadataLanguage = 'en'"
+        >English</button>
+        <button
+          class="m3-chip"
+          :class="{ active: classicalMetadataLanguage === 'zh' }"
+          @click="classicalMetadataLanguage = 'zh'"
+        >中文</button>
+      </div>
+    </div>
         </div>
 
     <!-- 关于 -->
@@ -2182,10 +2345,10 @@ function confirmDataSaverChange() {
 
     <div class="setting-card about-card" @click="handleVersionTap" style="cursor: pointer">
       <div class="setting-icon-wrap accent">
-        <img src="/app-icon.png" alt="NeriPlayer" style="width: 24px; height: 24px; border-radius: 4px;" />
+        <img src="/app-icon.png" alt="Mov." style="width: 24px; height: 24px; border-radius: 4px;" />
       </div>
       <div class="setting-info">
-        <div class="setting-title">NeriPlayer Desktop{{ devModeEnabled ? ' (dev)' : '' }}</div>
+        <div class="setting-title">Mov.{{ devModeEnabled ? ' (dev)' : '' }}</div>
         <div class="setting-desc mono-build-value">
           {{ t('settings.version_info', {
             version: buildInfo?.version || 'dev',
@@ -2290,7 +2453,7 @@ function confirmDataSaverChange() {
                   {{ t('settings.github_create_repo') }}
                 </label>
                 <div v-if="githubRepoMode === 'create'" class="dialog-field" style="margin-left: 28px; margin-top: 8px">
-                  <input v-model="githubNewRepoName" type="text" placeholder="neriplayer-backup" />
+                  <input v-model="githubNewRepoName" type="text" placeholder="mov-backup" />
                 </div>
 
                 <label class="radio-option" :class="{ active: githubRepoMode === 'existing' }" @click="githubRepoMode = 'existing'">
@@ -2321,26 +2484,93 @@ function confirmDataSaverChange() {
       </div>
     </Teleport>
 
+    <!-- Mov. 官方云同步账号登录/注册对话框 -->
+    <Teleport to="body">
+      <div v-if="showMovCloudDialog" class="dialog-overlay" @click.self="showMovCloudDialog = false">
+        <div class="dialog-card" style="width: 400px">
+          <h3 class="dialog-title">Mov. 云同步账号</h3>
+          <div class="webdav-presets">
+            <button
+              type="button"
+              class="m3-chip sm"
+              :class="{ active: movCloudMode === 'login' }"
+              @click="movCloudMode = 'login'; syncStore.dialogError = null"
+            >
+              登录已有账号
+            </button>
+            <button
+              type="button"
+              class="m3-chip sm"
+              :class="{ active: movCloudMode === 'register' }"
+              @click="movCloudMode = 'register'; syncStore.dialogError = null"
+            >
+              注册新账号
+            </button>
+          </div>
+          <p class="field-hint webdav-preset-tip">
+            在手机端与桌面端登录同一 Mov. 账号，即可跨网络自动同步歌单、收藏、最近播放与播放统计，无需手动配置任何服务器地址。
+          </p>
+          <div class="dialog-field">
+            <label>用户名或邮箱</label>
+            <input v-model="movCloudUsername" type="text" placeholder="3–48 位字母、数字或邮箱" @keyup.enter="submitMovCloudAuth" />
+          </div>
+          <div class="dialog-field">
+            <label>密码</label>
+            <input v-model="movCloudPassword" type="password" placeholder="至少 6 位密码" @keyup.enter="submitMovCloudAuth" />
+          </div>
+          <div v-if="movCloudMode === 'register'" class="dialog-field">
+            <label>确认密码</label>
+            <input v-model="movCloudPasswordConfirm" type="password" placeholder="再次输入密码" @keyup.enter="submitMovCloudAuth" />
+          </div>
+          <p v-if="syncStore.dialogError" class="dialog-error">{{ syncStore.dialogError }}</p>
+          <div class="dialog-actions">
+            <button class="dialog-btn" @click="showMovCloudDialog = false">{{ t('settings.cancel') }}</button>
+            <button
+              class="dialog-btn primary"
+              :disabled="movCloudSubmitting || !movCloudUsername.trim() || movCloudPassword.length < 6"
+              @click="submitMovCloudAuth"
+            >
+              <span v-if="movCloudSubmitting" class="material-symbols-rounded spinning" style="font-size: 16px">progress_activity</span>
+              <span v-else>{{ movCloudMode === 'register' ? '注册并同步' : '登录并同步' }}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
     <!-- WebDAV 配置对话框 -->
     <Teleport to="body">
       <div v-if="showWebDavDialog" class="dialog-overlay" @click.self="showWebDavDialog = false">
-        <div class="dialog-card">
+        <div class="dialog-card" style="width: 440px">
           <h3 class="dialog-title">{{ t('settings.webdav_sync') }}</h3>
+          <div class="webdav-presets">
+            <button
+              v-for="p in WEBDAV_PRESETS"
+              :key="p.key"
+              type="button"
+              class="m3-chip sm"
+              :class="{ active: webdavPreset === p.key }"
+              @click="applyWebDavPreset(p.key)"
+            >
+              {{ p.label }}
+            </button>
+          </div>
+          <p class="field-hint webdav-preset-tip">{{ activeWebDavPreset.tip }}</p>
           <div class="dialog-field">
             <label>{{ t('settings.webdav_server') }}</label>
-            <input v-model="webdavUrl" type="url" placeholder="https://dav.example.com" />
+            <input v-model="webdavUrl" type="url" placeholder="https://dav.jianguoyun.com/dav" />
           </div>
           <div class="dialog-field">
             <label>{{ t('settings.webdav_username') }}</label>
-            <input v-model="webdavUsername" type="text" />
+            <input v-model="webdavUsername" type="text" :placeholder="activeWebDavPreset.usernamePlaceholder" />
           </div>
           <div class="dialog-field">
             <label>{{ t('settings.webdav_password') }}</label>
-            <input v-model="webdavPassword" type="password" />
+            <input v-model="webdavPassword" type="password" :placeholder="activeWebDavPreset.passwordPlaceholder" />
           </div>
           <div class="dialog-field">
             <label>{{ t('settings.webdav_path') }}</label>
-            <input v-model="webdavBasePath" type="text" placeholder="/neriplayer" />
+            <input v-model="webdavBasePath" type="text" placeholder="Mov" />
           </div>
           <p v-if="syncStore.dialogError" class="dialog-error">{{ syncStore.dialogError }}</p>
           <div class="dialog-actions">
@@ -3708,5 +3938,25 @@ function confirmDataSaverChange() {
   line-height: 16px;
   text-align: center;
   color: var(--md-on-surface);
+}
+
+.webdav-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.webdav-preset-tip {
+  margin: 0 0 14px;
+  line-height: 1.55;
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: var(--md-surface-container-high);
+  border: 1px solid var(--md-outline-variant);
+}
+
+:global(#mov-shell) .settings-view {
+  padding-top: 24px;
 }
 </style>

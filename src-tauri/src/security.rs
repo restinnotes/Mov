@@ -186,6 +186,8 @@ mod encrypted_secret_storage {
         }
         #[cfg(target_os = "windows")]
         {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             // 主机名/用户名可变，Windows MachineGuid 才是跨启动稳定的本机标识
             if let Ok(output) = std::process::Command::new("reg")
                 .args([
@@ -194,6 +196,7 @@ mod encrypted_secret_storage {
                     "/v",
                     "MachineGuid",
                 ])
+                .creation_flags(CREATE_NO_WINDOW)
                 .output()
             {
                 if output.status.success() {

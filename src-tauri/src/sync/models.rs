@@ -674,6 +674,8 @@ pub struct SyncRecentPlay {
     pub played_at: i64,
     #[serde(default)]
     pub device_id: String,
+    #[serde(default, deserialize_with = "deserialize_i64_or_default")]
+    pub resume_position_ms: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

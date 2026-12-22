@@ -20,11 +20,20 @@ import NowPlaying from '@/components/NowPlaying.vue'
 import SideNav from '@/components/SideNav.vue'
 import AppToast from '@/components/AppToast.vue'
 import TitleBar from '@/components/TitleBar.vue'
+import AddToPlaylistDialog from '@/components/AddToPlaylistDialog.vue'
+import MovRail from '@/components/mov/MovRail.vue'
+import MovTopBar from '@/components/mov/MovTopBar.vue'
+import MovFooter from '@/components/mov/MovFooter.vue'
+import MovSidePanel from '@/components/mov/MovSidePanel.vue'
+import MovListenView from '@/components/mov/MovListenView.vue'
+import MovSleepTimerModal from '@/components/mov/MovSleepTimerModal.vue'
+import MovOriginalTitleModal from '@/components/mov/MovOriginalTitleModal.vue'
+import { useMovWorkspaceStore } from '@/stores/movWorkspace'
 import { setLocale } from '@/i18n'
 import { applyTheme } from '@/utils/theme'
 import { applyThemeColor } from '@/utils/themeColor'
 import { getTrackCoverUrl } from '@/utils/trackCover'
-import { applyDynamicColorFromCover, clearDynamicColor } from '@/utils/colorExtractor'
+import { applyDynamicColorFromCover, clearDynamicColor, reapplyDynamicColorForTheme } from '@/utils/colorExtractor'
 import { hasVisiblePlaybackSession } from '@/modules/playback/playbackRequest'
 
 type CoverSnapshot = {
@@ -43,10 +52,12 @@ if (isMacPlatform) document.documentElement.classList.add('platform-mac')
 const player = usePlayerStore()
 const settingsStore = useSettingsStore()
 const likedSongs = useLikedSongsStore()
+const ws = useMovWorkspaceStore()
 const route = useRoute()
 const router = useRouter()
 const isNowPlayingOpen = ref(false)
 const drawerOpen = ref(false)
+const isMovDesktop = ClassicalLowPower.enabled
 // 静音前的音量，取消静音时还原
 let volumeBeforeMute = 0.5
 let uninstallShortcuts: (() => void) | null = null
@@ -141,6 +152,11 @@ function runFlipTransition(from: CoverSnapshot, to: CoverSnapshot, mode: 'openin
 
 async function openNowPlaying() {
   if (!hasMiniPlayer.value) return
+  if (isMovDesktop) {
+    ws.setSidePanel(false)
+    ws.listenOpen = true
+    return
+  }
   // 动画进行中允许打断，避免连点卡住
   resetFlipState()
   nowPlayingMotionState.value = 'opening'
@@ -151,6 +167,10 @@ async function openNowPlaying() {
 }
 
 async function closeNowPlaying() {
+  if (isMovDesktop) {
+    ws.listenOpen = false
+    return
+  }
   if (!isNowPlayingOpen.value && nowPlayingMotionState.value !== 'opening') return
   const from = nowPlayingRef.value?.getCoverSnapshot?.() as CoverSnapshot | null
   if (from?.src && player.currentTrack?.id) {
@@ -301,12 +321,15 @@ watch(
     settingsStore.darkMode,
     player.hasPlaybackSession ? getTrackCoverUrl(player.currentTrack) : '',
   ] as const,
-  ([enabled, , cover]) => {
+  ([enabled, , cover], [prevEnabled, , prevCover]) => {
     // 圆形扩散中由 theme 路径同步重算，避免圆外提前换色
     if (document.documentElement.classList.contains('theme-ripple-active')) return
     const dark = resolveDynamicIsDark()
     if (!enabled || !cover) {
       clearDynamicColor(dark)
+      return
+    }
+    if (prevEnabled && cover === prevCover && reapplyDynamicColorForTheme(dark)) {
       return
     }
     void applyDynamicColorFromCover(cover as string, dark)
@@ -349,40 +372,59 @@ onMounted(async () => {
       }
     },
     toggleNowPlaying: () => {
-      if (isNowPlayingOpen.value) void closeNowPlaying()
-      else if (player.hasPlaybackSession) openNowPlaying()
+      const opened = isMovDesktop ? ws.listenOpen : isNowPlayingOpen.value
+      if (opened) void closeNowPlaying()
+      else if (player.hasPlaybackSession) void openNowPlaying()
     },
     expandDetail: () => {
+      const opened = isMovDesktop ? ws.listenOpen : isNowPlayingOpen.value
       // ↑：详情页关闭时展开它；已打开时按旧行为调高音量
-      if (!isNowPlayingOpen.value && player.hasPlaybackSession) openNowPlaying()
+      if (!opened && player.hasPlaybackSession) void openNowPlaying()
       else void player.setVolume(Math.max(0, Math.min(1, player.volume + 0.05)))
     },
     collapseDetail: () => {
+      const opened = isMovDesktop ? ws.listenOpen : isNowPlayingOpen.value
       // ↓：详情页打开时收起它；已收起时按旧行为调低音量
-      if (isNowPlayingOpen.value) void closeNowPlaying()
+      if (opened) void closeNowPlaying()
       else void player.setVolume(Math.max(0, Math.min(1, player.volume - 0.05)))
     },
     toggleInspectorTab: () => {
       if (!player.hasPlaybackSession) return
-      if (isNowPlayingOpen.value) document.querySelector<HTMLInputElement>('.mov-queue-filter')?.focus()
+      const opened = isMovDesktop ? ws.listenOpen : isNowPlayingOpen.value
+      if (opened) document.querySelector<HTMLInputElement>('.mov-queue-filter')?.focus()
+      else if (isMovDesktop) ws.toggleSidePanel()
       else drawerOpen.value = !drawerOpen.value
     },
     closeOverlay: () => {
+      if (ws.showOriginalTitleModal) { ws.closeOriginalTitleDialog(); return true }
+      if (ws.showSleepModal) { ws.showSleepModal = false; return true }
       const commentClose = document.querySelector<HTMLButtonElement>('.comment-overlay .source-heading button')
       if (commentClose) { commentClose.click(); return true }
+      if (isMovDesktop) {
+        if (ws.sidePanelOpen) { ws.setSidePanel(false); return true }
+        if (!ws.listenOpen) return false
+        ws.listenOpen = false
+        return true
+      }
       if (drawerOpen.value) { drawerOpen.value=false; return true }
       if (!isNowPlayingOpen.value) return false
       void closeNowPlaying()
       return true
     },
     focusLocal: () => {
-      const input=document.querySelector<HTMLInputElement>(isNowPlayingOpen.value || drawerOpen.value ? '.mov-queue-filter' : 'main [data-shortcut-local],main input[type=search],main .search-bar input,main input[type=text]')
+      const panelOpen = isMovDesktop ? (ws.listenOpen || ws.sidePanelOpen) : (isNowPlayingOpen.value || drawerOpen.value)
+      const input=document.querySelector<HTMLInputElement>(panelOpen ? '.mov-queue-filter' : 'main [data-shortcut-local],main input[type=search],main .search-bar input,main input[type=text]')
       if (!input) return false
       input.focus(); input.select(); return true
     },
     focusSearch: () => {
-      if (isNowPlayingOpen.value) void closeNowPlaying()
-      drawerOpen.value=false
+      if (isMovDesktop) {
+        ws.listenOpen = false
+        ws.setSidePanel(false)
+      } else {
+        if (isNowPlayingOpen.value) void closeNowPlaying()
+        drawerOpen.value=false
+      }
       void router.push({ name: 'explore' }).then(() => {
         requestAnimationFrame(() => {
           const input = document.querySelector<HTMLInputElement>('[data-shortcut-search]')
@@ -396,7 +438,7 @@ onMounted(async () => {
     // 覆盖所有实际存在的弹层根类；旧选择器 .dialog-overlay/.m3-dialog-scrim 均不存在，
     // 导致弹层打开时全局播放快捷键仍生效（UI-002）
     isOverlayOpen: () => document.querySelector(
-      '.m3-dialog-overlay, .atp-overlay, .lt-overlay, .notif-overlay, .debug-dialog-overlay',
+      '.m3-dialog-overlay, .atp-overlay, .lt-overlay, .notif-overlay, .debug-dialog-overlay, .mov-modal-backdrop, .dialog-overlay',
     ) !== null,
   })
 
@@ -424,7 +466,16 @@ onMounted(async () => {
     syncStore.loadConfigs(),
     authStore.checkStatus(),
     likedSongs.start(),
+    ws.init(),
   ])
+
+  if (authStore.bilibili.loggedIn) {
+    void ws.refreshMusicUpdates()
+  }
+
+  watch(() => authStore.bilibili.loggedIn, (loggedIn) => {
+    if (loggedIn) void ws.refreshMusicUpdates()
+  })
 
   periodicSyncTimer = setInterval(() => {
     void syncStore.syncAuto(true)
@@ -453,6 +504,7 @@ onUnmounted(() => {
   if (debounceSyncTimer) clearTimeout(debounceSyncTimer)
   if (historyBatchedTimer) clearTimeout(historyBatchedTimer)
   if (periodicSyncTimer) clearInterval(periodicSyncTimer)
+  ws.dispose()
   likedSongs.stop()
   window.removeEventListener(HISTORY_CHANGED_EVENT, scheduleHistorySync as EventListener)
   if (unlistenPlaylistChanged) unlistenPlaylistChanged()
@@ -461,10 +513,61 @@ onUnmounted(() => {
 </script>
 
 <template>
+  <!-- Mov. Classical 桌面端布局（严格对齐 Mov-desktop.html 3×3 Grid） -->
   <div
+    v-if="isMovDesktop"
+    id="mov-shell"
+    :class="{
+      'rail-slim': ws.railSlim,
+      'side-open': ws.sidePanelOpen && hasMiniPlayer,
+    }"
+  >
+    <div v-if="bgImageStyle" class="app-bg-image" :style="bgImageStyle" />
+
+    <MovRail />
+    <MovTopBar />
+
+    <main id="mov-content" ref="contentRef" class="mov-scroll">
+      <router-view v-slot="{ Component, route }">
+        <transition name="fade" mode="out-in">
+          <keep-alive :include="['HomeView', 'ExploreView', 'LibraryView']">
+            <component :is="Component" :key="route.path" />
+          </keep-alive>
+        </transition>
+      </router-view>
+    </main>
+
+    <MovSidePanel v-if="ws.sidePanelOpen && hasMiniPlayer" />
+
+    <MovFooter @expand="openNowPlaying()" />
+
+    <transition name="slide-up">
+      <MovListenView
+        v-if="ws.listenOpen && hasMiniPlayer"
+        @close="closeNowPlaying()"
+      />
+    </transition>
+
+    <!-- 睡眠定时器弹层 -->
+    <MovSleepTimerModal />
+
+    <!-- 查看原标题弹层 -->
+    <MovOriginalTitleModal />
+
+    <!-- 全局「收藏到歌单」弹窗 -->
+    <AddToPlaylistDialog
+      v-model:open="ws.showSaveTrackModal"
+      :tracks="ws.saveModalTracks"
+    />
+
+    <AppToast />
+  </div>
+
+  <!-- 原版 NeriPlayer 布局（非 classical-low-power 构建时保留） -->
+  <div
+    v-else
     class="app-layout"
     :class="{
-      'mov-desktop': ClassicalLowPower.enabled,
       'app-layout--np-active': isNowPlayingOpen || isNowPlayingMotionActive,
       'app-layout--np-opening': nowPlayingMotionState === 'opening',
       'app-layout--np-closing': nowPlayingMotionState === 'closing',
@@ -675,10 +778,147 @@ onUnmounted(() => {
 }
 
 .mov-desktop { --mov-rail:clamp(193px,15.65vw,255px); --titlebar-height:60px; --mini-player-height:92px; background:var(--md-background); color:var(--md-on-surface); }
-.mov-drawer { position:absolute; z-index:95; right:0; top:var(--titlebar-height); bottom:var(--mini-player-height); width:min(440px,52vw); display:flex; flex-direction:column; padding:8px 14px; background:var(--md-surface-container); border-left:1px solid var(--md-outline-variant); box-shadow:-12px 0 40px #0004; }
-.mov-drawer-close { align-self:flex-end; background:none; border:0; color:var(--md-on-surface-variant); font-size:22px; cursor:pointer; height:28px; }
+.mov-drawer { position:absolute; z-index:95; right:0; top:var(--titlebar-height); bottom:var(--mini-player-height); width:min(440px,52vw); display:flex; flex-direction:column; padding:12px 16px 12px; background:var(--md-surface-container); border-left:1px solid var(--md-outline-variant); box-shadow:-12px 0 40px #0004; }
+.mov-drawer-close { position:absolute; top:10px; right:12px; z-index:4; width:28px; height:28px; border-radius:999px; display:flex; align-items:center; justify-content:center; background:none; border:0; color:var(--md-on-surface-variant); font-size:20px; cursor:pointer; }
+.mov-drawer-close:hover { background:var(--md-surface-container-high); color:var(--md-on-surface); }
 .mov-drawer :deep(.si) { padding:0; border:0; }
+.mov-drawer :deep(.source-heading) { padding-right:32px; }
 .mov-desktop :deep(.mini-player) { left:0; border-top:1px solid var(--md-outline-variant); background:var(--md-surface-container); }
 .mov-desktop :deep(.side-nav) { padding-bottom:var(--mini-player-height); }
 @media(max-width:880px){.mov-desktop{--mov-rail:72px; --mini-player-height:80px;}}
+
+/* Mov. Desktop 3×3 网格主壳（严格对齐 Mov-desktop.html） */
+#mov-shell {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-columns: clamp(198px, 15.65vw, 256px) minmax(0, 1fr) auto;
+  grid-template-rows: 60px minmax(0, 1fr) clamp(82px, 10.2vh, 96px);
+  background: var(--mov-base);
+  color: var(--mov-text);
+  overflow: hidden;
+  position: relative;
+  isolation: isolate;
+  /* 将子视图中的 M3 语义色映射到 Mov. 暖黑/暖白纸面体系 */
+  --md-background: var(--mov-base);
+  --md-surface: var(--mov-base);
+  --md-surface-container-low: var(--mov-rail-bg);
+  --md-surface-container: var(--mov-surface);
+  --md-surface-container-high: color-mix(in srgb, var(--mov-surface) 88%, var(--mov-text) 6%);
+  --md-surface-container-highest: color-mix(in srgb, var(--mov-surface) 80%, var(--mov-text) 10%);
+  --md-on-surface: var(--mov-text);
+  --md-on-surface-variant: var(--mov-sub);
+  --md-outline-variant: var(--mov-line);
+  --md-outline: color-mix(in srgb, var(--mov-text) 20%, transparent);
+  --md-primary: var(--mov-gold);
+  --md-on-primary: var(--mov-gold-ink);
+  --md-primary-container: var(--mov-tint);
+  --md-on-primary-container: var(--mov-gold);
+  --titlebar-height: 0px;
+  --mini-player-height: 0px;
+}
+
+#mov-shell.rail-slim {
+  grid-template-columns: 72px minmax(0, 1fr) auto;
+}
+
+#mov-content {
+  grid-row: 2;
+  grid-column: 2;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  position: relative;
+  z-index: 2;
+  background: var(--mov-base);
+}
+
+.mov-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(11, 9, 8, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.mov-modal-card {
+  width: min(360px, 92vw);
+  background: var(--mov-surface);
+  color: var(--mov-text);
+  border: 1px solid var(--mov-line);
+  border-radius: 10px;
+  padding: 18px 20px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+.mov-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+
+  h3 {
+    margin: 0;
+    font: 600 17px/1.2 var(--mov-serif);
+    color: var(--mov-text);
+  }
+}
+
+.mov-modal-close {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--mov-sub);
+  background: none;
+  border: 0;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--mov-hover);
+    color: var(--mov-gold);
+  }
+}
+
+.mov-modal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mov-modal-option {
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--mov-line);
+  background: var(--mov-base);
+  color: var(--mov-low);
+  font-size: 13.5px;
+  cursor: pointer;
+  transition: background 0.14s, color 0.14s, border-color 0.14s;
+
+  &:hover,
+  &.active {
+    background: var(--mov-tint);
+    border-color: color-mix(in srgb, var(--mov-gold) 45%, transparent);
+    color: var(--mov-gold);
+  }
+
+  &.danger {
+    color: #f28b82;
+  }
+}
+
+@media (max-width: 820px) {
+  #mov-shell {
+    grid-template-columns: 72px minmax(0, 1fr) auto;
+  }
+}
 </style>

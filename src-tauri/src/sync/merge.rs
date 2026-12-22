@@ -1047,6 +1047,7 @@ fn merge_recent_plays(
         right
             .played_at
             .cmp(&left.played_at)
+            .then_with(|| right.resume_position_ms.cmp(&left.resume_position_ms))
             .then_with(|| right.device_id.cmp(&left.device_id))
             .then_with(|| recent_song_key(left).cmp(&recent_song_key(right)))
     });

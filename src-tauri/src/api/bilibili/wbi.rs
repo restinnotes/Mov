@@ -21,19 +21,19 @@ pub fn get_mixin_key(img_key: &str, sub_key: &str) -> String {
 }
 
 /// 对请求参数进行 Wbi 签名
-/// 返回签名后的完整 query string（包含 w_rid 和 wts）
+/// 同步清理参数值中的 `!'()*` 特殊字符，确保签名与实际发送的 query 一致
 pub fn sign_params(params: &mut BTreeMap<String, String>, mixin_key: &str) {
     let wts = chrono::Utc::now().timestamp().to_string();
     params.insert("wts".to_string(), wts);
 
-    // 过滤特殊字符
+    for v in params.values_mut() {
+        if v.chars().any(|c| "!'()*".contains(c)) {
+            *v = v.chars().filter(|c| !"!'()*".contains(*c)).collect();
+        }
+    }
+
     let query: String = params.iter()
-        .map(|(k, v)| {
-            let clean_v: String = v.chars()
-                .filter(|c| !"!'()*".contains(*c))
-                .collect();
-            format!("{}={}", urlencoding::encode(k), urlencoding::encode(&clean_v))
-        })
+        .map(|(k, v)| format!("{}={}", urlencoding::encode(k), urlencoding::encode(v)))
         .collect::<Vec<_>>()
         .join("&");
 

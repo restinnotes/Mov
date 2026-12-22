@@ -203,8 +203,8 @@ pub fn deserialize(content: &[u8]) -> AppResult<SyncData> {
 // MissingFieldException; 而 prost 遵循 proto3 语义, 标量等于默认值时不写入报文。
 // 两者叠加会让「桌面写出的合法报文对端解不开」, 因此编码前必须保证这些字段非零,
 // 无法保证的记录只能整条丢弃。详见 docs/SYNC-MODEL-CONTRACT.md §3.1
-const FALLBACK_DEVICE_ID: &str = "neriplayer-desktop";
-const FALLBACK_DEVICE_NAME: &str = "NeriPlayer Desktop";
+const FALLBACK_DEVICE_ID: &str = "mov-desktop";
+const FALLBACK_DEVICE_NAME: &str = "Mov. Desktop";
 
 fn non_empty_or(value: &str, fallback: &str) -> String {
     let trimmed = value.trim();
@@ -494,6 +494,7 @@ fn legacy_proto_to_recent_play(p: &LegacyProtoSyncRecentPlay) -> SyncRecentPlay 
         }),
         played_at: p.played_at,
         device_id: p.device_id.clone(),
+        resume_position_ms: 0,
     }
 }
 
@@ -672,6 +673,7 @@ fn recent_play_to_proto(r: &SyncRecentPlay) -> ProtoSyncRecentPlay {
         song: Some(sync_song_to_proto(&r.song)),
         played_at: r.played_at,
         device_id: r.device_id.clone(),
+        resume_position_ms: r.resume_position_ms.max(0),
     }
 }
 
@@ -684,6 +686,7 @@ fn proto_to_recent_play(p: &ProtoSyncRecentPlay) -> SyncRecentPlay {
         }),
         played_at: p.played_at,
         device_id: p.device_id.clone(),
+        resume_position_ms: p.resume_position_ms.max(0),
     }
 }
 
@@ -1227,8 +1230,8 @@ mod compressed_contract_tests {
         let decoded = deserialize_compressed(&encoded).unwrap();
 
         assert_eq!(decoded.version, "2.0");
-        assert_eq!(decoded.device_id, "neriplayer-desktop");
-        assert_eq!(decoded.device_name, "NeriPlayer Desktop");
+        assert_eq!(decoded.device_id, "mov-desktop");
+        assert_eq!(decoded.device_name, "Mov. Desktop");
         assert_eq!(decoded.playlists.len(), 1);
         assert_eq!(decoded.playlists[0].id, "7");
         assert!(decoded.favorite_playlists.is_empty());

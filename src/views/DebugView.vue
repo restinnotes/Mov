@@ -12,6 +12,7 @@ import { useToastStore } from '@/stores/toast'
 import { useListenTogetherStore } from '@/stores/listenTogether'
 import { createLogger } from '@/utils/logger'
 import { formatTimeMs } from '@/utils/timeFormat'
+import MovSourceMark from '@/components/mov/MovSourceMark.vue'
 
 const log = createLogger('debug-view')
 
@@ -494,7 +495,7 @@ async function clearCrashes() {
     </div>
 
     <div class="setting-card sub-card">
-      <div class="setting-icon-wrap"><span class="material-symbols-rounded">cloud</span></div>
+      <div class="setting-icon-wrap"><MovSourceMark source="netease" :size="20" colored /></div>
       <div class="setting-info">
         <div class="setting-title">{{ t('settings.probe_netease') }}</div>
         <div class="setting-desc" :style="{ color: probeStatusColor(probes.netease) }">
@@ -505,7 +506,7 @@ async function clearCrashes() {
     </div>
 
     <div class="setting-card sub-card">
-      <div class="setting-icon-wrap"><span class="material-symbols-rounded">smart_display</span></div>
+      <div class="setting-icon-wrap"><MovSourceMark source="bilibili" :size="20" colored /></div>
       <div class="setting-info">
         <div class="setting-title">{{ t('settings.probe_bilibili') }}</div>
         <div class="setting-desc" :style="{ color: probeStatusColor(probes.bilibili) }">
@@ -516,7 +517,7 @@ async function clearCrashes() {
     </div>
 
     <div class="setting-card sub-card">
-      <div class="setting-icon-wrap"><span class="material-symbols-rounded">play_circle</span></div>
+      <div class="setting-icon-wrap"><MovSourceMark source="youtube" :size="20" colored /></div>
       <div class="setting-info">
         <div class="setting-title">{{ t('settings.probe_youtube') }}</div>
         <div class="setting-desc" :style="{ color: probeStatusColor(probes.youtube) }">

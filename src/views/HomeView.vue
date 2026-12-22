@@ -1,19 +1,37 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
 defineOptions({ name: 'HomeView' })
-import { usePlayerStore } from '@/stores/player'
+
+import { usePlayerStore, type TrackInfo } from '@/stores/player'
 import { useLibraryStore } from '@/stores/library'
 import { useAuthStore } from '@/stores/auth'
-import { useRecommendStore, type HomeRecommendationSong } from '@/stores/recommend'
+import { useRecommendStore } from '@/stores/recommend'
 import { useHistoryStore } from '@/stores/history'
-import { useSettingsStore } from '@/stores/settings'
-import { useI18n } from 'vue-i18n'
-import type { TrackInfo } from '@/stores/player'
 import { useToastStore } from '@/stores/toast'
+import { useMovWorkspaceStore, type BiliMusicUpdateItem, type RecentBrowsedItem } from '@/stores/movWorkspace'
+import { useClassicalCatalogStore } from '@/stores/classicalCatalog'
+import {
+  biliNormalizedPlaylistRow,
+  classicalRecentWorks,
+  recentRecordingText,
+  type ClassicalRecentPlayback,
+} from '@/modules/classical/presentation'
+import { hasOriginal, openOriginal } from '@/modules/sourceInspector/openOriginal'
+import {
+  fetchBiliVideoPages,
+  buildBiliPartTracks,
+  extractTrackBvid,
+  type BiliVideoPageItem,
+} from '@/modules/playback/biliParts'
+import { formatTrackDuration } from '@/utils/timeFormat'
+import { resolveTrackSource, resolveYouTubeWatchUrl } from '@/utils/trackSource'
+import { openUrl } from '@tauri-apps/plugin-opener'
 import BilibiliCoverImage from '@/components/BilibiliCoverImage.vue'
-import { ClassicalLowPower } from '@/classical'
+import BiliPartsDialog from '@/components/BiliPartsDialog.vue'
+import MovIcon from '@/components/mov/MovIcon.vue'
+import MovSourceMark from '@/components/mov/MovSourceMark.vue'
 
 const router = useRouter()
 const player = usePlayerStore()
@@ -21,1257 +39,998 @@ const library = useLibraryStore()
 const auth = useAuthStore()
 const recommend = useRecommendStore()
 const history = useHistoryStore()
-const settings = useSettingsStore()
 const toast = useToastStore()
-const { t } = useI18n()
+const ws = useMovWorkspaceStore()
+const classical = useClassicalCatalogStore()
 
-const showNotifications = ref(false)
+// B 站多 P 弹窗
+const showPartsDialog = ref(false)
+const dialogVideo = ref<any | null>(null)
+const dialogSelectAll = ref(false)
 
-const hotSection = computed(() => recommend.homeHotSongs)
-const radarSection = computed(() => recommend.homeRadarSongs)
-const hotSongs = computed(() => recommend.homeHotSongs.items)
-const radarSongs = computed(() => recommend.homeRadarSongs.items)
-const isHomeSearchLoading = computed(() => recommend.homeHotSongs.loading || recommend.homeRadarSongs.loading)
+// 首页「新更新」UP 主筛选弹层
+const showAuthorPicker = ref(false)
 
-// 首页数据全为空时显示骨架屏
-const showSkeleton = computed(() =>
-  (recommend.isLoading || isHomeSearchLoading.value) &&
-  recommend.recommendedPlaylists.length === 0 &&
-  Object.keys(recommend.userPlaylists).length === 0 &&
-  hotSongs.value.length === 0 &&
-  radarSongs.value.length === 0
-)
-
-const greeting = computed(() => {
-  const h = new Date().getHours()
-  if (h < 6) return t('home.greeting_night')
-  if (h < 12) return t('home.greeting_morning')
-  if (h < 18) return t('home.greeting_afternoon')
-  return t('home.greeting_evening')
-})
-
-const quickAccess = computed(() => [
-  { title: t('home.recent_play'), icon: 'history', color: 'var(--md-primary-container)', action: 'recent' },
-  { title: t('home.favorites'), icon: 'favorite', color: 'var(--md-tertiary-container)', action: 'favorites' },
-  { title: t('home.local_music'), icon: 'folder_open', color: 'var(--md-secondary-container)', action: 'local' },
-  { title: t('home.downloads'), icon: 'download', color: 'var(--md-surface-container-highest)', action: 'downloads' },
-])
-
-// 最近播放（真实历史记录）
-const recentTracks = computed(() => {
-  return history.entries.slice(0, 12).map(e => e.track)
-})
-
-// 本地音乐
-const localTracks = computed(() => {
-  return library.tracks.slice(0, 20)
-})
-
-// 每日推荐歌曲（网易云）
-const dailySongs = computed(() => {
-  return recommend.recommendedSongs.slice(0, 20)
-})
-
-// 用户歌单（多平台合并）
-const myPlaylists = computed(() => {
-  const all = Object.entries(recommend.userPlaylists).flatMap(([platform, list]) =>
-    list.map(pl => ({ ...pl, platform })),
-  )
-  return all.slice(0, 12)
-})
-
-const platformHubs = computed(() => [
-  {
-    key: 'netease',
-    title: t('settings.netease_account'),
-    subtitle: recommend.recommendedPlaylists.length > 0 ? t('home.recommended_playlists') : t('explore.login_for_recommend'),
-    icon: '/icons/ic_netease.svg',
-    color: '#e74c3c',
-    action: () => router.push({ name: 'explore' }),
-  },
-  {
-    key: 'bilibili',
-    title: t('settings.bilibili_account'),
-    subtitle: auth.bilibili.loggedIn
-      ? t('home.recommended_videos')
-      : t('explore.bili_hint'),
-    icon: '/icons/ic_bilibili.svg',
-    color: '#00a1d6',
-    action: () => router.push({ name: 'explore', query: { platform: 'bilibili' } }),
-  },
-  {
-    key: 'youtube',
-    title: t('settings.youtube_account'),
-    subtitle: auth.youtube.loggedIn
-      ? t('player.track_count', { count: recommend.userPlaylists.youtube?.length || 0 })
-      : t('explore.yt_hint'),
-    icon: '/icons/ic_youtube.svg',
-    color: '#ff0033',
-    action: () => router.push({ name: 'explore', query: { platform: 'youtube' } }),
-  },
-])
-
-const youtubeHomeItems = computed(() => recommend.homeFeedShelves.flatMap(s => s.items).slice(0, 14))
-
-// 国际化开启时 YTM 信息流置顶按分区展示 (对齐 Android HomeScreen isInternational 分支)
-const ytFeedFirst = computed(() => settings.internationalizationEnabled && auth.youtube.loggedIn)
-const youtubeHomeShelves = computed(() =>
-  recommend.homeFeedShelves.filter(shelf => shelf.items.length > 0).slice(0, 3))
-
-// 三列网格分页（每页 3列 x 4行 = 12 项）
-const GRID_PAGE_SIZE = 12
-const hotPage = ref(0)
-const radarPage = ref(0)
-
-const hotPageItems = computed(() => {
-  const start = hotPage.value * GRID_PAGE_SIZE
-  return hotSongs.value.slice(start, start + GRID_PAGE_SIZE)
-})
-const hotTotalPages = computed(() => Math.ceil(hotSongs.value.length / GRID_PAGE_SIZE))
-
-const radarPageItems = computed(() => {
-  const start = radarPage.value * GRID_PAGE_SIZE
-  return radarSongs.value.slice(start, start + GRID_PAGE_SIZE)
-})
-const radarTotalPages = computed(() => Math.ceil(radarSongs.value.length / GRID_PAGE_SIZE))
-
-function searchResultToTrack(s: HomeRecommendationSong): TrackInfo {
-  return {
-    id: s.id,
-    title: s.title,
-    artist: s.artist,
-    album: s.album,
-    durationMs: s.duration_ms,
-    coverUrl: s.cover_url || '',
-    audioUrl: '',
+const feedAuthors = computed(() => {
+  const counts = new Map<string, number>()
+  for (const item of ws.feedItems) {
+    if (!item.author) continue
+    counts.set(item.author, (counts.get(item.author) || 0) + 1)
   }
-}
+  return Array.from(counts.entries()).map(([name, count]) => ({ name, count }))
+})
 
-async function handleQuickAction(action: string) {
-  if (action === 'local') {
-    router.push({ name: 'library', query: { tab: 'local' } })
-  } else if (action === 'recent') {
-    router.push('/recent')
-  } else if (action === 'favorites') {
-    router.push({ name: 'library', query: { tab: 'favorites' } })
-  } else if (action === 'downloads') {
-    router.push({ name: 'downloads' })
-  }
-}
+const homeFeedItems = computed(() => {
+  const list = ws.focusedAuthor
+    ? ws.feedItems.filter(item => item.author === ws.focusedAuthor)
+    : ws.feedItems
+  return list.slice(0, 4)
+})
 
-// 播放每日推荐歌曲
-function playDailySong(song: any) {
-  const track = {
-    id: `netease:${song.id}`,
-    title: song.name || '',
-    artist: song.ar?.map((a: any) => a.name).join(', ') || '',
-    album: song.al?.name || '',
-    durationMs: song.dt || 0,
-    coverUrl: song.al?.picUrl || '',
-    audioUrl: '',
-  }
-  player.play(track)
-}
-
-function openPlatformPlaylist(pl: any) {
-  if (pl.platform === 'bilibili') {
-    router.push({ name: 'bili-playlist', params: { mediaId: pl.id } })
-  } else if (pl.platform === 'youtube') {
-    router.push({ name: 'youtube-playlist', params: { browseId: pl.id } })
-  } else {
-    router.push({ name: 'netease-playlist', params: { id: pl.id } })
-  }
-}
-
-function openYoutubeHomeItem(item: any) {
-  if (item.browseId) {
-    router.push({ name: 'youtube-playlist', params: { browseId: item.browseId } })
-    return
-  }
-  if (item.videoId) {
-    player.play({
-      id: `youtube:${item.videoId}`,
-      title: item.title,
-      artist: item.subtitle || 'YouTube Music',
-      album: '',
-      durationMs: 0,
-      coverUrl: item.coverUrl || '',
-      audioUrl: '',
+// 首页「最近浏览」分页（每页 3 张）
+const browsedPage = ref(0)
+const fallbackBrowsed = computed<RecentBrowsedItem[]>(() => {
+  const items: RecentBrowsedItem[] = []
+  for (const pl of recommend.userPlaylists.bilibili || []) {
+    items.push({
+      key: `bili:${pl.id}`,
+      title: pl.name,
+      coverUrl: pl.coverUrl || '',
+      subtitle: pl.trackCount ? `B 站收藏 · ${pl.trackCount} 项` : 'B 站收藏夹',
+      route: { name: 'bili-playlist', params: { mediaId: pl.id } },
+      visitedAt: 0,
     })
   }
+  for (const pl of recommend.userPlaylists.netease || []) {
+    items.push({
+      key: `netease:${pl.id}`,
+      title: pl.name,
+      coverUrl: pl.coverUrl || '',
+      subtitle: pl.trackCount ? `网易云 · ${pl.trackCount} 首` : '网易云歌单',
+      route: { name: 'netease-playlist', params: { id: pl.id } },
+      visitedAt: 0,
+    })
+  }
+  for (const pl of recommend.userPlaylists.youtube || []) {
+    items.push({
+      key: `youtube:${pl.id}`,
+      title: pl.name,
+      coverUrl: pl.coverUrl || '',
+      subtitle: 'YouTube 歌单',
+      route: { name: 'youtube-playlist', params: { browseId: pl.id } },
+      visitedAt: 0,
+    })
+  }
+  return items.slice(0, 12)
+})
+
+const browsedAll = computed<RecentBrowsedItem[]>(() =>
+  ws.recentBrowsed.length > 0 ? ws.recentBrowsed : fallbackBrowsed.value,
+)
+const browsedTotalPages = computed(() => Math.max(1, Math.ceil(browsedAll.value.length / 3)))
+const browsedVisible = computed(() => {
+  const page = Math.min(browsedPage.value, browsedTotalPages.value - 1)
+  return browsedAll.value.slice(page * 3, page * 3 + 3)
+})
+
+watch(browsedTotalPages, (total) => {
+  if (browsedPage.value >= total) browsedPage.value = Math.max(0, total - 1)
+})
+
+// 首页「最近播放」前 4 首（严格对齐手机端 classicalRecentWorks：按 BVID/AID 去重聚合、排除正在播放的稿件，并规范化展示）
+const recentPlayItems = computed(() => {
+  const resumeByTrack = new Map<TrackInfo, number>()
+  for (const e of history.entries) {
+    resumeByTrack.set(e.track, Math.max(0, Math.round(e.resumePositionMs ?? 0)))
+  }
+  const works = classicalRecentWorks(
+    history.entries.map(e => e.track),
+    player.currentTrack,
+  ).slice(0, 4)
+  return works.map((recording: ClassicalRecentPlayback) => {
+    const display = classical.displayForTrack(recording.track)
+    const text = recentRecordingText(recording, display, classical.language)
+    return {
+      recording,
+      track: recording.track,
+      resumePositionMs: resumeByTrack.get(recording.track) ?? 0,
+      title: text.title || recording.title,
+      subtitle: text.subtitle || recording.track.artist || '',
+    }
+  })
+})
+
+function feedDisplay(item: BiliMusicUpdateItem) {
+  const fields = classical.displayForTitle(item.title)
+  const row = biliNormalizedPlaylistRow(fields, item.author)
+  const metaParts = [row.composer, row.performer, row.recordingInfo, row.uploader].filter(
+    (s): s is string => Boolean(s),
+  )
+  return {
+    title: row.title || item.title,
+    meta: metaParts.join(' · ') || item.author,
+  }
 }
 
-// 启动时恢复上次扫描 + 拉取推荐（Classical 模式不加载网络推荐流）
+function queueNext(track: TrackInfo) {
+  player.addToQueueNext(track)
+  toast.show('已加入下一首播放')
+}
+
+function playRecentTrack(track: TrackInfo) {
+  player.playPreservingQueue(track)
+}
+
+function openExternalSource(track: TrackInfo) {
+  if (hasOriginal(track)) {
+    void openOriginal(track)
+    return
+  }
+  const yt = resolveYouTubeWatchUrl(track)
+  if (yt) void openUrl(yt).catch(() => {})
+}
+
+// 首页「我的歌单」前 6 个
+const myPlaylists = computed(() => ws.railPlaylists.slice(0, 6))
+
+function toBiliThumb(url?: string | null, suffix = '@200w_125h_1c.webp'): string {
+  const raw = (url || '').trim()
+  if (!raw) return ''
+  if (!/\.(hdslb|biliimg)\.com/i.test(raw) || raw.includes('@')) return raw
+  return `${raw}${suffix}`
+}
+
+function formatPubDate(ts: number): string {
+  if (!ts) return ''
+  const diffSec = Math.max(0, Math.floor(Date.now() / 1000) - ts)
+  if (diffSec < 3600) return `${Math.max(1, Math.floor(diffSec / 60))} 分钟前`
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} 小时前`
+  if (diffSec < 86400 * 7) return `${Math.floor(diffSec / 86400)} 天前`
+  const d = new Date(ts * 1000)
+  return `${d.getMonth() + 1}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+function feedItemToTrack(item: BiliMusicUpdateItem): TrackInfo {
+  return {
+    id: `bilibili:${item.bvid}`,
+    title: item.title,
+    artist: item.author || 'Bilibili',
+    album: `Bilibili|0|${item.bvid}|${item.title}`,
+    durationMs: item.durationMs,
+    coverUrl: item.cover || '',
+    audioUrl: '',
+    source: 'bilibili',
+    syncPayload: { bvid: item.bvid, avid: item.aid },
+  }
+}
+
+async function playFeedItem(item: BiliMusicUpdateItem) {
+  const pages = await fetchBiliVideoPages(item.bvid)
+  if (pages.length > 1) {
+    dialogVideo.value = {
+      id: `bilibili:${item.bvid}`,
+      title: item.title,
+      artist: item.author,
+      duration_ms: item.durationMs,
+      cover_url: item.cover,
+      source: 'bilibili',
+    }
+    dialogSelectAll.value = false
+    showPartsDialog.value = true
+    return
+  }
+  const track = feedItemToTrack(item)
+  if (pages.length === 1) {
+    track.album = `Bilibili|${pages[0].cid}|${item.bvid}|${item.title}`
+    track.syncPayload = { bvid: item.bvid, avid: item.aid, page: 1, subAudioId: String(pages[0].cid) }
+  }
+  player.playPreservingQueue(track)
+}
+
+function playFeedItemDirect(item: BiliMusicUpdateItem) {
+  player.playPreservingQueue(feedItemToTrack(item))
+}
+
+function handleDialogPlayPart(page: BiliVideoPageItem) {
+  if (!dialogVideo.value) return
+  const r = dialogVideo.value
+  const bvid = r.id.replace(/^bilibili:/, '')
+  player.playPreservingQueue({
+    id: `bilibili:${bvid}`,
+    title: page.part.trim() || r.title,
+    artist: r.artist,
+    album: `Bilibili|${page.cid}|${bvid}|${r.title}`,
+    durationMs: (page.duration || 0) * 1000,
+    coverUrl: r.cover_url || '',
+    audioUrl: '',
+    source: 'bilibili',
+    syncPayload: { bvid, page: page.page, subAudioId: String(page.cid) },
+  })
+}
+
+function handleDialogPlayAll(allPages: BiliVideoPageItem[]) {
+  if (!dialogVideo.value) return
+  const r = dialogVideo.value
+  const bvid = r.id.replace(/^bilibili:/, '')
+  const baseTrack: TrackInfo = {
+    id: `bilibili:${bvid}`,
+    title: r.title,
+    artist: r.artist,
+    album: `Bilibili|0|${bvid}|${r.title}`,
+    durationMs: r.duration_ms,
+    coverUrl: r.cover_url || '',
+    audioUrl: '',
+    source: 'bilibili',
+    syncPayload: { bvid },
+  }
+  const parts = buildBiliPartTracks(bvid, baseTrack, allPages)
+  if (parts.length > 0) {
+    void player.playAll(parts, parts[0].id, undefined, allPages[0]?.cid ?? null)
+  }
+}
+
+function handleDialogAddToPlaylist(chosenPages: BiliVideoPageItem[]) {
+  if (!dialogVideo.value) return
+  const r = dialogVideo.value
+  const bvid = r.id.replace(/^bilibili:/, '')
+  const baseTrack: TrackInfo = {
+    id: `bilibili:${bvid}`,
+    title: r.title,
+    artist: r.artist,
+    album: `Bilibili|0|${bvid}|${r.title}`,
+    durationMs: r.duration_ms,
+    coverUrl: r.cover_url || '',
+    audioUrl: '',
+    source: 'bilibili',
+    syncPayload: { bvid },
+  }
+  const parts = buildBiliPartTracks(bvid, baseTrack, chosenPages)
+  if (parts.length > 0) ws.openSaveDialog(parts)
+}
+
+function openBrowsed(item: RecentBrowsedItem) {
+  ws.recordBrowsed({
+    key: item.key,
+    title: item.title,
+    coverUrl: item.coverUrl,
+    subtitle: item.subtitle,
+    route: item.route,
+  })
+  void router.push(item.route as any)
+}
+
+function openLocalPlaylist(pl: { id: number; name: string; track_count: number; cover_url: string | null }) {
+  ws.recordBrowsed({
+    key: `local:${pl.id}`,
+    title: pl.name,
+    coverUrl: pl.cover_url || '',
+    subtitle: `${pl.track_count} 首`,
+    route: { name: 'local-playlist', params: { id: pl.id } },
+  })
+  void router.push({ name: 'local-playlist', params: { id: pl.id } })
+}
+
 onMounted(() => {
   if (library.tracks.length === 0) library.restoreLastScan()
-  if (!ClassicalLowPower.enabled) {
-    if (recommend.recommendedPlaylists.length === 0) recommend.fetchRecommendedPlaylists()
-    if (auth.netease.loggedIn) {
-      if (recommend.recommendedSongs.length === 0) recommend.fetchRecommendedSongs()
-      if (!recommend.userPlaylists['netease']?.length) recommend.fetchUserPlaylists('netease')
-      recommend.fetchHomeSearchRecommendations()
-    } else {
-      recommend.clearHomeSearchRecommendations()
-    }
-  } else {
-    recommend.clearHomeSearchRecommendations()
-    if (auth.netease.loggedIn && !recommend.userPlaylists['netease']?.length) {
-      recommend.fetchUserPlaylists('netease')
-    }
+  void ws.refreshRailPlaylists()
+  if (auth.bilibili.loggedIn) {
+    if (!recommend.userPlaylists.bilibili?.length) void recommend.fetchUserPlaylists('bilibili')
+    if (ws.feedItems.length === 0) void ws.refreshMusicUpdates()
   }
-  if (auth.bilibili.loggedIn && !recommend.userPlaylists.bilibili?.length) {
-    recommend.fetchUserPlaylists('bilibili')
+  if (auth.netease.loggedIn && !recommend.userPlaylists.netease?.length) {
+    void recommend.fetchUserPlaylists('netease')
   }
-  if (auth.youtube.loggedIn) {
-    if (!recommend.userPlaylists.youtube?.length) recommend.fetchUserPlaylists('youtube')
-    if (!ClassicalLowPower.enabled && recommend.homeFeedShelves.length === 0) recommend.fetchHomeFeed()
+  if (auth.youtube.loggedIn && !recommend.userPlaylists.youtube?.length) {
+    void recommend.fetchUserPlaylists('youtube')
   }
-})
-
-// 登录状态变化时刷新推荐
-watch(() => auth.netease.loggedIn, (loggedIn) => {
-  if (loggedIn) {
-    recommend.fetchUserPlaylists('netease')
-    if (!ClassicalLowPower.enabled) {
-      recommend.fetchRecommendedPlaylists()
-      recommend.fetchRecommendedSongs()
-      recommend.fetchHomeSearchRecommendations(true)
-    }
-  } else {
-    recommend.clearHomeSearchRecommendations()
-  }
-})
-
-watch(() => recommend.homeHotSongs.items.length, () => {
-  hotPage.value = 0
-})
-
-watch(() => recommend.homeRadarSongs.items.length, () => {
-  radarPage.value = 0
 })
 
 watch(() => auth.bilibili.loggedIn, (loggedIn) => {
-  if (loggedIn) recommend.fetchUserPlaylists('bilibili')
-})
-
-watch(() => auth.youtube.loggedIn, (loggedIn) => {
   if (loggedIn) {
-    recommend.fetchUserPlaylists('youtube')
-    recommend.fetchHomeFeed()
+    void recommend.fetchUserPlaylists('bilibili')
+    void ws.refreshMusicUpdates()
   }
 })
-
-// 通知历史
-function openNotifications() {
-  showNotifications.value = !showNotifications.value
-  if (showNotifications.value) {
-    toast.markAllRead()
-  }
-}
-
-function formatNotifTime(ts: number): string {
-  const diff = Date.now() - ts
-  if (diff < 60000) return t('recent.just_now')
-  if (diff < 3600000) return t('recent.minutes_ago', { count: Math.floor(diff / 60000) })
-  if (diff < 86400000) return t('recent.hours_ago', { count: Math.floor(diff / 3600000) })
-  return t('recent.days_ago', { count: Math.floor(diff / 86400000) })
-}
+watch(() => auth.netease.loggedIn, (loggedIn) => {
+  if (loggedIn) void recommend.fetchUserPlaylists('netease')
+})
+watch(() => auth.youtube.loggedIn, (loggedIn) => {
+  if (loggedIn) void recommend.fetchUserPlaylists('youtube')
+})
 </script>
 
 <template>
-  <div class="home-view">
-    <header class="home-header">
-      <h1 class="greeting">{{ greeting }}</h1>
-      <div class="notif-wrap">
-        <button class="header-action" @click="openNotifications">
-          <span class="material-symbols-rounded">notifications</span>
-          <span v-if="toast.unreadCount > 0" class="notif-badge">{{ toast.unreadCount > 99 ? '99+' : toast.unreadCount }}</span>
-        </button>
-
-        <!-- 通知历史面板 -->
-        <Teleport to="body">
-          <div v-if="showNotifications" class="notif-overlay" @click="showNotifications = false">
-            <div class="notif-panel" @click.stop>
-              <div class="notif-header">
-                <h3>{{ t('home.notifications') }}</h3>
-                <button v-if="toast.history.length > 0" class="notif-clear" @click="toast.clearHistory()">
-                  {{ t('home.clear_all') }}
-                </button>
-              </div>
-              <div v-if="toast.history.length === 0" class="notif-empty">
-                <span class="material-symbols-rounded" style="font-size: 32px; opacity: 0.2">notifications_none</span>
-                <p>{{ t('home.no_notifications') }}</p>
-              </div>
-              <div v-else class="notif-list">
-                <div
-                  v-for="notif in toast.history"
-                  :key="notif.id"
-                  class="notif-item"
-                  :class="{ unread: !notif.read }"
-                >
-                  <span class="material-symbols-rounded notif-icon" :class="notif.type">
-                    {{ notif.type === 'success' ? 'check_circle' : notif.type === 'error' ? 'error' : 'info' }}
-                  </span>
-                  <div class="notif-content">
-                    <div class="notif-text">{{ notif.text }}</div>
-                    <div class="notif-time">{{ formatNotifTime(notif.timestamp) }}</div>
-                  </div>
-                </div>
-              </div>
-            </div>
+  <div class="mov-home">
+    <div class="dash">
+      <!-- 1. 左上：新更新（B 站关注 UP 主音乐区投稿） -->
+      <section class="panel">
+        <div class="panel-head">
+          <div class="panel-title-group">
+            <h2>新更新</h2>
+            <span v-if="ws.focusedAuthor" class="focus-chip" @click="ws.focusedAuthor = ''">
+              {{ ws.focusedAuthor }} ×
+            </span>
           </div>
-        </Teleport>
-      </div>
-    </header>
-
-    <section class="quick-access">
-      <div
-        v-for="item in quickAccess"
-        :key="item.title"
-        class="quick-card"
-        :style="{ '--card-bg': item.color }"
-        @click="handleQuickAction(item.action)"
-      >
-        <div class="quick-icon-wrap">
-          <span class="material-symbols-rounded filled">{{ item.icon }}</span>
-        </div>
-        <span class="quick-title">{{ item.title }}</span>
-        <span class="material-symbols-rounded quick-arrow">chevron_right</span>
-      </div>
-    </section>
-
-    <!-- 多平台入口 -->
-    <section class="section platform-hubs">
-      <div
-        v-for="hub in platformHubs"
-        :key="hub.key"
-        class="platform-hub-card"
-        :style="{ '--hub-color': hub.color }"
-        @click="hub.action()"
-      >
-        <span class="platform-hub-icon" :style="{ maskImage: `url(${hub.icon})` }"></span>
-        <div class="platform-hub-copy">
-          <div class="platform-hub-title">{{ hub.title }}</div>
-          <div class="platform-hub-subtitle">{{ hub.subtitle }}</div>
-        </div>
-        <span class="material-symbols-rounded">arrow_forward</span>
-      </div>
-    </section>
-
-    <!-- 流行推荐流（Classical 桌面模式不加载，仅在标准模式展示） -->
-    <template v-if="!ClassicalLowPower.enabled">
-      <!-- YouTube Music 信息流（国际化开启时置顶按分区展示, 对齐 Android isInternational 分支） -->
-      <template v-if="ytFeedFirst">
-        <section
-          v-for="shelf in youtubeHomeShelves"
-          :key="'ytm-shelf-' + shelf.title"
-          class="section"
-        >
-          <div class="section-header">
-            <h2 class="section-title">
-              <span class="platform-inline-icon" style="--platform-color: #ff0033; mask-image: url('/icons/ic_youtube.svg')"></span>
-              {{ shelf.title || 'YouTube Music' }}
-            </h2>
-            <button class="section-more" @click="router.push({ name: 'explore', query: { platform: 'youtube' } })">
-              <span>{{ t('home.more') }}</span>
-              <span class="material-symbols-rounded" style="font-size: 18px">arrow_forward</span>
-            </button>
-          </div>
-          <div class="daily-scroll">
-            <div
-              v-for="item in shelf.items.slice(0, 14)"
-              :key="item.browseId || item.videoId || item.title"
-              class="daily-card"
-              @click="openYoutubeHomeItem(item)"
+          <div class="panel-ops">
+            <button
+              class="op-icon"
+              title="按 UP 主筛选"
+              :class="{ on: Boolean(ws.focusedAuthor) }"
+              :disabled="feedAuthors.length === 0"
+              @click="showAuthorPicker = true"
             >
-              <div class="daily-cover">
-                <span class="material-symbols-rounded filled cover-fallback">music_note</span>
-                <BilibiliCoverImage v-if="item.coverUrl" :src="item.coverUrl" loading="lazy" />
+              <MovIcon name="filter" :size="15" />
+            </button>
+            <button
+              class="op-icon"
+              title="刷新音乐区投稿"
+              :disabled="ws.feedLoading || !auth.bilibili.loggedIn"
+              @click="ws.refreshMusicUpdates(true)"
+            >
+              <MovIcon name="refresh" :size="15" />
+            </button>
+            <button class="more-link" @click="router.push({ name: 'music-feed' })">
+              <span>全部</span>
+              <MovIcon name="right" :size="15" />
+            </button>
+          </div>
+        </div>
+
+        <div v-if="!auth.bilibili.loggedIn" class="panel-empty">
+          <p>登录 B 站账号后，自动同步关注 UP 主的最新音乐区投稿。</p>
+          <button class="subtle-btn" @click="router.push({ name: 'settings' })">前往账号设置</button>
+        </div>
+
+        <div v-else-if="ws.feedLoading && homeFeedItems.length === 0" class="panel-empty">
+          <p>正在获取关注 UP 主的音乐区投稿…</p>
+        </div>
+
+        <div v-else-if="homeFeedItems.length === 0" class="panel-empty">
+          <p>{{ ws.feedError || '暂无最新音乐区投稿' }}</p>
+          <button class="subtle-btn" @click="ws.refreshMusicUpdates(true)">重新加载</button>
+        </div>
+
+        <div v-else class="feed-list">
+          <div
+            v-for="item in homeFeedItems"
+            :key="item.bvid"
+            class="feed-item"
+            @click="playFeedItem(item)"
+            @contextmenu.prevent="ws.openOriginalTitleDialog(feedItemToTrack(item), { submissionTitle: item.title, uploader: item.author })"
+          >
+            <div class="feed-thumb">
+              <BilibiliCoverImage v-if="item.cover" :src="toBiliThumb(item.cover)" loading="lazy">
+                <MovIcon name="equal" :size="16" />
+              </BilibiliCoverImage>
+              <MovIcon v-else name="equal" :size="16" />
+              <MovSourceMark source="bilibili" badge />
+            </div>
+            <div class="feed-info">
+              <div class="feed-title mov-trunc" :title="item.title">{{ feedDisplay(item).title }}</div>
+              <div class="feed-meta mov-trunc">
+                {{ feedDisplay(item).meta }}
+                <template v-if="item.durationMs > 0"> · {{ formatTrackDuration(item.durationMs) }}</template>
+                <template v-if="item.pubdate"> · {{ formatPubDate(item.pubdate) }}</template>
               </div>
-              <div class="daily-name">{{ item.title }}</div>
-              <div class="daily-artist">{{ item.subtitle }}</div>
             </div>
-          </div>
-        </section>
-      </template>
-
-      <!-- 骨架屏（首次加载且无缓存时） -->
-      <section v-if="showSkeleton" class="section">
-        <div class="skeleton-title" />
-        <div class="skeleton-grid">
-          <div v-for="n in 6" :key="n" class="skeleton-card">
-            <div class="skeleton-cover" />
-            <div class="skeleton-text" />
-            <div class="skeleton-text-short" />
+            <div class="row-ops">
+              <button
+                class="op-icon"
+                title="查看原标题"
+                @click.stop="ws.openOriginalTitleDialog(feedItemToTrack(item), { submissionTitle: item.title, uploader: item.author })"
+              >
+                <MovIcon name="info" :size="15" />
+              </button>
+              <button
+                class="mov-clip-link mini"
+                title="打开 B 站原视频"
+                @click.stop="openOriginal(feedItemToTrack(item))"
+              >
+                <MovSourceMark source="bilibili" :size="15" />
+              </button>
+              <button
+                class="op-icon"
+                title="下一首播放"
+                @click.stop="queueNext(feedItemToTrack(item))"
+              >
+                <MovIcon name="queue" :size="15" />
+              </button>
+              <button class="play-dot" title="直接播放（保留当前队列）" @click.stop="playFeedItemDirect(item)">
+                <MovIcon name="play" :size="13" />
+              </button>
+            </div>
           </div>
         </div>
       </section>
 
-      <!-- 热力飙升：三列网格 + 分页箭头 -->
-      <section v-if="auth.netease.loggedIn && (hotSongs.length > 0 || hotSection.loading || hotSection.error)" class="section">
-        <div class="section-header">
-          <h2 class="section-title">
-            <span class="material-symbols-rounded filled" style="font-size: 22px; color: var(--md-error); vertical-align: middle; margin-right: 6px">bolt</span>
-            {{ t('home.trending') }}
-          </h2>
-          <div class="grid-nav" v-if="hotTotalPages > 1">
-            <button class="grid-nav-btn" :disabled="hotPage === 0" @click="hotPage--">
-              <span class="material-symbols-rounded">chevron_left</span>
+      <!-- 2. 右上：最近浏览（3 列卡片 + 翻页） -->
+      <section class="panel">
+        <div class="panel-head">
+          <h2>{{ ws.recentBrowsed.length > 0 ? '最近浏览' : '收藏夹与歌单' }}</h2>
+          <div class="panel-ops">
+            <button
+              class="op-icon"
+              title="上一页"
+              :disabled="browsedPage <= 0"
+              @click="browsedPage = Math.max(0, browsedPage - 1)"
+            >
+              <MovIcon name="left" :size="15" />
             </button>
-            <button class="grid-nav-btn" :disabled="hotPage >= hotTotalPages - 1" @click="hotPage++">
-              <span class="material-symbols-rounded">chevron_right</span>
+            <button
+              class="op-icon"
+              title="下一页"
+              :disabled="browsedPage >= browsedTotalPages - 1"
+              @click="browsedPage = Math.min(browsedTotalPages - 1, browsedPage + 1)"
+            >
+              <MovIcon name="right" :size="15" />
             </button>
           </div>
         </div>
-        <div v-if="hotSection.loading && hotSongs.length === 0" class="section-state">
-          <span class="material-symbols-rounded spinning">progress_activity</span>
-          <span>{{ t('player.loading') }}</span>
+
+        <div v-if="browsedVisible.length === 0" class="panel-empty">
+          <p>打开过的歌单、收藏夹和专辑会固定在这里，方便随时续听。</p>
+          <button class="subtle-btn" @click="router.push({ name: 'library' })">浏览媒体库</button>
         </div>
-        <div v-else-if="hotSection.error && hotSongs.length === 0" class="section-state error">
-          <span>{{ hotSection.error || t('home.recommend_load_failed') }}</span>
-          <button class="section-state-action" @click="recommend.fetchHomeSearchRecommendations(true)">{{ t('player.retry') }}</button>
-        </div>
-        <div v-else class="song-grid">
-          <div
-            v-for="song in hotPageItems"
-            :key="song.id"
-            class="song-grid-item"
-            @click="player.play(searchResultToTrack(song))"
+
+        <div v-else class="card-grid3">
+          <button
+            v-for="item in browsedVisible"
+            :key="item.key"
+            class="sq-card"
+            @click="openBrowsed(item)"
           >
-            <div class="song-grid-cover">
-              <span class="material-symbols-rounded filled cover-fallback">music_note</span>
-              <BilibiliCoverImage v-if="song.cover_url" :src="song.cover_url" loading="lazy" />
+            <div class="sq-cover">
+              <BilibiliCoverImage v-if="item.coverUrl" :src="toBiliThumb(item.coverUrl, '@320w_320h_1c.webp')" loading="lazy">
+                <MovIcon name="queue" :size="24" />
+              </BilibiliCoverImage>
+              <MovIcon v-else name="queue" :size="24" />
             </div>
-            <div class="song-grid-info">
-              <div class="song-grid-title">{{ song.title }}</div>
-              <div class="song-grid-meta">{{ song.artist }}<template v-if="song.album"> · {{ song.album }}</template></div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- 私人雷达：三列网格 + 分页箭头 -->
-      <section v-if="auth.netease.loggedIn && (radarSongs.length > 0 || radarSection.loading || radarSection.error)" class="section">
-        <div class="section-header">
-          <h2 class="section-title">
-            <span class="material-symbols-rounded filled" style="font-size: 22px; color: var(--md-primary); vertical-align: middle; margin-right: 6px">radar</span>
-            {{ t('home.radar') }}
-          </h2>
-          <div class="grid-nav" v-if="radarTotalPages > 1">
-            <button class="grid-nav-btn" :disabled="radarPage === 0" @click="radarPage--">
-              <span class="material-symbols-rounded">chevron_left</span>
-            </button>
-            <button class="grid-nav-btn" :disabled="radarPage >= radarTotalPages - 1" @click="radarPage++">
-              <span class="material-symbols-rounded">chevron_right</span>
-            </button>
-          </div>
-        </div>
-        <div v-if="radarSection.loading && radarSongs.length === 0" class="section-state">
-          <span class="material-symbols-rounded spinning">progress_activity</span>
-          <span>{{ t('player.loading') }}</span>
-        </div>
-        <div v-else-if="radarSection.error && radarSongs.length === 0" class="section-state error">
-          <span>{{ radarSection.error || t('home.recommend_load_failed') }}</span>
-          <button class="section-state-action" @click="recommend.fetchHomeSearchRecommendations(true)">{{ t('player.retry') }}</button>
-        </div>
-        <div v-else class="song-grid">
-          <div
-            v-for="song in radarPageItems"
-            :key="song.id"
-            class="song-grid-item"
-            @click="player.play(searchResultToTrack(song))"
-          >
-            <div class="song-grid-cover">
-              <span class="material-symbols-rounded filled cover-fallback">music_note</span>
-              <BilibiliCoverImage v-if="song.cover_url" :src="song.cover_url" loading="lazy" />
-            </div>
-            <div class="song-grid-info">
-              <div class="song-grid-title">{{ song.title }}</div>
-              <div class="song-grid-meta">{{ song.artist }}<template v-if="song.album"> · {{ song.album }}</template></div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- 为你推荐（登录网易云后显示） -->
-      <section v-if="recommend.recommendedPlaylists.length > 0" class="section">
-        <div class="section-header">
-          <h2 class="section-title">{{ t('home.for_you') }}</h2>
-          <button class="section-more" @click="router.push('/explore')">
-            <span>{{ t('home.more') }}</span>
-            <span class="material-symbols-rounded" style="font-size: 18px">arrow_forward</span>
+            <div class="sq-title mov-trunc" :title="item.title">{{ item.title }}</div>
+            <div class="sq-sub mov-trunc">{{ item.subtitle }}</div>
           </button>
         </div>
-        <div class="daily-scroll">
+      </section>
+
+      <!-- 3. 左下：最近播放（紧凑列表 + B 站外链 + 收藏） -->
+      <section class="panel">
+        <div class="panel-head">
+          <h2>最近播放</h2>
+          <div class="panel-ops">
+            <button class="more-link" @click="router.push({ name: 'recent' })">
+              <span>全部</span>
+              <MovIcon name="right" :size="15" />
+            </button>
+          </div>
+        </div>
+
+        <div v-if="recentPlayItems.length === 0" class="panel-empty">
+          <p>暂无播放记录。去探索页搜索曲目，或从媒体库中点播一首开始聆听。</p>
+          <button class="subtle-btn" @click="router.push({ name: 'explore' })">前往探索</button>
+        </div>
+
+        <div v-else class="recent-list">
           <div
-            v-for="pl in recommend.recommendedPlaylists.slice(0, 18)"
+            v-for="(item, idx) in recentPlayItems"
+            :key="`${item.recording.key}:${idx}`"
+            class="recent-row"
+            :class="{ playing: player.currentTrack?.id === item.track.id }"
+            @click="playRecentTrack(item.track)"
+            @contextmenu.prevent="ws.openOriginalTitleDialog(item.track, { submissionTitle: item.recording.title })"
+          >
+            <div class="recent-cover">
+              <BilibiliCoverImage v-if="item.track.coverUrl" :src="toBiliThumb(item.track.coverUrl, '@120w_120h_1c.webp')" loading="lazy">
+                <MovIcon name="equal" :size="15" />
+              </BilibiliCoverImage>
+              <MovIcon v-else name="equal" :size="15" />
+              <MovSourceMark :source="resolveTrackSource(item.track)" badge />
+            </div>
+            <div class="recent-info">
+              <div class="recent-title mov-trunc" :title="item.track.title">{{ item.title }}</div>
+              <div class="recent-meta mov-trunc">
+                {{ item.subtitle || '未知演奏者' }}
+                <template v-if="item.resumePositionMs >= 5000"> · 续播 {{ formatTrackDuration(item.resumePositionMs) }}</template>
+                <template v-else-if="item.track.durationMs > 0"> · {{ formatTrackDuration(item.track.durationMs) }}</template>
+              </div>
+            </div>
+            <div class="row-ops">
+              <button
+                class="op-icon"
+                title="查看原标题"
+                @click.stop="ws.openOriginalTitleDialog(item.track, { submissionTitle: item.recording.title })"
+              >
+                <MovIcon name="info" :size="15" />
+              </button>
+              <button
+                v-if="hasOriginal(item.track) || resolveYouTubeWatchUrl(item.track)"
+                class="mov-clip-link mini"
+                :title="hasOriginal(item.track) ? '打开 B 站原视频' : '打开 YouTube 原视频'"
+                @click.stop="openExternalSource(item.track)"
+              >
+                <MovSourceMark :source="resolveTrackSource(item.track)" :size="15" />
+              </button>
+              <button
+                class="op-icon"
+                title="下一首播放"
+                @click.stop="queueNext(item.track)"
+              >
+                <MovIcon name="queue" :size="15" />
+              </button>
+              <button
+                class="op-icon"
+                title="收藏到歌单"
+                @click.stop="ws.openSaveDialog(item.track)"
+              >
+                <MovIcon name="addlist" :size="15" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. 右下：我的歌单（3 列方形封面卡） -->
+      <section class="panel">
+        <div class="panel-head">
+          <h2>我的歌单</h2>
+          <div class="panel-ops">
+            <button class="more-link" @click="router.push({ name: 'library' })">
+              <span>全部</span>
+              <MovIcon name="right" :size="15" />
+            </button>
+          </div>
+        </div>
+
+        <div v-if="myPlaylists.length === 0" class="panel-empty">
+          <p>还没有本地歌单。可以在媒体库中新建歌单，或通过 WebDAV 同步手机端歌单。</p>
+          <button class="subtle-btn" @click="router.push({ name: 'library' })">打开媒体库</button>
+        </div>
+
+        <div v-else class="card-grid3">
+          <button
+            v-for="pl in myPlaylists"
             :key="pl.id"
-            class="playlist-card"
-            @click="router.push({ name: 'netease-playlist', params: { id: pl.id } })"
+            class="sq-card"
+            @click="openLocalPlaylist(pl)"
           >
-            <div class="playlist-cover">
-              <span class="material-symbols-rounded filled cover-fallback">queue_music</span>
-              <BilibiliCoverImage v-if="pl.coverUrl" :src="pl.coverUrl" loading="lazy" />
+            <div class="sq-cover">
+              <BilibiliCoverImage v-if="pl.cover_url" :src="toBiliThumb(pl.cover_url, '@320w_320h_1c.webp')" loading="lazy">
+                <MovIcon name="queue" :size="24" />
+              </BilibiliCoverImage>
+              <MovIcon v-else name="queue" :size="24" />
             </div>
-            <div class="playlist-name">{{ pl.name }}</div>
-          </div>
-        </div>
-      </section>
-
-      <!-- 每日推荐歌曲 -->
-      <section v-if="dailySongs.length > 0" class="section">
-        <div class="section-header">
-          <h2 class="section-title">{{ t('home.daily_recommend') }}</h2>
-        </div>
-        <div class="daily-scroll">
-          <div
-            v-for="song in dailySongs"
-            :key="song.id"
-            class="daily-card"
-            @click="playDailySong(song)"
-          >
-            <div class="daily-cover">
-              <span class="material-symbols-rounded filled cover-fallback">music_note</span>
-              <BilibiliCoverImage v-if="song.al?.picUrl" :src="song.al.picUrl" loading="lazy" />
-            </div>
-            <div class="daily-name">{{ song.name }}</div>
-            <div class="daily-artist">{{ song.ar?.map((a: any) => a.name).join(', ') }}</div>
-          </div>
-        </div>
-      </section>
-
-      <!-- YouTube Music 首页 Feed（国际化关闭时保持在底部的单分区形态） -->
-      <section v-if="!ytFeedFirst && youtubeHomeItems.length > 0" class="section">
-        <div class="section-header">
-          <h2 class="section-title">
-            <span class="platform-inline-icon" style="--platform-color: #ff0033; mask-image: url('/icons/ic_youtube.svg')"></span>
-            YouTube Music
-          </h2>
-          <button class="section-more" @click="router.push({ name: 'explore', query: { platform: 'youtube' } })">
-            <span>{{ t('home.more') }}</span>
-            <span class="material-symbols-rounded" style="font-size: 18px">arrow_forward</span>
+            <div class="sq-title mov-trunc" :title="pl.name">{{ pl.name }}</div>
+            <div class="sq-sub">{{ pl.track_count }} 首</div>
           </button>
         </div>
-        <div class="daily-scroll">
-          <div
-            v-for="item in youtubeHomeItems"
-            :key="item.browseId || item.videoId || item.title"
-            class="daily-card"
-            @click="openYoutubeHomeItem(item)"
-          >
-            <div class="daily-cover">
-              <span class="material-symbols-rounded filled cover-fallback">music_note</span>
-              <BilibiliCoverImage v-if="item.coverUrl" :src="item.coverUrl" loading="lazy" />
-            </div>
-            <div class="daily-name">{{ item.title }}</div>
-            <div class="daily-artist">{{ item.subtitle }}</div>
-          </div>
-        </div>
       </section>
-    </template>
+    </div>
 
-    <!-- 我的歌单 -->
-    <section v-if="myPlaylists.length > 0" class="section">
-      <div class="section-header">
-        <h2 class="section-title">{{ t('home.my_playlists') }}</h2>
-        <button class="section-more" @click="router.push('/library')">
-          <span>{{ t('home.more') }}</span>
-          <span class="material-symbols-rounded" style="font-size: 18px">arrow_forward</span>
-        </button>
-      </div>
-      <div class="daily-scroll">
-        <div
-          v-for="pl in myPlaylists"
-          :key="pl.id"
-          class="playlist-card"
-          @click="openPlatformPlaylist(pl)"
-        >
-          <div class="playlist-cover">
-            <span class="material-symbols-rounded filled cover-fallback">queue_music</span>
-            <BilibiliCoverImage v-if="pl.coverUrl" :src="pl.coverUrl" loading="lazy">
-              <span class="material-symbols-rounded filled">queue_music</span>
-            </BilibiliCoverImage>
+    <!-- 按 UP 主筛选弹窗 -->
+    <Teleport to="body">
+      <div v-if="showAuthorPicker" class="mov-modal-backdrop" @click.self="showAuthorPicker = false">
+        <div class="mov-modal-card">
+          <div class="mov-modal-head">
+            <h3>按 UP 主筛选新更新</h3>
+            <button class="mov-modal-close" @click="showAuthorPicker = false">
+              <MovIcon name="close" :size="18" />
+            </button>
           </div>
-          <div class="playlist-name">{{ pl.name }}</div>
+          <div class="author-picker-list mov-scroll">
+            <button
+              class="author-option"
+              :class="{ active: !ws.focusedAuthor }"
+              @click="ws.focusedAuthor = ''; showAuthorPicker = false"
+            >
+              <span>全部关注 UP 主</span>
+              <small>{{ ws.feedItems.length }}</small>
+            </button>
+            <button
+              v-for="a in feedAuthors"
+              :key="a.name"
+              class="author-option"
+              :class="{ active: ws.focusedAuthor === a.name }"
+              @click="ws.focusedAuthor = a.name; showAuthorPicker = false"
+            >
+              <span class="mov-trunc">{{ a.name }}</span>
+              <small>{{ a.count }}</small>
+            </button>
+          </div>
         </div>
       </div>
-    </section>
+    </Teleport>
 
-    <!-- 最近播放 -->
-    <section v-if="recentTracks.length > 0" class="section">
-      <div class="section-header">
-        <h2 class="section-title">{{ t('home.recent_play') }}</h2>
-        <button class="section-more" @click="router.push('/recent')">
-          <span>{{ t('home.more') }}</span>
-          <span class="material-symbols-rounded" style="font-size: 18px">arrow_forward</span>
-        </button>
-      </div>
-      <div class="daily-scroll">
-        <div
-          v-for="(track, index) in recentTracks"
-          :key="track.id + '-recent-' + index"
-          class="daily-card"
-          @click="player.play(track)"
-        >
-          <div class="daily-cover">
-            <span class="material-symbols-rounded filled cover-fallback">music_note</span>
-            <BilibiliCoverImage
-              v-if="track.coverUrl"
-              :src="track.coverUrl"
-              loading="lazy"
-            />
-          </div>
-          <div class="daily-name">{{ track.title }}</div>
-          <div class="daily-artist">{{ track.artist }}</div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 本地音乐 -->
-    <section v-if="localTracks.length > 0" class="section">
-      <div class="section-header">
-        <h2 class="section-title">{{ t('home.local_music') }}</h2>
-        <button class="section-more" @click="router.push('/library')">
-          <span>{{ t('home.more') }}</span>
-          <span class="material-symbols-rounded" style="font-size: 18px">arrow_forward</span>
-        </button>
-      </div>
-      <div class="daily-scroll">
-        <div
-          v-for="track in localTracks"
-          :key="track.id"
-          class="daily-card"
-          @click="player.play(track)"
-        >
-          <div class="daily-cover">
-            <span class="material-symbols-rounded filled cover-fallback">music_note</span>
-            <BilibiliCoverImage
-              v-if="track.coverUrl"
-              :src="track.coverUrl"
-              loading="lazy"
-            />
-          </div>
-          <div class="daily-name">{{ track.title }}</div>
-          <div class="daily-artist">{{ track.artist }}</div>
-        </div>
-      </div>
-    </section>
+    <BiliPartsDialog
+      v-model:open="showPartsDialog"
+      :video="dialogVideo"
+      :initial-select-all="dialogSelectAll"
+      @play-part="handleDialogPlayPart"
+      @play-all="handleDialogPlayAll"
+      @add-to-playlist="handleDialogAddToPlaylist"
+    />
   </div>
 </template>
 
 <style scoped lang="scss">
-.home-view {
-  padding: 20px 28px 32px;
+.mov-home {
+  padding: clamp(22px, 3.2vh, 38px) var(--mov-side-pad) 44px;
   user-select: none;
-  -webkit-user-select: none;
 }
 
-.home-header {
+.dash {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(24px, 3vw, 44px) var(--mov-gap);
+  align-items: start;
+}
+
+.panel {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.panel-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 24px;
-}
-
-.greeting {
-  font-size: 28px;
-  font-weight: 700;
-  letter-spacing: -0.5px;
-}
-
-.header-action {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-full);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--md-on-surface-variant);
-  transition: background var(--duration-short);
-
-  &:hover { background: var(--md-surface-container-high); }
-}
-
-
-/* 多平台入口 */
-.platform-hubs {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
   gap: 10px;
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--mov-line);
+
+  h2 {
+    margin: 0;
+    font: 600 clamp(18px, 1.45vw, 22px)/1.2 var(--mov-serif);
+    color: var(--mov-text);
+    letter-spacing: -0.2px;
+  }
 }
 
-.platform-hub-card {
+.panel-title-group {
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-height: 72px;
-  padding: 14px;
-  border-radius: 20px;
+  gap: 8px;
+  min-width: 0;
+}
+
+.focus-chip {
+  font-size: 11.5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--mov-tint);
+  color: var(--mov-gold);
   cursor: pointer;
-  overflow: hidden;
-  position: relative;
-  background:
-    radial-gradient(circle at 18% 16%, color-mix(in srgb, var(--hub-color) 28%, transparent), transparent 38%),
-    var(--md-surface-container);
-  border: 1px solid color-mix(in srgb, var(--hub-color) 20%, var(--md-outline-variant));
-  transition: transform var(--duration-short) var(--ease-standard), background var(--duration-short);
-
-  &:hover {
-    transform: translateY(-2px);
-    background:
-      radial-gradient(circle at 18% 16%, color-mix(in srgb, var(--hub-color) 34%, transparent), transparent 42%),
-      var(--md-surface-container-high);
-  }
-
-  > .material-symbols-rounded {
-    color: color-mix(in srgb, var(--hub-color) 70%, var(--md-on-surface));
-    font-size: 20px;
-    opacity: 0.75;
-  }
+  white-space: nowrap;
 }
 
-.platform-hub-icon,
-.platform-inline-icon {
-  display: inline-block;
-  background: var(--hub-color, var(--platform-color, var(--md-primary)));
-  mask-size: contain;
-  mask-repeat: no-repeat;
-  mask-position: center;
-  -webkit-mask-size: contain;
-  -webkit-mask-repeat: no-repeat;
-  -webkit-mask-position: center;
-  flex-shrink: 0;
+.panel-ops {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
 }
 
-.platform-hub-icon {
+.op-icon {
   width: 28px;
   height: 28px;
-}
-
-.platform-hub-copy {
-  flex: 1;
-  min-width: 0;
-}
-
-.platform-hub-title {
-  font-size: 13px;
-  font-weight: 800;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.platform-hub-subtitle {
-  margin-top: 3px;
-  font-size: 11px;
-  color: var(--md-on-surface-variant);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.platform-inline-icon {
-  width: 20px;
-  height: 20px;
-  vertical-align: -4px;
-  margin-right: 6px;
-}
-
-@media (max-width: 900px) {
-  .platform-hubs { grid-template-columns: 1fr; }
-}
-
-/* 快捷卡片 */
-.quick-access {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 10px;
-  margin-bottom: 32px;
-}
-
-.quick-card {
-  display: flex;
+  border-radius: 6px;
+  display: inline-flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 14px;
-  border-radius: var(--radius-lg);
-  background: var(--card-bg);
+  justify-content: center;
+  color: var(--mov-sub);
+  background: none;
+  border: 0;
   cursor: pointer;
-  position: relative;
-  overflow: hidden;
-  transition: transform var(--duration-short) var(--ease-standard);
+  transition: background 0.14s, color 0.14s;
 
-  // M3 state layer：叠加半透明层而非 brightness 滤镜
-  &::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    background: var(--md-on-surface);
-    opacity: 0;
-    transition: opacity var(--duration-short);
-    pointer-events: none;
+  &:hover:not(:disabled),
+  &.on {
+    background: var(--mov-hover);
+    color: var(--mov-gold);
   }
 
-  &:hover {
-    transform: translateY(-1px);
-    &::after { opacity: 0.08; }
-  }
-  &:active {
-    transform: scale(0.98);
-    &::after { opacity: 0.12; }
-  }
-}
-
-.quick-icon-wrap {
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--md-on-surface) 10%, transparent);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-
-  .material-symbols-rounded { font-size: 20px; }
-}
-
-.quick-title {
-  flex: 1;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.1px;
-}
-
-.quick-arrow {
-  font-size: 18px !important;
-  opacity: 0.4;
-}
-
-/* 段落 */
-.section { margin-bottom: 24px; }
-
-/* 三列歌曲网格（YouTube Music 风格） */
-.song-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 4px 16px;
-}
-
-.song-grid-item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 10px;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  transition: background var(--duration-short);
-  min-width: 0;
-
-  &:hover { background: var(--md-surface-container-high); }
-  &:active { background: var(--md-surface-container-highest); }
-}
-
-.song-grid-cover {
-  width: 48px;
-  height: 48px;
-  border-radius: var(--radius-sm);
-  background: var(--md-surface-variant);
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  position: relative;
-
-  img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-  .cover-fallback { font-size: 24px; opacity: 0.4; }
-}
-
-.song-grid-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.song-grid-title {
-  font-size: 14px;
-  font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  line-height: 1.45;
-}
-
-.song-grid-meta {
-  font-size: 12px;
-  color: var(--md-on-surface-variant);
-  margin-top: 2px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  line-height: 1.45;
-}
-
-/* 分页导航箭头 */
-.grid-nav {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.grid-nav-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-full);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--md-on-surface);
-  transition: background var(--duration-short);
-  border: 1px solid var(--md-outline-variant);
-
-  &:hover:not(:disabled) { background: var(--md-surface-container-high); }
   &:disabled {
-    opacity: 0.3;
+    opacity: 0.35;
     cursor: default;
   }
-
-  .material-symbols-rounded { font-size: 20px; }
 }
 
-.section-header {
-  display: flex;
+.more-link {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
-}
+  gap: 2px;
+  height: 28px;
+  padding: 0 6px 0 8px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  color: var(--mov-sub);
+  background: none;
+  border: 0;
+  cursor: pointer;
 
-.section-title {
-  font-size: 18px;
-  font-weight: 600;
-}
-
-.section-more {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 13px;
-  color: var(--md-primary);
-  font-weight: 500;
-  padding: 6px 12px;
-  border-radius: var(--radius-full);
-  transition: background var(--duration-short);
-
-  &:hover { background: color-mix(in srgb, var(--md-primary) 8%, transparent); }
-}
-
-.section-state {
-  min-height: 72px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  color: var(--md-on-surface-variant);
-  font-size: 13px;
-
-  &.error {
-    color: var(--md-error);
-  }
-
-  .spinning {
-    font-size: 18px;
-    animation: spin 1s linear infinite;
+  &:hover {
+    background: var(--mov-hover);
+    color: var(--mov-gold);
   }
 }
 
-.section-state-action {
-  padding: 5px 10px;
-  border-radius: var(--radius-full);
-  color: var(--md-primary);
-  background: color-mix(in srgb, var(--md-primary) 10%, transparent);
-  font-size: 12px;
-  font-weight: 600;
+.panel-empty {
+  padding: 32px 18px;
+  border-radius: 8px;
+  background: var(--mov-surface);
+  border: 1px solid var(--mov-line);
+  text-align: center;
+  color: var(--mov-sub);
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+
+  p {
+    margin: 0;
+    line-height: 1.5;
+  }
 }
 
-@keyframes spin {
-  to { transform: rotate(360deg); }
+.subtle-btn {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--mov-gold) 35%, transparent);
+  background: var(--mov-tint);
+  color: var(--mov-gold);
+  font-size: 12.5px;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--mov-gold);
+    color: var(--mov-gold-ink);
+  }
 }
 
-/* 网格容器（所有板块统一使用，自动换行） */
-.daily-scroll {
+/* 左上：新更新列表 */
+.feed-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.feed-item {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-  gap: 14px 12px;
-}
-
-.daily-card {
+  grid-template-columns: 72px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 8px;
+  border-radius: 7px;
   cursor: pointer;
-  border-radius: var(--radius-md);
-  transition: transform var(--duration-short) var(--ease-standard);
+  transition: background 0.14s;
 
-  &:hover { transform: translateY(-2px); }
+  &:hover {
+    background: var(--mov-hover);
+  }
 }
 
-.daily-cover {
-  aspect-ratio: 1;
-  border-radius: var(--radius-md);
-  background: var(--md-surface-variant);
+.feed-thumb {
+  position: relative;
+  width: 72px;
+  height: 46px;
+  border-radius: 5px;
   overflow: hidden;
+  background: var(--mov-surface);
   display: flex;
   align-items: center;
   justify-content: center;
-  position: relative;
+  color: var(--mov-sub);
 
-  img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-  .cover-fallback { font-size: 32px; opacity: 0.4; }
-}
-
-.daily-name {
-  font-size: 12px;
-  font-weight: 500;
-  margin-top: 6px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.daily-artist {
-  font-size: 11px;
-  color: var(--md-on-surface-variant);
-  margin-top: 2px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* 歌单卡片 */
-.playlist-card {
-  cursor: pointer;
-  transition: transform var(--duration-short) var(--ease-standard);
-
-  &:hover { transform: translateY(-2px); }
-}
-
-.playlist-cover {
-  aspect-ratio: 1;
-  border-radius: var(--radius-md);
-  background: var(--md-surface-variant);
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  position: relative;
-
-  img {
-    position: absolute;
-    inset: 0;
+  :deep(img) {
     width: 100%;
     height: 100%;
     object-fit: cover;
-  }
-
-  .cover-fallback {
-    font-size: 32px;
-    opacity: 0.4;
+    display: block;
   }
 }
 
-.playlist-name {
-  font-size: 12px;
-  font-weight: 500;
-  margin-top: 6px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* 通知按钮包裹 */
-.notif-wrap {
-  position: relative;
-}
-
-.notif-badge {
-  position: absolute;
-  top: -2px;
-  right: -2px;
-  min-width: 18px;
-  height: 18px;
-  border-radius: 9px;
-  background: var(--md-error);
-  color: var(--md-on-error);
-  font-size: 10px;
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 4px;
-  pointer-events: none;
-}
-
-</style>
-
-<!-- 通知面板（Teleport to body，需要 non-scoped） -->
-<style lang="scss">
-.notif-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 400;
-  background: rgba(0, 0, 0, 0.2);
-}
-
-.notif-panel {
-  position: fixed;
-  top: 60px;
-  right: 24px;
-  width: 360px;
-  max-height: 480px;
-  background: var(--md-surface-container);
-  border-radius: 16px;
-  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.3), 0 2px 8px rgba(0, 0, 0, 0.15);
-  border: 1px solid var(--md-outline-variant);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  animation: notif-in 180ms var(--ease-decelerate, ease-out);
-  z-index: 401;
-}
-
-@keyframes notif-in {
-  from { opacity: 0; transform: translateY(-8px) scale(0.97); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
-
-.notif-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 16px 20px 12px;
-  border-bottom: 1px solid var(--md-outline-variant);
-  flex-shrink: 0;
-
-  h3 {
-    font-size: 16px;
-    font-weight: 600;
-  }
-}
-
-.notif-clear {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--md-error, #FFB4AB);
-  padding: 4px 10px;
-  border-radius: var(--radius-full, 999px);
-  transition: background 150ms;
-
-  &:hover { background: color-mix(in srgb, var(--md-error, #FFB4AB) 10%, transparent); }
-}
-
-.notif-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 48px 0;
-  gap: 8px;
-  color: var(--md-on-surface-variant);
-  font-size: 13px;
-}
-
-.notif-list {
-  overflow-y: auto;
-  padding: 8px;
-  max-height: 400px;
-}
-
-.notif-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  transition: background 150ms;
-
-  &:hover { background: var(--md-surface-container-high); }
-  &.unread { background: color-mix(in srgb, var(--md-primary) 6%, transparent); }
-}
-
-.notif-icon {
-  font-size: 18px;
-  flex-shrink: 0;
-  margin-top: 1px;
-
-  &.success { color: #66BB6A; }
-  &.error { color: #EF5350; }
-  &.info { color: var(--md-primary); }
-}
-
-.notif-content {
-  flex: 1;
+.feed-info {
   min-width: 0;
 }
 
-.notif-text {
-  font-size: 13px;
+.feed-title {
+  font-size: 13.5px;
   font-weight: 500;
-  line-height: 1.35;
-  word-break: break-word;
+  color: var(--mov-text);
 }
 
-.notif-time {
-  font-size: 11px;
-  color: var(--md-on-surface-variant);
-  opacity: 0.6;
+.feed-meta {
+  font-size: 12px;
+  color: var(--mov-sub);
   margin-top: 3px;
 }
 
-// 骨架屏
-.skeleton-title {
-  width: 120px;
-  height: 22px;
-  border-radius: var(--radius-sm);
-  background: var(--md-surface-container-high);
-  margin-bottom: 16px;
-  animation: skeleton-shimmer 1.5s ease-in-out infinite;
+.play-dot {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: var(--mov-tint);
+  color: var(--mov-gold);
+  cursor: pointer;
+
+  &:hover {
+    background: var(--mov-gold);
+    color: var(--mov-gold-ink);
+  }
 }
 
-.skeleton-grid {
+/* 右上 & 右下：3 列方形封面网格 */
+.card-grid3 {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
 }
 
-.skeleton-card {
+.sq-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  text-align: left;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  min-width: 0;
+
+  &:hover {
+    .sq-cover {
+      border-color: color-mix(in srgb, var(--mov-gold) 45%, transparent);
+      transform: translateY(-2px);
+    }
+    .sq-title {
+      color: var(--mov-gold);
+    }
+  }
 }
 
-.skeleton-cover {
+.sq-cover {
   width: 100%;
   aspect-ratio: 1;
-  border-radius: var(--radius-md);
-  background: var(--md-surface-container-high);
-  animation: skeleton-shimmer 1.5s ease-in-out infinite;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--mov-surface);
+  border: 1px solid var(--mov-line);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--mov-sub);
+  transition: transform 0.16s, border-color 0.16s;
+
+  :deep(img) {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
 }
 
-.skeleton-text {
-  width: 80%;
-  height: 13px;
-  border-radius: var(--radius-xs);
-  background: var(--md-surface-container-high);
-  animation: skeleton-shimmer 1.5s ease-in-out 0.1s infinite;
+.sq-title {
+  margin-top: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--mov-text);
+  transition: color 0.14s;
 }
 
-.skeleton-text-short {
-  width: 50%;
-  height: 11px;
-  border-radius: var(--radius-xs);
-  background: var(--md-surface-container-high);
-  animation: skeleton-shimmer 1.5s ease-in-out 0.2s infinite;
+.sq-sub {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--mov-sub);
 }
 
-@keyframes skeleton-shimmer {
-  0%, 100% { opacity: 0.4; }
-  50% { opacity: 0.8; }
+/* 左下：最近播放紧凑行 */
+.recent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.recent-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 8px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 0.14s;
+
+  &:hover {
+    background: var(--mov-hover);
+  }
+
+  &.playing .recent-title {
+    color: var(--mov-gold);
+  }
+}
+
+.row-ops {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.recent-cover {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--mov-surface);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--mov-sub);
+
+  :deep(img) {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+}
+
+.recent-info {
+  min-width: 0;
+}
+
+.recent-title {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--mov-text);
+}
+
+.recent-meta {
+  font-size: 12px;
+  color: var(--mov-sub);
+  margin-top: 3px;
+}
+
+.author-picker-list {
+  max-height: 55vh;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.author-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--mov-line);
+  background: var(--mov-base);
+  color: var(--mov-low);
+  font-size: 13.5px;
+  cursor: pointer;
+
+  &:hover,
+  &.active {
+    border-color: color-mix(in srgb, var(--mov-gold) 45%, transparent);
+    background: var(--mov-tint);
+    color: var(--mov-gold);
+  }
+
+  small {
+    color: var(--mov-sub);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (max-width: 1020px) {
+  .dash {
+    grid-template-columns: 1fr;
+  }
 }
 </style>
