@@ -34,6 +34,8 @@ const PCM_CAPACITY: Duration = Duration::from_secs(4);
 const DECODE_IDLE_SLEEP: Duration = Duration::from_millis(2);
 const READY_POLL: Duration = Duration::from_millis(20);
 const FADE_STEP: Duration = Duration::from_millis(10);
+// 默认输出设备切换检测周期（仅在播放中触发，暂停或空闲时不唤醒控制线程）
+const DEFAULT_DEVICE_CHECK_INTERVAL: Duration = Duration::from_millis(1_000);
 const ANALYSIS_FRAME_SIZE: usize = 2_048;
 const PLAYBACK_SUPERSEDED: &str = "Playback request superseded";
 const SEEK_SUPERSEDED: &str = "Seek request superseded";
@@ -313,6 +315,30 @@ impl OutputDeviceProfile {
             sample_format,
             name,
         })
+    }
+
+    /// 检查系统当前默认输出设备及默认格式是否仍与已缓存档案一致。
+    /// Windows 切换蓝牙耳机/外置声卡/虚拟设备时旧设备常保持在线，WASAPI
+    /// 不会抛出 DeviceLost；通过轻量级默认设备比对即可及时感知并热切换。
+    fn matches_current_default(&self) -> bool {
+        let host = cpal::default_host();
+        let Some(device) = host.default_output_device() else {
+            return true;
+        };
+        let name = device
+            .name()
+            .unwrap_or_else(|_| "default output".to_string());
+        if name != self.name {
+            return false;
+        }
+        let Ok(supported) = device.default_output_config() else {
+            return true;
+        };
+        let sample_format = supported.sample_format();
+        let config: StreamConfig = supported.into();
+        config.sample_rate == self.config.sample_rate
+            && config.channels == self.config.channels
+            && sample_format == self.sample_format
     }
 }
 
@@ -1269,13 +1295,42 @@ fn audio_control_loop(
         }
     };
 
+    let mut last_device_check = Instant::now();
+
     loop {
+        let is_actively_playing = current
+            .as_ref()
+            .is_some_and(|session| !session.shared.paused.load(Ordering::Acquire));
+        if is_actively_playing && last_device_check.elapsed() >= DEFAULT_DEVICE_CHECK_INTERVAL {
+            last_device_check = Instant::now();
+            sync_output_device_if_changed(
+                &mut current,
+                volume,
+                speed,
+                &shared_level,
+                &effects_params,
+                &playback_generation,
+                &mut output_profile,
+                &loopback_tx,
+            );
+        }
+
         let command = match deferred.pop_front() {
             Some(command) => command,
-            None => match receiver.recv() {
-                Ok(command) => command,
-                Err(_) => break,
-            },
+            None => {
+                if is_actively_playing {
+                    match receiver.recv_timeout(DEFAULT_DEVICE_CHECK_INTERVAL) {
+                        Ok(command) => command,
+                        Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    }
+                } else {
+                    match receiver.recv() {
+                        Ok(command) => command,
+                        Err(_) => break,
+                    }
+                }
+            }
         };
         match command {
             AudioCmd::Play {
@@ -1306,6 +1361,7 @@ fn audio_control_loop(
                         return Err("Timed out waiting for decoded audio".into());
                     }
                     let output = ensure_output_profile(&mut output_profile)?;
+                    last_device_check = Instant::now();
                     prepare_session(
                         source,
                         start_position_ms,
@@ -1425,6 +1481,17 @@ fn audio_control_loop(
                 }
             }
             AudioCmd::Resume => {
+                last_device_check = Instant::now();
+                sync_output_device_if_changed(
+                    &mut current,
+                    volume,
+                    speed,
+                    &shared_level,
+                    &effects_params,
+                    &playback_generation,
+                    &mut output_profile,
+                    &loopback_tx,
+                );
                 if let Some(session) = &current {
                     let _ = session.play();
                 }
@@ -1727,6 +1794,17 @@ fn audio_control_loop(
                 transition_generation: expected_transition,
                 reply,
             } => {
+                last_device_check = Instant::now();
+                sync_output_device_if_changed(
+                    &mut current,
+                    volume,
+                    speed,
+                    &shared_level,
+                    &effects_params,
+                    &playback_generation,
+                    &mut output_profile,
+                    &loopback_tx,
+                );
                 let result = if let Some(session) = &current {
                     session.shared.fade_gain.store(0.0);
                     session.play().and_then(|_| {
@@ -1876,11 +1954,96 @@ fn rebuild_session_in_place(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+fn sync_output_device_if_changed(
+    current: &mut Option<PlaybackSession>,
+    volume: f32,
+    speed: f32,
+    shared_level: &Arc<Mutex<SharedAudioLevel>>,
+    effects_params: &Arc<Mutex<AudioEffectsParams>>,
+    playback_generation: &Arc<AtomicU64>,
+    output_profile: &mut Option<OutputDeviceProfile>,
+    loopback_tx: &mpsc::Sender<AudioCmd>,
+) -> bool {
+    let changed = output_profile
+        .as_ref()
+        .is_some_and(|profile| !profile.matches_current_default());
+    if !changed {
+        return false;
+    }
+    let prev_name = output_profile
+        .as_ref()
+        .map(|profile| profile.name.clone())
+        .unwrap_or_default();
+    let next_profile = match OutputDeviceProfile::open_default() {
+        Ok(profile) => profile,
+        Err(error) => {
+            log::warn!(
+                target: "cpal-output",
+                "default output device probe failed during hot-switch: {error}"
+            );
+            return false;
+        }
+    };
+    log::info!(
+        target: "cpal-output",
+        "default output device switched live: {} -> {} ({} Hz, {} ch)",
+        prev_name,
+        next_profile.name,
+        next_profile.config.sample_rate.0,
+        next_profile.config.channels,
+    );
+    *output_profile = Some(next_profile);
+    if current.is_some() {
+        rebuild_session_in_place(
+            current,
+            volume,
+            speed,
+            shared_level,
+            effects_params,
+            playback_generation,
+            output_profile,
+            loopback_tx,
+        );
+    }
+    true
+}
+
 fn ensure_output_profile(
     output_profile: &mut Option<OutputDeviceProfile>,
 ) -> Result<&OutputDeviceProfile, String> {
-    if output_profile.is_none() {
-        *output_profile = Some(OutputDeviceProfile::open_default()?);
+    let needs_reopen = match output_profile.as_ref() {
+        None => true,
+        Some(profile) => !profile.matches_current_default(),
+    };
+    if needs_reopen {
+        let previous_name = output_profile.as_ref().map(|profile| profile.name.clone());
+        match OutputDeviceProfile::open_default() {
+            Ok(next) => {
+                if let Some(prev) = previous_name {
+                    if prev != next.name {
+                        log::info!(
+                            target: "cpal-output",
+                            "default output device changed: {} -> {} ({} Hz, {} ch)",
+                            prev,
+                            next.name,
+                            next.config.sample_rate.0,
+                            next.config.channels,
+                        );
+                    }
+                }
+                *output_profile = Some(next);
+            }
+            Err(error) => {
+                if output_profile.is_none() {
+                    return Err(error);
+                }
+                log::warn!(
+                    target: "cpal-output",
+                    "failed to reopen default output device, keeping previous: {error}"
+                );
+            }
+        }
     }
     output_profile
         .as_ref()
