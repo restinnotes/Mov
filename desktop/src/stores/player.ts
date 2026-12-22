@@ -1257,7 +1257,8 @@ export const usePlayerStore = defineStore('player', () => {
       : (allowRememberedPosition && commandSource === 'local'
         ? resolveRememberedResumePosition(track)
         : 0)
-    const requestedStartMs = effectiveStartPositionMs > 1000
+    const usedRememberedResume = !(startPositionMs > 1000) && effectiveStartPositionMs > 1000
+    let requestedStartMs = effectiveStartPositionMs > 1000
       ? track.durationMs > 0
         ? clampPlaybackPosition(effectiveStartPositionMs, track.durationMs)
         : Math.max(0, Math.round(effectiveStartPositionMs))
@@ -1570,9 +1571,41 @@ export const usePlayerStore = defineStore('player', () => {
               track,
               true,
             )
-            if (refreshed.type !== 'success') throw firstError
-            result = refreshed
-            dur = await playResolvedSource(result)
+            if (refreshed.type === 'success') {
+              result = refreshed
+              try {
+                dur = await playResolvedSource(result)
+              } catch (secondError) {
+                if (token !== playbackRequestToken) return
+                // 自动续播位置起播失败（例如流不支持中途 seek）时回退到 00:00 重试，
+                // 避免整首曲目直接失败退出播放会话
+                if (usedRememberedResume && requestedStartMs > 0) {
+                  log.warn('remembered resume start failed, falling back to 0ms:', secondError)
+                  requestedStartMs = 0
+                  if (deferredPlaybackSeek?.requestGeneration === token) {
+                    deferredPlaybackSeek = null
+                  }
+                  pendingSeek = null
+                  seekGuardUntil = 0
+                  setRenderedPosition(0, track.durationMs)
+                  dur = await playResolvedSource(result)
+                } else {
+                  throw secondError
+                }
+              }
+            } else if (usedRememberedResume && requestedStartMs > 0) {
+              log.warn('remembered resume refresh failed, retrying initial url from 0ms:', firstError)
+              requestedStartMs = 0
+              if (deferredPlaybackSeek?.requestGeneration === token) {
+                deferredPlaybackSeek = null
+              }
+              pendingSeek = null
+              seekGuardUntil = 0
+              setRenderedPosition(0, track.durationMs)
+              dur = await playResolvedSource(result)
+            } else {
+              throw firstError
+            }
           }
           if (token !== playbackRequestToken) return
           {
@@ -1756,7 +1789,11 @@ export const usePlayerStore = defineStore('player', () => {
       playError.value = summarizeLogError(msg)
       isPlayingFromDownload.value = false
       isPlayingFromCache.value = false
-      hasPlaybackSession.value = false
+      // 保留当前曲目的播放上下文并标记 _needsReload，避免偶发失败把整个底栏和播放页
+      // 突然清空成「未在播放」导致用户无法直接点击播放重试
+      const hasTrack = !!currentTrack.value
+      hasPlaybackSession.value = hasTrack
+      _needsReload = hasTrack
       // crossfade 失败时旧后端会话可能仍在出声（PCM ring 最多 4s 已解码帧），
       // 一律回查后端真实状态决定 isPlaying，而非武断置 false。原 `!trackCommitted`
       // 条件恒为 false（commitTrack 在 try 前已置位），使该恢复分支永为死代码（PB-05）
@@ -1887,8 +1924,9 @@ export const usePlayerStore = defineStore('player', () => {
       const cancellationToken = ++playbackRequestToken
       deferredPlaybackSeek = null
       isLoadingAudio.value = false
-      hasPlaybackSession.value = false
-      _needsReload = !!currentTrack.value
+      const hasTrack = !!currentTrack.value
+      hasPlaybackSession.value = hasTrack
+      _needsReload = hasTrack
       replacePlaybackDemand(null)
       // 立即暂停旧会话输出：切歌加载中按暂停时，旧后端会话的 PCM ring（~4s 已解码帧）
       // 会继续出声而 UI 已显示暂停。fire-and-forget，不阻塞取消流程（PB-06）

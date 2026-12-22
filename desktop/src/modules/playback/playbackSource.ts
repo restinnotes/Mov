@@ -155,13 +155,17 @@ export function canonicalizePlaybackTrack(track: TrackInfo): TrackInfo {
 
   const cid = kind === 'bilibili' ? bilibiliCid(track) : undefined
   const originalTitle = cid && track.album?.split('|').slice(3).join('|').trim()
+  const preservedBiliAlbum = cid
+    && track.album?.match(/^Bilibili\|(\d+)\|[^|]+/i)?.[1] === cid
+    ? track.album
+    : (cid ? `Bilibili|${cid}` : track.album)
   return {
     ...track,
     id: `${kind}:${sourceId}`,
     source: kind,
     ...(originalTitle && !track.syncPayload?.submissionTitle
       ? { syncPayload: { ...track.syncPayload, submissionTitle: originalTitle } } : {}),
-    album: cid ? `Bilibili|${cid}` : track.album,
+    album: preservedBiliAlbum,
   }
 }
 
@@ -443,6 +447,23 @@ function bilibiliCid(track: TrackInfo): string | undefined {
   return track.album?.match(/^Bilibili\|(\d+)/i)?.[1]
 }
 
+function bilibiliBvid(track: TrackInfo): string | undefined {
+  const candidates = [
+    syncPayloadString(track, 'bvid'),
+    syncPayloadString(track, 'audioId', 'audio_id'),
+    track.album?.match(/^Bilibili\|\d*\|([^|]+)/i)?.[1],
+    typeof track.syncPayload?.album === 'string'
+      ? track.syncPayload.album.match(/^Bilibili\|\d*\|([^|]+)/i)?.[1]
+      : undefined,
+    track.id.replace(/^bilibili:/i, ''),
+  ]
+  for (const raw of candidates) {
+    const m = raw?.trim().match(/^(BV[0-9A-Za-z]+)$/i)
+    if (m?.[1]) return `BV${m[1].slice(2)}`
+  }
+  return undefined
+}
+
 function createSuccess(
   track: TrackInfo,
   source: PlaybackSourceKind,
@@ -633,8 +654,9 @@ function resolveBilibili(
   settings: PlaybackSourceSettings,
   options: PlaybackResolveOptions = {},
 ): Promise<ResolvedPlaybackSource | null> {
-  const biliId = trackValue(track, 'bilibili')
-  const isAvid = /^\d+$/.test(biliId)
+  const explicitBvid = bilibiliBvid(track)
+  const biliId = explicitBvid || trackValue(track, 'bilibili')
+  const isAvid = !explicitBvid && /^\d+$/.test(biliId)
   const cid = bilibiliCid(track)
   const quality = settings.biliQuality
 

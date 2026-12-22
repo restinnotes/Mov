@@ -470,7 +470,12 @@ onMounted(async () => {
   ])
 
   if (authStore.bilibili.loggedIn) {
-    void ws.refreshMusicUpdates()
+    if (ws.feedItems.length > 0) {
+      // 已有本地缓存时错峰刷新，避免冷启动瞬间并发大量 B 站接口与首播抢占风控配额
+      window.setTimeout(() => { void ws.refreshMusicUpdates() }, 2_000)
+    } else {
+      void ws.refreshMusicUpdates()
+    }
   }
 
   watch(() => authStore.bilibili.loggedIn, (loggedIn) => {

@@ -178,13 +178,20 @@ pub async fn get_bili_audio_url(
     }
     let client = state.bilibili();
 
-    // 确定 bvid 和 cid
-    let (real_bvid, real_cid) = if let Some(aid) = avid {
-        resolve_bili_numeric_source(&client, aid, cid).await?
+    // 确定 bvid 和 cid：已知 bvid + cid 时直接跳过冗余 view 请求，减少冷启动 B 站风控 412
+    let trimmed_bvid = bvid.trim();
+    let cid_known = cid.filter(|&v| v > 0);
+    let (real_bvid, real_cid) = if !trimmed_bvid.is_empty() {
+        if let Some(c) = cid_known {
+            (trimmed_bvid.to_string(), c)
+        } else {
+            let info = client.get_video_info(trimmed_bvid).await?;
+            (trimmed_bvid.to_string(), info.cid)
+        }
+    } else if let Some(aid) = avid {
+        resolve_bili_numeric_source(&client, aid, cid_known).await?
     } else {
-        let info = client.get_video_info(&bvid).await?;
-        let c = cid.unwrap_or(info.cid);
-        (bvid, c)
+        return Err(AppError::Api("Missing bvid/avid for Bilibili playback".into()));
     };
 
     let streams = client.get_audio_url(&real_bvid, real_cid).await?;
@@ -192,16 +199,21 @@ pub async fn get_bili_audio_url(
     let best = select_bili_audio_stream(streams, quality.as_deref())
         .ok_or_else(|| AppError::Api("No audio stream found".into()))?;
 
-    // 提取对应分P真实时长与分P标题，彻底修正汇总数千小时伪时长
-    let (part_title, duration_ms) = match client.get_parsed_video_pages(&real_bvid).await {
-        Ok(pages) => {
-            let matched = pages.iter().find(|p| p.cid == real_cid).or_else(|| pages.first());
-            (
-                matched.and_then(|p| (!p.part.is_empty()).then_some(p.part.clone())),
-                matched.and_then(|p| (p.duration > 0).then_some(p.duration.saturating_mul(1000))),
-            )
+    // 仅在未提供精确 cid 时同步拉取分 P 标题与时长；已有 cid 时由前端 autoExpandBiliParts 异步补全，
+    // 将单次点播的 B 站 WBI 接口请求数从 3-4 次降为 1 次
+    let (part_title, duration_ms) = if cid_known.is_none() {
+        match client.get_parsed_video_pages(&real_bvid).await {
+            Ok(pages) => {
+                let matched = pages.iter().find(|p| p.cid == real_cid).or_else(|| pages.first());
+                (
+                    matched.and_then(|p| (!p.part.is_empty()).then_some(p.part.clone())),
+                    matched.and_then(|p| (p.duration > 0).then_some(p.duration.saturating_mul(1000))),
+                )
+            }
+            Err(_) => (None, None),
         }
-        Err(_) => (None, None),
+    } else {
+        (None, None)
     };
 
     Ok(BiliAudioResult {

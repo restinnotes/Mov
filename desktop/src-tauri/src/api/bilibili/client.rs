@@ -257,14 +257,23 @@ impl BiliClient {
         Ok(key)
     }
 
-    /// 带 Wbi 签名的 GET 请求（遇瞬时 403/412 自动短退避重试一次）
+    /// 带 Wbi 签名的 GET 请求（遇瞬时 403/412/网络抖动自动退避重试，最多 3 次）
     async fn wbi_get(&self, url: &str, params: BTreeMap<String, String>) -> AppResult<Value> {
         let mut last_err = None;
-        for attempt in 0..2 {
+        for attempt in 0..3 {
             if attempt > 0 {
-                tokio::time::sleep(Duration::from_millis(350)).await;
+                let backoff_ms = if attempt == 1 { 350 } else { 850 };
+                tokio::time::sleep(Duration::from_millis(backoff_ms)).await;
             }
-            let mixin_key = self.ensure_mixin_key().await?;
+            let mixin_key = match self.ensure_mixin_key().await {
+                Ok(key) => key,
+                Err(err) if attempt < 2 => {
+                    *mixin_key_cache().lock().await = None;
+                    last_err = Some(err);
+                    continue;
+                }
+                Err(err) => return Err(err),
+            };
             let mut signed = params.clone();
             wbi::sign_params(&mut signed, &mixin_key);
 
@@ -274,7 +283,7 @@ impl BiliClient {
                 .join("&");
 
             let full_url = format!("{}?{}", url, query);
-            let resp = self
+            let resp = match self
                 .http
                 .send(|client| {
                     client
@@ -283,17 +292,33 @@ impl BiliClient {
                         .header("Referer", "https://www.bilibili.com/")
                         .header("Origin", "https://www.bilibili.com")
                 })
-                .await?;
+                .await
+            {
+                Ok(resp) => resp,
+                Err(err) if attempt < 2 => {
+                    last_err = Some(AppError::Network(err));
+                    continue;
+                }
+                Err(err) => return Err(AppError::Network(err)),
+            };
             let status = resp.status().as_u16();
-            if matches!(status, 403 | 412) && attempt == 0 {
-                // 失效一次 mixin_key 缓存并短退避重试
+            if matches!(status, 403 | 412 | 429) && attempt < 2 {
+                // 失效一次 mixin_key 缓存并退避重试
                 *mixin_key_cache().lock().await = None;
                 last_err = Some(AppError::Api(format!("bilibili wbi: HTTP {status}")));
                 continue;
             }
-            let body: Value = parse_json_response(resp, "bilibili wbi").await?;
+            let body: Value = match parse_json_response(resp, "bilibili wbi").await {
+                Ok(body) => body,
+                Err(err) if attempt < 2 => {
+                    *mixin_key_cache().lock().await = None;
+                    last_err = Some(err);
+                    continue;
+                }
+                Err(err) => return Err(err),
+            };
             let code = body["code"].as_i64();
-            if matches!(code, Some(-403) | Some(-412) | Some(-352)) && attempt == 0 {
+            if matches!(code, Some(-403) | Some(-412) | Some(-352)) && attempt < 2 {
                 *mixin_key_cache().lock().await = None;
                 last_err = Some(AppError::Api(format!("Bili API error: {}", body["message"])));
                 continue;
