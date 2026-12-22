@@ -232,6 +232,156 @@ export class BootstrapDictionary implements ClassicalDictionary {
   }
 }
 
+// --- Full Offline Catalog Dictionary (100% parity with Android catalog.db) ---
+
+export interface RawFullCatalogJson {
+  v: number
+  /** [id, name, birth, death, period] */
+  c: Array<[string, string, number | null, number | null, string | null]>
+  /** [id, name, roles, birth, death, creditOnly] */
+  p: Array<[string, string, string[], number | null, number | null, number]>
+  /** [id, name, composerId, catalog, genre, soloRole] */
+  w: Array<[string, string, string, string | null, string | null, string | null]>
+  /** [genre, cat, workId, count] */
+  ps: Array<[string, string, string, number]>
+  /** [workId, id, year, begin, end, performerIds, sourceIds, refCodes] */
+  r: Array<[string, string, number | null, string | null, string | null, string[], string[], string[]]>
+  /** key -> flat [kindCode, entityIdx, ...] where 0=composer, 1=performer, 2=work */
+  a: Record<string, number[]>
+}
+
+export class FullCatalogDictionary implements ClassicalDictionary {
+  private readonly raw: RawFullCatalogJson
+  private readonly composerIdxById = new Map<string, number>()
+  private readonly performerIdxById = new Map<string, number>()
+  private readonly workIdxById = new Map<string, number>()
+  private readonly composerCache = new Map<string, Composer>()
+  private readonly performerCache = new Map<string, Performer>()
+  private readonly workCache = new Map<string, Work>()
+  private readonly recordingMap = new Map<string, HistoricalRecording[]>()
+  private readonly publishedSetMap = new Map<string, PublishedSet[]>()
+
+  constructor(raw: RawFullCatalogJson) {
+    this.raw = raw
+    for (let i = 0; i < raw.c.length; i++) this.composerIdxById.set(raw.c[i][0], i)
+    for (let i = 0; i < raw.p.length; i++) this.performerIdxById.set(raw.p[i][0], i)
+    for (let i = 0; i < raw.w.length; i++) this.workIdxById.set(raw.w[i][0], i)
+
+    for (const [workId, id, year, begin, end, performerIds, sourceIds, refCodes] of raw.r || []) {
+      const rec: HistoricalRecording = {
+        id,
+        workId,
+        performerIds: new Set(performerIds || []),
+        year: typeof year === 'number' && year >= 1 && year <= 2999 ? year : null,
+        orchestraId: null,
+        sourceIds: new Set(sourceIds || []),
+        referenceCodes: new Set(refCodes || []),
+        begin: begin ?? null,
+        end: end ?? null,
+      }
+      let list = this.recordingMap.get(workId)
+      if (!list) {
+        list = []
+        this.recordingMap.set(workId, list)
+      }
+      list.push(rec)
+    }
+
+    for (const [genre, cat, workId, count] of raw.ps || []) {
+      const work = this.work(workId)
+      if (!work) continue
+      const key = `${genre}|${cat}`
+      let list = this.publishedSetMap.get(key)
+      if (!list) {
+        list = []
+        this.publishedSetMap.set(key, list)
+      }
+      list.push({ work, count })
+    }
+  }
+
+  possible(key: string): boolean {
+    return Object.prototype.hasOwnProperty.call(this.raw.a, key)
+  }
+
+  alias(key: string): AliasRef[] {
+    const flat = Object.prototype.hasOwnProperty.call(this.raw.a, key) ? this.raw.a[key] : undefined
+    if (!flat || flat.length === 0) return []
+    const out: AliasRef[] = []
+    for (let i = 0; i + 1 < flat.length; i += 2) {
+      const kindCode = flat[i]
+      const idx = flat[i + 1]
+      if (kindCode === 0) {
+        const row = this.raw.c[idx]
+        if (row) out.push({ kind: 'composer', id: row[0] })
+      } else if (kindCode === 1) {
+        const row = this.raw.p[idx]
+        if (row) out.push({ kind: 'performer', id: row[0] })
+      } else if (kindCode === 2) {
+        const row = this.raw.w[idx]
+        if (row) out.push({ kind: 'work', id: row[0] })
+      }
+    }
+    return out
+  }
+
+  composer(id: string): Composer | null {
+    const cached = this.composerCache.get(id)
+    if (cached) return cached
+    const idx = this.composerIdxById.get(id)
+    if (idx === undefined) return null
+    const row = this.raw.c[idx]
+    const obj: Composer = { id: row[0], name: row[1], period: row[4] ?? null }
+    this.composerCache.set(id, obj)
+    return obj
+  }
+
+  performer(id: string): Performer | null {
+    const cached = this.performerCache.get(id)
+    if (cached) return cached
+    const idx = this.performerIdxById.get(id)
+    if (idx === undefined) return null
+    const row = this.raw.p[idx]
+    const obj: Performer = {
+      id: row[0],
+      name: row[1],
+      roles: new Set((row[2] || []).map(r => r.toLowerCase())),
+      birth: typeof row[3] === 'number' && row[3] >= 1 && row[3] <= 2999 ? row[3] : null,
+      death: typeof row[4] === 'number' && row[4] >= 1 && row[4] <= 2999 ? row[4] : null,
+      creditOnly: Boolean(row[5]),
+    }
+    this.performerCache.set(id, obj)
+    return obj
+  }
+
+  work(id: string): Work | null {
+    const cached = this.workCache.get(id)
+    if (cached) return cached
+    const idx = this.workIdxById.get(id)
+    if (idx === undefined) return null
+    const row = this.raw.w[idx]
+    const obj: Work = {
+      id: row[0],
+      name: row[1],
+      composerId: row[2],
+      catalogue: row[3] ?? null,
+      genre: row[4] ?? null,
+      period: null,
+      soloRole: row[5] ?? null,
+    }
+    this.workCache.set(id, obj)
+    return obj
+  }
+
+  publishedSets(genre: string, catalogue: string): PublishedSet[] {
+    return this.publishedSetMap.get(`${genre}|${catalogue}`) ?? []
+  }
+
+  recordings(workId: string): HistoricalRecording[] {
+    return this.recordingMap.get(workId) ?? []
+  }
+}
+
 // --- RecognitionEngine (exact port of RecognitionEngine.kt) ---
 
 const GENERIC_ORCHESTRA_ALIASES = new Set(['爱乐乐团', '爱乐管弦乐团', '交响乐团', '管弦乐团'])
@@ -268,7 +418,7 @@ const NAME_GAP_RE = /^[\s_.·•’‘'‐–—-]*$/u
 const NON_CLASSICAL_RE = /装机|裝機|读书会|讀書會|政剧|政劇|v圈|虚拟主播|虛擬主播|游戏实况|遊戲實況|开箱|開箱/iu
 const PERFORMANCE_ROLE_RE = /^(?:指[挥揮]|[弹彈]奏|演[奏唱]|plays?\b|conducts?\b)/iu
 const PERFORMANCE_CUE_RE =
-  /演奏|演出|指挥|指揮|[录錄]音|作品|[选選]集|全集|現場|现场|独[奏唱]|獨[奏唱]|[钢鋼]琴|[协協]奏|交[响響]|[乐樂]章|奏[鸣鳴]|主[题題][变變]奏|安魂曲|受[难難]曲|[组組]曲|夜曲|[叙敘]事曲|[间間]奏曲|弥撒|彌撒|弥散|赋格|賦格|幻想曲|前奏曲|帕[蒂提]塔|歌[剧劇]|[声聲][乐樂]|[艺藝][术術]歌曲|歌曲|套曲|小提琴|大提琴|管弦|[爱愛][乐樂]|重奏|[练練][习習]曲|[圆圓]舞曲|即[兴興]曲|狂想曲|[诙詼][谐諧]曲|恰空|序曲|康塔塔|平均律|清唱[剧劇]|之歌|首歌|[钢鋼][协協]|小[协協]|大[协協]|[钢鋼]奏|\b(?:symphon\w*|sym\.?|concert\w*|sonat\w*|quartet|quintet|trio|piano|clavier|harpsichord|violin|cello|orchestr\w*|philharmonic|recital|conduct\w*|plays?|sings?|live|record\w*|variations|chaconne|fugue|fantasi[ae]|prelud\w*|partita|suite|mass|requiem|passion|lieder?|ges[äa]ng\w*|cantata|overture|waltz|mazurka|polonaise|impromptu|rhapsody|scherzo|intermezzo|opera|arr\.)\b/iu
+  /演奏|演出|指挥|指揮|[录錄]音|作品|[选選]集|全集|現場|现场|音乐会|音樂會|独[奏唱]|獨[奏唱]|[钢鋼]琴|[协協]奏|交[响響]|[乐樂]章|奏[鸣鳴]|主[题題][变變]奏|安魂曲|受[难難]曲|[组組]曲|夜曲|[叙敘]事曲|[间間]奏曲|弥撒|彌撒|弥散|赋格|賦格|幻想曲|前奏曲|帕[蒂提]塔|歌[剧劇]|[声聲][乐樂]|[艺藝][术術]歌曲|歌曲|套曲|小提琴|大提琴|管弦|[爱愛][乐樂]|重奏|[练練][习習]曲|[圆圓]舞曲|即[兴興]曲|狂想曲|[诙詼][谐諧]曲|恰空|序曲|康塔塔|平均律|清唱[剧劇]|之歌|首歌|[钢鋼][协協]|小[协協]|大[协協]|[钢鋼]奏|\b(?:symphon\w*|sym\.?|concert\w*|sonat\w*|quartet|quintet|trio|piano|clavier|harpsichord|violin|cello|orchestr\w*|philharmonic|recital|conduct\w*|plays?|sings?|live|record\w*|variations|chaconne|fugue|fantasi[ae]|prelud\w*|partita|suite|mass|requiem|passion|lieder?|ges[äa]ng\w*|cantata|overture|waltz|mazurka|polonaise|impromptu|rhapsody|scherzo|intermezzo|opera|arr\.)\b/iu
 const COLLECTION_RE = /全集|合集|[曲選选]集|合[辑輯]|[选選]集|全[录錄]音|演奏集|\b(?:collection|edition|complete|recordings|plays?)\b/iu
 const MOVEMENT_RE =
   /\s*(?:(?:(?:CD|Disc|Track|Part|分?P)\s*)?\d{1,4}[.、]?|[IVX]+[.、]?|(?:(?:P\d+\s*)?(?:[IVX]+|\d+)?[\s.:\-：]*(?:第.{1,4}[乐樂]章|allegro|largo|adagio|andante|scherzo|presto|finale).*))\s*/iu

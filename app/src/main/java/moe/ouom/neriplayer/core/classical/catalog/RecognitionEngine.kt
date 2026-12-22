@@ -555,7 +555,7 @@ internal class RecognitionEngine(private val records: Dictionary) {
         private val performanceRole = Regex("^(?:指[挥揮]|[弹彈]奏|演[奏唱]|plays?\\b|conducts?\\b)", RegexOption.IGNORE_CASE)
         private val performanceCue =
             Regex(
-                "演奏|演出|指挥|指揮|[录錄]音|作品|[选選]集|全集|現場|现场|独[奏唱]|獨[奏唱]|[钢鋼]琴|[协協]奏|交[响響]|[乐樂]章|奏[鸣鳴]|主[题題][变變]奏|安魂曲|受[难難]曲|[组組]曲|夜曲|[叙敘]事曲|[间間]奏曲|弥撒|彌撒|弥散|赋格|賦格|幻想曲|前奏曲|帕[蒂提]塔|歌[剧劇]|[声聲][乐樂]|[艺藝][术術]歌曲|歌曲|套曲|小提琴|大提琴|管弦|[爱愛][乐樂]|重奏|[练練][习習]曲|[圆圓]舞曲|即[兴興]曲|狂想曲|[诙詼][谐諧]曲|恰空|序曲|康塔塔|平均律|清唱[剧劇]|之歌|首歌|[钢鋼][协協]|小[协協]|大[协協]|[钢鋼]奏|\\b(?:symphon\\w*|sym\\.?|concert\\w*|sonat\\w*|quartet|quintet|trio|piano|clavier|harpsichord|violin|cello|orchestr\\w*|philharmonic|recital|conduct\\w*|plays?|sings?|live|record\\w*|variations|chaconne|fugue|fantasi[ae]|prelud\\w*|partita|suite|mass|requiem|passion|lieder?|ges[äa]ng\\w*|cantata|overture|waltz|mazurka|polonaise|impromptu|rhapsody|scherzo|intermezzo|opera|arr\\.)\\b",
+                "演奏|演出|指挥|指揮|[录錄]音|作品|[选選]集|全集|現場|现场|音乐会|音樂會|独[奏唱]|獨[奏唱]|[钢鋼]琴|[协協]奏|交[响響]|[乐樂]章|奏[鸣鳴]|主[题題][变變]奏|安魂曲|受[难難]曲|[组組]曲|夜曲|[叙敘]事曲|[间間]奏曲|弥撒|彌撒|弥散|赋格|賦格|幻想曲|前奏曲|帕[蒂提]塔|歌[剧劇]|[声聲][乐樂]|[艺藝][术術]歌曲|歌曲|套曲|小提琴|大提琴|管弦|[爱愛][乐樂]|重奏|[练練][习習]曲|[圆圓]舞曲|即[兴興]曲|狂想曲|[诙詼][谐諧]曲|恰空|序曲|康塔塔|平均律|清唱[剧劇]|之歌|首歌|[钢鋼][协協]|小[协協]|大[协協]|[钢鋼]奏|\\b(?:symphon\\w*|sym\\.?|concert\\w*|sonat\\w*|quartet|quintet|trio|piano|clavier|harpsichord|violin|cello|orchestr\\w*|philharmonic|recital|conduct\\w*|plays?|sings?|live|record\\w*|variations|chaconne|fugue|fantasi[ae]|prelud\\w*|partita|suite|mass|requiem|passion|lieder?|ges[äa]ng\\w*|cantata|overture|waltz|mazurka|polonaise|impromptu|rhapsody|scherzo|intermezzo|opera|arr\\.)\\b",
                 RegexOption.IGNORE_CASE,
             )
         private val collection =

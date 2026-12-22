@@ -10,10 +10,12 @@ import { extractTrackBvid, extractTrackCid } from '../playback/biliParts.ts'
 import { normalizeCatalogKey } from './catalogFold.ts'
 import {
   BootstrapDictionary,
+  FullCatalogDictionary,
   RecognitionEngine,
   basicSourceFromTrack,
   type ObservedBiliEvidence,
   type RawBootstrapJson,
+  type RawFullCatalogJson,
 } from './recognitionEngine.ts'
 import {
   classicalListeningRows,
@@ -24,6 +26,7 @@ import {
   type SourceMeasure,
 } from './presentation.ts'
 import type {
+  ClassicalDictionary,
   ClassicalMetadataLanguage,
   Composer,
   Performer,
@@ -60,14 +63,24 @@ export type SmartSortMode = 'listenTime' | 'playCount'
 
 export interface CompiledClassicalCatalog {
   raw: RawBootstrapJson
-  dictionary: BootstrapDictionary
+  dictionary: ClassicalDictionary
   engine: RecognitionEngine
+  isFull?: boolean
 }
 
 export function compileClassicalCatalog(raw: RawBootstrapJson): CompiledClassicalCatalog {
   const dictionary = new BootstrapDictionary(raw)
   const engine = new RecognitionEngine(dictionary)
-  return { raw, dictionary, engine }
+  return { raw, dictionary, engine, isFull: false }
+}
+
+export function compileFullClassicalCatalog(
+  fullRaw: RawFullCatalogJson,
+  bootstrapRaw: RawBootstrapJson = {},
+): CompiledClassicalCatalog {
+  const dictionary = new FullCatalogDictionary(fullRaw)
+  const engine = new RecognitionEngine(dictionary)
+  return { raw: bootstrapRaw, dictionary, engine, isFull: true }
 }
 
 /**
@@ -473,6 +486,7 @@ export function buildSmartPlaylistTopics(
 }
 
 let cachedCatalogPromise: Promise<CompiledClassicalCatalog | null> | null = null
+let cachedFullCatalogPromise: Promise<CompiledClassicalCatalog | null> | null = null
 
 export function loadClassicalBootstrapCatalog(): Promise<CompiledClassicalCatalog | null> {
   if (!cachedCatalogPromise) {
@@ -485,4 +499,34 @@ export function loadClassicalBootstrapCatalog(): Promise<CompiledClassicalCatalo
       .catch(() => null)
   }
   return cachedCatalogPromise
+}
+
+async function readGzipJson<T>(res: Response): Promise<T | null> {
+  if (typeof DecompressionStream === 'function' && res.body) {
+    const ds = new DecompressionStream('gzip')
+    const decompressed = res.body.pipeThrough(ds)
+    const text = await new Response(decompressed).text()
+    return JSON.parse(text) as T
+  }
+  return null
+}
+
+/**
+ * Loads the full offline classical catalog (~18.6k composers, 62k performers, 25k works, 165k aliases)
+ * exported directly from Android's catalog.db so Desktop achieves 100% recognition parity.
+ */
+export function loadClassicalFullCatalog(
+  bootstrapRaw?: RawBootstrapJson,
+): Promise<CompiledClassicalCatalog | null> {
+  if (!cachedFullCatalogPromise) {
+    cachedFullCatalogPromise = fetch('/classical/catalog-full.json.gz')
+      .then(async res => {
+        if (!res.ok) return null
+        const fullRaw = await readGzipJson<RawFullCatalogJson>(res)
+        if (!fullRaw || !Array.isArray(fullRaw.c) || !fullRaw.a) return null
+        return compileFullClassicalCatalog(fullRaw, bootstrapRaw || {})
+      })
+      .catch(() => null)
+  }
+  return cachedFullCatalogPromise
 }

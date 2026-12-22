@@ -67,7 +67,7 @@ object ClassicalDisplayNormalizer {
     private val wrappers = Regex("""【([^【】]+)】|\[([^\[\]]+)\]""")
     // Only known junk is discarded; unfamiliar labels are published source evidence.
     private val promotional = Regex(
-        """(?i)搬运|搬運|搬[运運]自.*|转载|轉載|自制|自製|音[频頻]|高音[质質]|[无無][损損]|高[清]|中[字文]|[双雙][语語]字幕|待重[制製]|整[轨軌]|爆演|神演|珍[贵貴]录音|珍[贵貴]錄音|珍[稀惜][录錄]音|mqms|版本推[荐薦]|版本(?:挑[选選]|挑拣|[选選])|最佳版本|唱片推[荐薦]"""
+        """(?i)搬运|搬運|搬[运運]自.*|转载|轉載|自制|自製|音[频頻]|高音[质質]|[无無][损損]|高[清]|中[字文]|[双雙][语語]字幕|待重[制製]|整[轨軌]|爆演|神演|珍[贵貴]录音|珍[贵貴]錄音|珍[稀惜][录錄]音|mqms|版本推[荐薦]|版本(?:挑[选選]|挑拣|[选選])|最佳版本|唱片推[荐薦]|曲[谱譜]同步|乐[谱譜]同步|樂譜同步|[带帶][谱譜]"""
     )
     private val informativeLabel = Regex("""(?i)企鹅三星带花|企鵝三星帶花|历史录音|歷史錄音|纸带|紙帶|CD\s*自抓|母带|母帶|转录|轉錄|首版""")
     private val essentialTitleNote = Regex(

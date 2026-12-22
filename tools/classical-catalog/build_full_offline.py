@@ -3,6 +3,7 @@
 
 import argparse
 from contextlib import closing
+import gzip
 import hashlib
 import json
 from pathlib import Path
@@ -24,6 +25,7 @@ import sources
 
 DOWNLOADS = HERE / "downloads"
 ASSETS = HERE.parents[1] / "app/src/main/assets/classical/v1"
+DESKTOP_ASSETS = HERE.parents[1] / "desktop/public/classical"
 UA = "MovClassicalCatalogBuilder/1.0 (https://github.com/restinnotes/Mov)"
 
 SPARQL_URL = "https://query.wikidata.org/sparql"
@@ -630,12 +632,114 @@ def build_catalog_db(openopus_path, wd_rows, out_dir, zh_enrichment=None):
         print(f"  catalog_bloom.bin: {len(bloom_bytes):,} B ({len(bloom_bytes)/1024:.1f} KiB)")
         print(f"  SHA-256:     {sha[:16]}...")
 
+        if DESKTOP_ASSETS.is_dir():
+            export_desktop_bundle(target_db, DESKTOP_ASSETS / "catalog-full.json.gz")
+
+
+def export_desktop_bundle(catalog_db_path, out_gz_path):
+    """Export catalog.db into an integer-indexed gzipped JSON bundle for Mov Desktop
+    so Desktop shares 100% of Android's full offline classical catalog synchronously."""
+    with closing(sqlite3.connect(catalog_db_path)) as con:
+        cur = con.cursor()
+        c_rows, c_idx = [], {}
+        for cid, raw in cur.execute("SELECT id, data FROM composer ORDER BY id"):
+            d = json.loads(raw)
+            c_idx[cid] = len(c_rows)
+            c_rows.append([cid, d.get("name", ""), d.get("birth"), d.get("death"), d.get("period")])
+
+        p_rows, p_idx = [], {}
+        for pid, raw in cur.execute("SELECT id, data FROM performer ORDER BY id"):
+            d = json.loads(raw)
+            p_idx[pid] = len(p_rows)
+            p_rows.append([
+                pid,
+                d.get("name", ""),
+                d.get("roles") or [],
+                d.get("birth"),
+                d.get("death"),
+                1 if d.get("credit_only") else 0,
+            ])
+
+        w_rows, w_idx = [], {}
+        for wid, raw in cur.execute("SELECT id, data FROM work ORDER BY id"):
+            d = json.loads(raw)
+            w_idx[wid] = len(w_rows)
+            w_rows.append([
+                wid,
+                d.get("name", ""),
+                d.get("composer_id", ""),
+                d.get("catalog"),
+                d.get("genre"),
+                d.get("solo_role"),
+            ])
+
+        ps_rows = [list(row) for row in cur.execute("SELECT genre, cat, work_id, count FROM published_set ORDER BY genre, cat, work_id")]
+
+        r_rows = []
+        for wid, rid, raw in cur.execute("SELECT work_id, id, data FROM recording ORDER BY work_id, id"):
+            d = json.loads(raw)
+            r_rows.append([
+                wid,
+                rid,
+                d.get("year"),
+                d.get("begin"),
+                d.get("end"),
+                d.get("performer_ids") or [],
+                d.get("source_ids") or [],
+                d.get("reference_codes") or [],
+            ])
+
+        # Flat [kindCode, entityIdx, ...] pairs: 0=composer, 1=performer, 2=work
+        aliases = {}
+        for k, kind, eid in cur.execute("SELECT k, kind, id FROM alias ORDER BY k, kind, id"):
+            if kind == "composer":
+                idx = c_idx.get(eid)
+                if idx is None:
+                    continue
+                code = 0
+            elif kind == "performer":
+                idx = p_idx.get(eid)
+                if idx is None:
+                    continue
+                code = 1
+            elif kind == "work":
+                idx = w_idx.get(eid)
+                if idx is None:
+                    continue
+                code = 2
+            else:
+                continue
+            bucket = aliases.get(k)
+            if bucket is None:
+                aliases[k] = [code, idx]
+            else:
+                bucket.extend((code, idx))
+
+    payload = json.dumps(
+        {"v": 2, "c": c_rows, "p": p_rows, "w": w_rows, "ps": ps_rows, "r": r_rows, "a": aliases},
+        ensure_ascii=False,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    gz_bytes = gzip.compress(payload, compresslevel=9, mtime=0)
+    out_gz_path.parent.mkdir(parents=True, exist_ok=True)
+    out_gz_path.write_bytes(gz_bytes)
+    print(
+        f"  Desktop bundle:    {out_gz_path} ({len(gz_bytes):,} B / {len(gz_bytes)/1024/1024:.2f} MiB gz, "
+        f"{len(payload)/1024/1024:.2f} MiB raw)",
+        flush=True,
+    )
+
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--force", action="store_true", help="re-download OpenOpus & Wikidata caches")
+    p.add_argument("--export-desktop-only", action="store_true", help="only export desktop catalog-full.json.gz from existing catalog.db")
     p.add_argument("--out", type=Path, default=ASSETS)
     args = p.parse_args()
+
+    if args.export_desktop_only:
+        export_desktop_bundle(args.out / "catalog.db", DESKTOP_ASSETS / "catalog-full.json.gz")
+        return
 
     oo = ensure_openopus(force=args.force)
     all_wd = []

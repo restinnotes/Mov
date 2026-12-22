@@ -11,6 +11,7 @@ import { canonicalBilibiliBvid } from '@/modules/markers/domain'
 import { extractTrackBvid, registerBiliPagesObserver, type BiliVideoPageItem } from '@/modules/playback/biliParts'
 import {
   loadClassicalBootstrapCatalog,
+  loadClassicalFullCatalog,
   type CompiledClassicalCatalog,
 } from '@/modules/classical/smartPlaylists'
 import {
@@ -111,8 +112,24 @@ export const useClassicalCatalogStore = defineStore('classicalCatalog', () => {
 
   evidenceListeners.add(bumpGeneration)
 
+  let fullCatalogStarted = false
+
+  function startFullCatalogUpgrade(bootstrapRaw?: CompiledClassicalCatalog['raw']) {
+    if (fullCatalogStarted || compiled.value?.isFull) return
+    fullCatalogStarted = true
+    void loadClassicalFullCatalog(bootstrapRaw).then(full => {
+      if (full) {
+        compiled.value = full
+        bumpGeneration()
+      }
+    })
+  }
+
   function ensureLoaded(): Promise<CompiledClassicalCatalog | null> {
-    if (compiled.value) return Promise.resolve(compiled.value)
+    if (compiled.value) {
+      startFullCatalogUpgrade(compiled.value.raw)
+      return Promise.resolve(compiled.value)
+    }
     loading.value = true
     return loadClassicalBootstrapCatalog().then(result => {
       loading.value = false
@@ -120,6 +137,7 @@ export const useClassicalCatalogStore = defineStore('classicalCatalog', () => {
         compiled.value = result
         bumpGeneration()
       }
+      startFullCatalogUpgrade(result?.raw)
       return result
     })
   }

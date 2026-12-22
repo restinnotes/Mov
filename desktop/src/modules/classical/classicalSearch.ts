@@ -10,7 +10,7 @@ import { foldUtf16String, normalizeCatalogKey } from './catalogFold.ts'
 import { classicalMetadataPeople } from './metadataPeople.ts'
 import { CORE_COMPOSERS_TABLE, applyMetadataLanguage } from './metadataLanguage.ts'
 import type { CompiledClassicalCatalog } from './smartPlaylists.ts'
-import type { ClassicalDisplayFields } from './types.ts'
+import type { ClassicalDictionary, ClassicalDisplayFields } from './types.ts'
 import { extractVideoTitle } from '../playback/biliParts.ts'
 
 export interface ClassicalSearchConcept {
@@ -243,6 +243,7 @@ export interface ClassicalSearchIndex {
   conceptsById: Map<string, ClassicalSearchConcept>
   genreSynonyms: Map<string, string[]>
   allConcepts: ClassicalSearchConcept[]
+  dictionary: ClassicalDictionary | null
 }
 
 const indexCache = new WeakMap<CompiledClassicalCatalog, ClassicalSearchIndex>()
@@ -432,17 +433,84 @@ export function getClassicalSearchIndex(compiled: CompiledClassicalCatalog | nul
     conceptsById,
     genreSynonyms,
     allConcepts,
+    dictionary: compiled?.dictionary ?? null,
   }
   if (compiled) indexCache.set(compiled, built)
   else fallbackIndex = built
   return built
 }
 
-function findConceptsForToken(token: string, index: ClassicalSearchIndex): ClassicalSearchConcept[] {
+function lookupExactConcepts(token: string, index: ClassicalSearchIndex): ClassicalSearchConcept[] {
   const key = normalizeCatalogKey(token)
   if (!key || key.length < 2) return []
   const direct = index.conceptsByKey.get(key)
   if (direct?.length) return direct
+
+  // Fall back to full offline catalog dictionary (18.6k composers, 62k performers, 25k works, 165k aliases)
+  if (index.dictionary && index.dictionary.possible(key)) {
+    const refs = index.dictionary.alias(key)
+    if (refs.length > 0) {
+      const fromDict: ClassicalSearchConcept[] = []
+      const seen = new Set<string>()
+      for (const ref of refs) {
+        if (seen.has(`${ref.kind}:${ref.id}`)) continue
+        seen.add(`${ref.kind}:${ref.id}`)
+        if (ref.kind === 'composer') {
+          const c = index.dictionary.composer(ref.id)
+          if (c) {
+            const keys = new Set([key, normalizeCatalogKey(c.name)].filter(Boolean))
+            fromDict.push({
+              id: c.id,
+              kind: 'composer',
+              enName: c.name,
+              zhName: isHanText(token) ? token : c.name,
+              aliases: [c.name, token],
+              keys,
+            })
+          }
+        } else if (ref.kind === 'performer') {
+          const p = index.dictionary.performer(ref.id)
+          if (p) {
+            const keys = new Set([key, normalizeCatalogKey(p.name)].filter(Boolean))
+            fromDict.push({
+              id: p.id,
+              kind: 'performer',
+              enName: p.name,
+              zhName: isHanText(token) ? token : p.name,
+              aliases: [p.name, token],
+              keys,
+            })
+          }
+        } else if (ref.kind === 'work') {
+          const w = index.dictionary.work(ref.id)
+          if (w) {
+            const keys = new Set([key, normalizeCatalogKey(w.name)].filter(Boolean))
+            fromDict.push({
+              id: w.id,
+              kind: 'work',
+              enName: w.name,
+              zhName: isHanText(token) ? token : w.name,
+              catalogue: w.catalogue || undefined,
+              composerId: w.composerId || undefined,
+              aliases: [w.name, token],
+              keys,
+            })
+          }
+        }
+        if (fromDict.length >= 6) break
+      }
+      if (fromDict.length > 0) return fromDict
+    }
+  }
+  return []
+}
+
+function findConceptsForToken(token: string, index: ClassicalSearchIndex): ClassicalSearchConcept[] {
+  const exact = lookupExactConcepts(token, index)
+  if (exact.length) return exact
+  const key = normalizeCatalogKey(token)
+  if (!key || key.length < 2) return []
+
   // Partial match for longer tokens (e.g. "交响练习" matching "交响练习曲", "symphoniqu" matching "etudessymphoniques")
   if (key.length >= 3) {
     const hits: ClassicalSearchConcept[] = []
@@ -614,8 +682,7 @@ export function expandExploreClassicalQueries(
   const unmatchedTokens: string[] = []
 
   // First try whole-phrase work match (e.g. "etudes symphoniques", "mass in b minor", "goldberg variations")
-  const wholeKey = normalizeCatalogKey(original)
-  const wholeHit = index.conceptsByKey.get(wholeKey)?.find(c => c.kind === 'work')
+  const wholeHit = lookupExactConcepts(original, index).find(c => c.kind === 'work')
   if (wholeHit) {
     matchedWork = wholeHit
     if (wholeHit.catalogue) matchedCatalogue = wholeHit.catalogue
@@ -637,8 +704,8 @@ export function expandExploreClassicalQueries(
     // Try bigram first (e.g. "etudes symphoniques", "piano sonata")
     if (i + 1 < tokens.length) {
       const bigram = `${tok} ${tokens[i + 1]}`
-      const biHits = index.conceptsByKey.get(normalizeCatalogKey(bigram))
-      if (biHits?.length) {
+      const biHits = lookupExactConcepts(bigram, index)
+      if (biHits.length) {
         const w = biHits.find(c => c.kind === 'work')
         const p = biHits.find(c => c.kind === 'performer')
         const c = biHits.find(c => c.kind === 'composer')
@@ -654,8 +721,8 @@ export function expandExploreClassicalQueries(
       }
     }
 
-    const hits = index.conceptsByKey.get(normalizeCatalogKey(tok))
-    if (hits?.length) {
+    const hits = lookupExactConcepts(tok, index)
+    if (hits.length) {
       const w = hits.find(c => c.kind === 'work')
       const c = hits.find(c => c.kind === 'composer')
       const p = hits.find(c => c.kind === 'performer')
