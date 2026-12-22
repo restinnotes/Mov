@@ -180,4 +180,15 @@ class BiliSongResolverTest {
         assertEquals("I. Maestoso - Allegro con brio ed appassionato", title)
         assertEquals("fenglong88", artist)
     }
+
+    @Test
+    fun `numbered part titles with dashes do not turn bare track numbers into titles`() {
+        val (title, artist) = parseBiliPartMetadata(
+            part = "01 - Die First ist um",
+            fallbackArtist = "月饼不吃不吃月饼",
+            preserveFullClassicalTitle = false
+        )
+        assertEquals("01 - Die First ist um", title)
+        assertEquals("月饼不吃不吃月饼", artist)
+    }
 }

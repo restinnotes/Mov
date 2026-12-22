@@ -70,12 +70,13 @@ fun mergeBiliVideoPartsAfterCurrent(
     val presentCids = queue.mapNotNullTo(HashSet()) { song ->
         if (song.biliBvidOrNull() == tappedBvid) song.biliCidOrNull() else null
     }
+    val hasDuplicateRoot = rootPage != null && rootPage.biliCidOrNull() in presentCids
     rootPage?.biliCidOrNull()?.let(presentCids::add)
     val missing = parts.filter { part ->
         val cid = part.biliCidOrNull()
         cid == null || cid !in presentCids
     }
-    if (missing.isEmpty()) return null
+    if (missing.isEmpty() && !hasDuplicateRoot) return null
     // Keep the work in page order even when the resumed part is P5. Other works
     // retain their relative order, and existing duplicates/extra parts are retained.
     val firstVideoIndex = queue.indexOfFirst { it.biliBvidOrNull() == tappedBvid }
@@ -83,6 +84,10 @@ fun mergeBiliVideoPartsAfterCurrent(
     val orderedParts = parts.map { part ->
         if (part === rootPage) {
             remaining.remove(tapped)
+            val rootCid = part.biliCidOrNull()
+            if (rootCid != null) {
+                remaining.removeAll { it.biliCidOrNull() == rootCid }
+            }
             tapped.withBiliPageMetadata(part, isMultiPart = true)
         } else {
             val existingIndex = remaining.indexOfFirst { it.biliCidOrNull() == part.biliCidOrNull() }

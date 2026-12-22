@@ -299,4 +299,21 @@ class BiliQueueGroupingTest {
         assertNull(cache.get("A"))
         assertTrue(cache.get("C") != null)
     }
+
+    @Test
+    fun `whole video tap when parts are already queued reuses P1 without duplicating`() {
+        val parts = buildBiliVideoPartSongs(info("BV1a", listOf(1L, 2L, 3L)), "")
+        val wholeVideo = biliPart("BV1a", 1L, name = "Video").copy(
+            album = buildBiliSongAlbum(bvid = "BV1a"),
+            subAudioId = null
+        )
+        val plan = planQueueAppendAndPlay(parts, wholeVideo)
+        assertEquals(3, plan.queue.size)
+        assertEquals(0, plan.targetIndex)
+
+        val dupQueue = parts + wholeVideo
+        val merged = mergeBiliVideoPartsAfterCurrent(dupQueue, 3, wholeVideo.stableKey(), parts)!!
+        assertEquals(3, merged.queue.size)
+        assertEquals(0, merged.currentIndex)
+    }
 }

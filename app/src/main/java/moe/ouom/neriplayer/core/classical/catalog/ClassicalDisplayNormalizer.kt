@@ -86,6 +86,7 @@ object ClassicalDisplayNormalizer {
     private val recordingIntroducer = Regex("""(?i)(?:\s|[(（·])(?:rec(?:orded)?\.?|录音|錄音)\s*(?:[：:·]\s*)?$""")
     private val trailingLabel = Regex("""(?i)^\s*((?:tahra|pristine|arbiter|melodiya|testament|naxos|doremi|EMI|RCA|DG|DECca|HMV|Columbia|Urania|APR)(?:\s+CD\s*\d+)?)[.)）]?\s*$""")
     private val separator = Regex("""\s*(?:--+|——+|\s[–—-]\s|[|｜])\s*""")
+    private val bareTrackOrdinal = Regex("""(?i)^(?:\d{1,3}\.?|[IVX]{1,5}\.?|(?:CD|Disc|Track|Part|P)\s*\d{1,3})$""")
     private val wrapPerf = Regex("""^(?:【([^】]+)】|\[([^\]]+)\])\s*(.+)$""")
     private val performerRole = Regex("""^(.+?)\s*(指[挥揮]|[弹彈]奏|演[奏唱])\s*(.+)$""")
     private val composerWords = "(?:Johann Sebastian Bach|J\\.?\\s*S\\.?\\s*Bach|Johannes Brahms|Ludwig van Beethoven|Wolfgang Amadeus Mozart|Franz Schubert|Robert Schumann|Frédéric Chopin|Frederic Chopin|Percy Grainger|Anton Bruckner|Antonín Dvořák|Antonin Dvorak|Edvard Grieg|Sergei Prokofiev|Dmitri Shostakovich|Felix Mendelssohn|Alexander Scriabin|Igor Stravinsky|Béla Bartók|Bela Bartok|Camille Saint-Saëns|Gabriel Fauré|Edward Elgar|Giuseppe Verdi|Giacomo Puccini|Gioachino Rossini|Bach|Beethoven|Brahms|Mozart|Schubert|Schumann|Chopin|Haydn|Handel|Liszt|Wagner|Mahler|Debussy|Ravel|Tchaikovsky|Rachmaninov|Rachmaninoff|Sibelius|Vivaldi|Bruckner|Dvořák|Dvorak|Grieg|Prokofiev|Shostakovich|Mendelssohn|Scriabin|Stravinsky|Bartók|Bartok|Grainger|巴赫|贝多芬|貝多芬|勃拉姆斯|布拉姆斯|莫扎特|莫札特|舒伯特|舒曼|肖邦|蕭邦|海顿|海頓|亨德尔|韓德爾|李斯特|瓦格纳|華格納|马勒|馬勒|德彪西|拉威尔|拉威爾|柴可夫斯基|拉赫玛尼诺夫|西贝柳斯|维瓦尔第|布鲁克纳|德沃夏克|格里格|普罗科菲耶夫|肖斯塔科维奇|门德尔松|斯克里亚宾|斯特拉文斯基|巴托克|帕西·格兰杰|珀西·格兰杰|格兰杰)"
@@ -239,7 +240,7 @@ object ClassicalDisplayNormalizer {
             ) {
                 performer = left
                 display = right
-            } else if (left.isNotBlank() && looksLikePerformer(right)) {
+            } else if (left.isNotBlank() && !bareTrackOrdinal.matches(left) && looksLikePerformer(right)) {
                 performer = right.replace(endingMarks, "").trim()
                 display = left
             }

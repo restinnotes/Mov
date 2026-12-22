@@ -117,6 +117,7 @@ const RECORDING_INTRODUCER_RE = /(?:\s|[(（·])(?:rec(?:orded)?\.?|录音|錄�
 const TRAILING_LABEL_RE =
   /^\s*((?:tahra|pristine|arbiter|melodiya|testament|naxos|doremi|EMI|RCA|DG|DECca|HMV|Columbia|Urania|APR)(?:\s+CD\s*\d+)?)[.)）]?\s*$/iu
 const SEPARATOR_RE = /\s*(?:--+|——+|\s[–—-]\s|[|｜])\s*/u
+const BARE_TRACK_ORDINAL_RE = /^(?:\d{1,3}\.?|[IVX]{1,5}\.?|(?:CD|Disc|Track|Part|P)\s*\d{1,3})$/iu
 const WRAP_PERF_RE = /^(?:【([^】]+)】|\[([^\]]+)\])\s*(.+)$/u
 const PERFORMER_ROLE_RE = /^(.+?)\s*(指[挥揮]|[弹彈]奏|演[奏唱])\s*(.+)$/u
 
@@ -432,7 +433,7 @@ function project(
     } else if (looksLikePerformer(left) && (parseComposer(right) !== null || (hasParent && NUMBERED_SONG_CYCLE_TRACK_RE.test(right)))) {
       performer = left
       display = right
-    } else if (left && looksLikePerformer(right)) {
+    } else if (left && !BARE_TRACK_ORDINAL_RE.test(left) && looksLikePerformer(right)) {
       performer = right.replace(ENDING_MARKS_RE, '').trim()
       display = left
     }
