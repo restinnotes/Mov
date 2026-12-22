@@ -487,6 +487,7 @@ fn main() {
              marker_cmd::get_bilibili_marker_comment_candidates,
              marker_cmd::add_imported_markers,
              source_cmd::get_bili_source_info,
+             source_cmd::get_bili_chapters,
              source_cmd::get_bili_comments,
              source_cmd::get_bili_comment_replies,
              source_cmd::get_bili_video_pages,

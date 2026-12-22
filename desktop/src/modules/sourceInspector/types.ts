@@ -22,6 +22,12 @@ export interface BiliSourceInfo {
   statLike: number
 }
 
+export interface BiliChapterItem {
+  label: string
+  startSeconds: number
+  endSeconds?: number | null
+}
+
 export interface BiliCommentItem {
   rpid: string
   mid: number

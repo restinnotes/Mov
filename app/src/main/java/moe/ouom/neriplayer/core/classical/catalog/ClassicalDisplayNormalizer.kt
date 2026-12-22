@@ -88,8 +88,9 @@ object ClassicalDisplayNormalizer {
     private val separator = Regex("""\s*(?:--+|——+|\s[–—-]\s|[|｜])\s*""")
     private val wrapPerf = Regex("""^(?:【([^】]+)】|\[([^\]]+)\])\s*(.+)$""")
     private val performerRole = Regex("""^(.+?)\s*(指[挥揮]|[弹彈]奏|演[奏唱])\s*(.+)$""")
-    private val composerWords = "(?:Johann Sebastian Bach|J\\.?\\s*S\\.?\\s*Bach|Johannes Brahms|Ludwig van Beethoven|Wolfgang Amadeus Mozart|Franz Schubert|Robert Schumann|Frédéric Chopin|Frederic Chopin|Bach|Beethoven|Brahms|Mozart|Schubert|Schumann|Chopin|Haydn|Handel|Liszt|Wagner|Mahler|Debussy|Ravel|Tchaikovsky|Rachmaninov|Rachmaninoff|Sibelius|Vivaldi|巴赫|贝多芬|貝多芬|勃拉姆斯|布拉姆斯|莫扎特|莫札特|舒伯特|舒曼|肖邦|蕭邦|海顿|海頓|亨德尔|韓德爾|李斯特|瓦格纳|華格納|马勒|馬勒|德彪西|拉威尔|拉威爾|柴可夫斯基|拉赫玛尼诺夫|西贝柳斯|维瓦尔第)"
-    private val separatedComposer = Regex("""(?i)^($composerWords)\s*[:：·]\s*(.+)$""")
+    private val composerWords = "(?:Johann Sebastian Bach|J\\.?\\s*S\\.?\\s*Bach|Johannes Brahms|Ludwig van Beethoven|Wolfgang Amadeus Mozart|Franz Schubert|Robert Schumann|Frédéric Chopin|Frederic Chopin|Percy Grainger|Anton Bruckner|Antonín Dvořák|Antonin Dvorak|Edvard Grieg|Sergei Prokofiev|Dmitri Shostakovich|Felix Mendelssohn|Alexander Scriabin|Igor Stravinsky|Béla Bartók|Bela Bartok|Camille Saint-Saëns|Gabriel Fauré|Edward Elgar|Giuseppe Verdi|Giacomo Puccini|Gioachino Rossini|Bach|Beethoven|Brahms|Mozart|Schubert|Schumann|Chopin|Haydn|Handel|Liszt|Wagner|Mahler|Debussy|Ravel|Tchaikovsky|Rachmaninov|Rachmaninoff|Sibelius|Vivaldi|Bruckner|Dvořák|Dvorak|Grieg|Prokofiev|Shostakovich|Mendelssohn|Scriabin|Stravinsky|Bartók|Bartok|Grainger|巴赫|贝多芬|貝多芬|勃拉姆斯|布拉姆斯|莫扎特|莫札特|舒伯特|舒曼|肖邦|蕭邦|海顿|海頓|亨德尔|韓德爾|李斯特|瓦格纳|華格納|马勒|馬勒|德彪西|拉威尔|拉威爾|柴可夫斯基|拉赫玛尼诺夫|西贝柳斯|维瓦尔第|布鲁克纳|德沃夏克|格里格|普罗科菲耶夫|肖斯塔科维奇|门德尔松|斯克里亚宾|斯特拉文斯基|巴托克|帕西·格兰杰|珀西·格兰杰|格兰杰)"
+    private val separatedComposer = Regex("""(?i)^($composerWords)\s*[:：·｜|]\s*(.+)$""")
+    private val colonMovementTail = Regex("""(?i)(?:,\s*(?:Pt|Part)\.?\s*\d+\s*)?:\s*((?:(?:No|Nr)\.?\s*\d+|(?:VIII|VII|III|VI|IV|IX|II|V|X|I)\.\s*|\d{1,3}\.\s*|Variation\s+\d+|Var\.?\s*\d+|Part\s+\d+|Act\s+\d+|Scene\s+\d+|(?:Aria|Recit(?:ative|ativo)?|Chorus|Chorale|Finale|Allegro|Adagio|Andante|Largo|Presto|Vivace|Scherzo|Menuetto|Minuet|Lento|Moderato|Poco|Maestoso)\b).+)$""")
     private val quotedWork = Regex("""(?i)^($composerWords)\s*[《〈]([^》〉]+)[》〉](?:\s*)$""")
     private val asciiComposer = Regex("""(?i)^($composerWords)\s+(?=\S)(.+)$""")
     private val chineseComposerPrefix = Regex("""^($composerWords)(?=\p{IsHan})(.+)$""")
@@ -227,7 +228,13 @@ object ClassicalDisplayNormalizer {
         val split = separator.split(display, limit = 2)
         if (split.size == 2) {
             val (left, right) = split.map(String::trim)
-            if (looksLikePerformer(left) &&
+            val leftIsKnownComposer =
+                trusted?.composer?.name?.let { sameDisplayText(left, it) } == true ||
+                    Regex("""(?i)^$composerWords$""").matches(left)
+            if (leftIsKnownComposer && right.isNotBlank()) {
+                composer = left
+                display = right
+            } else if (looksLikePerformer(left) &&
                 (parseComposer(right) != null || hasParent && numberedSongCycleTrack.matches(right))
             ) {
                 performer = left
@@ -262,6 +269,7 @@ object ClassicalDisplayNormalizer {
             display = work
         }
 
+        val printedMovementTail = colonMovementTail.find(display)?.groupValues?.get(1)?.trim()?.takeIf(String::isNotBlank)
         val printedCatalogue = detachCatalogue(display)
         val leadingPiece = leadingPieceOrdinal.matchEntire(display.trim())
         val work = trusted?.works?.singleOrNull()
@@ -318,6 +326,8 @@ object ClassicalDisplayNormalizer {
                 headline = leadingChildTitle?.takeUnless { sameDisplayText(standardTitle, it) } ?: standardTitle
             } else if (numberedTrack != null) {
                 headline = numberedTrack
+            } else if (printedMovementTail != null && !sameDisplayText(standardTitle, printedMovementTail)) {
+                headline = "$standardTitle · $printedMovementTail"
             } else {
                 headline = standardTitle
             }

@@ -181,6 +181,29 @@ function formatTime(timestamp: number): string {
   }
 }
 
+function formatChapterTime(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds))
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const sec = s % 60
+  return h > 0
+    ? `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
+    : `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
+}
+
+const chaptersCollapsed = ref(false)
+const activeChapterIndex = computed(() => {
+  const list = inspector.chapters
+  if (!list.length) return -1
+  const currentSec = Math.floor((player.interpolatedPositionMs || 0) / 1000)
+  let active = -1
+  for (let i = 0; i < list.length; i += 1) {
+    if (list[i].startSeconds <= currentSec) active = i
+    else break
+  }
+  return active
+})
+
 const expandedDesc = ref(false)
 const commentsOpen = ref(false)
 const part = ref<number | null>(null)
@@ -235,6 +258,36 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
       </template>
       <p v-else class="source-status">{{ player.currentTrack?.artist || '当前来源未提供投稿简介' }}</p>
     </header>
+    <section
+      v-if="inspector.isBilibili && inspector.chapters.length > 0"
+      class="source-chapters"
+      aria-label="章节"
+    >
+      <div class="chapters-header">
+        <button
+          type="button"
+          class="chapters-toggle"
+          @click="chaptersCollapsed = !chaptersCollapsed"
+        >
+          <span class="chapters-title">章节</span>
+          <span class="chapters-count">{{ inspector.chapters.length }}</span>
+          <span class="material-symbols-rounded chapters-chevron" :class="{ collapsed: chaptersCollapsed }">expand_more</span>
+        </button>
+      </div>
+      <div v-if="!chaptersCollapsed" class="chapters-list">
+        <button
+          v-for="(chapter, idx) in inspector.chapters"
+          :key="`${chapter.startSeconds}-${idx}`"
+          type="button"
+          class="chapter-row"
+          :class="{ active: idx === activeChapterIndex }"
+          @click="seekTo(chapter.startSeconds * 1000)"
+        >
+          <span class="chapter-time">{{ formatChapterTime(chapter.startSeconds) }}</span>
+          <span class="chapter-label">{{ chapter.label }}</span>
+        </button>
+      </div>
+    </section>
     <div class="si-queue"><QueuePanel embedded /></div>
     <aside v-if="commentsOpen && inspector.isBilibili" class="comment-overlay" aria-label="评论">
       <div class="source-heading"><h2>评论</h2><button @click="commentsOpen=false" aria-label="关闭评论">关闭 ×</button></div>
@@ -705,5 +758,93 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
 .source-facts { flex-wrap:wrap; gap:4px 14px; }
 .source-facts span { overflow-wrap:anywhere; }
 .comment-overlay { position:absolute; inset:0; padding:12px; background:var(--mov-panel-bg,var(--md-surface-container)); z-index:3; display:flex; flex-direction:column; min-height:0; }
+.source-chapters {
+  flex: none;
+  margin: 0 0 10px;
+  padding: 0 4px 10px;
+  border-bottom: 1px solid var(--md-outline-variant);
+}
+.chapters-header {
+  display: flex;
+  align-items: center;
+  margin-bottom: 4px;
+}
+.chapters-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: none;
+  border: 0;
+  padding: 2px 0;
+  color: var(--np-on-surface, var(--md-on-surface));
+  cursor: pointer;
+}
+.chapters-title {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.chapters-count {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--mov-tint, color-mix(in srgb, var(--md-primary) 16%, transparent));
+  color: var(--mov-gold, var(--md-primary));
+  font-variant-numeric: tabular-nums;
+}
+.chapters-chevron {
+  font-size: 17px;
+  color: var(--np-on-surface-variant, var(--md-on-surface-variant));
+  transition: transform 160ms ease;
+}
+.chapters-chevron.collapsed {
+  transform: rotate(-90deg);
+}
+.chapters-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 176px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.chapter-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  padding: 6px 8px;
+  cursor: pointer;
+  color: var(--np-on-surface, var(--md-on-surface));
+  transition: background 140ms ease, color 140ms ease;
+}
+.chapter-row:hover {
+  background: var(--mov-hover, rgba(255, 255, 255, 0.08));
+}
+.chapter-row.active {
+  background: var(--mov-tint, color-mix(in srgb, var(--md-primary) 16%, transparent));
+}
+.chapter-row.active .chapter-label {
+  color: var(--mov-gold, var(--md-primary));
+  font-weight: 600;
+}
+.chapter-time {
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--mov-gold, var(--md-primary));
+  min-width: 40px;
+}
+.chapter-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.38;
+  overflow-wrap: anywhere;
+}
 .si-queue { padding:0; }
 </style>

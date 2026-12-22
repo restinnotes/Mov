@@ -26,6 +26,7 @@ import {
   type CommentListState,
 } from '@/modules/sourceInspector/pagination'
 import type {
+  BiliChapterItem,
   BiliCommentItem,
   BiliCommentPage,
   BiliSourceInfo,
@@ -37,6 +38,7 @@ import type {
 const COMMENT_PAGE_SIZE = 20
 const REPLY_PAGE_SIZE = 10
 const CACHE_MAX_BVID = 5
+const CHAPTER_CACHE_MAX = 20
 const COLLAPSED_STORAGE_KEY = 'neri:source-inspector-collapsed'
 
 interface InspectorCacheEntry {
@@ -46,6 +48,8 @@ interface InspectorCacheEntry {
 
 // 模块级 LRU：store 重建也不丢轻量缓存；上限定死 5。
 const inspectorCache = new LruCache<string, InspectorCacheEntry>(CACHE_MAX_BVID)
+// 章节按分 P（key:cid）单独缓存，避免同 BV 切分 P 时相互覆盖或重复请求。
+const chapterCache = new LruCache<string, BiliChapterItem[]>(CHAPTER_CACHE_MAX)
 
 function readCollapsed(): boolean {
   try {
@@ -66,11 +70,16 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
   const info = ref<BiliSourceInfo | null>(null)
   const infoStatus = ref<SourceInfoStatus>('idle')
 
+  const chapters = ref<BiliChapterItem[]>([])
+  const chaptersStatus = ref<SourceInfoStatus>('idle')
+  const chaptersPartKey = ref<string | null>(null)
+
   const commentList = ref<CommentListState>(initialCommentListState())
   const replyThreads = ref<Record<string, ReplyThreadState>>({})
 
   // 切歌取消：任何异步响应写入前必须核对 generation。
   let trackGeneration = 0
+  let chaptersGeneration = 0
   let commentsBusy = false
   let requestedComments = false
   let currentIdentity: ReturnType<typeof extractBiliSourceIdentity> = null
@@ -102,6 +111,63 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
     observeBiliSourceInfo(value)
   }
 
+  async function fetchChapters(
+    gen: number,
+    partKey: string,
+    bvid: string | null,
+    avid: number | null,
+    cid: number,
+  ) {
+    try {
+      const list = await invoke<BiliChapterItem[]>('get_bili_chapters', {
+        bvid,
+        avid,
+        cid,
+      })
+      if (gen !== chaptersGeneration || chaptersPartKey.value !== partKey) return
+      const normalized = Array.isArray(list) ? list : []
+      chapters.value = normalized
+      chaptersStatus.value = 'ready'
+      chapterCache.set(partKey, normalized)
+    } catch {
+      if (gen !== chaptersGeneration || chaptersPartKey.value !== partKey) return
+      chapters.value = []
+      chaptersStatus.value = 'error'
+    }
+  }
+
+  function bindPartChapters(
+    key: string,
+    bvid: string | null,
+    avid: number | null,
+    cid: number | null,
+  ) {
+    const effectiveCid = cid && cid > 0 ? cid : null
+    const nextPartKey = `${key}:${effectiveCid ?? 0}`
+    if (nextPartKey === chaptersPartKey.value && chaptersStatus.value !== 'idle') return
+
+    chaptersGeneration += 1
+    const gen = chaptersGeneration
+    chaptersPartKey.value = nextPartKey
+
+    if (!effectiveCid) {
+      chapters.value = []
+      chaptersStatus.value = 'idle'
+      return
+    }
+
+    const cached = chapterCache.get(nextPartKey)
+    if (cached) {
+      chapters.value = cached
+      chaptersStatus.value = 'ready'
+      return
+    }
+
+    chapters.value = []
+    chaptersStatus.value = 'loading'
+    void fetchChapters(gen, nextPartKey, bvid, avid, effectiveCid)
+  }
+
   async function fetchSourceInfo(generation: number, key: string, bvid: string | null, avid: number | null) {
     let result: BiliSourceInfo
     try {
@@ -116,6 +182,10 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
     info.value = result
     infoStatus.value = 'ready'
     rememberInfo(key, result)
+    // 如果曲目未自带 cid（例如整稿搜索结果），简介返回默认 cid 后自动补拉章节
+    if ((!currentIdentity?.cid || currentIdentity.cid <= 0) && result.cid > 0) {
+      bindPartChapters(key, result.bvid || bvid, result.avid || avid, result.cid)
+    }
     // avid 缺失时（如只有 bvid）：用简介返回的 avid 补拉第一页评论
     if ((oid.value === null || oid.value <= 0) && result.avid > 0) {
       oid.value = result.avid
@@ -160,7 +230,15 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
   function bindTrack(track: SourceTrackLike | null | undefined) {
     const identity = extractBiliSourceIdentity(track)
     const key = identity ? identity.key : null
-    if (key === identityKey.value) return
+    if (key === identityKey.value) {
+      // 同一个 BV 切换不同分 P 时，视频简介/评论复用，但章节必须按新分 P 的 cid 刷新
+      if (identity && key) {
+        currentIdentity = identity
+        const resolvedCid = identity.cid || info.value?.cid || null
+        bindPartChapters(key, identity.bvid || info.value?.bvid || null, identity.avid || info.value?.avid || null, resolvedCid)
+      }
+      return
+    }
 
     currentIdentity = identity
     requestedComments = false
@@ -174,6 +252,10 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
       oid.value = null
       info.value = null
       infoStatus.value = 'idle'
+      chaptersGeneration += 1
+      chaptersPartKey.value = null
+      chapters.value = []
+      chaptersStatus.value = 'idle'
       commentList.value = initialCommentListState()
       return
     }
@@ -190,6 +272,9 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
       infoStatus.value = 'loading'
       void fetchSourceInfo(generation, key, identity.bvid, identity.avid)
     }
+
+    const initialCid = identity.cid || cached?.info?.cid || null
+    bindPartChapters(key, identity.bvid || cached?.info?.bvid || null, identity.avid || cached?.info?.avid || null, initialCid)
 
     if (cached?.firstPage) {
       commentList.value = applyCommentPageSuccess(startInitialLoad(COMMENT_PAGE_SIZE), cached.firstPage)
@@ -321,6 +406,8 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
     oid,
     info,
     infoStatus,
+    chapters,
+    chaptersStatus,
     commentList,
     replyThreads,
     isBilibili,

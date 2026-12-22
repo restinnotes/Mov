@@ -686,10 +686,17 @@ export function expandExploreClassicalQueries(
     return [original]
   }
 
-  const composerEnShort = matchedComposer ? (matchedComposer.enName.split(/\s+/).pop() || matchedComposer.enName) : ''
-  const composerZhShort = matchedComposer ? (matchedComposer.zhName.split('·').pop() || matchedComposer.zhName) : ''
-  const performerEnShort = matchedPerformer ? (matchedPerformer.enName.split(/\s+/).pop() || matchedPerformer.enName) : ''
-  const performerZhShort = matchedPerformer ? (matchedPerformer.zhName.split('·').pop() || matchedPerformer.zhName) : ''
+  const isSinglePersonOnly = !matchedWork && !matchedCatalogue && unmatchedTokens.length === 0 && (
+    (matchedComposer && !matchedPerformer) || (!matchedComposer && matchedPerformer)
+  )
+  const composerEnTerm = matchedComposer
+    ? (isSinglePersonOnly ? matchedComposer.enName : (matchedComposer.enName.split(/\s+/).pop() || matchedComposer.enName))
+    : ''
+  const composerZhTerm = matchedComposer ? matchedComposer.zhName : ''
+  const performerEnTerm = matchedPerformer
+    ? (isSinglePersonOnly ? matchedPerformer.enName : (matchedPerformer.enName.split(/\s+/).pop() || matchedPerformer.enName))
+    : ''
+  const performerZhTerm = matchedPerformer ? matchedPerformer.zhName : ''
 
   const workEn = matchedWork
     ? matchedWork.enName
@@ -699,17 +706,21 @@ export function expandExploreClassicalQueries(
   const workZh = matchedWork && isHanText(matchedWork.zhName) ? matchedWork.zhName : ''
 
   const extraTail = unmatchedTokens.filter(t => !/^no\.?\s*\d+$/i.test(t)).join(' ')
-  const enVariant = [composerEnShort, workEn, matchedCatalogue, performerEnShort, extraTail]
+  const enVariant = [composerEnTerm, workEn, matchedCatalogue, performerEnTerm, extraTail]
     .filter(Boolean)
     .join(' ')
     .replace(/\s+/g, ' ')
     .trim()
 
-  const zhVariant = [composerZhShort, workZh, matchedCatalogue, performerZhShort]
-    .filter(Boolean)
-    .join(' ')
-    .replace(/\s+/g, ' ')
-    .trim()
+  // 仅在输入的是单人中文名（如「富特文格勒」）时只扩展精准外文全名「Wilhelm Furtwängler」，
+  // 不重复生成易产生噪声结果的中文异译/无点全名
+  const zhVariant = isSinglePersonOnly && isHanText(original)
+    ? ''
+    : [composerZhTerm, workZh, matchedCatalogue, performerZhTerm]
+      .filter(Boolean)
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim()
 
   const candidates: string[] = [original]
   const origIsHan = isHanText(original)

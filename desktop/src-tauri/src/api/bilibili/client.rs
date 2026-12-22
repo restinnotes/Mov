@@ -53,6 +53,14 @@ pub struct BiliViewPoint {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct BiliChapterItem {
+    pub label: String,
+    pub start_seconds: u64,
+    pub end_seconds: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BiliVideoPageItem {
     pub page: u64,
     pub cid: u64,
@@ -463,6 +471,91 @@ impl BiliClient {
                 })
             }).collect())
             .unwrap_or_default())
+    }
+
+    /// 获取 B 站分 P 结构化章节（与 Android BiliPartChapters 对齐：仅取 type == 2 章节，按起始秒去重升序）
+    pub async fn get_part_chapters(
+        &self,
+        bvid: Option<&str>,
+        avid: Option<u64>,
+        cid: u64,
+    ) -> AppResult<Vec<BiliChapterItem>> {
+        if cid == 0 {
+            return Ok(Vec::new());
+        }
+        let mut params: BTreeMap<String, String> = BTreeMap::new();
+        if let Some(bv) = bvid.map(str::trim).filter(|v| !v.is_empty()) {
+            params.insert("bvid".into(), bv.to_string());
+        } else if let Some(aid) = avid.filter(|v| *v > 0) {
+            params.insert("aid".into(), aid.to_string());
+        } else {
+            return Ok(Vec::new());
+        }
+        params.insert("cid".into(), cid.to_string());
+
+        // 优先走非 WBI 的 /x/player/v2（与 Android 一致，更快且免一次 WBI 握手）；失败再回退 WBI 版
+        let plain_resp = self
+            .http
+            .send(|client| {
+                client
+                    .get("https://api.bilibili.com/x/player/v2")
+                    .query(&params)
+                    .header("User-Agent", USER_AGENT)
+                    .header("Referer", "https://www.bilibili.com")
+            })
+            .await;
+
+        let resp: Value = match plain_resp {
+            Ok(response) => match parse_json_response::<Value>(response, "bilibili player/v2").await {
+                Ok(v) if v["code"].as_i64() == Some(0) => v,
+                _ => self.wbi_get("https://api.bilibili.com/x/player/wbi/v2", params).await?,
+            },
+            Err(_) => self.wbi_get("https://api.bilibili.com/x/player/wbi/v2", params).await?,
+        };
+
+        if resp["code"].as_i64() != Some(0) {
+            return Err(AppError::Api(format!("Bili player/v2 error: {}", resp["message"])));
+        }
+
+        let data = &resp["data"];
+        if let Some(returned_cid) = data["cid"].as_u64().filter(|v| *v > 0) {
+            if returned_cid != cid {
+                return Ok(Vec::new());
+            }
+        }
+
+        let mut seen = std::collections::HashSet::new();
+        let mut chapters: Vec<BiliChapterItem> = data["view_points"]
+            .as_array()
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|item| {
+                        // 仅保留结构化章节 (type == 2)，过滤高能进度条/看点等杂项
+                        if item["type"].as_i64() != Some(2) {
+                            return None;
+                        }
+                        let label = item["content"].as_str()?.trim().to_string();
+                        if label.is_empty() {
+                            return None;
+                        }
+                        let start_seconds = item["from"].as_u64()?;
+                        if !seen.insert(start_seconds) {
+                            return None;
+                        }
+                        let end_seconds = item["to"].as_u64().filter(|to| *to > start_seconds);
+                        Some(BiliChapterItem {
+                            label,
+                            start_seconds,
+                            end_seconds,
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        chapters.sort_by_key(|c| c.start_seconds);
+        Ok(chapters)
     }
 
     pub async fn get_hot_comments(&self, avid: u64) -> AppResult<Vec<BiliComment>> {

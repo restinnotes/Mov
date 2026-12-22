@@ -256,11 +256,14 @@ const NON_NAME_ADJACENT_WORDS = new Set([
   'book', 'op', 'opus', 'bwv', 'kv', 'woo', 'wab', 'hob', 'no', 'nr',
 ])
 const EXPLICIT_COMPOSER_RE = /(?:作曲(?:者)?|composed by|composer)\s*(?::|：)?\s*$/iu
+const THEME_REFERENCE_PREFIX_RE =
+  /(?:(?:variations?\s+)?on\s+a\s+theme\s+(?:of|by)|theme\s+(?:of|by)|hommage\s+[àa]|homage\s+to|in\s+memoriam|über\s+ein\s+thema\s+von)\s+$/iu
+const COMPOSER_SEPARATOR_RE = /^\s*[:：｜|‐–—-]\s*/u
 const GENERIC_GENRES = new Set([
   '钢琴协奏曲', '钢琴奏鸣曲', '交响曲', '奏鸣曲', '协奏曲',
   'symphony', 'concerto', 'sonata', 'pianoconcerto', 'pianosonata',
 ])
-const PIECES_RE = /\p{Script=Han}|(?:(?!\p{Script=Han})[\p{L}\p{M}\p{N}])+/gu
+const PIECES_RE = /\p{Script=Han}|(?:(?!\p{Script=Han})[\p{L}\p{M}])+(?=(?:1[89]|20)\d{2}(?!\d))|(?:(?!\p{Script=Han})[\p{L}\p{M}\p{N}])+/gu
 const NAME_GAP_RE = /^[\s_.·•’‘'‐–—-]*$/u
 const NON_CLASSICAL_RE = /装机|裝機|读书会|讀書會|政剧|政劇|v圈|虚拟主播|虛擬主播|游戏实况|遊戲實況|开箱|開箱/iu
 const PERFORMANCE_ROLE_RE = /^(?:指[挥揮]|[弹彈]奏|演[奏唱]|plays?\b|conducts?\b)/iu
@@ -650,12 +653,15 @@ export class RecognitionEngine {
       return (/\s/.test(t) && countLetters(t) >= 8) || (/[·•]/.test(t) && countLetters(t) >= 4)
     })
     const hasNamedWork = all.some(m => m.field < 2 && !GENERIC_GENRES.has(m.key) && m.refs.some(r => r.kind === 'work'))
-    const hasComposerAndPerformer =
-      all.some(
+    const pureComposers = new Set(
+      all.filter(
         h => h.field < 2 && !arrangeHits.has(h) && h.refs.some(r => r.kind === 'composer') && h.refs.every(r => r.kind !== 'performer'),
-      ) &&
+      ),
+    )
+    const hasComposerAndPerformer =
+      pureComposers.size > 0 &&
       all.some(
-        h => h.field < 2 && !arrangeHits.has(h) && h.refs.some(r => r.kind === 'performer') && h.refs.every(r => r.kind !== 'composer'),
+        h => h.field < 2 && !arrangeHits.has(h) && !pureComposers.has(h) && h.refs.some(r => r.kind === 'performer'),
       )
     const eligible =
       basicCue ||
@@ -683,6 +689,7 @@ export class RecognitionEngine {
         candidates.add(fields[m.field].slice(m.start, m.end))
         return false
       }
+      if (THEME_REFERENCE_PREFIX_RE.test(fields[m.field].slice(0, m.start))) return false
       return true
     }
 
@@ -692,7 +699,9 @@ export class RecognitionEngine {
       .filter(m => m.refs.some(r => r.kind === 'performer'))
       .filter(m => {
         const text = fields[m.field]
-        const tail = text.slice(m.end).replace(/^[ :：·]+/, '')
+        const rawTail = text.slice(m.end)
+        const hasComposerSep = COMPOSER_SEPARATOR_RE.test(rawTail)
+        const tail = rawTail.replace(/^[ :：·｜|\-–—]+/, '')
         const cat = findFirstMatch(CATALOG_NUMBER_RE, tail)
         const catAtStart = cat && cat.start === 0 ? cat : null
         const mCompIds = new Set(m.refs.filter(r => r.kind === 'composer').map(r => r.id))
@@ -706,8 +715,15 @@ export class RecognitionEngine {
               return w !== null && mCompIds.has(w.composerId)
             }),
         )
+        const leadingSeparatedWork =
+          onlyComposer.length === 0 &&
+          hasComposerSep &&
+          text.slice(0, m.start).trim().length === 0 &&
+          !PERFORMANCE_ROLE_RE.test(tail.slice(0, 20)) &&
+          (hasWorkMarker(tail) || sameFieldWork)
         return (
           tail.startsWith('作曲') ||
+          leadingSeparatedWork ||
           (onlyComposer.length === 0 && !PERFORMANCE_ROLE_RE.test(tail.slice(0, 20)) && sameFieldWork) ||
           EXPLICIT_COMPOSER_RE.test(text.slice(Math.max(0, m.start - 24), m.start)) ||
           (catAtStart !== null &&
@@ -726,6 +742,7 @@ export class RecognitionEngine {
       if (!unique) candidates.add(fields[h.field].slice(h.start, h.end))
       return unique
     })
+    const selectedSet = new Set(selected)
 
     const resolved = new TitleWorkResolver(this.records).resolve(
       fields,
@@ -750,7 +767,7 @@ export class RecognitionEngine {
     )
 
     for (const m of all) {
-      if (arrangeHits.has(m)) continue
+      if (arrangeHits.has(m) || selectedSet.has(m)) continue
       const fieldText = fields[m.field]
       const spoken = fieldText.slice(m.start, m.end)
       if (GENERIC_ORCHESTRA_ALIASES.has(m.key)) {

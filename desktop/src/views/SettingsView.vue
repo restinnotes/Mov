@@ -304,24 +304,38 @@ async function handleQualityChange(source: OnlineQualitySource, value: string) {
 }
 
 type SettingsSectionId =
-  | 'accounts'
-  | 'personalization'
+  | 'sync_accounts'
+  | 'appearance'
   | 'playback'
-  | 'quality'
-  | 'motion'
-  | 'lyrics'
-  | 'network'
   | 'storage'
-  | 'backup'
   | 'listen_together'
-  | 'language'
   | 'about'
 
-const SETTINGS_UI_STATE_KEY = 'neri:settings-ui-state'
+const SETTINGS_UI_STATE_KEY = 'mov:settings-ui-state'
 const SETTINGS_SECTION_IDS: SettingsSectionId[] = [
-  'accounts', 'playback', 'quality', 'storage', 'personalization', 'motion', 'lyrics', 'network',
-  'backup', 'listen_together', 'language', 'about',
+  'sync_accounts', 'appearance', 'playback', 'storage', 'listen_together', 'about',
 ]
+
+function normalizeSettingsSectionId(raw?: string): SettingsSectionId | undefined {
+  if (!raw) return undefined
+  if (SETTINGS_SECTION_IDS.includes(raw as SettingsSectionId)) return raw as SettingsSectionId
+  switch (raw) {
+    case 'accounts':
+    case 'backup':
+      return 'sync_accounts'
+    case 'personalization':
+    case 'language':
+    case 'motion':
+    case 'lyrics':
+      return 'appearance'
+    case 'quality':
+      return 'playback'
+    case 'network':
+      return 'storage'
+    default:
+      return undefined
+  }
+}
 
 type SettingsUiState = {
   activeSection?: SettingsSectionId
@@ -333,7 +347,8 @@ type SettingsUiState = {
 function readSettingsUiState(): SettingsUiState {
   try {
     const parsed = JSON.parse(localStorage.getItem(SETTINGS_UI_STATE_KEY) || '{}') as SettingsUiState
-    return SETTINGS_SECTION_IDS.includes(parsed.activeSection as SettingsSectionId) ? parsed : {}
+    const activeSection = normalizeSettingsSectionId(parsed.activeSection)
+    return activeSection ? { ...parsed, activeSection } : {}
   } catch {
     return {}
   }
@@ -341,13 +356,13 @@ function readSettingsUiState(): SettingsUiState {
 
 const savedSettingsUiState = readSettingsUiState()
 const expandedSections = ref<Set<string>>(
-  new Set(savedSettingsUiState.expandedSections || ['personal']),
+  new Set(savedSettingsUiState.expandedSections || []),
 )
 const visitedSettingsSections = ref<Set<string>>(
-  new Set(savedSettingsUiState.visitedSections || ['personalization']),
+  new Set(savedSettingsUiState.visitedSections || ['sync_accounts']),
 )
 const activeSettingsSection = ref<SettingsSectionId>(
-  savedSettingsUiState.activeSection || 'personalization',
+  savedSettingsUiState.activeSection || 'sync_accounts',
 )
 const sectionScrollPositions = ref<Record<string, number>>(savedSettingsUiState.scrollPositions || {})
 const settingsRootRef = ref<HTMLElement | null>(null)
@@ -392,35 +407,41 @@ async function restoreSettingsScrollPosition(section: SettingsSectionId) {
   })
 }
 
+const hasActiveAltSync = computed(
+  () => syncStore.github.configured || (syncStore.webdav.configured && !syncStore.isMovCloudConnected),
+)
+
 const settingsNavGroups = computed(() => [
   {
     items: [
       {
-        id: 'accounts' as SettingsSectionId,
-        label: t('settings.accounts'),
-        description: t('settings.nav_accounts_desc'),
-        icon: 'account_circle',
+        id: 'sync_accounts' as SettingsSectionId,
+        label: '账号与云同步',
+        description: syncStore.isMovCloudConnected
+          ? `Mov. 云同步已连接 · 平台账号与备份`
+          : 'Mov. 跨端云同步 · 平台账号与备份',
+        icon: 'cloud_done',
       },
     ],
   },
   {
     items: [
       {
-        id: 'playback' as SettingsSectionId,
-        label: t('settings.playback'),
-        description: t('settings.nav_playback_desc'),
-        icon: 'play_circle',
+        id: 'appearance' as SettingsSectionId,
+        label: '显示与语言',
+        description: '曲目中英文 · 界面语言 · 主题外观',
+        icon: 'palette',
       },
       {
-        id: 'quality' as SettingsSectionId,
-        label: t('settings.audio_quality'),
-        description: t('settings.audio_quality_desc'),
-        icon: 'high_quality',
+        id: 'playback' as SettingsSectionId,
+        label: '播放与音质',
+        description: '续播记忆 · 各平台默认音质 · 音效',
+        icon: 'headphones',
       },
       {
         id: 'storage' as SettingsSectionId,
-        label: t('settings.storage'),
-        description: t('settings.nav_storage_desc'),
+        label: '存储、下载与网络',
+        description: '代理开关 · 下载目录 · 缓存与日志',
         icon: 'storage',
       },
     ],
@@ -428,50 +449,10 @@ const settingsNavGroups = computed(() => [
   {
     items: [
       {
-        id: 'personalization' as SettingsSectionId,
-        label: t('settings.personalization'),
-        description: t('settings.nav_personalization_desc'),
-        icon: 'tune',
-      },
-      {
-        id: 'motion' as SettingsSectionId,
-        label: t('settings.motion'),
-        description: t('settings.motion_desc'),
-        icon: 'bolt',
-      },
-      ...(ClassicalLowPower.lyricsDisabled ? [] : [{
-        id: 'lyrics' as SettingsSectionId,
-        label: t('settings.lyrics'),
-        description: t('settings.nav_lyrics_desc'),
-        icon: 'lyrics',
-      }]),
-      {
-        id: 'network' as SettingsSectionId,
-        label: t('settings.network'),
-        description: t('settings.nav_network_desc'),
-        icon: 'router',
-      },
-    ],
-  },
-  {
-    items: [
-      {
-        id: 'backup' as SettingsSectionId,
-        label: t('settings.backup'),
-        description: t('settings.nav_backup_desc'),
-        icon: 'sync',
-      },
-      {
         id: 'listen_together' as SettingsSectionId,
         label: t('listen_together.title'),
         description: t('settings.nav_listen_together_desc'),
-        icon: 'cloud',
-      },
-      {
-        id: 'language' as SettingsSectionId,
-        label: t('settings.language'),
-        description: t('settings.language_desc'),
-        icon: 'translate',
+        icon: 'group',
       },
       {
         id: 'about' as SettingsSectionId,
@@ -493,17 +474,11 @@ function selectSettingsSection(id: SettingsSectionId) {
   activeSettingsSection.value = id
   if (!visitedSettingsSections.value.has(id)) {
     const defaults: Record<SettingsSectionId, string[]> = {
-      accounts: [],
-      personalization: ['personal'],
-      playback: ['playback'],
-      quality: ['quality'],
-      motion: ['effects'],
-      lyrics: ['lyrics'],
-      network: [],
-      storage: ['storage'],
-      backup: ['backup'],
+      sync_accounts: hasActiveAltSync.value ? ['alt_sync'] : [],
+      appearance: [],
+      playback: [],
+      storage: [],
       listen_together: ['listen_together'],
-      language: [],
       about: [],
     }
     expandedSections.value = new Set([...expandedSections.value, ...defaults[id]])
@@ -514,9 +489,12 @@ function selectSettingsSection(id: SettingsSectionId) {
 }
 
 // 启动时检查登录状态
-onMounted(() => {
+onMounted(async () => {
   auth.checkStatus()
-  syncStore.loadConfigs()
+  await syncStore.loadConfigs()
+  if (hasActiveAltSync.value && !expandedSections.value.has('alt_sync')) {
+    expandedSections.value = new Set([...expandedSections.value, 'alt_sync'])
+  }
   downloadStore.initEvents()
   downloadStore.loadDownloads()
   // 加载构建信息
@@ -1136,1272 +1114,1231 @@ function confirmDataSaverChange() {
         <Transition name="fade" mode="out-in" @enter="onPanelEnter">
         <div :key="activeSettingsSection" class="settings-panels">
 
-        <div v-show="activeSettingsSection === 'accounts'" class="settings-section-panel">
-    <div class="section-label">
-      <span class="material-symbols-rounded" style="font-size: 18px">account_circle</span>
-      <span>{{ t('settings.accounts') }}</span>
-    </div>
-    <p class="settings-section-intro">{{ t('settings.accounts_desc') }}</p>
+        <!-- 1. 账号与云同步（默认首页：先 Mov. 云同步，再音乐平台账号，最后折叠备选同步与备份） -->
+        <div v-show="activeSettingsSection === 'sync_accounts'" class="settings-section-panel">
+          <div class="section-label">
+            <span class="material-symbols-rounded" style="font-size: 18px">cloud_done</span>
+            <span>Mov. 跨端云同步</span>
+            <span class="section-badge recommended">推荐</span>
+          </div>
+          <p class="settings-section-intro">在手机与电脑登录同一个 Mov. 账号，即可免配置自动同步歌单、收藏、最近播放与播放进度。</p>
 
-    <div
-      v-for="account in platformAccounts"
-      :key="account.key"
-      class="setting-card account-card"
-    >
-      <div class="setting-icon-wrap">
-        <MovSourceMark :source="account.key" :size="22" colored />
-      </div>
-      <div class="setting-info">
-        <div class="setting-title">{{ account.label }}</div>
-        <div class="setting-desc" v-if="account.auth.loggedIn">
-          {{ t('settings.signed_in_as', { name: account.auth.nickname || '—' }) }}
-        </div>
-        <div class="setting-desc" v-else-if="auth.loggingIn === account.key">
-          {{ t('settings.signing_in') }}
-        </div>
-        <div class="account-status" :class="{ connected: account.auth.loggedIn }">
-          <span class="account-status-dot"></span>
-          {{ account.auth.loggedIn ? t('settings.account_connected') : t('settings.account_not_connected') }}
-        </div>
-      </div>
-      <template v-if="account.auth.loggedIn">
-        <BilibiliCoverImage
-          v-if="account.key === 'bilibili' && account.auth.avatarUrl"
-          :src="account.auth.avatarUrl"
-          class="account-avatar"
-        >
-          <span class="material-symbols-rounded account-avatar account-avatar-fallback">account_circle</span>
-        </BilibiliCoverImage>
-        <img
-          v-else-if="account.auth.avatarUrl && !isAvatarLoadFailed(account.key, account.auth.avatarUrl)"
-          :src="account.auth.avatarUrl"
-          class="account-avatar"
-          referrerpolicy="no-referrer"
-          @error="handleAvatarError(account.key, account.auth.avatarUrl)"
-        />
-        <span v-else class="material-symbols-rounded account-avatar account-avatar-fallback">account_circle</span>
-        <button class="account-logout-btn" @click="requestLogout(account.key, account.label)">
-          <span class="material-symbols-rounded" style="font-size: 16px">logout</span>
-          {{ t('settings.sign_out') }}
-        </button>
-      </template>
-      <template v-else>
-        <button
-          class="account-login-btn"
-          :disabled="auth.loggingIn === account.key"
-          @click="account.login()"
-        >
-          <span v-if="auth.loggingIn === account.key" class="material-symbols-rounded spin" style="font-size: 18px">progress_activity</span>
-          <span v-else>{{ t('settings.sign_in') }}</span>
-        </button>
-      </template>
-    </div>
-        </div>
-
-        <div v-show="activeSettingsSection === 'personalization'" class="settings-section-panel">
-
-    <!-- YouTube 国际化 -->
-    <div class="setting-card">
-      <div class="setting-icon-wrap"><MovSourceMark source="youtube" :size="22" colored /></div>
-      <div class="setting-info">
-        <div class="setting-title">{{ t('settings.internationalization') }}</div>
-        <div class="setting-desc">
-          <template v-if="intlChecking">{{ t('settings.intl_checking') }}</template>
-          <template v-else>{{ t('settings.internationalization_desc') }}</template>
-        </div>
-      </div>
-      <label class="m3-switch">
-        <input type="checkbox" :checked="internationalizationEnabled" @change="handleIntlToggle(($event.target as HTMLInputElement).checked)" />
-        <span class="track"><span class="thumb">
-          <span v-if="intlChecking" class="material-symbols-rounded spinning" style="font-size: 14px">progress_activity</span>
-          <span v-else-if="internationalizationEnabled" class="material-symbols-rounded" style="font-size: 14px">check</span>
-        </span></span>
-      </label>
-    </div>
-
-    <!-- 外观 -->
-    <div class="section-label">
-      <span class="material-symbols-rounded" style="font-size: 18px">palette</span>
-      <span>{{ t('settings.appearance') }}</span>
-    </div>
-
-    <div class="setting-card">
-      <div class="setting-icon-wrap">
-        <span class="material-symbols-rounded filled">dark_mode</span>
-      </div>
-      <div class="setting-info">
-        <div class="setting-title">{{ t('settings.dark_mode') }}</div>
-        <div class="setting-desc">{{ darkModeOptions.find(o => o.value === darkMode)?.label }}</div>
-      </div>
-      <div class="dark-mode-pills">
-        <span
-          class="pill-thumb"
-          :style="darkModeThumbStyle"
-          aria-hidden="true"
-        />
-        <button
-          v-for="opt in darkModeOptions"
-          :key="opt.value"
-          class="pill"
-          :class="{ active: darkMode === opt.value }"
-          @click="handleDarkModeSwitch(opt.value as ThemeMode, $event)"
-        >
-          <span class="material-symbols-rounded" style="font-size: 16px">{{ opt.icon }}</span>
-        </button>
-      </div>
-    </div>
-
-    <div class="setting-card">
-      <div class="setting-icon-wrap">
-        <span class="material-symbols-rounded filled">format_paint</span>
-      </div>
-      <div class="setting-info">
-        <div class="setting-title">{{ t('settings.theme_color') }}</div>
-        <div class="color-row" :style="dynamicColor ? { opacity: 0.4, pointerEvents: 'none' } : undefined">
-          <button
-            v-for="c in presetColors" :key="c.key"
-            class="color-dot"
-            :class="{ selected: activeColorKey === c.key }"
-            :style="{ background: c.color }"
-            @click="handleColorSwitch(c.key, $event)"
-          >
-            <span v-if="activeColorKey === c.key" class="material-symbols-rounded" style="font-size: 16px; color: white">check</span>
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <!-- 动态取色 -->
-    <div class="setting-card">
-      <div class="setting-icon-wrap"><span class="material-symbols-rounded">colorize</span></div>
-      <div class="setting-info">
-        <div class="setting-title">{{ t('settings.dynamic_color') }}</div>
-        <div class="setting-desc">{{ t('settings.dynamic_color_desc') }}</div>
-      </div>
-      <label class="m3-switch"><input type="checkbox" v-model="dynamicColor" /><span class="track"><span class="thumb"><span v-if="dynamicColor" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-    </div>
-
-    <!-- 个性化 -->
-    <div class="section-label clickable" @click="toggleSection('personal')">
-      <span class="material-symbols-rounded" style="font-size: 18px">tune</span>
-      <span>{{ t('settings.personalization') }}</span>
-      <span class="material-symbols-rounded section-arrow" :class="{ expanded: isExpanded('personal') }">expand_more</span>
-    </div>
-
-    <Transition @enter="onExpandEnter" @after-enter="onExpandAfterEnter" @leave="onExpandLeave" @after-leave="onExpandAfterLeave"><div v-if="isExpanded('personal')">
-      <div class="setting-card">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">home</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.default_screen') }}</div>
-          <div class="setting-desc">{{ defaultScreenOptions.find(o => o.value === defaultScreen)?.label }}</div>
-        </div>
-        <div class="chip-row">
-          <button v-for="o in defaultScreenOptions" :key="o.value" class="m3-chip" :class="{ active: defaultScreen === o.value }" @click="defaultScreen = o.value as any">{{ o.label }}</button>
-        </div>
-      </div>
-
-      <div class="setting-card">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">badge</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.cover_badge') }}</div>
-          <div class="setting-desc">{{ t('settings.cover_badge_desc') }}</div>
-        </div>
-        <label class="m3-switch"><input type="checkbox" v-model="showCoverBadge" /><span class="track"><span class="thumb"><span v-if="showCoverBadge" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-      </div>
-
-      <div class="setting-card">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">title</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.np_title') }}</div>
-          <div class="setting-desc">{{ t('settings.np_title_desc') }}</div>
-        </div>
-        <label class="m3-switch"><input type="checkbox" v-model="showNowPlayingTitle" /><span class="track"><span class="thumb"><span v-if="showNowPlayingTitle" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-      </div>
-
-      <div class="setting-card shortcut-card">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">keyboard</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('shortcuts.title') }}</div>
-          <div class="setting-desc">{{ t('shortcuts.desc') }}</div>
-          <ul class="shortcut-list">
-            <li v-for="item in keyboardShortcuts" :key="item.id" class="shortcut-row">
-              <span class="shortcut-label">{{ item.label }}</span>
-              <span class="shortcut-keys">
-                <kbd v-for="key in item.keys" :key="key">{{ key }}</kbd>
-              </span>
-            </li>
-          </ul>
-        </div>
-      </div>
-
-      <div class="setting-card">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">dock_to_bottom</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.np_toolbar') }}</div>
-          <div class="setting-desc">{{ t('settings.np_toolbar_desc') }}</div>
-        </div>
-        <label class="m3-switch"><input type="checkbox" v-model="showToolbarDock" /><span class="track"><span class="thumb"><span v-if="showToolbarDock" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-      </div>
-
-      <div class="setting-card">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">high_quality</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.quality_switch') }}</div>
-          <div class="setting-desc">{{ t('settings.quality_switch_desc') }}</div>
-        </div>
-        <label class="m3-switch"><input type="checkbox" v-model="showQualitySwitch" /><span class="track"><span class="thumb"><span v-if="showQualitySwitch" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-      </div>
-
-      <div class="setting-card">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">audio_file</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.audio_codec') }}</div>
-          <div class="setting-desc">{{ t('settings.audio_codec_desc') }}</div>
-        </div>
-        <label class="m3-switch"><input type="checkbox" v-model="showAudioCodec" /><span class="track"><span class="thumb"><span v-if="showAudioCodec" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-      </div>
-
-      <div class="setting-card">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">equalizer</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.audio_spec') }}</div>
-          <div class="setting-desc">{{ t('settings.audio_spec_desc') }}</div>
-        </div>
-        <label class="m3-switch"><input type="checkbox" v-model="showAudioSpec" /><span class="track"><span class="thumb"><span v-if="showAudioSpec" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-      </div>
-
-      <div v-if="!ClassicalLowPower.lyricsDisabled" class="setting-card">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">format_size</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.lyric_font_size') }}</div>
-          <EditableRangeValue
-            v-model="lyricFontScale"
-            class="setting-desc"
-            :min="0.5"
-            :max="1.5"
-            :step="0.1"
-            :display-value="`${lyricFontScale.toFixed(1)}x`"
-            input-suffix="x"
-            :aria-label="t('settings.lyric_font_size')"
-          />
-        </div>
-        <input type="range" class="m3-slider" v-model.number="lyricFontScale" min="0.5" max="1.5" step="0.1" />
-      </div>
-
-      <!-- 封面样式 -->
-      <div class="setting-card">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">album</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.cover_style') }}</div>
-        </div>
-        <div class="chip-row">
-          <button v-for="o in coverStyleOptions" :key="o.value" class="m3-chip" :class="{ active: coverStyle === o.value }" @click="coverStyle = o.value as any">{{ o.label }}</button>
-        </div>
-      </div>
-
-      <!-- 自定义背景图 -->
-      <div class="setting-card">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">wallpaper</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.background_image') }}</div>
-          <div class="setting-desc">{{ backgroundImageUri ? backgroundImageUri.split(/[\\/]/).pop() : t('settings.background_image_desc') }}</div>
-        </div>
-        <div class="chip-row">
-          <button class="m3-chip sm" @click="selectBackgroundImage">{{ t('settings.select_image') }}</button>
-          <button v-if="backgroundImageUri" class="m3-chip sm" @click="clearBackgroundImage">{{ t('settings.clear_image') }}</button>
-        </div>
-      </div>
-
-      <template v-if="backgroundImageUri">
-        <div class="setting-card sub-card">
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.bg_blur') }}</div>
-          <EditableRangeValue
-            v-model="backgroundImageBlur"
-            class="setting-desc"
-            :min="0"
-            :max="100"
-            :step="5"
-            :display-value="`${backgroundImageBlur}px`"
-            input-suffix="px"
-            :aria-label="t('settings.bg_blur')"
-          />
-        </div>
-          <input type="range" class="m3-slider" v-model.number="backgroundImageBlur" min="0" max="100" step="5" />
-        </div>
-        <div class="setting-card sub-card">
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.bg_opacity') }}</div>
-          <EditableRangeValue
-            v-model="backgroundImageAlpha"
-            class="setting-desc"
-            :min="0"
-            :max="1"
-            :step="0.05"
-            :inputScale="100"
-            :display-value="`${(backgroundImageAlpha * 100).toFixed(0)}%`"
-            input-suffix="%"
-            :aria-label="t('settings.bg_opacity')"
-          />
-        </div>
-          <input type="range" class="m3-slider" v-model.number="backgroundImageAlpha" min="0" max="1" step="0.05" />
-        </div>
-      </template>
-    </div></Transition>
-        </div>
-
-    <!-- 播放 -->
-        <div v-show="activeSettingsSection === 'playback'" class="settings-section-panel">
-    <div class="section-label clickable" @click="toggleSection('playback')">
-      <span class="material-symbols-rounded" style="font-size: 18px">play_circle</span>
-      <span>{{ t('settings.playback') }}</span>
-      <span class="material-symbols-rounded section-arrow" :class="{ expanded: isExpanded('playback') }">expand_more</span>
-    </div>
-
-    <div class="setting-card">
-      <div class="setting-icon-wrap"><span class="material-symbols-rounded">swap_horiz</span></div>
-      <div class="setting-info">
-        <div class="setting-title">{{ t('settings.crossfade') }}</div>
-        <div class="setting-desc">{{ t('settings.crossfade_desc') }}</div>
-      </div>
-      <label class="m3-switch"><input type="checkbox" v-model="crossfade" /><span class="track"><span class="thumb"><span v-if="crossfade" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-    </div>
-
-    <div class="setting-card">
-      <div class="setting-icon-wrap"><span class="material-symbols-rounded">graphic_eq</span></div>
-      <div class="setting-info">
-        <div class="setting-title">{{ t('settings.normalize') }}</div>
-        <div class="setting-desc">{{ t('settings.normalize_desc') }}</div>
-      </div>
-      <label class="m3-switch"><input type="checkbox" v-model="normalizeVolume" /><span class="track"><span class="thumb"><span v-if="normalizeVolume" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-    </div>
-
-    <Transition @enter="onExpandEnter" @after-enter="onExpandAfterEnter" @leave="onExpandLeave" @after-leave="onExpandAfterLeave"><div v-if="isExpanded('playback')">
-      <div class="setting-card">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">volume_up</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.fade_in') }}</div>
-          <div class="setting-desc">{{ t('settings.fade_in_desc') }}</div>
-        </div>
-        <label class="m3-switch"><input type="checkbox" v-model="fadeIn" /><span class="track"><span class="thumb"><span v-if="fadeIn" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-      </div>
-
-      <!-- crossfade（无缝切换）在 crossfadeNext 关闭时复用淡入/淡出时长做 overlap，
-           因此 crossfade 开启时也须展示这两个滑杆，否则时长被隐藏且固定为默认（ST-08） -->
-      <template v-if="fadeIn || crossfade">
-        <div class="setting-card sub-card">
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.fade_in_duration') }}</div>
-          <EditableRangeValue
-            v-model="fadeInDuration"
-            class="setting-desc"
-            :min="0"
-            :max="3000"
-            :step="100"
-            :display-value="`${fadeInDuration}ms`"
-            input-suffix="ms"
-            :aria-label="t('settings.fade_in_duration')"
-          />
-        </div>
-          <input type="range" class="m3-slider" v-model.number="fadeInDuration" min="0" max="3000" step="100" />
-        </div>
-        <div class="setting-card sub-card">
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.fade_out_duration') }}</div>
-          <EditableRangeValue
-            v-model="fadeOutDuration"
-            class="setting-desc"
-            :min="0"
-            :max="3000"
-            :step="100"
-            :display-value="`${fadeOutDuration}ms`"
-            input-suffix="ms"
-            :aria-label="t('settings.fade_out_duration')"
-          />
-        </div>
-          <input type="range" class="m3-slider" v-model.number="fadeOutDuration" min="0" max="3000" step="100" />
-        </div>
-      </template>
-
-      <div class="setting-card">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">sync_alt</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.crossfade_next') }}</div>
-          <div class="setting-desc">{{ t('settings.crossfade_next_desc') }}</div>
-        </div>
-        <label class="m3-switch"><input type="checkbox" v-model="crossfadeNext" /><span class="track"><span class="thumb"><span v-if="crossfadeNext" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-      </div>
-
-      <template v-if="crossfadeNext">
-        <div class="setting-card sub-card">
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.crossfade_in_duration') }}</div>
-          <EditableRangeValue
-            v-model="crossfadeInDuration"
-            class="setting-desc"
-            :min="0"
-            :max="3000"
-            :step="100"
-            :display-value="`${crossfadeInDuration}ms`"
-            input-suffix="ms"
-            :aria-label="t('settings.crossfade_in_duration')"
-          />
-        </div>
-          <input type="range" class="m3-slider" v-model.number="crossfadeInDuration" min="0" max="3000" step="100" />
-        </div>
-        <div class="setting-card sub-card">
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.crossfade_out_duration') }}</div>
-          <EditableRangeValue
-            v-model="crossfadeOutDuration"
-            class="setting-desc"
-            :min="0"
-            :max="3000"
-            :step="100"
-            :display-value="`${crossfadeOutDuration}ms`"
-            input-suffix="ms"
-            :aria-label="t('settings.crossfade_out_duration')"
-          />
-        </div>
-          <input type="range" class="m3-slider" v-model.number="crossfadeOutDuration" min="0" max="3000" step="100" />
-        </div>
-      </template>
-
-      <div class="setting-card">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">history</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.keep_progress') }}</div>
-          <div class="setting-desc">{{ t('settings.keep_progress_desc') }}</div>
-        </div>
-        <label class="m3-switch"><input type="checkbox" v-model="keepProgress" /><span class="track"><span class="thumb"><span v-if="keepProgress" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-      </div>
-
-      <div class="setting-card">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">repeat</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.keep_mode') }}</div>
-          <div class="setting-desc">{{ t('settings.keep_mode_desc') }}</div>
-        </div>
-        <label class="m3-switch"><input type="checkbox" v-model="keepPlaybackMode" /><span class="track"><span class="thumb"><span v-if="keepPlaybackMode" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-      </div>
-    </div></Transition>
-        </div>
-
-    <!-- 网络 -->
-        <div v-show="activeSettingsSection === 'network'" class="settings-section-panel">
-    <div class="section-label">
-      <span class="material-symbols-rounded" style="font-size: 18px">wifi</span>
-      <span>{{ t('settings.network') }}</span>
-    </div>
-
-    <div class="setting-card">
-      <div class="setting-icon-wrap"><span class="material-symbols-rounded">vpn_lock</span></div>
-      <div class="setting-info">
-        <div class="setting-title">{{ t('settings.bypass_proxy') }}</div>
-        <div class="setting-desc">{{ t('settings.bypass_proxy_desc') }}</div>
-      </div>
-      <label class="m3-switch">
-        <input type="checkbox" :checked="bypassProxy" @change="handleBypassProxyChange(($event.target as HTMLInputElement).checked)" />
-        <span class="track"><span class="thumb"><span v-if="bypassProxy" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span>
-      </label>
-    </div>
-        </div>
-
-    <!-- 一起听 -->
-        <div v-show="activeSettingsSection === 'listen_together'" class="settings-section-panel">
-    <div class="section-label clickable" @click="toggleSection('listen_together')">
-      <span class="material-symbols-rounded" style="font-size: 18px">group</span>
-      <span>{{ t('listen_together.title') }}</span>
-      <span class="material-symbols-rounded section-arrow" :class="{ expanded: isExpanded('listen_together') }">expand_more</span>
-    </div>
-
-    <!-- 摘要卡与展开编辑区互斥，整卡可点击展开 -->
-    <div
-      v-if="!isExpanded('listen_together')"
-      class="setting-card"
-      style="cursor: pointer"
-      @click="toggleSection('listen_together')"
-    >
-      <div class="setting-icon-wrap"><span class="material-symbols-rounded">dns</span></div>
-      <div class="setting-info">
-        <div class="setting-title">{{ t('listen_together.server_url') }}</div>
-        <div class="setting-desc" style="word-break: break-all">{{ ltServerUrl || 'https://neriplayer.hancat.work' }}</div>
-      </div>
-      <span class="material-symbols-rounded" style="font-size: 20px; color: var(--md-on-surface-variant)">edit</span>
-    </div>
-
-    <Transition @enter="onExpandEnter" @after-enter="onExpandAfterEnter" @leave="onExpandLeave" @after-leave="onExpandAfterLeave"><div v-if="isExpanded('listen_together')">
-      <div class="setting-card">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">edit</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('listen_together.server_url') }}</div>
-        </div>
-        <input
-          type="text"
-          class="lt-url-input"
-          :value="ltServerUrl"
-          @change="ltServerUrl = ($event.target as HTMLInputElement).value.trim() || 'https://neriplayer.hancat.work'"
-        />
-      </div>
-
-      <div class="setting-card">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">badge</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('listen_together.nickname') }}</div>
-        </div>
-        <input
-          type="text"
-          class="lt-url-input lt-input-left"
-          style="width: 140px"
-          :value="ltNickname"
-          @change="ltNickname = ($event.target as HTMLInputElement).value"
-          maxlength="20"
-          :placeholder="t('listen_together.nickname_placeholder')"
-          :aria-label="t('listen_together.nickname')"
-        />
-      </div>
-
-      <div class="setting-card">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">tune</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('listen_together.allow_member_control') }}</div>
-        </div>
-        <label class="m3-switch">
-          <input type="checkbox" v-model="ltAllowMemberControl" />
-          <span class="track"><span class="thumb"><span v-if="ltAllowMemberControl" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span>
-        </label>
-      </div>
-
-      <div class="setting-card">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">pause_circle</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('listen_together.auto_pause_on_change') }}</div>
-        </div>
-        <label class="m3-switch">
-          <input type="checkbox" v-model="ltAutoPauseOnMemberChange" />
-          <span class="track"><span class="thumb"><span v-if="ltAutoPauseOnMemberChange" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span>
-        </label>
-      </div>
-
-      <div class="setting-card">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">link</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('listen_together.share_audio_links') }}</div>
-        </div>
-        <label class="m3-switch">
-          <input type="checkbox" v-model="ltShareAudioLinks" />
-          <span class="track"><span class="thumb"><span v-if="ltShareAudioLinks" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span>
-        </label>
-      </div>
-
-      <div class="setting-card">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">restart_alt</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('listen_together.reset_identity') }}</div>
-          <div class="setting-desc">{{ t('listen_together.reset_identity_desc') }}</div>
-        </div>
-        <button class="m3-chip sm danger" @click="showResetLtIdentityConfirm = true">{{ t('listen_together.reset_btn') }}</button>
-      </div>
-    </div></Transition>
-        </div>
-
-    <!-- 下载管理 -->
-        <div v-show="activeSettingsSection === 'storage'" class="settings-section-panel">
-    <div class="section-label">
-      <span class="material-symbols-rounded" style="font-size: 18px">download</span>
-      <span>{{ t('settings.download_manage') }}</span>
-    </div>
-
-    <template v-if="activeDownloadCount > 0">
-      <div class="setting-card download-summary-card">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">downloading</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('download.active_tasks', { count: activeDownloadCount }) }}</div>
-          <div class="setting-desc">{{ completedDownloadCount > 0 ? t('player.track_count', { count: completedDownloadCount }) : t('settings.no_active_downloads') }}</div>
-        </div>
-        <button class="m3-chip sm" style="color: var(--md-error); border-color: var(--md-error)" @click="cancelAllDownloads">{{ t('settings.cancel_all_downloads') }}</button>
-      </div>
-      <div
-        v-for="task in activeDownloadTasks"
-        :key="'settings-download-' + task.trackId"
-        class="setting-card sub-card active-download-card"
-      >
-        <div class="setting-icon-wrap">
-          <span class="material-symbols-rounded">{{ task.status === 'resolving' ? 'network_node' : task.status === 'error' ? 'error' : task.status === 'cancelled' ? 'cancel' : 'downloading' }}</span>
-        </div>
-        <div class="setting-info">
-          <div class="setting-title">{{ task.title }}</div>
-          <div class="setting-desc">{{ task.artist }} · {{ activeDownloadProgressText(task) }}</div>
           <div
-            class="settings-download-progress"
-            :class="{
-              indeterminate: task.status === 'downloading' && !task.totalBytes,
-              error: task.status === 'error',
-              muted: task.status === 'cancelling' || task.status === 'cancelled' || task.status === 'already_exists',
-            }"
+            class="setting-card mov-cloud-card"
+            :class="{ connected: syncStore.isMovCloudConnected }"
+            style="cursor: pointer"
+            @click="syncStore.isMovCloudConnected ? syncStore.syncWebDav() : openMovCloudDialog('login')"
           >
-            <div
-              class="settings-download-progress-fill"
-              :style="{ width: `${Math.max(4, task.status === 'cancelled' || task.status === 'already_exists' ? 100 : task.progress ?? 0)}%` }"
-            />
-          </div>
-        </div>
-        <button
-          class="download-cancel-btn"
-          :disabled="task.status === 'cancelling' || task.status === 'cancelled' || task.status === 'error' || task.status === 'already_exists'"
-          @click="cancelDownload(task.trackId)"
-        >
-          <span class="material-symbols-rounded">close</span>
-        </button>
-      </div>
-    </template>
-    <div v-else class="setting-card" style="cursor: pointer" @click="goToDownloads">
-      <div class="setting-icon-wrap"><span class="material-symbols-rounded">folder_open</span></div>
-      <div class="setting-info">
-        <div class="setting-title">{{ t('settings.go_to_downloads') }}</div>
-        <div class="setting-desc">{{ completedDownloadCount > 0 ? t('player.track_count', { count: completedDownloadCount }) : t('settings.no_active_downloads') }}</div>
-      </div>
-      <span class="material-symbols-rounded" style="font-size: 20px; opacity: 0.3">chevron_right</span>
-    </div>
-        </div>
-
-    <!-- 歌词 -->
-    <div v-if="!ClassicalLowPower.lyricsDisabled" v-show="activeSettingsSection === 'lyrics'" class="settings-section-panel">
-    <div class="section-label clickable" @click="toggleSection('lyrics')">
-      <span class="material-symbols-rounded" style="font-size: 18px">lyrics</span>
-      <span>{{ t('settings.lyrics') }}</span>
-      <span class="material-symbols-rounded section-arrow" :class="{ expanded: isExpanded('lyrics') }">expand_more</span>
-    </div>
-
-    <div class="setting-card">
-      <div class="setting-icon-wrap"><span class="material-symbols-rounded">translate</span></div>
-      <div class="setting-info">
-        <div class="setting-title">{{ t('settings.show_translation') }}</div>
-        <div class="setting-desc">{{ t('settings.show_translation_desc') }}</div>
-      </div>
-      <label class="m3-switch"><input type="checkbox" v-model="showTranslation" /><span class="track"><span class="thumb"><span v-if="showTranslation" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-    </div>
-
-    <div class="setting-card">
-      <div class="setting-icon-wrap"><span class="material-symbols-rounded">blur_on</span></div>
-      <div class="setting-info">
-        <div class="setting-title">{{ t('settings.lyric_blur') }}</div>
-        <div class="setting-desc">{{ t('settings.lyric_blur_desc') }}</div>
-      </div>
-      <label class="m3-switch"><input type="checkbox" v-model="lyricBlur" /><span class="track"><span class="thumb"><span v-if="lyricBlur" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-    </div>
-
-    <Transition @enter="onExpandEnter" @after-enter="onExpandAfterEnter" @leave="onExpandLeave" @after-leave="onExpandAfterLeave"><div v-if="isExpanded('lyrics')">
-      <div v-if="lyricBlur" class="setting-card sub-card">
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.blur_strength') }}</div>
-          <EditableRangeValue
-            v-model="lyricBlurAmount"
-            class="setting-desc"
-            :min="0"
-            :max="8"
-            :step="0.5"
-            :display-value="`${lyricBlurAmount.toFixed(1)}px`"
-            input-suffix="px"
-            :aria-label="t('settings.blur_strength')"
-          />
-        </div>
-        <input type="range" class="m3-slider" v-model.number="lyricBlurAmount" min="0" max="8" step="0.5" />
-      </div>
-
-      <div class="setting-card">
-        <div class="setting-icon-wrap"><MovSourceMark source="netease" :size="20" colored /></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.netease_offset') }}</div>
-          <EditableRangeValue
-            v-model="cloudMusicOffset"
-            class="setting-desc"
-            :min="-2000"
-            :max="2000"
-            :step="50"
-            :display-value="`${cloudMusicOffset >= 0 ? '+' : ''}${cloudMusicOffset}ms`"
-            input-suffix="ms"
-            :aria-label="t('settings.netease_offset')"
-          />
-        </div>
-        <input type="range" class="m3-slider" v-model.number="cloudMusicOffset" min="-2000" max="2000" step="50" />
-      </div>
-
-      <div class="setting-card">
-        <div class="setting-icon-wrap"><MovSourceMark source="qq" :size="20" colored /></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.qq_offset') }}</div>
-          <EditableRangeValue
-            v-model="qqMusicOffset"
-            class="setting-desc"
-            :min="-2000"
-            :max="2000"
-            :step="50"
-            :display-value="`${qqMusicOffset >= 0 ? '+' : ''}${qqMusicOffset}ms`"
-            input-suffix="ms"
-            :aria-label="t('settings.qq_offset')"
-          />
-        </div>
-        <input type="range" class="m3-slider" v-model.number="qqMusicOffset" min="-2000" max="2000" step="50" />
-      </div>
-    </div></Transition>
-        </div>
-
-    <!-- 动效 & 视觉 -->
-        <div v-show="activeSettingsSection === 'motion'" class="settings-section-panel">
-    <div class="section-label clickable" @click="toggleSection('effects')">
-      <span class="material-symbols-rounded" style="font-size: 18px">auto_awesome</span>
-      <span>{{ t('settings.effects') }}</span>
-      <span class="material-symbols-rounded section-arrow" :class="{ expanded: isExpanded('effects') }">expand_more</span>
-    </div>
-
-    <div class="setting-card">
-      <div class="setting-icon-wrap"><span class="material-symbols-rounded">animation</span></div>
-      <div class="setting-info">
-        <div class="setting-title">{{ t('settings.advanced_lyrics') }}</div>
-        <div class="setting-desc">{{ t('settings.advanced_lyrics_desc') }}</div>
-      </div>
-      <label class="m3-switch"><input type="checkbox" v-model="advancedLyrics" /><span class="track"><span class="thumb"><span v-if="advancedLyrics" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-    </div>
-
-    <div class="setting-card">
-      <div class="setting-icon-wrap"><span class="material-symbols-rounded">wallpaper</span></div>
-      <div class="setting-info">
-        <div class="setting-title">{{ t('settings.dynamic_bg') }}</div>
-        <div class="setting-desc">{{ t('settings.dynamic_bg_desc') }}</div>
-      </div>
-      <label class="m3-switch"><input type="checkbox" v-model="dynamicBackground" /><span class="track"><span class="thumb"><span v-if="dynamicBackground" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-    </div>
-
-    <Transition @enter="onExpandEnter" @after-enter="onExpandAfterEnter" @leave="onExpandLeave" @after-leave="onExpandAfterLeave"><div v-if="isExpanded('effects')">
-      <div v-if="dynamicBackground" class="setting-card sub-card">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">graphic_eq</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.audio_reactive') }}</div>
-          <div class="setting-desc">{{ t('settings.audio_reactive_desc') }}</div>
-        </div>
-        <label class="m3-switch"><input type="checkbox" v-model="audioReactive" /><span class="track"><span class="thumb"><span v-if="audioReactive" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-      </div>
-
-      <div class="setting-card">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">blur_circular</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.cover_blur') }}</div>
-          <div class="setting-desc">{{ t('settings.cover_blur_desc') }}</div>
-        </div>
-        <label class="m3-switch"><input type="checkbox" v-model="coverBlurBg" /><span class="track"><span class="thumb"><span v-if="coverBlurBg" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-      </div>
-
-      <template v-if="coverBlurBg">
-        <div class="setting-card sub-card">
-          <div class="setting-info">
-            <div class="setting-title">{{ t('settings.blur_amount') }}</div>
-            <EditableRangeValue
-              v-model="coverBlurAmount"
-              class="setting-desc"
-              :min="0"
-              :max="500"
-              :step="10"
-              :display-value="coverBlurAmount.toFixed(1)"
-              :aria-label="t('settings.blur_amount')"
-            />
-          </div>
-          <input type="range" class="m3-slider" v-model.number="coverBlurAmount" min="0" max="500" step="10" />
-        </div>
-        <div class="setting-card sub-card">
-          <div class="setting-info">
-            <div class="setting-title">{{ t('settings.bg_darken') }}</div>
-            <EditableRangeValue
-              v-model="coverBlurDarken"
-              class="setting-desc"
-              :min="0"
-              :max="0.8"
-              :step="0.05"
-              :inputScale="100"
-              :display-value="`${(coverBlurDarken * 100).toFixed(0)}%`"
-              input-suffix="%"
-              :aria-label="t('settings.bg_darken')"
-            />
-          </div>
-          <input type="range" class="m3-slider" v-model.number="coverBlurDarken" min="0" max="0.8" step="0.05" />
-        </div>
-      </template>
-    </div></Transition>
-        </div>
-
-    <!-- 音质 -->
-        <div v-show="activeSettingsSection === 'quality'" class="settings-section-panel">
-    <div class="section-label clickable" @click="toggleSection('quality')">
-      <span class="material-symbols-rounded" style="font-size: 18px">headphones</span>
-      <span>{{ t('settings.audio_quality') }}</span>
-      <span class="material-symbols-rounded section-arrow" :class="{ expanded: isExpanded('quality') }">expand_more</span>
-    </div>
-
-    <Transition @enter="onExpandEnter" @after-enter="onExpandAfterEnter" @leave="onExpandLeave" @after-leave="onExpandAfterLeave"><div v-if="isExpanded('quality')">
-      <div class="setting-card quality-card">
-        <div class="setting-icon-wrap"><MovSourceMark source="netease" :size="22" colored /></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.netease_quality') }}</div>
-          <div class="chip-wrap">
-            <button v-for="o in neteaseQualityOptions" :key="o.value" class="m3-chip sm" :class="{ active: neteaseQuality === o.value }" :disabled="qualitySwitching" @click="handleQualityChange('netease', o.value)">{{ o.label }}</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="setting-card quality-card">
-        <div class="setting-icon-wrap"><MovSourceMark source="qq" :size="22" colored /></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.qq_quality') }}</div>
-          <div class="chip-wrap">
-            <button v-for="o in qqQualityOptions" :key="o.value" class="m3-chip sm" :class="{ active: qqMusicQuality === o.value }" :disabled="qualitySwitching" @click="handleQualityChange('qq', o.value)">{{ o.label }}</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="setting-card quality-card">
-        <div class="setting-icon-wrap"><MovSourceMark source="youtube" :size="22" colored /></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.youtube_quality') }}</div>
-          <div class="chip-wrap">
-            <button v-for="o in youtubeQualityOptions" :key="o.value" class="m3-chip sm" :class="{ active: youtubeQuality === o.value }" :disabled="qualitySwitching" @click="handleQualityChange('youtube', o.value)">{{ o.label }}</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="setting-card quality-card">
-        <div class="setting-icon-wrap"><MovSourceMark source="bilibili" :size="22" colored /></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.bili_quality') }}</div>
-          <div class="chip-wrap">
-            <button v-for="o in biliQualityOptions" :key="o.value" class="m3-chip sm" :class="{ active: biliQuality === o.value }" :disabled="qualitySwitching" @click="handleQualityChange('bilibili', o.value)">{{ o.label }}</button>
-          </div>
-        </div>
-      </div>
-    </div></Transition>
-        </div>
-
-    <!-- 存储 & 缓存 -->
-        <div v-show="activeSettingsSection === 'storage'" class="settings-section-panel">
-    <div class="section-label clickable" @click="toggleSection('storage')">
-      <span class="material-symbols-rounded" style="font-size: 18px">folder</span>
-      <span>{{ t('settings.storage') }}</span>
-      <span class="material-symbols-rounded section-arrow" :class="{ expanded: isExpanded('storage') }">expand_more</span>
-    </div>
-
-    <Transition @enter="onExpandEnter" @after-enter="onExpandAfterEnter" @leave="onExpandLeave" @after-leave="onExpandAfterLeave"><div v-if="isExpanded('storage')">
-      <div class="setting-card">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">sd_storage</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.cache_limit') }}</div>
-          <EditableRangeValue
-            v-model="maxCacheSize"
-            class="setting-desc"
-            :min="MIN_MEDIA_CACHE_SIZE_MB"
-            :max="MAX_MEDIA_CACHE_SIZE_MB"
-            :step="256"
-            :display-value="maxCacheSize >= 1024 ? `${(maxCacheSize / 1024).toFixed(1)} GB` : `${maxCacheSize} MB`"
-            input-suffix="MB"
-            :aria-label="t('settings.cache_limit')"
-          />
-        </div>
-        <input
-          v-model.number="maxCacheSize"
-          type="range"
-          class="m3-slider"
-          :min="MIN_MEDIA_CACHE_SIZE_MB"
-          :max="MAX_MEDIA_CACHE_SIZE_MB"
-          step="256"
-        />
-      </div>
-
-      <div class="setting-card" style="cursor: pointer" @click="openDownloadTemplateDialog">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">text_fields</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.download_format') }}</div>
-          <div class="setting-desc">{{ downloadNameTemplate }}</div>
-        </div>
-        <span class="material-symbols-rounded" style="font-size: 20px; opacity: 0.3">edit</span>
-      </div>
-
-      <div class="setting-card">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">folder</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.download_dir') }}</div>
-          <div class="setting-desc" style="word-break: break-all">{{ displayDownloadDir }}</div>
-        </div>
-        <div class="chip-row">
-          <button class="m3-chip sm" :disabled="activeDownloadCount > 0" @click="selectDownloadDir">{{ t('settings.download_dir_select') }}</button>
-          <button v-if="downloadDir" class="m3-chip sm" :disabled="activeDownloadCount > 0" @click="resetDownloadDir">{{ t('settings.download_dir_reset') }}</button>
-        </div>
-      </div>
-
-      <div class="setting-card" style="cursor: pointer" @click="openStorageManagement">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">database</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.storage_usage_title') }}</div>
-          <div class="setting-desc">{{ t('settings.storage_usage_desc') }}</div>
-        </div>
-        <span class="material-symbols-rounded" style="font-size: 20px; opacity: 0.3">chevron_right</span>
-      </div>
-
-      <div class="section-label" style="margin-top: 8px">
-        <span class="material-symbols-rounded" style="font-size: 18px">description</span>
-        <span>{{ t('settings.logs_title') }}</span>
-      </div>
-
-      <div class="setting-card">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">edit_note</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.log_to_file') }}</div>
-          <div class="setting-desc">{{ t('settings.log_to_file_desc') }}</div>
-        </div>
-        <label class="m3-switch"><input type="checkbox" v-model="logToFile" @change="onLogToFileChange" /><span class="track"><span class="thumb"><span v-if="logToFile" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-      </div>
-
-      <div class="setting-card">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">tune</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.log_level') }}</div>
-          <div class="setting-desc">{{ t('settings.log_level_desc') }}</div>
-          <div class="chip-row" style="margin-top: 8px">
-            <button v-for="opt in logLevelOptions" :key="opt.value" class="m3-chip sm" :class="{ active: logLevel === opt.value }" @click="logLevel = opt.value">{{ opt.label }}</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="setting-card" style="cursor: pointer" @click="openLogDir">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">folder_open</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.open_log_dir') }}</div>
-          <div class="setting-desc">{{ t('settings.open_log_dir_desc') }}</div>
-        </div>
-        <span class="material-symbols-rounded" style="font-size: 20px; opacity: 0.3">chevron_right</span>
-      </div>
-    </div></Transition>
-        </div>
-
-    <!-- 备份 & 恢复 -->
-        <div v-show="activeSettingsSection === 'backup'" class="settings-section-panel">
-    <div class="section-label clickable" @click="toggleSection('backup')">
-      <span class="material-symbols-rounded" style="font-size: 18px">cloud_sync</span>
-      <span>{{ t('settings.backup') }}</span>
-      <span class="material-symbols-rounded section-arrow" :class="{ expanded: isExpanded('backup') }">expand_more</span>
-    </div>
-
-    <Transition @enter="onExpandEnter" @after-enter="onExpandAfterEnter" @leave="onExpandLeave" @after-leave="onExpandAfterLeave"><div v-if="isExpanded('backup')">
-
-      <!-- Mov. 官方云同步账号（sync.restinnotes.me，小白零配置跨端同步） -->
-      <div
-        class="setting-card mov-cloud-card"
-        style="cursor: pointer"
-        @click="syncStore.isMovCloudConnected ? syncStore.syncWebDav() : openMovCloudDialog('login')"
-      >
-        <div class="setting-icon-wrap accent"><span class="material-symbols-rounded">cloud_done</span></div>
-        <div class="setting-info">
-          <div class="setting-title">Mov. 云同步账号</div>
-          <div class="setting-desc">
-            <template v-if="syncStore.isMovCloudConnected">
-              已登录 {{ syncStore.webdav.username || 'Mov. 账号' }}
-              <span v-if="syncStore.webdav.lastSyncTime"> · 上次同步 {{ formatSyncTime(syncStore.webdav.lastSyncTime) }}</span>
-              <span v-else> · 点击立即同步</span>
+            <div class="setting-icon-wrap accent"><span class="material-symbols-rounded">cloud_done</span></div>
+            <div class="setting-info">
+              <div class="setting-title">Mov. 云同步账号</div>
+              <div class="setting-desc">
+                <template v-if="syncStore.isMovCloudConnected">
+                  已登录 {{ syncStore.webdav.username || 'Mov. 账号' }}
+                  <span v-if="syncStore.webdav.lastSyncTime"> · 上次同步 {{ formatSyncTime(syncStore.webdav.lastSyncTime) }}</span>
+                  <span v-else> · 点击立即同步</span>
+                </template>
+                <template v-else>无需填服务器地址或 Token，登录或注册一个账号即可跨设备互通</template>
+              </div>
+              <div class="account-status" :class="{ connected: syncStore.isMovCloudConnected }">
+                <span class="account-status-dot"></span>
+                {{ syncStore.isMovCloudConnected ? '云同步已开启' : '未登录云同步' }}
+              </div>
+            </div>
+            <span v-if="syncStore.isSyncing && syncStore.isMovCloudConnected" class="material-symbols-rounded spinning" style="font-size: 20px">progress_activity</span>
+            <template v-else-if="syncStore.isMovCloudConnected">
+              <button class="m3-chip sm" type="button" @click.stop="syncStore.syncWebDav()">立即同步</button>
+              <button class="sync-disconnect-btn" title="退出 Mov. 云同步账号" @click.stop="syncStore.movCloudLogout()">
+                <span class="material-symbols-rounded" style="font-size: 18px">logout</span>
+              </button>
             </template>
-            <template v-else>登录 Mov. 账号，手机与电脑免配置自动同步歌单、最近播放与播放统计（sync.restinnotes.me）</template>
+            <template v-else>
+              <button class="account-login-btn" type="button" @click.stop="openMovCloudDialog('login')">登录 / 注册</button>
+            </template>
           </div>
-        </div>
-        <span v-if="syncStore.isSyncing && syncStore.isMovCloudConnected" class="material-symbols-rounded spinning" style="font-size: 20px">progress_activity</span>
-        <template v-else-if="syncStore.isMovCloudConnected">
-          <button class="m3-chip sm" type="button" @click.stop="syncStore.syncWebDav()">立即同步</button>
-          <button class="sync-disconnect-btn" title="退出 Mov. 云同步账号" @click.stop="syncStore.movCloudLogout()">
-            <span class="material-symbols-rounded" style="font-size: 18px">logout</span>
-          </button>
-        </template>
-        <template v-else>
-          <button class="m3-chip sm active" type="button" @click.stop="openMovCloudDialog('login')">登录 / 注册</button>
-        </template>
-      </div>
 
-      <div v-if="syncStore.isMovCloudConnected" class="setting-card sub-card">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">sync</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.auto_sync') }}</div>
-          <div class="setting-desc">{{ t('settings.auto_sync_desc') }}</div>
-        </div>
-        <label class="m3-switch"><input type="checkbox" v-model="syncStore.webdav.autoSync" /><span class="track"><span class="thumb"><span v-if="syncStore.webdav.autoSync" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-      </div>
-
-      <!-- 播放历史同步频率：与 Android 一样作为全局偏好 -->
-      <div class="setting-card sub-card sync-frequency-card">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">timer</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.sync_frequency') }}</div>
-          <div class="setting-desc">{{ t('settings.sync_frequency_desc') }}</div>
-          <div class="chip-wrap">
-            <button
-              v-for="option in syncFrequencyOptions"
-              :key="option.value"
-              class="m3-chip sm"
-              :class="{ active: syncStore.syncFrequency === option.value }"
-              type="button"
-              @click="syncStore.syncFrequency = option.value"
-            >{{ option.label }}</button>
+          <div v-if="syncStore.isMovCloudConnected" class="setting-card sub-card">
+            <div class="setting-icon-wrap"><span class="material-symbols-rounded">sync</span></div>
+            <div class="setting-info">
+              <div class="setting-title">{{ t('settings.auto_sync') }}</div>
+              <div class="setting-desc">{{ t('settings.auto_sync_desc') }}</div>
+            </div>
+            <label class="m3-switch"><input type="checkbox" v-model="syncStore.webdav.autoSync" /><span class="track"><span class="thumb"><span v-if="syncStore.webdav.autoSync" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
           </div>
-        </div>
-      </div>
 
-      <!-- GitHub 同步 -->
-      <template v-if="!syncStore.github.configured">
-        <!-- 未配置：单行入口 -->
-        <div class="setting-card" style="cursor: pointer" @click="openGitHubSetup">
-          <div class="setting-icon-wrap"><span class="material-symbols-rounded">cloud_sync</span></div>
-          <div class="setting-info">
-            <div class="setting-title">{{ t('settings.github_sync') }}</div>
-            <div class="setting-desc">{{ t('settings.github_sync_desc') }}</div>
-          </div>
-          <span class="material-symbols-rounded" style="font-size: 20px; opacity: 0.3">chevron_right</span>
-        </div>
-      </template>
-      <template v-else>
-        <!-- 已配置：完整管理面板 -->
-        <div class="setting-card">
-          <div class="setting-icon-wrap"><span class="material-symbols-rounded">cloud_sync</span></div>
-          <div class="setting-info">
-            <div class="setting-title">{{ t('settings.github_sync') }}</div>
-            <div class="setting-desc">{{ syncStore.github.owner }}/{{ syncStore.github.repo }}</div>
-          </div>
-          <span class="sync-status-pill configured">{{ t('settings.sync_configured') }}</span>
-        </div>
-
-        <!-- 自动同步开关 -->
-        <div class="setting-card sub-card">
-          <div class="setting-icon-wrap"><span class="material-symbols-rounded">sync</span></div>
-          <div class="setting-info">
-            <div class="setting-title">{{ t('settings.auto_sync') }}</div>
-            <div class="setting-desc">{{ t('settings.auto_sync_desc') }}</div>
-          </div>
-          <label class="m3-switch"><input type="checkbox" v-model="syncStore.github.autoSync" /><span class="track"><span class="thumb"><span v-if="syncStore.github.autoSync" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-        </div>
-
-        <!-- 立即同步 -->
-        <div class="setting-card sub-card" style="cursor: pointer" @click="syncStore.syncGitHub()">
-          <div class="setting-icon-wrap"><span class="material-symbols-rounded">cloud_upload</span></div>
-          <div class="setting-info">
-            <div class="setting-title">{{ t('settings.sync_now') }}</div>
-            <div class="setting-desc">
-              <template v-if="syncStore.github.lastSyncTime">{{ t('settings.last_sync', { time: formatSyncTime(syncStore.github.lastSyncTime) }) }}</template>
-              <template v-else>{{ t('settings.not_synced') }}</template>
+          <div v-if="syncStore.isMovCloudConnected || hasActiveAltSync" class="setting-card sub-card sync-frequency-card">
+            <div class="setting-icon-wrap"><span class="material-symbols-rounded">timer</span></div>
+            <div class="setting-info">
+              <div class="setting-title">{{ t('settings.sync_frequency') }}</div>
+              <div class="setting-desc">{{ t('settings.sync_frequency_desc') }}</div>
+              <div class="chip-wrap">
+                <button
+                  v-for="option in syncFrequencyOptions"
+                  :key="option.value"
+                  class="m3-chip sm"
+                  :class="{ active: syncStore.syncFrequency === option.value }"
+                  type="button"
+                  @click="syncStore.syncFrequency = option.value"
+                >{{ option.label }}</button>
+              </div>
             </div>
           </div>
-          <span v-if="syncStore.isSyncing" class="material-symbols-rounded spinning" style="font-size: 20px">progress_activity</span>
-          <span v-else class="sync-action-label">{{ t('settings.sync_action') }}</span>
-        </div>
 
-        <!-- 数据节省模式 -->
-        <div class="setting-card sub-card">
-          <div class="setting-icon-wrap"><span class="material-symbols-rounded">download</span></div>
-          <div class="setting-info">
-            <div class="setting-title">{{ t('settings.data_saver') }}</div>
-            <div class="setting-desc">{{ t('settings.data_saver_desc') }}</div>
+          <div class="section-label">
+            <span class="material-symbols-rounded" style="font-size: 18px">account_circle</span>
+            <span>音乐平台账号</span>
           </div>
-          <label class="m3-switch"><input type="checkbox" :checked="syncStore.github.dataSaver" @change="requestDataSaverChange" /><span class="track"><span class="thumb"><span v-if="syncStore.github.dataSaver" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-        </div>
+          <p class="settings-section-intro">登录对应音源平台后，可直接导入收藏夹/歌单、获取更高音质并解锁会员曲目。</p>
 
-        <!-- 静默同步失败 -->
-        <div class="setting-card sub-card">
-          <div class="setting-icon-wrap"><span class="material-symbols-rounded">error</span></div>
-          <div class="setting-info">
-            <div class="setting-title">{{ t('settings.silent_failures') }}</div>
-            <div class="setting-desc">{{ t('settings.silent_failures_desc') }}</div>
-          </div>
-          <label class="m3-switch"><input type="checkbox" v-model="syncStore.github.silentFailures" /><span class="track"><span class="thumb"><span v-if="syncStore.github.silentFailures" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-        </div>
-
-        <!-- 清除配置 -->
-        <div class="setting-card sub-card" style="justify-content: center;">
-          <button class="clear-config-btn" @click="showClearGitHubConfirm = true">
-            <span class="material-symbols-rounded" style="font-size: 16px">delete_outline</span>
-            {{ t('settings.clear_config') }}
-          </button>
-        </div>
-      </template>
-
-      <!-- 自定义 WebDAV 同步（仅在未登录官方 Mov. 云同步时展开管理，保留自托管入口） -->
-      <div class="setting-card" style="cursor: pointer" @click="(syncStore.webdav.configured && !syncStore.isMovCloudConnected) ? syncStore.syncWebDav() : openWebDavDialog()">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">dns</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.webdav_sync') }}</div>
-          <div class="setting-desc">
-            <template v-if="syncStore.webdav.configured && !syncStore.isMovCloudConnected">
-              {{ syncStore.webdav.serverUrl }}
-              <span v-if="syncStore.webdav.lastSyncTime"> · {{ formatSyncTime(syncStore.webdav.lastSyncTime) }}</span>
+          <div
+            v-for="account in platformAccounts"
+            :key="account.key"
+            class="setting-card account-card"
+          >
+            <div class="setting-icon-wrap">
+              <MovSourceMark :source="account.key" :size="22" colored />
+            </div>
+            <div class="setting-info">
+              <div class="setting-title">{{ account.label }}</div>
+              <div class="setting-desc" v-if="account.auth.loggedIn">
+                {{ t('settings.signed_in_as', { name: account.auth.nickname || '—' }) }}
+              </div>
+              <div class="setting-desc" v-else-if="auth.loggingIn === account.key">
+                {{ t('settings.signing_in') }}
+              </div>
+              <div class="account-status" :class="{ connected: account.auth.loggedIn }">
+                <span class="account-status-dot"></span>
+                {{ account.auth.loggedIn ? t('settings.account_connected') : t('settings.account_not_connected') }}
+              </div>
+            </div>
+            <template v-if="account.auth.loggedIn">
+              <BilibiliCoverImage
+                v-if="account.key === 'bilibili' && account.auth.avatarUrl"
+                :src="account.auth.avatarUrl"
+                class="account-avatar"
+              >
+                <span class="material-symbols-rounded account-avatar account-avatar-fallback">account_circle</span>
+              </BilibiliCoverImage>
+              <img
+                v-else-if="account.auth.avatarUrl && !isAvatarLoadFailed(account.key, account.auth.avatarUrl)"
+                :src="account.auth.avatarUrl"
+                class="account-avatar"
+                referrerpolicy="no-referrer"
+                @error="handleAvatarError(account.key, account.auth.avatarUrl)"
+              />
+              <span v-else class="material-symbols-rounded account-avatar account-avatar-fallback">account_circle</span>
+              <button class="account-logout-btn" @click="requestLogout(account.key, account.label)">
+                <span class="material-symbols-rounded" style="font-size: 16px">logout</span>
+                {{ t('settings.sign_out') }}
+              </button>
             </template>
-            <template v-else-if="syncStore.isMovCloudConnected">已使用 Mov. 官方云同步，也可点击切换为自定义 WebDAV</template>
-            <template v-else>{{ t('settings.webdav_sync_desc') }}</template>
+            <template v-else>
+              <button
+                class="account-login-btn"
+                :disabled="auth.loggingIn === account.key"
+                @click="account.login()"
+              >
+                <span v-if="auth.loggingIn === account.key" class="material-symbols-rounded spin" style="font-size: 18px">progress_activity</span>
+                <span v-else>{{ t('settings.sign_in') }}</span>
+              </button>
+            </template>
           </div>
+
+          <!-- YouTube 国际化开关紧跟平台账号区，语义更清晰 -->
+          <div class="setting-card sub-card">
+            <div class="setting-icon-wrap"><MovSourceMark source="youtube" :size="20" colored /></div>
+            <div class="setting-info">
+              <div class="setting-title">{{ t('settings.internationalization') }}</div>
+              <div class="setting-desc">
+                <template v-if="intlChecking">{{ t('settings.intl_checking') }}</template>
+                <template v-else>{{ t('settings.internationalization_desc') }}</template>
+              </div>
+            </div>
+            <label class="m3-switch">
+              <input type="checkbox" :checked="internationalizationEnabled" @change="handleIntlToggle(($event.target as HTMLInputElement).checked)" />
+              <span class="track"><span class="thumb">
+                <span v-if="intlChecking" class="material-symbols-rounded spinning" style="font-size: 14px">progress_activity</span>
+                <span v-else-if="internationalizationEnabled" class="material-symbols-rounded" style="font-size: 14px">check</span>
+              </span></span>
+            </label>
+          </div>
+
+          <!-- 备选同步方式与本地备份（高级，默认折叠，GitHub/WebDAV 降级置于此） -->
+          <div class="section-label clickable" @click="toggleSection('alt_sync')">
+            <span class="material-symbols-rounded" style="font-size: 18px">backup</span>
+            <span>其他备选同步与本地备份</span>
+            <span class="section-badge">备选</span>
+            <span class="material-symbols-rounded section-arrow" :class="{ expanded: isExpanded('alt_sync') }">expand_more</span>
+          </div>
+          <p v-if="!isExpanded('alt_sync')" class="settings-section-intro">
+            自定义 WebDAV、GitHub 私有仓库同步，以及手动导入/导出歌单与配置文件。
+          </p>
+
+          <Transition @enter="onExpandEnter" @after-enter="onExpandAfterEnter" @leave="onExpandLeave" @after-leave="onExpandAfterLeave"><div v-if="isExpanded('alt_sync')">
+            <!-- 自定义 WebDAV -->
+            <div class="setting-card" style="cursor: pointer" @click="(syncStore.webdav.configured && !syncStore.isMovCloudConnected) ? syncStore.syncWebDav() : openWebDavDialog()">
+              <div class="setting-icon-wrap"><span class="material-symbols-rounded">dns</span></div>
+              <div class="setting-info">
+                <div class="setting-title">自定义 WebDAV 同步（坚果云 / Alist / NAS）</div>
+                <div class="setting-desc">
+                  <template v-if="syncStore.webdav.configured && !syncStore.isMovCloudConnected">
+                    {{ syncStore.webdav.serverUrl }}
+                    <span v-if="syncStore.webdav.lastSyncTime"> · {{ formatSyncTime(syncStore.webdav.lastSyncTime) }}</span>
+                  </template>
+                  <template v-else-if="syncStore.isMovCloudConnected">当前正在使用 Mov. 官方云同步，如需自托管可点击切换</template>
+                  <template v-else>{{ t('settings.webdav_sync_desc') }}</template>
+                </div>
+              </div>
+              <span v-if="syncStore.isSyncing && !syncStore.isMovCloudConnected" class="material-symbols-rounded spinning" style="font-size: 20px">progress_activity</span>
+              <template v-else-if="syncStore.webdav.configured && !syncStore.isMovCloudConnected">
+                <button class="sync-disconnect-btn" title="修改 WebDAV 配置" @click.stop="openWebDavDialog()">
+                  <span class="material-symbols-rounded" style="font-size: 18px">edit</span>
+                </button>
+                <button class="sync-disconnect-btn" title="断开 WebDAV" @click.stop="syncStore.disconnectWebDav()">
+                  <span class="material-symbols-rounded" style="font-size: 18px">link_off</span>
+                </button>
+              </template>
+              <span v-else class="material-symbols-rounded" style="font-size: 20px; opacity: 0.3">chevron_right</span>
+            </div>
+
+            <div v-if="syncStore.webdav.configured && !syncStore.isMovCloudConnected" class="setting-card sub-card">
+              <div class="setting-icon-wrap"><span class="material-symbols-rounded">sync</span></div>
+              <div class="setting-info">
+                <div class="setting-title">{{ t('settings.auto_sync') }}</div>
+                <div class="setting-desc">{{ t('settings.auto_sync_desc') }}</div>
+              </div>
+              <label class="m3-switch"><input type="checkbox" v-model="syncStore.webdav.autoSync" /><span class="track"><span class="thumb"><span v-if="syncStore.webdav.autoSync" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
+            </div>
+
+            <!-- GitHub 同步（备选） -->
+            <template v-if="!syncStore.github.configured">
+              <div class="setting-card" style="cursor: pointer" @click="openGitHubSetup">
+                <div class="setting-icon-wrap"><span class="material-symbols-rounded">cloud_sync</span></div>
+                <div class="setting-info">
+                  <div class="setting-title">{{ t('settings.github_sync') }}（备选）</div>
+                  <div class="setting-desc">适合开发者：使用个人 GitHub 私有仓库与 Token 进行云端备份</div>
+                </div>
+                <span class="material-symbols-rounded" style="font-size: 20px; opacity: 0.3">chevron_right</span>
+              </div>
+            </template>
+            <template v-else>
+              <div class="setting-card">
+                <div class="setting-icon-wrap"><span class="material-symbols-rounded">cloud_sync</span></div>
+                <div class="setting-info">
+                  <div class="setting-title">{{ t('settings.github_sync') }}</div>
+                  <div class="setting-desc">{{ syncStore.github.owner }}/{{ syncStore.github.repo }}</div>
+                </div>
+                <span class="sync-status-pill configured">{{ t('settings.sync_configured') }}</span>
+              </div>
+
+              <div class="setting-card sub-card">
+                <div class="setting-icon-wrap"><span class="material-symbols-rounded">sync</span></div>
+                <div class="setting-info">
+                  <div class="setting-title">{{ t('settings.auto_sync') }}</div>
+                  <div class="setting-desc">{{ t('settings.auto_sync_desc') }}</div>
+                </div>
+                <label class="m3-switch"><input type="checkbox" v-model="syncStore.github.autoSync" /><span class="track"><span class="thumb"><span v-if="syncStore.github.autoSync" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
+              </div>
+
+              <div class="setting-card sub-card" style="cursor: pointer" @click="syncStore.syncGitHub()">
+                <div class="setting-icon-wrap"><span class="material-symbols-rounded">cloud_upload</span></div>
+                <div class="setting-info">
+                  <div class="setting-title">{{ t('settings.sync_now') }}</div>
+                  <div class="setting-desc">
+                    <template v-if="syncStore.github.lastSyncTime">{{ t('settings.last_sync', { time: formatSyncTime(syncStore.github.lastSyncTime) }) }}</template>
+                    <template v-else>{{ t('settings.not_synced') }}</template>
+                  </div>
+                </div>
+                <span v-if="syncStore.isSyncing" class="material-symbols-rounded spinning" style="font-size: 20px">progress_activity</span>
+                <span v-else class="sync-action-label">{{ t('settings.sync_action') }}</span>
+              </div>
+
+              <div class="setting-card sub-card">
+                <div class="setting-icon-wrap"><span class="material-symbols-rounded">download</span></div>
+                <div class="setting-info">
+                  <div class="setting-title">{{ t('settings.data_saver') }}</div>
+                  <div class="setting-desc">{{ t('settings.data_saver_desc') }}</div>
+                </div>
+                <label class="m3-switch"><input type="checkbox" :checked="syncStore.github.dataSaver" @change="requestDataSaverChange" /><span class="track"><span class="thumb"><span v-if="syncStore.github.dataSaver" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
+              </div>
+
+              <div class="setting-card sub-card">
+                <div class="setting-icon-wrap"><span class="material-symbols-rounded">error</span></div>
+                <div class="setting-info">
+                  <div class="setting-title">{{ t('settings.silent_failures') }}</div>
+                  <div class="setting-desc">{{ t('settings.silent_failures_desc') }}</div>
+                </div>
+                <label class="m3-switch"><input type="checkbox" v-model="syncStore.github.silentFailures" /><span class="track"><span class="thumb"><span v-if="syncStore.github.silentFailures" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
+              </div>
+
+              <div class="setting-card sub-card" style="justify-content: center;">
+                <button class="clear-config-btn" @click="showClearGitHubConfirm = true">
+                  <span class="material-symbols-rounded" style="font-size: 16px">delete_outline</span>
+                  {{ t('settings.clear_config') }}
+                </button>
+              </div>
+            </template>
+
+            <!-- 本地文件导入导出 -->
+            <div class="setting-card" style="cursor: pointer" @click="syncStore.exportPlaylists()">
+              <div class="setting-icon-wrap"><span class="material-symbols-rounded">upload_file</span></div>
+              <div class="setting-info">
+                <div class="setting-title">{{ t('settings.export_playlist') }}</div>
+                <div class="setting-desc">{{ t('settings.export_playlist_desc') }}</div>
+              </div>
+              <span class="material-symbols-rounded" style="font-size: 20px; opacity: 0.3">chevron_right</span>
+            </div>
+
+            <div class="setting-card" style="cursor: pointer" @click="syncStore.importPlaylists()">
+              <div class="setting-icon-wrap"><span class="material-symbols-rounded">download</span></div>
+              <div class="setting-info">
+                <div class="setting-title">{{ t('settings.import_playlist') }}</div>
+                <div class="setting-desc">{{ t('settings.import_playlist_desc') }}</div>
+              </div>
+              <span class="material-symbols-rounded" style="font-size: 20px; opacity: 0.3">chevron_right</span>
+            </div>
+
+            <div class="setting-card" style="cursor: pointer" @click="showConfigExportWarning = true">
+              <div class="setting-icon-wrap"><span class="material-symbols-rounded">settings_backup_restore</span></div>
+              <div class="setting-info">
+                <div class="setting-title">{{ t('settings.export_config') }}</div>
+                <div class="setting-desc">{{ t('settings.export_config_desc') }}</div>
+              </div>
+              <span class="material-symbols-rounded" style="font-size: 20px; opacity: 0.3">chevron_right</span>
+            </div>
+
+            <div class="setting-card" style="cursor: pointer" @click="importConfig">
+              <div class="setting-icon-wrap"><span class="material-symbols-rounded">restore</span></div>
+              <div class="setting-info">
+                <div class="setting-title">{{ t('settings.import_config') }}</div>
+                <div class="setting-desc">{{ t('settings.import_config_desc') }}</div>
+              </div>
+              <span class="material-symbols-rounded" style="font-size: 20px; opacity: 0.3">chevron_right</span>
+            </div>
+          </div></Transition>
         </div>
-        <span v-if="syncStore.isSyncing && !syncStore.isMovCloudConnected" class="material-symbols-rounded spinning" style="font-size: 20px">progress_activity</span>
-        <template v-else-if="syncStore.webdav.configured && !syncStore.isMovCloudConnected">
-          <button class="sync-disconnect-btn" title="修改 WebDAV 配置" @click.stop="openWebDavDialog()">
-            <span class="material-symbols-rounded" style="font-size: 18px">edit</span>
-          </button>
-          <button class="sync-disconnect-btn" title="断开 WebDAV" @click.stop="syncStore.disconnectWebDav()">
-            <span class="material-symbols-rounded" style="font-size: 18px">link_off</span>
-          </button>
-        </template>
-        <span v-else class="material-symbols-rounded" style="font-size: 20px; opacity: 0.3">chevron_right</span>
-      </div>
 
-      <div v-if="syncStore.webdav.configured && !syncStore.isMovCloudConnected" class="setting-card sub-card">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">sync</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.auto_sync') }}</div>
-          <div class="setting-desc">{{ t('settings.auto_sync_desc') }}</div>
+        <!-- 2. 显示与语言（最常用的语言切换、主题外观提前，细枝末节折叠） -->
+        <div v-show="activeSettingsSection === 'appearance'" class="settings-section-panel">
+          <div class="section-label">
+            <span class="material-symbols-rounded" style="font-size: 18px">translate</span>
+            <span>语言与曲目显示</span>
+          </div>
+
+          <div v-if="ClassicalLowPower.enabled" class="setting-card">
+            <div class="setting-icon-wrap accent"><span class="material-symbols-rounded">music_note</span></div>
+            <div class="setting-info">
+              <div class="setting-title">古典曲目显示语言</div>
+              <div class="setting-desc">切换作曲家、作品名与演奏者的中英文显示（不影响中英文混合搜索）</div>
+            </div>
+            <div class="chip-row">
+              <button
+                class="m3-chip"
+                :class="{ active: classicalMetadataLanguage === 'zh' }"
+                @click="classicalMetadataLanguage = 'zh'"
+              >中文</button>
+              <button
+                class="m3-chip"
+                :class="{ active: classicalMetadataLanguage === 'en' }"
+                @click="classicalMetadataLanguage = 'en'"
+              >English</button>
+            </div>
+          </div>
+
+          <div class="setting-card">
+            <div class="setting-icon-wrap"><span class="material-symbols-rounded">language</span></div>
+            <div class="setting-info">
+              <div class="setting-title">{{ t('settings.language') }}</div>
+              <div class="setting-desc">{{ t('settings.language_desc') }}</div>
+            </div>
+            <div class="chip-row">
+              <button v-for="loc in SUPPORTED_LOCALES" :key="loc.code" class="m3-chip" :class="{ active: locale === loc.code }" @click="handleLocaleSwitch(loc.code, $event)">{{ loc.label }}</button>
+            </div>
+          </div>
+
+          <div class="section-label">
+            <span class="material-symbols-rounded" style="font-size: 18px">palette</span>
+            <span>{{ t('settings.appearance') }}</span>
+          </div>
+
+          <div class="setting-card">
+            <div class="setting-icon-wrap">
+              <span class="material-symbols-rounded filled">dark_mode</span>
+            </div>
+            <div class="setting-info">
+              <div class="setting-title">{{ t('settings.dark_mode') }}</div>
+              <div class="setting-desc">{{ darkModeOptions.find(o => o.value === darkMode)?.label }}</div>
+            </div>
+            <div class="dark-mode-pills">
+              <span
+                class="pill-thumb"
+                :style="darkModeThumbStyle"
+                aria-hidden="true"
+              />
+              <button
+                v-for="opt in darkModeOptions"
+                :key="opt.value"
+                class="pill"
+                :class="{ active: darkMode === opt.value }"
+                @click="handleDarkModeSwitch(opt.value as ThemeMode, $event)"
+              >
+                <span class="material-symbols-rounded" style="font-size: 16px">{{ opt.icon }}</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="setting-card">
+            <div class="setting-icon-wrap">
+              <span class="material-symbols-rounded filled">format_paint</span>
+            </div>
+            <div class="setting-info">
+              <div class="setting-title">{{ t('settings.theme_color') }}</div>
+              <div class="color-row" :style="dynamicColor ? { opacity: 0.4, pointerEvents: 'none' } : undefined">
+                <button
+                  v-for="c in presetColors" :key="c.key"
+                  class="color-dot"
+                  :class="{ selected: activeColorKey === c.key }"
+                  :style="{ background: c.color }"
+                  @click="handleColorSwitch(c.key, $event)"
+                >
+                  <span v-if="activeColorKey === c.key" class="material-symbols-rounded" style="font-size: 16px; color: white">check</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="setting-card">
+            <div class="setting-icon-wrap"><span class="material-symbols-rounded">colorize</span></div>
+            <div class="setting-info">
+              <div class="setting-title">{{ t('settings.dynamic_color') }}</div>
+              <div class="setting-desc">{{ t('settings.dynamic_color_desc') }}</div>
+            </div>
+            <label class="m3-switch"><input type="checkbox" v-model="dynamicColor" /><span class="track"><span class="thumb"><span v-if="dynamicColor" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
+          </div>
+
+          <div class="setting-card">
+            <div class="setting-icon-wrap"><span class="material-symbols-rounded">home</span></div>
+            <div class="setting-info">
+              <div class="setting-title">{{ t('settings.default_screen') }}</div>
+              <div class="setting-desc">{{ defaultScreenOptions.find(o => o.value === defaultScreen)?.label }}</div>
+            </div>
+            <div class="chip-row">
+              <button v-for="o in defaultScreenOptions" :key="o.value" class="m3-chip" :class="{ active: defaultScreen === o.value }" @click="defaultScreen = o.value as any">{{ o.label }}</button>
+            </div>
+          </div>
+
+          <!-- 更多界面细节、快捷键与背景动效（默认折叠） -->
+          <div class="section-label clickable" @click="toggleSection('personal')">
+            <span class="material-symbols-rounded" style="font-size: 18px">tune</span>
+            <span>更多界面细节、快捷键与背景效果</span>
+            <span class="material-symbols-rounded section-arrow" :class="{ expanded: isExpanded('personal') }">expand_more</span>
+          </div>
+
+          <Transition @enter="onExpandEnter" @after-enter="onExpandAfterEnter" @leave="onExpandLeave" @after-leave="onExpandAfterLeave"><div v-if="isExpanded('personal')">
+            <div class="setting-card shortcut-card">
+              <div class="setting-icon-wrap"><span class="material-symbols-rounded">keyboard</span></div>
+              <div class="setting-info">
+                <div class="setting-title">{{ t('shortcuts.title') }}</div>
+                <div class="setting-desc">{{ t('shortcuts.desc') }}</div>
+                <ul class="shortcut-list">
+                  <li v-for="item in keyboardShortcuts" :key="item.id" class="shortcut-row">
+                    <span class="shortcut-label">{{ item.label }}</span>
+                    <span class="shortcut-keys">
+                      <kbd v-for="key in item.keys" :key="key">{{ key }}</kbd>
+                    </span>
+                  </li>
+                </ul>
+              </div>
+            </div>
+
+            <div class="setting-card">
+              <div class="setting-icon-wrap"><span class="material-symbols-rounded">badge</span></div>
+              <div class="setting-info">
+                <div class="setting-title">{{ t('settings.cover_badge') }}</div>
+                <div class="setting-desc">{{ t('settings.cover_badge_desc') }}</div>
+              </div>
+              <label class="m3-switch"><input type="checkbox" v-model="showCoverBadge" /><span class="track"><span class="thumb"><span v-if="showCoverBadge" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
+            </div>
+
+            <div class="setting-card">
+              <div class="setting-icon-wrap"><span class="material-symbols-rounded">title</span></div>
+              <div class="setting-info">
+                <div class="setting-title">{{ t('settings.np_title') }}</div>
+                <div class="setting-desc">{{ t('settings.np_title_desc') }}</div>
+              </div>
+              <label class="m3-switch"><input type="checkbox" v-model="showNowPlayingTitle" /><span class="track"><span class="thumb"><span v-if="showNowPlayingTitle" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
+            </div>
+
+            <div class="setting-card">
+              <div class="setting-icon-wrap"><span class="material-symbols-rounded">dock_to_bottom</span></div>
+              <div class="setting-info">
+                <div class="setting-title">{{ t('settings.np_toolbar') }}</div>
+                <div class="setting-desc">{{ t('settings.np_toolbar_desc') }}</div>
+              </div>
+              <label class="m3-switch"><input type="checkbox" v-model="showToolbarDock" /><span class="track"><span class="thumb"><span v-if="showToolbarDock" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
+            </div>
+
+            <div class="setting-card">
+              <div class="setting-icon-wrap"><span class="material-symbols-rounded">high_quality</span></div>
+              <div class="setting-info">
+                <div class="setting-title">{{ t('settings.quality_switch') }}</div>
+                <div class="setting-desc">{{ t('settings.quality_switch_desc') }}</div>
+              </div>
+              <label class="m3-switch"><input type="checkbox" v-model="showQualitySwitch" /><span class="track"><span class="thumb"><span v-if="showQualitySwitch" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
+            </div>
+
+            <div class="setting-card">
+              <div class="setting-icon-wrap"><span class="material-symbols-rounded">audio_file</span></div>
+              <div class="setting-info">
+                <div class="setting-title">{{ t('settings.audio_codec') }}</div>
+                <div class="setting-desc">{{ t('settings.audio_codec_desc') }}</div>
+              </div>
+              <label class="m3-switch"><input type="checkbox" v-model="showAudioCodec" /><span class="track"><span class="thumb"><span v-if="showAudioCodec" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
+            </div>
+
+            <div class="setting-card">
+              <div class="setting-icon-wrap"><span class="material-symbols-rounded">equalizer</span></div>
+              <div class="setting-info">
+                <div class="setting-title">{{ t('settings.audio_spec') }}</div>
+                <div class="setting-desc">{{ t('settings.audio_spec_desc') }}</div>
+              </div>
+              <label class="m3-switch"><input type="checkbox" v-model="showAudioSpec" /><span class="track"><span class="thumb"><span v-if="showAudioSpec" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
+            </div>
+
+            <div class="setting-card">
+              <div class="setting-icon-wrap"><span class="material-symbols-rounded">album</span></div>
+              <div class="setting-info">
+                <div class="setting-title">{{ t('settings.cover_style') }}</div>
+              </div>
+              <div class="chip-row">
+                <button v-for="o in coverStyleOptions" :key="o.value" class="m3-chip" :class="{ active: coverStyle === o.value }" @click="coverStyle = o.value as any">{{ o.label }}</button>
+              </div>
+            </div>
+
+            <div class="setting-card">
+              <div class="setting-icon-wrap"><span class="material-symbols-rounded">wallpaper</span></div>
+              <div class="setting-info">
+                <div class="setting-title">{{ t('settings.background_image') }}</div>
+                <div class="setting-desc">{{ backgroundImageUri ? backgroundImageUri.split(/[\\/]/).pop() : t('settings.background_image_desc') }}</div>
+              </div>
+              <div class="chip-row">
+                <button class="m3-chip sm" @click="selectBackgroundImage">{{ t('settings.select_image') }}</button>
+                <button v-if="backgroundImageUri" class="m3-chip sm" @click="clearBackgroundImage">{{ t('settings.clear_image') }}</button>
+              </div>
+            </div>
+
+            <template v-if="backgroundImageUri">
+              <div class="setting-card sub-card">
+                <div class="setting-info">
+                  <div class="setting-title">{{ t('settings.bg_blur') }}</div>
+                  <EditableRangeValue
+                    v-model="backgroundImageBlur"
+                    class="setting-desc"
+                    :min="0"
+                    :max="100"
+                    :step="5"
+                    :display-value="`${backgroundImageBlur}px`"
+                    input-suffix="px"
+                    :aria-label="t('settings.bg_blur')"
+                  />
+                </div>
+                <input type="range" class="m3-slider" v-model.number="backgroundImageBlur" min="0" max="100" step="5" />
+              </div>
+              <div class="setting-card sub-card">
+                <div class="setting-info">
+                  <div class="setting-title">{{ t('settings.bg_opacity') }}</div>
+                  <EditableRangeValue
+                    v-model="backgroundImageAlpha"
+                    class="setting-desc"
+                    :min="0"
+                    :max="1"
+                    :step="0.05"
+                    :inputScale="100"
+                    :display-value="`${(backgroundImageAlpha * 100).toFixed(0)}%`"
+                    input-suffix="%"
+                    :aria-label="t('settings.bg_opacity')"
+                  />
+                </div>
+                <input type="range" class="m3-slider" v-model.number="backgroundImageAlpha" min="0" max="1" step="0.05" />
+              </div>
+            </template>
+
+            <div class="setting-card">
+              <div class="setting-icon-wrap"><span class="material-symbols-rounded">wallpaper</span></div>
+              <div class="setting-info">
+                <div class="setting-title">{{ t('settings.dynamic_bg') }}</div>
+                <div class="setting-desc">{{ t('settings.dynamic_bg_desc') }}</div>
+              </div>
+              <label class="m3-switch"><input type="checkbox" v-model="dynamicBackground" /><span class="track"><span class="thumb"><span v-if="dynamicBackground" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
+            </div>
+
+            <div v-if="dynamicBackground" class="setting-card sub-card">
+              <div class="setting-icon-wrap"><span class="material-symbols-rounded">graphic_eq</span></div>
+              <div class="setting-info">
+                <div class="setting-title">{{ t('settings.audio_reactive') }}</div>
+                <div class="setting-desc">{{ t('settings.audio_reactive_desc') }}</div>
+              </div>
+              <label class="m3-switch"><input type="checkbox" v-model="audioReactive" /><span class="track"><span class="thumb"><span v-if="audioReactive" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
+            </div>
+
+            <div class="setting-card">
+              <div class="setting-icon-wrap"><span class="material-symbols-rounded">blur_circular</span></div>
+              <div class="setting-info">
+                <div class="setting-title">{{ t('settings.cover_blur') }}</div>
+                <div class="setting-desc">{{ t('settings.cover_blur_desc') }}</div>
+              </div>
+              <label class="m3-switch"><input type="checkbox" v-model="coverBlurBg" /><span class="track"><span class="thumb"><span v-if="coverBlurBg" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
+            </div>
+
+            <template v-if="coverBlurBg">
+              <div class="setting-card sub-card">
+                <div class="setting-info">
+                  <div class="setting-title">{{ t('settings.blur_amount') }}</div>
+                  <EditableRangeValue
+                    v-model="coverBlurAmount"
+                    class="setting-desc"
+                    :min="0"
+                    :max="500"
+                    :step="10"
+                    :display-value="coverBlurAmount.toFixed(1)"
+                    :aria-label="t('settings.blur_amount')"
+                  />
+                </div>
+                <input type="range" class="m3-slider" v-model.number="coverBlurAmount" min="0" max="500" step="10" />
+              </div>
+              <div class="setting-card sub-card">
+                <div class="setting-info">
+                  <div class="setting-title">{{ t('settings.bg_darken') }}</div>
+                  <EditableRangeValue
+                    v-model="coverBlurDarken"
+                    class="setting-desc"
+                    :min="0"
+                    :max="0.8"
+                    :step="0.05"
+                    :inputScale="100"
+                    :display-value="`${(coverBlurDarken * 100).toFixed(0)}%`"
+                    input-suffix="%"
+                    :aria-label="t('settings.bg_darken')"
+                  />
+                </div>
+                <input type="range" class="m3-slider" v-model.number="coverBlurDarken" min="0" max="0.8" step="0.05" />
+              </div>
+            </template>
+
+            <template v-if="!ClassicalLowPower.lyricsDisabled">
+              <div class="setting-card">
+                <div class="setting-icon-wrap"><span class="material-symbols-rounded">animation</span></div>
+                <div class="setting-info">
+                  <div class="setting-title">{{ t('settings.advanced_lyrics') }}</div>
+                  <div class="setting-desc">{{ t('settings.advanced_lyrics_desc') }}</div>
+                </div>
+                <label class="m3-switch"><input type="checkbox" v-model="advancedLyrics" /><span class="track"><span class="thumb"><span v-if="advancedLyrics" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
+              </div>
+              <div class="setting-card">
+                <div class="setting-icon-wrap"><span class="material-symbols-rounded">format_size</span></div>
+                <div class="setting-info">
+                  <div class="setting-title">{{ t('settings.lyric_font_size') }}</div>
+                  <EditableRangeValue
+                    v-model="lyricFontScale"
+                    class="setting-desc"
+                    :min="0.5"
+                    :max="1.5"
+                    :step="0.1"
+                    :display-value="`${lyricFontScale.toFixed(1)}x`"
+                    input-suffix="x"
+                    :aria-label="t('settings.lyric_font_size')"
+                  />
+                </div>
+                <input type="range" class="m3-slider" v-model.number="lyricFontScale" min="0.5" max="1.5" step="0.1" />
+              </div>
+              <div class="setting-card">
+                <div class="setting-icon-wrap"><span class="material-symbols-rounded">translate</span></div>
+                <div class="setting-info">
+                  <div class="setting-title">{{ t('settings.show_translation') }}</div>
+                  <div class="setting-desc">{{ t('settings.show_translation_desc') }}</div>
+                </div>
+                <label class="m3-switch"><input type="checkbox" v-model="showTranslation" /><span class="track"><span class="thumb"><span v-if="showTranslation" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
+              </div>
+              <div class="setting-card">
+                <div class="setting-icon-wrap"><span class="material-symbols-rounded">blur_on</span></div>
+                <div class="setting-info">
+                  <div class="setting-title">{{ t('settings.lyric_blur') }}</div>
+                  <div class="setting-desc">{{ t('settings.lyric_blur_desc') }}</div>
+                </div>
+                <label class="m3-switch"><input type="checkbox" v-model="lyricBlur" /><span class="track"><span class="thumb"><span v-if="lyricBlur" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
+              </div>
+              <div v-if="lyricBlur" class="setting-card sub-card">
+                <div class="setting-info">
+                  <div class="setting-title">{{ t('settings.blur_strength') }}</div>
+                  <EditableRangeValue
+                    v-model="lyricBlurAmount"
+                    class="setting-desc"
+                    :min="0"
+                    :max="8"
+                    :step="0.5"
+                    :display-value="`${lyricBlurAmount.toFixed(1)}px`"
+                    input-suffix="px"
+                    :aria-label="t('settings.blur_strength')"
+                  />
+                </div>
+                <input type="range" class="m3-slider" v-model.number="lyricBlurAmount" min="0" max="8" step="0.5" />
+              </div>
+              <div class="setting-card">
+                <div class="setting-icon-wrap"><MovSourceMark source="netease" :size="20" colored /></div>
+                <div class="setting-info">
+                  <div class="setting-title">{{ t('settings.netease_offset') }}</div>
+                  <EditableRangeValue
+                    v-model="cloudMusicOffset"
+                    class="setting-desc"
+                    :min="-2000"
+                    :max="2000"
+                    :step="50"
+                    :display-value="`${cloudMusicOffset >= 0 ? '+' : ''}${cloudMusicOffset}ms`"
+                    input-suffix="ms"
+                    :aria-label="t('settings.netease_offset')"
+                  />
+                </div>
+                <input type="range" class="m3-slider" v-model.number="cloudMusicOffset" min="-2000" max="2000" step="50" />
+              </div>
+              <div class="setting-card">
+                <div class="setting-icon-wrap"><MovSourceMark source="qq" :size="20" colored /></div>
+                <div class="setting-info">
+                  <div class="setting-title">{{ t('settings.qq_offset') }}</div>
+                  <EditableRangeValue
+                    v-model="qqMusicOffset"
+                    class="setting-desc"
+                    :min="-2000"
+                    :max="2000"
+                    :step="50"
+                    :display-value="`${qqMusicOffset >= 0 ? '+' : ''}${qqMusicOffset}ms`"
+                    input-suffix="ms"
+                    :aria-label="t('settings.qq_offset')"
+                  />
+                </div>
+                <input type="range" class="m3-slider" v-model.number="qqMusicOffset" min="-2000" max="2000" step="50" />
+              </div>
+            </template>
+          </div></Transition>
         </div>
-        <label class="m3-switch"><input type="checkbox" v-model="syncStore.webdav.autoSync" /><span class="track"><span class="thumb"><span v-if="syncStore.webdav.autoSync" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-      </div>
 
-      <div class="setting-card" style="cursor: pointer" @click="syncStore.exportPlaylists()">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">upload_file</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.export_playlist') }}</div>
-          <div class="setting-desc">{{ t('settings.export_playlist_desc') }}</div>
+        <!-- 3. 播放与音质（续播记忆 + 各平台音质直接露出，淡入淡出等进阶折叠） -->
+        <div v-show="activeSettingsSection === 'playback'" class="settings-section-panel">
+          <div class="section-label">
+            <span class="material-symbols-rounded" style="font-size: 18px">play_circle</span>
+            <span>播放习惯</span>
+          </div>
+
+          <div class="setting-card">
+            <div class="setting-icon-wrap"><span class="material-symbols-rounded">history</span></div>
+            <div class="setting-info">
+              <div class="setting-title">{{ t('settings.keep_progress') }}</div>
+              <div class="setting-desc">{{ t('settings.keep_progress_desc') }}</div>
+            </div>
+            <label class="m3-switch"><input type="checkbox" v-model="keepProgress" /><span class="track"><span class="thumb"><span v-if="keepProgress" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
+          </div>
+
+          <div class="setting-card">
+            <div class="setting-icon-wrap"><span class="material-symbols-rounded">repeat</span></div>
+            <div class="setting-info">
+              <div class="setting-title">{{ t('settings.keep_mode') }}</div>
+              <div class="setting-desc">{{ t('settings.keep_mode_desc') }}</div>
+            </div>
+            <label class="m3-switch"><input type="checkbox" v-model="keepPlaybackMode" /><span class="track"><span class="thumb"><span v-if="keepPlaybackMode" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
+          </div>
+
+          <div class="section-label">
+            <span class="material-symbols-rounded" style="font-size: 18px">headphones</span>
+            <span>{{ t('settings.audio_quality') }}</span>
+          </div>
+          <p class="settings-section-intro">优先按下方选择的音质播放，当前音源不支持或未登录会员时会自动降级到可用最高音质。</p>
+
+          <div class="setting-card quality-card">
+            <div class="setting-icon-wrap"><MovSourceMark source="bilibili" :size="22" colored /></div>
+            <div class="setting-info">
+              <div class="setting-title">{{ t('settings.bili_quality') }}</div>
+              <div class="chip-wrap">
+                <button v-for="o in biliQualityOptions" :key="o.value" class="m3-chip sm" :class="{ active: biliQuality === o.value }" :disabled="qualitySwitching" @click="handleQualityChange('bilibili', o.value)">{{ o.label }}</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="setting-card quality-card">
+            <div class="setting-icon-wrap"><MovSourceMark source="netease" :size="22" colored /></div>
+            <div class="setting-info">
+              <div class="setting-title">{{ t('settings.netease_quality') }}</div>
+              <div class="chip-wrap">
+                <button v-for="o in neteaseQualityOptions" :key="o.value" class="m3-chip sm" :class="{ active: neteaseQuality === o.value }" :disabled="qualitySwitching" @click="handleQualityChange('netease', o.value)">{{ o.label }}</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="setting-card quality-card">
+            <div class="setting-icon-wrap"><MovSourceMark source="youtube" :size="22" colored /></div>
+            <div class="setting-info">
+              <div class="setting-title">{{ t('settings.youtube_quality') }}</div>
+              <div class="chip-wrap">
+                <button v-for="o in youtubeQualityOptions" :key="o.value" class="m3-chip sm" :class="{ active: youtubeQuality === o.value }" :disabled="qualitySwitching" @click="handleQualityChange('youtube', o.value)">{{ o.label }}</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="setting-card quality-card">
+            <div class="setting-icon-wrap"><MovSourceMark source="qq" :size="22" colored /></div>
+            <div class="setting-info">
+              <div class="setting-title">{{ t('settings.qq_quality') }}</div>
+              <div class="chip-wrap">
+                <button v-for="o in qqQualityOptions" :key="o.value" class="m3-chip sm" :class="{ active: qqMusicQuality === o.value }" :disabled="qualitySwitching" @click="handleQualityChange('qq', o.value)">{{ o.label }}</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="section-label clickable" @click="toggleSection('playback_advanced')">
+            <span class="material-symbols-rounded" style="font-size: 18px">graphic_eq</span>
+            <span>音量均衡与淡入淡出（进阶）</span>
+            <span class="material-symbols-rounded section-arrow" :class="{ expanded: isExpanded('playback_advanced') }">expand_more</span>
+          </div>
+
+          <Transition @enter="onExpandEnter" @after-enter="onExpandAfterEnter" @leave="onExpandLeave" @after-leave="onExpandAfterLeave"><div v-if="isExpanded('playback_advanced')">
+            <div class="setting-card">
+              <div class="setting-icon-wrap"><span class="material-symbols-rounded">graphic_eq</span></div>
+              <div class="setting-info">
+                <div class="setting-title">{{ t('settings.normalize') }}</div>
+                <div class="setting-desc">{{ t('settings.normalize_desc') }}</div>
+              </div>
+              <label class="m3-switch"><input type="checkbox" v-model="normalizeVolume" /><span class="track"><span class="thumb"><span v-if="normalizeVolume" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
+            </div>
+
+            <div class="setting-card">
+              <div class="setting-icon-wrap"><span class="material-symbols-rounded">swap_horiz</span></div>
+              <div class="setting-info">
+                <div class="setting-title">{{ t('settings.crossfade') }}</div>
+                <div class="setting-desc">{{ t('settings.crossfade_desc') }}</div>
+              </div>
+              <label class="m3-switch"><input type="checkbox" v-model="crossfade" /><span class="track"><span class="thumb"><span v-if="crossfade" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
+            </div>
+
+            <div class="setting-card">
+              <div class="setting-icon-wrap"><span class="material-symbols-rounded">volume_up</span></div>
+              <div class="setting-info">
+                <div class="setting-title">{{ t('settings.fade_in') }}</div>
+                <div class="setting-desc">{{ t('settings.fade_in_desc') }}</div>
+              </div>
+              <label class="m3-switch"><input type="checkbox" v-model="fadeIn" /><span class="track"><span class="thumb"><span v-if="fadeIn" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
+            </div>
+
+            <template v-if="fadeIn || crossfade">
+              <div class="setting-card sub-card">
+                <div class="setting-info">
+                  <div class="setting-title">{{ t('settings.fade_in_duration') }}</div>
+                  <EditableRangeValue
+                    v-model="fadeInDuration"
+                    class="setting-desc"
+                    :min="0"
+                    :max="3000"
+                    :step="100"
+                    :display-value="`${fadeInDuration}ms`"
+                    input-suffix="ms"
+                    :aria-label="t('settings.fade_in_duration')"
+                  />
+                </div>
+                <input type="range" class="m3-slider" v-model.number="fadeInDuration" min="0" max="3000" step="100" />
+              </div>
+              <div class="setting-card sub-card">
+                <div class="setting-info">
+                  <div class="setting-title">{{ t('settings.fade_out_duration') }}</div>
+                  <EditableRangeValue
+                    v-model="fadeOutDuration"
+                    class="setting-desc"
+                    :min="0"
+                    :max="3000"
+                    :step="100"
+                    :display-value="`${fadeOutDuration}ms`"
+                    input-suffix="ms"
+                    :aria-label="t('settings.fade_out_duration')"
+                  />
+                </div>
+                <input type="range" class="m3-slider" v-model.number="fadeOutDuration" min="0" max="3000" step="100" />
+              </div>
+            </template>
+
+            <div class="setting-card">
+              <div class="setting-icon-wrap"><span class="material-symbols-rounded">sync_alt</span></div>
+              <div class="setting-info">
+                <div class="setting-title">{{ t('settings.crossfade_next') }}</div>
+                <div class="setting-desc">{{ t('settings.crossfade_next_desc') }}</div>
+              </div>
+              <label class="m3-switch"><input type="checkbox" v-model="crossfadeNext" /><span class="track"><span class="thumb"><span v-if="crossfadeNext" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
+            </div>
+
+            <template v-if="crossfadeNext">
+              <div class="setting-card sub-card">
+                <div class="setting-info">
+                  <div class="setting-title">{{ t('settings.crossfade_in_duration') }}</div>
+                  <EditableRangeValue
+                    v-model="crossfadeInDuration"
+                    class="setting-desc"
+                    :min="0"
+                    :max="3000"
+                    :step="100"
+                    :display-value="`${crossfadeInDuration}ms`"
+                    input-suffix="ms"
+                    :aria-label="t('settings.crossfade_in_duration')"
+                  />
+                </div>
+                <input type="range" class="m3-slider" v-model.number="crossfadeInDuration" min="0" max="3000" step="100" />
+              </div>
+              <div class="setting-card sub-card">
+                <div class="setting-info">
+                  <div class="setting-title">{{ t('settings.crossfade_out_duration') }}</div>
+                  <EditableRangeValue
+                    v-model="crossfadeOutDuration"
+                    class="setting-desc"
+                    :min="0"
+                    :max="3000"
+                    :step="100"
+                    :display-value="`${crossfadeOutDuration}ms`"
+                    input-suffix="ms"
+                    :aria-label="t('settings.crossfade_out_duration')"
+                  />
+                </div>
+                <input type="range" class="m3-slider" v-model.number="crossfadeOutDuration" min="0" max="3000" step="100" />
+              </div>
+            </template>
+          </div></Transition>
         </div>
-        <span class="material-symbols-rounded" style="font-size: 20px; opacity: 0.3">chevron_right</span>
-      </div>
 
-      <div class="setting-card" style="cursor: pointer" @click="syncStore.importPlaylists()">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">download</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.import_playlist') }}</div>
-          <div class="setting-desc">{{ t('settings.import_playlist_desc') }}</div>
+        <!-- 4. 存储、下载与网络（常用代理开关 + 下载/缓存合并，诊断日志折叠） -->
+        <div v-show="activeSettingsSection === 'storage'" class="settings-section-panel">
+          <div class="section-label">
+            <span class="material-symbols-rounded" style="font-size: 18px">wifi</span>
+            <span>网络连接</span>
+          </div>
+
+          <div class="setting-card">
+            <div class="setting-icon-wrap"><span class="material-symbols-rounded">vpn_lock</span></div>
+            <div class="setting-info">
+              <div class="setting-title">{{ t('settings.bypass_proxy') }}</div>
+              <div class="setting-desc">{{ t('settings.bypass_proxy_desc') }}</div>
+            </div>
+            <label class="m3-switch">
+              <input type="checkbox" :checked="bypassProxy" @change="handleBypassProxyChange(($event.target as HTMLInputElement).checked)" />
+              <span class="track"><span class="thumb"><span v-if="bypassProxy" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span>
+            </label>
+          </div>
+
+          <div class="section-label">
+            <span class="material-symbols-rounded" style="font-size: 18px">download</span>
+            <span>下载与本地存储</span>
+          </div>
+
+          <template v-if="activeDownloadCount > 0">
+            <div class="setting-card download-summary-card">
+              <div class="setting-icon-wrap"><span class="material-symbols-rounded">downloading</span></div>
+              <div class="setting-info">
+                <div class="setting-title">{{ t('download.active_tasks', { count: activeDownloadCount }) }}</div>
+                <div class="setting-desc">{{ completedDownloadCount > 0 ? t('player.track_count', { count: completedDownloadCount }) : t('settings.no_active_downloads') }}</div>
+              </div>
+              <button class="m3-chip sm" style="color: var(--md-error); border-color: var(--md-error)" @click="cancelAllDownloads">{{ t('settings.cancel_all_downloads') }}</button>
+            </div>
+            <div
+              v-for="task in activeDownloadTasks"
+              :key="'settings-download-' + task.trackId"
+              class="setting-card sub-card active-download-card"
+            >
+              <div class="setting-icon-wrap">
+                <span class="material-symbols-rounded">{{ task.status === 'resolving' ? 'network_node' : task.status === 'error' ? 'error' : task.status === 'cancelled' ? 'cancel' : 'downloading' }}</span>
+              </div>
+              <div class="setting-info">
+                <div class="setting-title">{{ task.title }}</div>
+                <div class="setting-desc">{{ task.artist }} · {{ activeDownloadProgressText(task) }}</div>
+                <div
+                  class="settings-download-progress"
+                  :class="{
+                    indeterminate: task.status === 'downloading' && !task.totalBytes,
+                    error: task.status === 'error',
+                    muted: task.status === 'cancelling' || task.status === 'cancelled' || task.status === 'already_exists',
+                  }"
+                >
+                  <div
+                    class="settings-download-progress-fill"
+                    :style="{ width: `${Math.max(4, task.status === 'cancelled' || task.status === 'already_exists' ? 100 : task.progress ?? 0)}%` }"
+                  />
+                </div>
+              </div>
+              <button
+                class="download-cancel-btn"
+                :disabled="task.status === 'cancelling' || task.status === 'cancelled' || task.status === 'error' || task.status === 'already_exists'"
+                @click="cancelDownload(task.trackId)"
+              >
+                <span class="material-symbols-rounded">close</span>
+              </button>
+            </div>
+          </template>
+          <div v-else class="setting-card" style="cursor: pointer" @click="goToDownloads">
+            <div class="setting-icon-wrap"><span class="material-symbols-rounded">folder_open</span></div>
+            <div class="setting-info">
+              <div class="setting-title">{{ t('settings.go_to_downloads') }}</div>
+              <div class="setting-desc">{{ completedDownloadCount > 0 ? t('player.track_count', { count: completedDownloadCount }) : t('settings.no_active_downloads') }}</div>
+            </div>
+            <span class="material-symbols-rounded" style="font-size: 20px; opacity: 0.3">chevron_right</span>
+          </div>
+
+          <div class="setting-card">
+            <div class="setting-icon-wrap"><span class="material-symbols-rounded">folder</span></div>
+            <div class="setting-info">
+              <div class="setting-title">{{ t('settings.download_dir') }}</div>
+              <div class="setting-desc" style="word-break: break-all">{{ displayDownloadDir }}</div>
+            </div>
+            <div class="chip-row">
+              <button class="m3-chip sm" :disabled="activeDownloadCount > 0" @click="selectDownloadDir">{{ t('settings.download_dir_select') }}</button>
+              <button v-if="downloadDir" class="m3-chip sm" :disabled="activeDownloadCount > 0" @click="resetDownloadDir">{{ t('settings.download_dir_reset') }}</button>
+            </div>
+          </div>
+
+          <div class="setting-card" style="cursor: pointer" @click="openDownloadTemplateDialog">
+            <div class="setting-icon-wrap"><span class="material-symbols-rounded">text_fields</span></div>
+            <div class="setting-info">
+              <div class="setting-title">{{ t('settings.download_format') }}</div>
+              <div class="setting-desc">{{ downloadNameTemplate }}</div>
+            </div>
+            <span class="material-symbols-rounded" style="font-size: 20px; opacity: 0.3">edit</span>
+          </div>
+
+          <div class="setting-card">
+            <div class="setting-icon-wrap"><span class="material-symbols-rounded">sd_storage</span></div>
+            <div class="setting-info">
+              <div class="setting-title">{{ t('settings.cache_limit') }}</div>
+              <EditableRangeValue
+                v-model="maxCacheSize"
+                class="setting-desc"
+                :min="MIN_MEDIA_CACHE_SIZE_MB"
+                :max="MAX_MEDIA_CACHE_SIZE_MB"
+                :step="256"
+                :display-value="maxCacheSize >= 1024 ? `${(maxCacheSize / 1024).toFixed(1)} GB` : `${maxCacheSize} MB`"
+                input-suffix="MB"
+                :aria-label="t('settings.cache_limit')"
+              />
+            </div>
+            <input
+              v-model.number="maxCacheSize"
+              type="range"
+              class="m3-slider"
+              :min="MIN_MEDIA_CACHE_SIZE_MB"
+              :max="MAX_MEDIA_CACHE_SIZE_MB"
+              step="256"
+            />
+          </div>
+
+          <div class="setting-card" style="cursor: pointer" @click="openStorageManagement">
+            <div class="setting-icon-wrap"><span class="material-symbols-rounded">database</span></div>
+            <div class="setting-info">
+              <div class="setting-title">{{ t('settings.storage_usage_title') }}</div>
+              <div class="setting-desc">{{ t('settings.storage_usage_desc') }}</div>
+            </div>
+            <span class="material-symbols-rounded" style="font-size: 20px; opacity: 0.3">chevron_right</span>
+          </div>
+
+          <div class="section-label clickable" @click="toggleSection('logs')">
+            <span class="material-symbols-rounded" style="font-size: 18px">description</span>
+            <span>{{ t('settings.logs_title') }}（排查问题用）</span>
+            <span class="material-symbols-rounded section-arrow" :class="{ expanded: isExpanded('logs') }">expand_more</span>
+          </div>
+
+          <Transition @enter="onExpandEnter" @after-enter="onExpandAfterEnter" @leave="onExpandLeave" @after-leave="onExpandAfterLeave"><div v-if="isExpanded('logs')">
+            <div class="setting-card">
+              <div class="setting-icon-wrap"><span class="material-symbols-rounded">edit_note</span></div>
+              <div class="setting-info">
+                <div class="setting-title">{{ t('settings.log_to_file') }}</div>
+                <div class="setting-desc">{{ t('settings.log_to_file_desc') }}</div>
+              </div>
+              <label class="m3-switch"><input type="checkbox" v-model="logToFile" @change="onLogToFileChange" /><span class="track"><span class="thumb"><span v-if="logToFile" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
+            </div>
+
+            <div class="setting-card">
+              <div class="setting-icon-wrap"><span class="material-symbols-rounded">tune</span></div>
+              <div class="setting-info">
+                <div class="setting-title">{{ t('settings.log_level') }}</div>
+                <div class="setting-desc">{{ t('settings.log_level_desc') }}</div>
+                <div class="chip-row" style="margin-top: 8px">
+                  <button v-for="opt in logLevelOptions" :key="opt.value" class="m3-chip sm" :class="{ active: logLevel === opt.value }" @click="logLevel = opt.value">{{ opt.label }}</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="setting-card" style="cursor: pointer" @click="openLogDir">
+              <div class="setting-icon-wrap"><span class="material-symbols-rounded">folder_open</span></div>
+              <div class="setting-info">
+                <div class="setting-title">{{ t('settings.open_log_dir') }}</div>
+                <div class="setting-desc">{{ t('settings.open_log_dir_desc') }}</div>
+              </div>
+              <span class="material-symbols-rounded" style="font-size: 20px; opacity: 0.3">chevron_right</span>
+            </div>
+          </div></Transition>
         </div>
-        <span class="material-symbols-rounded" style="font-size: 20px; opacity: 0.3">chevron_right</span>
-      </div>
 
-      <div class="setting-card" style="cursor: pointer" @click="showConfigExportWarning = true">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">settings_backup_restore</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.export_config') }}</div>
-          <div class="setting-desc">{{ t('settings.export_config_desc') }}</div>
+        <!-- 5. 一起听 -->
+        <div v-show="activeSettingsSection === 'listen_together'" class="settings-section-panel">
+          <div class="section-label clickable" @click="toggleSection('listen_together')">
+            <span class="material-symbols-rounded" style="font-size: 18px">group</span>
+            <span>{{ t('listen_together.title') }}</span>
+            <span class="material-symbols-rounded section-arrow" :class="{ expanded: isExpanded('listen_together') }">expand_more</span>
+          </div>
+
+          <div
+            v-if="!isExpanded('listen_together')"
+            class="setting-card"
+            style="cursor: pointer"
+            @click="toggleSection('listen_together')"
+          >
+            <div class="setting-icon-wrap"><span class="material-symbols-rounded">dns</span></div>
+            <div class="setting-info">
+              <div class="setting-title">{{ t('listen_together.server_url') }}</div>
+              <div class="setting-desc" style="word-break: break-all">{{ ltServerUrl || 'https://neriplayer.hancat.work' }}</div>
+            </div>
+            <span class="material-symbols-rounded" style="font-size: 20px; color: var(--md-on-surface-variant)">edit</span>
+          </div>
+
+          <Transition @enter="onExpandEnter" @after-enter="onExpandAfterEnter" @leave="onExpandLeave" @after-leave="onExpandAfterLeave"><div v-if="isExpanded('listen_together')">
+            <div class="setting-card">
+              <div class="setting-icon-wrap"><span class="material-symbols-rounded">edit</span></div>
+              <div class="setting-info">
+                <div class="setting-title">{{ t('listen_together.server_url') }}</div>
+              </div>
+              <input
+                type="text"
+                class="lt-url-input"
+                :value="ltServerUrl"
+                @change="ltServerUrl = ($event.target as HTMLInputElement).value.trim() || 'https://neriplayer.hancat.work'"
+              />
+            </div>
+
+            <div class="setting-card">
+              <div class="setting-icon-wrap"><span class="material-symbols-rounded">badge</span></div>
+              <div class="setting-info">
+                <div class="setting-title">{{ t('listen_together.nickname') }}</div>
+              </div>
+              <input
+                type="text"
+                class="lt-url-input lt-input-left"
+                style="width: 140px"
+                :value="ltNickname"
+                @change="ltNickname = ($event.target as HTMLInputElement).value"
+                maxlength="20"
+                :placeholder="t('listen_together.nickname_placeholder')"
+                :aria-label="t('listen_together.nickname')"
+              />
+            </div>
+
+            <div class="setting-card">
+              <div class="setting-icon-wrap"><span class="material-symbols-rounded">tune</span></div>
+              <div class="setting-info">
+                <div class="setting-title">{{ t('listen_together.allow_member_control') }}</div>
+              </div>
+              <label class="m3-switch">
+                <input type="checkbox" v-model="ltAllowMemberControl" />
+                <span class="track"><span class="thumb"><span v-if="ltAllowMemberControl" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span>
+              </label>
+            </div>
+
+            <div class="setting-card">
+              <div class="setting-icon-wrap"><span class="material-symbols-rounded">pause_circle</span></div>
+              <div class="setting-info">
+                <div class="setting-title">{{ t('listen_together.auto_pause_on_change') }}</div>
+              </div>
+              <label class="m3-switch">
+                <input type="checkbox" v-model="ltAutoPauseOnMemberChange" />
+                <span class="track"><span class="thumb"><span v-if="ltAutoPauseOnMemberChange" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span>
+              </label>
+            </div>
+
+            <div class="setting-card">
+              <div class="setting-icon-wrap"><span class="material-symbols-rounded">link</span></div>
+              <div class="setting-info">
+                <div class="setting-title">{{ t('listen_together.share_audio_links') }}</div>
+              </div>
+              <label class="m3-switch">
+                <input type="checkbox" v-model="ltShareAudioLinks" />
+                <span class="track"><span class="thumb"><span v-if="ltShareAudioLinks" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span>
+              </label>
+            </div>
+
+            <div class="setting-card">
+              <div class="setting-icon-wrap"><span class="material-symbols-rounded">restart_alt</span></div>
+              <div class="setting-info">
+                <div class="setting-title">{{ t('listen_together.reset_identity') }}</div>
+                <div class="setting-desc">{{ t('listen_together.reset_identity_desc') }}</div>
+              </div>
+              <button class="m3-chip sm danger" @click="showResetLtIdentityConfirm = true">{{ t('listen_together.reset_btn') }}</button>
+            </div>
+          </div></Transition>
         </div>
-        <span class="material-symbols-rounded" style="font-size: 20px; opacity: 0.3">chevron_right</span>
-      </div>
 
-      <div class="setting-card" style="cursor: pointer" @click="importConfig">
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">restore</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.import_config') }}</div>
-          <div class="setting-desc">{{ t('settings.import_config_desc') }}</div>
-        </div>
-        <span class="material-symbols-rounded" style="font-size: 20px; opacity: 0.3">chevron_right</span>
-      </div>
-    </div></Transition>
-        </div>
-
-    <!-- 语言 -->
-        <div v-show="activeSettingsSection === 'language'" class="settings-section-panel">
-    <div class="section-label">
-      <span class="material-symbols-rounded" style="font-size: 18px">language</span>
-      <span>{{ t('settings.language') }}</span>
-    </div>
-
-    <div class="setting-card">
-      <div class="setting-icon-wrap"><span class="material-symbols-rounded">translate</span></div>
-      <div class="setting-info">
-        <div class="setting-title">{{ t('settings.language') }}</div>
-        <div class="setting-desc">{{ t('settings.language_desc') }}</div>
-      </div>
-      <div class="chip-row">
-        <button v-for="loc in SUPPORTED_LOCALES" :key="loc.code" class="m3-chip" :class="{ active: locale === loc.code }" @click="handleLocaleSwitch(loc.code, $event)">{{ loc.label }}</button>
-      </div>
-    </div>
-
-    <div v-if="ClassicalLowPower.enabled" class="setting-card">
-      <div class="setting-icon-wrap"><span class="material-symbols-rounded">music_note</span></div>
-      <div class="setting-info">
-        <div class="setting-title">古典曲目信息语言</div>
-        <div class="setting-desc">作曲家、作品与演奏者的规范化展示语言（不影响原题与搜索匹配）</div>
-      </div>
-      <div class="chip-row">
-        <button
-          class="m3-chip"
-          :class="{ active: classicalMetadataLanguage === 'en' }"
-          @click="classicalMetadataLanguage = 'en'"
-        >English</button>
-        <button
-          class="m3-chip"
-          :class="{ active: classicalMetadataLanguage === 'zh' }"
-          @click="classicalMetadataLanguage = 'zh'"
-        >中文</button>
-      </div>
-    </div>
-        </div>
-
-    <!-- 关于 -->
+        <!-- 6. 关于 -->
         <div v-show="activeSettingsSection === 'about'" class="settings-section-panel">
-    <div class="section-label">
-      <span class="material-symbols-rounded" style="font-size: 18px">info</span>
-      <span>{{ t('settings.about') }}</span>
-    </div>
+          <div class="section-label">
+            <span class="material-symbols-rounded" style="font-size: 18px">info</span>
+            <span>{{ t('settings.about') }}</span>
+          </div>
 
-    <div class="setting-card about-card" @click="handleVersionTap" style="cursor: pointer">
-      <div class="setting-icon-wrap accent">
-        <img src="/app-icon.png" alt="Mov." style="width: 24px; height: 24px; border-radius: 4px;" />
-      </div>
-      <div class="setting-info">
-        <div class="setting-title">Mov.{{ devModeEnabled ? ' (dev)' : '' }}</div>
-        <div class="setting-desc mono-build-value">
-          {{ t('settings.version_info', {
-            version: buildInfo?.version || 'dev',
-          }) }}
-        </div>
-      </div>
-      <button
-        type="button"
-        class="about-copy-btn"
-        :title="t('settings.copy_build_version')"
-        :aria-label="t('settings.copy_build_version')"
-        @click="copyBuildValue(buildInfo?.version, $event)"
-      >
-        <span class="material-symbols-rounded">content_copy</span>
-      </button>
-      <span class="material-symbols-rounded section-arrow" :class="{ expanded: isExpanded('about') }" style="font-size: 20px; opacity: 0.3">expand_more</span>
-    </div>
+          <div class="setting-card about-card" @click="handleVersionTap" style="cursor: pointer">
+            <div class="setting-icon-wrap accent">
+              <img src="/app-icon.png" alt="Mov." style="width: 24px; height: 24px; border-radius: 4px;" />
+            </div>
+            <div class="setting-info">
+              <div class="setting-title">Mov.{{ devModeEnabled ? ' (dev)' : '' }}</div>
+              <div class="setting-desc mono-build-value">
+                {{ t('settings.version_info', {
+                  version: buildInfo?.version || 'dev',
+                }) }}
+              </div>
+            </div>
+            <button
+              type="button"
+              class="about-copy-btn"
+              :title="t('settings.copy_build_version')"
+              :aria-label="t('settings.copy_build_version')"
+              @click="copyBuildValue(buildInfo?.version, $event)"
+            >
+              <span class="material-symbols-rounded">content_copy</span>
+            </button>
+            <span class="material-symbols-rounded section-arrow" :class="{ expanded: isExpanded('about') }" style="font-size: 20px; opacity: 0.3">expand_more</span>
+          </div>
 
-    <Transition @enter="onExpandEnter" @after-enter="onExpandAfterEnter" @leave="onExpandLeave" @after-leave="onExpandAfterLeave"><div v-if="isExpanded('about') && buildInfo">
-      <div
-        class="setting-card sub-card copyable-setting-card"
-        :title="t('settings.copy_build_uuid')"
-        @click="copyBuildValue(buildInfo.build_uuid, $event)"
-      >
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">fingerprint</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.build_uuid') }}</div>
-          <div class="setting-desc mono-build-value">{{ buildInfo.build_uuid }}</div>
-        </div>
-        <span class="material-symbols-rounded copy-hint-icon">content_copy</span>
-      </div>
-      <div
-        class="setting-card sub-card copyable-setting-card"
-        :title="t('settings.copy_build_time')"
-        @click="copyBuildValue(buildInfo.build_timestamp, $event)"
-      >
-        <div class="setting-icon-wrap"><span class="material-symbols-rounded">schedule</span></div>
-        <div class="setting-info">
-          <div class="setting-title">{{ t('settings.build_time') }}</div>
-          <div class="setting-desc">{{ buildInfo.build_timestamp }}</div>
-        </div>
-        <span class="material-symbols-rounded copy-hint-icon">content_copy</span>
-      </div>
-    </div></Transition>
+          <Transition @enter="onExpandEnter" @after-enter="onExpandAfterEnter" @leave="onExpandLeave" @after-leave="onExpandAfterLeave"><div v-if="isExpanded('about') && buildInfo">
+            <div
+              class="setting-card sub-card copyable-setting-card"
+              :title="t('settings.copy_build_uuid')"
+              @click="copyBuildValue(buildInfo.build_uuid, $event)"
+            >
+              <div class="setting-icon-wrap"><span class="material-symbols-rounded">fingerprint</span></div>
+              <div class="setting-info">
+                <div class="setting-title">{{ t('settings.build_uuid') }}</div>
+                <div class="setting-desc mono-build-value">{{ buildInfo.build_uuid }}</div>
+              </div>
+              <span class="material-symbols-rounded copy-hint-icon">content_copy</span>
+            </div>
+            <div
+              class="setting-card sub-card copyable-setting-card"
+              :title="t('settings.copy_build_time')"
+              @click="copyBuildValue(buildInfo.build_timestamp, $event)"
+            >
+              <div class="setting-icon-wrap"><span class="material-symbols-rounded">schedule</span></div>
+              <div class="setting-info">
+                <div class="setting-title">{{ t('settings.build_time') }}</div>
+                <div class="setting-desc">{{ buildInfo.build_timestamp }}</div>
+              </div>
+              <span class="material-symbols-rounded copy-hint-icon">content_copy</span>
+            </div>
+          </div></Transition>
 
-    <div class="setting-card" style="cursor: pointer" @click="openExternalUrl(PROJECT_REPOSITORY_URL)">
-      <div class="setting-icon-wrap"><span class="material-symbols-rounded">code</span></div>
-      <div class="setting-info">
-        <div class="setting-title">{{ t('settings.github') }}</div>
-        <div class="setting-desc">{{ t('settings.github_desc') }}</div>
-      </div>
-      <span class="material-symbols-rounded" style="font-size: 20px; opacity: 0.3">open_in_new</span>
-    </div>
+          <div class="setting-card" style="cursor: pointer" @click="openExternalUrl(PROJECT_REPOSITORY_URL)">
+            <div class="setting-icon-wrap"><span class="material-symbols-rounded">code</span></div>
+            <div class="setting-info">
+              <div class="setting-title">{{ t('settings.github') }}</div>
+              <div class="setting-desc">{{ t('settings.github_desc') }}</div>
+            </div>
+            <span class="material-symbols-rounded" style="font-size: 20px; opacity: 0.3">open_in_new</span>
+          </div>
         </div>
 
         </div>
@@ -3938,6 +3875,37 @@ function confirmDataSaverChange() {
   line-height: 16px;
   text-align: center;
   color: var(--md-on-surface);
+}
+
+.section-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  text-transform: none;
+  background: var(--md-surface-container-highest);
+  color: var(--md-on-surface-variant);
+
+  &.recommended {
+    background: color-mix(in srgb, var(--md-primary) 16%, transparent);
+    color: var(--md-primary);
+  }
+}
+
+.mov-cloud-card {
+  border: 1px solid color-mix(in srgb, var(--md-primary) 26%, transparent);
+  background: color-mix(in srgb, var(--md-primary-container) 22%, var(--md-surface-container));
+
+  &:hover {
+    background: color-mix(in srgb, var(--md-primary-container) 32%, var(--md-surface-container-high));
+  }
+
+  &.connected {
+    border-color: color-mix(in srgb, var(--md-primary) 38%, transparent);
+  }
 }
 
 .webdav-presets {

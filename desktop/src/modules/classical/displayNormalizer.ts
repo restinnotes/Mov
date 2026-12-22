@@ -121,8 +121,11 @@ const WRAP_PERF_RE = /^(?:【([^】]+)】|\[([^\]]+)\])\s*(.+)$/u
 const PERFORMER_ROLE_RE = /^(.+?)\s*(指[挥揮]|[弹彈]奏|演[奏唱])\s*(.+)$/u
 
 const COMPOSER_WORDS =
-  '(?:Johann Sebastian Bach|J\\.?\\s*S\\.?\\s*Bach|Johannes Brahms|Ludwig van Beethoven|Wolfgang Amadeus Mozart|Franz Schubert|Robert Schumann|Frédéric Chopin|Frederic Chopin|Bach|Beethoven|Brahms|Mozart|Schubert|Schumann|Chopin|Haydn|Handel|Liszt|Wagner|Mahler|Debussy|Ravel|Tchaikovsky|Rachmaninov|Rachmaninoff|Sibelius|Vivaldi|巴赫|贝多芬|貝多芬|勃拉姆斯|布拉姆斯|莫扎特|莫札特|舒伯特|舒曼|肖邦|蕭邦|海顿|海頓|亨德尔|韓德爾|李斯特|瓦格纳|華格納|马勒|馬勒|德彪西|拉威尔|拉威爾|柴可夫斯基|拉赫玛尼诺夫|西贝柳斯|维瓦尔第)'
-const SEPARATED_COMPOSER_RE = new RegExp(`^(${COMPOSER_WORDS})\\s*[:：·]\\s*(.+)$`, 'iu')
+  '(?:Johann Sebastian Bach|J\\.?\\s*S\\.?\\s*Bach|Johannes Brahms|Ludwig van Beethoven|Wolfgang Amadeus Mozart|Franz Schubert|Robert Schumann|Frédéric Chopin|Frederic Chopin|Percy Grainger|Anton Bruckner|Antonín Dvořák|Antonin Dvorak|Edvard Grieg|Sergei Prokofiev|Dmitri Shostakovich|Felix Mendelssohn|Alexander Scriabin|Igor Stravinsky|Béla Bartók|Bela Bartok|Camille Saint-Saëns|Gabriel Fauré|Edward Elgar|Giuseppe Verdi|Giacomo Puccini|Gioachino Rossini|Bach|Beethoven|Brahms|Mozart|Schubert|Schumann|Chopin|Haydn|Handel|Liszt|Wagner|Mahler|Debussy|Ravel|Tchaikovsky|Rachmaninov|Rachmaninoff|Sibelius|Vivaldi|Bruckner|Dvořák|Dvorak|Grieg|Prokofiev|Shostakovich|Mendelssohn|Scriabin|Stravinsky|Bartók|Bartok|Grainger|巴赫|贝多芬|貝多芬|勃拉姆斯|布拉姆斯|莫扎特|莫札特|舒伯特|舒曼|肖邦|蕭邦|海顿|海頓|亨德尔|韓德爾|李斯特|瓦格纳|華格納|马勒|馬勒|德彪西|拉威尔|拉威爾|柴可夫斯基|拉赫玛尼诺夫|西贝柳斯|维瓦尔第|布鲁克纳|德沃夏克|格里格|普罗科菲耶夫|肖斯塔科维奇|门德尔松|斯克里亚宾|斯特拉文斯基|巴托克|帕西·格兰杰|珀西·格兰杰|格兰杰)'
+const BARE_COMPOSER_RE = new RegExp(`^${COMPOSER_WORDS}$`, 'iu')
+const SEPARATED_COMPOSER_RE = new RegExp(`^(${COMPOSER_WORDS})\\s*[:：·｜|]\\s*(.+)$`, 'iu')
+const COLON_MOVEMENT_TAIL_RE =
+  /(?:,\s*(?:Pt|Part)\.?\s*\d+\s*)?:\s*((?:(?:No|Nr)\.?\s*\d+|(?:VIII|VII|III|VI|IV|IX|II|V|X|I)\.\s*|\d{1,3}\.\s*|Variation\s+\d+|Var\.?\s*\d+|Part\s+\d+|Act\s+\d+|Scene\s+\d+|(?:Aria|Recit(?:ative|ativo)?|Chorus|Chorale|Finale|Allegro|Adagio|Andante|Largo|Presto|Vivace|Scherzo|Menuetto|Minuet|Lento|Moderato|Poco|Maestoso)\b).+)$/iu
 const QUOTED_WORK_RE = new RegExp(`^(${COMPOSER_WORDS})\\s*[《〈]([^》〉]+)[》〉](?:\\s*)$`, 'iu')
 const ASCII_COMPOSER_RE = new RegExp(`^(${COMPOSER_WORDS})\\s+(?=\\S)(.+)$`, 'iu')
 const CHINESE_COMPOSER_PREFIX_RE = new RegExp(`^(${COMPOSER_WORDS})(?=\\p{Script=Han})(.+)$`, 'u')
@@ -420,7 +423,13 @@ function project(
   if (sepMatch) {
     const left = display.slice(0, sepMatch.start).trim()
     const right = display.slice(sepMatch.end).trim()
-    if (looksLikePerformer(left) && (parseComposer(right) !== null || (hasParent && NUMBERED_SONG_CYCLE_TRACK_RE.test(right)))) {
+    const leftIsKnownComposer =
+      (trusted?.composer?.name ? sameDisplayText(left, trusted.composer.name) : false) ||
+      matchEntire(BARE_COMPOSER_RE, left) !== null
+    if (leftIsKnownComposer && right) {
+      composer = left
+      display = right
+    } else if (looksLikePerformer(left) && (parseComposer(right) !== null || (hasParent && NUMBERED_SONG_CYCLE_TRACK_RE.test(right)))) {
       performer = left
       display = right
     } else if (left && looksLikePerformer(right)) {
@@ -461,6 +470,7 @@ function project(
     display = parsedComp[1]
   }
 
+  const printedMovementTail = findFirstMatch(COLON_MOVEMENT_TAIL_RE, display)?.groups[0]?.trim() || null
   const printedCatalogue = detachCatalogue(display)
   const leadingPiece = matchEntire(LEADING_PIECE_ORDINAL_RE, display.trim())
   const work = trusted ? singleOrNull(trusted.works) : null
@@ -531,6 +541,8 @@ function project(
       headline = leadingChildTitle && !sameDisplayText(standardTitle, leadingChildTitle) ? leadingChildTitle : standardTitle
     } else if (numberedTrack) {
       headline = numberedTrack
+    } else if (printedMovementTail && !sameDisplayText(standardTitle, printedMovementTail)) {
+      headline = `${standardTitle} · ${printedMovementTail}`
     } else {
       headline = standardTitle
     }

@@ -202,9 +202,20 @@ internal class RecognitionEngine(private val records: Dictionary) {
                     (t.any { it == '·' || it == '•' } && t.count { it.isLetter() } >= 4))
         }
         val hasNamedWork = all.any { m -> m.field < 2 && m.key !in genericGenres && m.refs.any { it.kind == "work" } }
+        val pureComposers = all.filter {
+            it.field < 2 &&
+                it !in arrangeHits &&
+                it.refs.any { r -> r.kind == "composer" } &&
+                it.refs.none { r -> r.kind == "performer" }
+        }
         val hasComposerAndPerformer =
-            all.any { it.field < 2 && it !in arrangeHits && it.refs.any { r -> r.kind == "composer" } && it.refs.none { r -> r.kind == "performer" } } &&
-                all.any { it.field < 2 && it !in arrangeHits && it.refs.any { r -> r.kind == "performer" } && it.refs.none { r -> r.kind == "composer" } }
+            pureComposers.isNotEmpty() &&
+                all.any {
+                    it.field < 2 &&
+                        it !in arrangeHits &&
+                        it !in pureComposers &&
+                        it.refs.any { r -> r.kind == "performer" }
+                }
         val eligible =
             basicCue || exactCast.isNotEmpty() || hasNamedWork || hasComposerAndPerformer ||
                 (arrangeHits.isNotEmpty() &&
@@ -228,6 +239,8 @@ internal class RecognitionEngine(private val records: Dictionary) {
                 candidates += fields[m.field].text.substring(m.start, m.end)
                 return false
             }
+            val beforeText = fields[m.field].text.substring(0, m.start)
+            if (themeReferencePrefix.containsMatchIn(beforeText)) return false
             return true
         }
         val composerHits =
@@ -238,12 +251,21 @@ internal class RecognitionEngine(private val records: Dictionary) {
         val explicitDual =
             composerHits.filter { m -> m.refs.any { it.kind == "performer" } }.filter { m ->
                 val text = fields[m.field].text
-                val tail = text.substring(m.end).trimStart(' ', ':', '：', '·')
+                val rawTail = text.substring(m.end)
+                val sepMatch = composerSeparator.find(rawTail)
+                val tail = rawTail.trimStart(' ', ':', '：', '·', '｜', '|', '-', '–', '—')
                 val catalog = catalogNumber.find(tail)?.takeIf { it.range.first == 0 }
                 val sameFieldWork = byField[m.field].any { h -> h.start >= m.end && text.substring(m.end, h.start).none { it in "，,;；\n" } && h.refs.any { a ->
                     a.kind == "work" && records.work(a.id)?.composerId in m.refs.filter { it.kind == "composer" }.map { it.id }
                 } }
+                val leadingSeparatedWork =
+                    onlyComposer.isEmpty() &&
+                        sepMatch != null &&
+                        text.substring(0, m.start).trim().isEmpty() &&
+                        !performanceRole.containsMatchIn(tail.take(20)) &&
+                        (hasWorkMarker(tail) || sameFieldWork)
                 tail.startsWith("作曲") ||
+                    leadingSeparatedWork ||
                     (onlyComposer.isEmpty() && !performanceRole.containsMatchIn(tail.take(20)) && sameFieldWork) ||
                     explicitComposer.containsMatchIn(text.substring(0, m.start).takeLast(24)) ||
                     (catalog != null &&
@@ -268,6 +290,7 @@ internal class RecognitionEngine(private val records: Dictionary) {
             if (!unique) candidates += fields[h.field].text.substring(h.start,h.end)
             unique
         }
+        val selectedSet = selected.toSet()
         val resolved = TitleWorkResolver(records).resolve(fields.map { it.text }, all, selected,
             sharedParent && !partHasWork, candidates)
         val works = resolved.associateByTo(linkedMapOf()) { it.id }
@@ -282,7 +305,7 @@ internal class RecognitionEngine(private val records: Dictionary) {
                 .map { it.year }
                 .distinct()
                 .singleOrNull()
-        for (m in all.filterNot { it in arrangeHits }) {
+        for (m in all.filterNot { it in arrangeHits || it in selectedSet }) {
             val spoken = fields[m.field].text.substring(m.start, m.end)
             if (m.key in genericOrchestraAliases) {
                 candidates += spoken
@@ -508,6 +531,9 @@ internal class RecognitionEngine(private val records: Dictionary) {
             "book", "op", "opus", "bwv", "kv", "woo", "wab", "hob", "no", "nr",
         )
         private val explicitComposer = Regex("(?i)(?:作曲(?:者)?|composed by|composer)\\s*(?::|：)?\\s*$")
+        private val themeReferencePrefix =
+            Regex("(?i)(?:(?:variations?\\s+)?on\\s+a\\s+theme\\s+(?:of|by)|theme\\s+(?:of|by)|hommage\\s+[àa]|homage\\s+to|in\\s+memoriam|über\\s+ein\\s+thema\\s+von)\\s+$")
+        private val composerSeparator = Regex("^\\s*[:：｜|‐–—-]\\s*")
         private val genericGenres =
             setOf(
                 "钢琴协奏曲",
@@ -521,7 +547,7 @@ internal class RecognitionEngine(private val records: Dictionary) {
                 "pianoconcerto",
                 "pianosonata",
             )
-        private val pieces = Regex("[\\p{IsHan}]|[\\p{L}\\p{M}\\p{N}&&[^\\p{IsHan}]]+")
+        private val pieces = Regex("[\\p{IsHan}]|[\\p{L}\\p{M}&&[^\\p{IsHan}]]+(?=(?:1[89]|20)\\d{2}(?!\\d))|[\\p{L}\\p{M}\\p{N}&&[^\\p{IsHan}]]+")
         private val nameGap = Regex("[\\s_.·•’‘'‐–—-]*")
         private val nonClassical =
             Regex("装机|裝機|读书会|讀書會|政剧|政劇|v圈|虚拟主播|虛擬主播|游戏实况|遊戲實況|开箱|開箱", RegexOption.IGNORE_CASE)

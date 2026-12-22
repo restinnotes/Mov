@@ -38,6 +38,26 @@ const isLiked = computed(() => liked.isTrackLiked(track.value))
 const durationMs = computed(() => Math.max(0, player.durationMs || track.value?.durationMs || 0))
 const displayPosMs = computed(() => draggingSeek.value ?? player.interpolatedPositionMs)
 const progressPct = computed(() => durationMs.value > 0 ? Math.min(100, (displayPosMs.value / durationMs.value) * 100) : 0)
+const chapterTicks = computed(() => {
+  if (!inspector.isBilibili || !inspector.chapters.length || durationMs.value <= 0) return []
+  return inspector.chapters
+    .map(ch => ({
+      label: ch.label,
+      startSeconds: ch.startSeconds,
+      pct: Math.min(100, Math.max(0, ((ch.startSeconds * 1000) / durationMs.value) * 100)),
+    }))
+    .filter(t => t.pct > 0.5 && t.pct < 99.5)
+})
+const currentChapterLabel = computed(() => {
+  if (!inspector.isBilibili || !inspector.chapters.length) return ''
+  const sec = Math.floor(displayPosMs.value / 1000)
+  let current = ''
+  for (const ch of inspector.chapters) {
+    if (ch.startSeconds <= sec) current = ch.label
+    else break
+  }
+  return current
+})
 const volumePct = computed(() => Math.round((player.volume || 0) * 100))
 const hasTimer = computed(() => player.isSleepTimerActive)
 const sleepBadgeText = computed(() => {
@@ -260,19 +280,31 @@ function closeWin() { appWindow.close().catch(() => {}) }
 
         <div class="np-transport">
           <div class="scrub">
-            <input
-              type="range"
-              class="mov-range scrub-input"
-              aria-label="播放进度"
-              :min="0"
-              :max="Math.max(1, durationMs)"
-              :value="displayPosMs"
-              :disabled="!track || durationMs <= 0"
-              :style="{ '--p': `${progressPct}%` }"
-              @input="onSeekInput"
-              @change="onSeekCommit"
-            />
+            <div class="scrub-track-wrap">
+              <input
+                type="range"
+                class="mov-range scrub-input"
+                aria-label="播放进度"
+                :min="0"
+                :max="Math.max(1, durationMs)"
+                :value="displayPosMs"
+                :disabled="!track || durationMs <= 0"
+                :style="{ '--p': `${progressPct}%` }"
+                @input="onSeekInput"
+                @change="onSeekCommit"
+              />
+              <div v-if="chapterTicks.length" class="scrub-ticks" aria-hidden="true">
+                <span
+                  v-for="(tick, idx) in chapterTicks"
+                  :key="`${tick.startSeconds}-${idx}`"
+                  class="scrub-tick"
+                  :style="{ left: `${tick.pct}%` }"
+                  :title="tick.label"
+                />
+              </div>
+            </div>
             <span class="time left">{{ fmtMs(displayPosMs) }}</span>
+            <span v-if="currentChapterLabel" class="chapter-now mov-trunc" :title="currentChapterLabel">{{ currentChapterLabel }}</span>
             <span class="time right">{{ fmtMs(durationMs) }}</span>
           </div>
 
@@ -599,22 +631,60 @@ function closeWin() { appWindow.close().catch(() => {}) }
 
   .scrub {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 4px;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 10px;
+  }
+
+  .scrub-track-wrap {
+    grid-row: 1;
+    grid-column: 1 / -1;
+    position: relative;
+    display: flex;
+    align-items: center;
   }
 
   .scrub-input {
-    grid-row: 1;
-    grid-column: 1 / -1;
     width: 100%;
+    position: relative;
+    z-index: 2;
+  }
+
+  .scrub-ticks {
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    top: 50%;
+    height: 10px;
+    transform: translateY(-50%);
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  .scrub-tick {
+    position: absolute;
+    top: 1px;
+    width: 2px;
+    height: 8px;
+    border-radius: 1px;
+    background: color-mix(in srgb, var(--mov-gold, #e5c38b) 72%, transparent);
+    transform: translateX(-50%);
   }
 
   .time {
     font-size: 12px;
     color: #dcc9b8;
     font-variant-numeric: tabular-nums;
-    &.left { text-align: left; }
-    &.right { text-align: right; }
+    &.left { grid-column: 1; text-align: left; }
+    &.right { grid-column: 3; text-align: right; }
+  }
+
+  .chapter-now {
+    grid-column: 2;
+    text-align: center;
+    font-size: 12px;
+    color: var(--mov-gold, #e5c38b);
+    opacity: 0.92;
   }
 
   .controls {
