@@ -42,7 +42,11 @@ internal fun ClassicalAggregateSearchResults(
     onSongTap: (SongItem, List<SongItem>, Int) -> Unit,
     onPlaySong: (SongItem) -> Unit,
     onYouTubeCreatorClick: (YouTubeMusicCreatorSummary) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    selectionMode: Boolean = false,
+    selectedKeys: Set<String> = emptySet(),
+    onToggleSelect: (SongItem) -> Unit = {},
+    onLongPressSong: (SongItem) -> Unit = {},
 ) {
     val bottom = exploreSearchResultsBottomPadding(LocalMiniPlayerHeight.current)
     LazyColumn(
@@ -67,8 +71,11 @@ internal fun ClassicalAggregateSearchResults(
                 state = provider,
                 onRequestPage = { onRequestPage(source) },
                 onSongTap = onSongTap,
-                onPlaySong = onPlaySong,
-                onYouTubeCreatorClick = onYouTubeCreatorClick
+                onYouTubeCreatorClick = onYouTubeCreatorClick,
+                selectionMode = selectionMode,
+                selectedKeys = selectedKeys,
+                onToggleSelect = onToggleSelect,
+                onLongPressSong = onLongPressSong,
             )
         }
     }
@@ -79,8 +86,11 @@ private fun LazyListScope.aggregateProviderRows(
     state: AggregateProviderState,
     onRequestPage: () -> Unit,
     onSongTap: (SongItem, List<SongItem>, Int) -> Unit,
-    onPlaySong: (SongItem) -> Unit,
-    onYouTubeCreatorClick: (YouTubeMusicCreatorSummary) -> Unit
+    onYouTubeCreatorClick: (YouTubeMusicCreatorSummary) -> Unit,
+    selectionMode: Boolean,
+    selectedKeys: Set<String>,
+    onToggleSelect: (SongItem) -> Unit,
+    onLongPressSong: (SongItem) -> Unit,
 ) {
     val songs = state.items.mapNotNull { (it as? ExploreSearchResult.Song)?.song }
     val songIndices = songs.mapIndexed { index, song -> song.stableKey() to index }.toMap()
@@ -92,13 +102,18 @@ private fun LazyListScope.aggregateProviderRows(
             is ExploreSearchResult.Song -> {
                 val song = item.song
                 val songIndex = songIndices[song.stableKey()] ?: index
+                val songKey = song.stableKey()
                 ClassicalSearchSongRow(
                     song = song,
                     offlineMode = false,
-                    onClick = { onSongTap(song, songs, songIndex) }
-                ) {
-                    ClassicalSearchPlayButton { onPlaySong(song) }
-                }
+                    selectionMode = selectionMode,
+                    selected = selectionMode && songKey in selectedKeys,
+                    onClick = {
+                        if (selectionMode) onToggleSelect(song)
+                        else onSongTap(song, songs, songIndex)
+                    },
+                    onLongClick = { onLongPressSong(song) },
+                )
             }
             is ExploreSearchResult.YouTubeCreator -> {
                 YouTubeCreatorSearchRow(item.creator, offlineMode = false) { onYouTubeCreatorClick(item.creator) }

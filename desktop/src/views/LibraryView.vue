@@ -1722,6 +1722,7 @@ onUnmounted(() => {
 /* M3 Filter Chips */
 .tab-bar {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 20px;
 }
@@ -1734,6 +1735,8 @@ onUnmounted(() => {
   border-radius: var(--radius-full);
   font-size: 13px;
   font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
   color: var(--md-on-surface-variant);
   background: transparent;
   border: 1px solid transparent;

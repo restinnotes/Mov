@@ -1,7 +1,6 @@
 package moe.ouom.neriplayer.ui.screen.tab
 
 import android.text.format.DateUtils
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -39,6 +38,7 @@ import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -55,7 +55,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,6 +65,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
+import kotlinx.coroutines.CoroutineScope
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.api.bili.BiliClient.UploaderVideo
 import moe.ouom.neriplayer.core.api.bili.BiliFollow
@@ -76,12 +76,24 @@ import moe.ouom.neriplayer.core.classical.MovRecordingSource
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.core.player.source.toSongItem
 import moe.ouom.neriplayer.data.model.SongItem
+import androidx.compose.ui.unit.sp
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalDisplayNormalizer
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalMetadataLanguage
 import moe.ouom.neriplayer.ui.component.classical.BiliVideoPartsSheet
 import moe.ouom.neriplayer.ui.component.classical.MovRecordingArtwork
 import moe.ouom.neriplayer.ui.component.classical.MovRecordingContent
+import moe.ouom.neriplayer.ui.component.classical.MovRecordingLeadingColumn
+import moe.ouom.neriplayer.ui.component.classical.rememberClassicalTitleDisplay
+import moe.ouom.neriplayer.ui.screen.ClassicalRecordingRowMetadata
+import moe.ouom.neriplayer.ui.screen.ClassicalRecordingRowText
+import moe.ouom.neriplayer.ui.screen.classicalRecordingRowText
 import moe.ouom.neriplayer.ui.viewmodel.artist.toBiliVideoItem
 import moe.ouom.neriplayer.ui.viewmodel.tab.MusicUpdates
 import moe.ouom.neriplayer.ui.viewmodel.tab.MusicUpdatesViewModel
+import moe.ouom.neriplayer.util.platform.BiliExternalNavigator
+import moe.ouom.neriplayer.util.platform.BiliExternalTarget
+import moe.ouom.neriplayer.util.platform.biliOpenActionLabel
+import moe.ouom.neriplayer.util.platform.rememberBiliExternalAppPreference
 import moe.ouom.neriplayer.util.media.fastScrollableImageRequest
 import moe.ouom.neriplayer.util.media.offlineCachedImageRequest
 
@@ -106,7 +118,12 @@ internal fun rememberMusicUpdates(offline: Boolean): MusicUpdatesViewModel? {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun MusicUpdatesShelf(vm: MusicUpdatesViewModel, onPlay: (SongItem) -> Unit) {
+internal fun MusicUpdatesShelf(
+    vm: MusicUpdatesViewModel,
+    onPlay: (SongItem) -> Unit,
+    snackbarHostState: SnackbarHostState? = null,
+    feedbackScope: CoroutineScope? = null
+) {
     val state by vm.state.collectAsStateWithLifecycle()
     var all by remember(state.account) { mutableStateOf(false) }
     var choosing by remember(state.account) { mutableStateOf(false) }
@@ -205,6 +222,8 @@ internal fun MusicUpdatesShelf(vm: MusicUpdatesViewModel, onPlay: (SongItem) -> 
             preferredCid = null,
             onDismiss = { parts = null },
             onPlay = { parts = null; all = false; onPlay(it) },
+            snackbarHostState = snackbarHostState,
+            feedbackScope = feedbackScope,
         )
         choosing -> ModalBottomSheet(
             onDismissRequest = { choosing = false },
@@ -239,23 +258,50 @@ private fun UpdateRow(
     inspect: (UploaderVideo) -> Unit,
     play: (UploaderVideo) -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Row(
-            Modifier.weight(1f).clickable(onClickLabel = stringResource(R.string.mov_updates_parts)) {
+    val extraMeta = byline("", partitionName, video.pubdate)
+    val rowText = remember(video.title, video.uploaderName, extraMeta) {
+        ClassicalRecordingRowText(
+            title = video.title,
+            composer = null,
+            performer = null,
+            recordingInfo = extraMeta.takeIf(String::isNotBlank),
+            uploader = video.uploaderName.trim().takeIf(String::isNotEmpty),
+        )
+    }
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClickLabel = stringResource(R.string.mov_updates_parts)) {
                 inspect(video)
-            }.padding(start = 8.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            }
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MovRecordingLeadingColumn(
+            cover = video.coverUrl,
+            offlineMode = false,
+            durationMs = video.durationSec * 1000L,
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            MovRecordingArtwork(video.coverUrl, false, MovRecordingSource.BILIBILI)
-            MovRecordingContent(
-                title = video.title,
-                subtitle = byline(video.uploaderName, partitionName, video.pubdate),
-                durationMs = video.durationSec * 1000L,
-                titleLines = 2,
-                subtitleLines = 1,
+            Text(
+                text = rowText.title.ifBlank { video.title },
+                style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 21.sp),
+                fontWeight = FontWeight.Medium,
+                color = colors.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            ClassicalRecordingRowMetadata(
+                line = rowText,
+                color = colors.onSurfaceVariant,
+                source = MovRecordingSource.BILIBILI,
             )
         }
-        ClassicalSearchPlayButton { play(video) }
     }
 }
 
@@ -422,7 +468,7 @@ private fun MusicUpdatesList(
     var musicOnlyPosts by remember { mutableStateOf(true) }
     var previewImageUrl by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
-    val uri = LocalUriHandler.current
+    val biliExternalApp = rememberBiliExternalAppPreference()
 
     LaunchedEffect(postsTab, state.focusedUp?.mid) {
         if (postsTab && state.posts == null) onLoadPosts(true)
@@ -550,12 +596,13 @@ private fun MusicUpdatesList(
                         items(displayedPosts, key = { it.id }) { post ->
                             DynamicPostCard(
                                 post = post,
+                                openActionLabel = biliOpenActionLabel(biliExternalApp),
                                 onOpenPost = {
-                                    try {
-                                        uri.openUri("https://t.bilibili.com/${post.id}")
-                                    } catch (_: IllegalArgumentException) {
-                                        Toast.makeText(context, R.string.mov_updates_missing, Toast.LENGTH_SHORT).show()
-                                    }
+                                    BiliExternalNavigator.open(
+                                        context = context,
+                                        target = BiliExternalTarget.DynamicPost(post.id),
+                                        preference = biliExternalApp
+                                    )
                                 },
                                 onPreviewImage = { previewImageUrl = it },
                                 onInspectVideo = inspect,
@@ -598,6 +645,7 @@ private fun LoadMoreRow(loading: Boolean, onClick: () -> Unit) {
 @Composable
 private fun DynamicPostCard(
     post: BiliPost,
+    openActionLabel: String,
     onOpenPost: () -> Unit,
     onPreviewImage: (String) -> Unit,
     onInspectVideo: (UploaderVideo) -> Unit,
@@ -606,7 +654,7 @@ private fun DynamicPostCard(
     val context = LocalContext.current
     Column(
         Modifier.fillMaxWidth()
-            .clickable(onClickLabel = stringResource(R.string.mov_updates_open), onClick = onOpenPost)
+            .clickable(onClickLabel = openActionLabel, onClick = onOpenPost)
             .padding(horizontal = 6.dp, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

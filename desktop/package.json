@@ -24,6 +24,7 @@
     "test:original-video": "node --experimental-strip-types scripts/test-original-video.mjs",
     "test:bili-parts": "node --experimental-strip-types scripts/test-bili-parts.mjs",
     "test:classical-parity": "node --experimental-strip-types scripts/test-classical-parity.mjs",
+    "test:classical-search": "node --experimental-strip-types scripts/test-classical-search.mjs",
     "test:smart-playlists": "node --experimental-strip-types scripts/test-smart-playlists.mjs",
     "tauri": "node scripts/run-tauri.mjs"
   },

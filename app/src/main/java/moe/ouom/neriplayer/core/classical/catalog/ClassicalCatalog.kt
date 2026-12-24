@@ -216,6 +216,8 @@ private class Runtime(private val app: Context) {
     private val results = RecognitionIndex(db)
     @Volatile private var store: CatalogStore? = null
 
+    fun dictionary(): Dictionary = seedInfo.second
+
     private fun asset(name: String, limit: Int = 1_000_000) =
         app.assets.open("classical/v1/" + name).use { it.readLimited(limit) }
 
@@ -439,7 +441,7 @@ private class Runtime(private val app: Context) {
         val s = storeFor(base)
         val (seedVersion, seed) = seedInfo
         // The dictionary can stay byte-identical across a rules fix. Re-evaluate existing listening rows.
-        fun version() = "title-rules-11|" + seedVersion + "|" + base + "|" + (s?.stamp() ?: "local")
+        fun version() = "title-rules-12|" + seedVersion + "|" + base + "|" + (s?.stamp() ?: "local")
         val before = version()
         if (!network)
             results.find(source, before)?.let {
@@ -743,6 +745,17 @@ object ClassicalCatalog {
             } catch (_: org.json.JSONException) {
                 song
             }
+        }
+
+    suspend fun buildSearchPlan(
+        context: Context,
+        rawQuery: String,
+    ): ClassicalSearchPlan =
+        withContext(Dispatchers.IO) {
+            val dict = if (enabled) {
+                runCatching { runtime(context).dictionary() }.getOrNull()
+            } else null
+            ClassicalSearchExpansion.buildPlan(rawQuery, dict)
         }
 
     suspend fun recognize(

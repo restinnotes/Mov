@@ -314,11 +314,7 @@ export function recentRecordingText(
     (placeholder || filePart !== null || NUMBERED_PART_RE.test(row.title))
 
   const title = useParent
-    ? (() => {
-        const parent = ClassicalDisplayNormalizer.normalize(recording.title)
-        const loc = ClassicalDisplayNormalizer.localized(parent, language)
-        return titleWithWorkNumber(loc) || recording.title
-      })()
+    ? (recording.title || row.title)
     : row.title
 
   const partCandidate = filePart ?? row.title

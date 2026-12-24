@@ -46,12 +46,12 @@ const PATHS: Record<string, string> = {
   bookmark: 'M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4z',
   dots: 'M5 12h.4m6.4 0h.4m6.4 0h.4',
   list: 'M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1',
-  out: 'M14 4h6v6m0-6L10 14M10 5H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-5',
+  out: 'M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7h-2zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3z',
   sort: 'M5 10l3-3 3 3m2 4 3 3 3-3',
   info: 'M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18ZM12 11v5m0-8h.01',
 }
 
-const FILLED_KEYS = new Set(['play', 'pause', 'prev', 'next'])
+const FILLED_KEYS = new Set(['play', 'pause', 'prev', 'next', 'out'])
 
 const props = withDefaults(defineProps<{
   name: string

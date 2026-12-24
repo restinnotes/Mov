@@ -961,6 +961,18 @@ private val SettingSearchAliases = mapOf(
         "本地还原",
         "bendi yinyuan"
     ),
+    "bili_external_app" to listOf(
+        "bilibili",
+        "piliplus",
+        "pili",
+        "b站",
+        "哔哩哔哩",
+        "跳转",
+        "打开方式",
+        "客户端",
+        "tiaozhuan",
+        "dakai"
+    ),
     "bili_sponsor_block_enabled" to listOf(
         "哔哩哔哩",
         "sponsorblock",

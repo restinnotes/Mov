@@ -241,6 +241,8 @@ internal class RecognitionEngine(private val records: Dictionary) {
             }
             val beforeText = fields[m.field].text.substring(0, m.start)
             if (themeReferencePrefix.containsMatchIn(beforeText)) return false
+            val afterText = fields[m.field].text.substring(m.end)
+            if (possessiveBiographicalAfter.containsMatchIn(afterText)) return false
             return true
         }
         val composerHits =
@@ -533,6 +535,10 @@ internal class RecognitionEngine(private val records: Dictionary) {
         private val explicitComposer = Regex("(?i)(?:作曲(?:者)?|composed by|composer)\\s*(?::|：)?\\s*$")
         private val themeReferencePrefix =
             Regex("(?i)(?:(?:variations?\\s+)?on\\s+a\\s+theme\\s+(?:of|by)|theme\\s+(?:of|by)|hommage\\s+[àa]|homage\\s+to|in\\s+memoriam|über\\s+ein\\s+thema\\s+von)\\s+$")
+        private val possessiveBiographicalAfter = Regex(
+            """^(?:['’]s\s+(?:concertmaster|konzertmeister|violinist|pianist|cellist|violist|organist|soprano|alto|tenor|baritone|bass|singer|conductor|pupil|student|disciple|friend|assistant|successor|mentor|teacher|biographer|patron|wife|widow|husband|daughter|son|brother|sister|family|circle|era|world|vienna|protege|protégé|collaborator|colleague|interpreter|specialist|champion)\b|的(?:首席|小提琴手|钢琴家|大提琴家|指挥|弟子|学生|學生|挚友|摯友|好友|时代|時代|传人|傳人|妻子|遗孀|遺孀|女儿|女兒|儿子|兒子))""",
+            RegexOption.IGNORE_CASE,
+        )
         private val composerSeparator = Regex("^\\s*[:：｜|‐–—-]\\s*")
         private val genericGenres =
             setOf(

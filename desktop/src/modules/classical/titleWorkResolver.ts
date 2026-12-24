@@ -100,11 +100,51 @@ function prefixOwnerOf(tag: string): string | null {
   return null
 }
 
+const BARE_STANDARD_FORM_RE =
+  /\b(string\s+quartet|piano\s+sonata|violin\s+sonata|cello\s+sonata|piano\s+concerto|violin\s+concerto|cello\s+concerto|symphony)\b|弦乐四重奏|钢琴奏鸣曲|小提琴奏鸣曲|大提琴奏鸣曲|钢琴协奏曲|小提琴协奏曲|大提琴协奏曲|交响曲/giu
+
+const BARE_FORM_LABELS: Record<string, string> = {
+  'string quartet': 'String Quartet',
+  '弦乐四重奏': 'String Quartet',
+  'piano sonata': 'Piano Sonata',
+  '钢琴奏鸣曲': 'Piano Sonata',
+  'violin sonata': 'Violin Sonata',
+  '小提琴奏鸣曲': 'Violin Sonata',
+  'cello sonata': 'Cello Sonata',
+  '大提琴奏鸣曲': 'Cello Sonata',
+  'piano concerto': 'Piano Concerto',
+  '钢琴协奏曲': 'Piano Concerto',
+  'violin concerto': 'Violin Concerto',
+  '小提琴协奏曲': 'Violin Concerto',
+  'cello concerto': 'Cello Concerto',
+  '大提琴协奏曲': 'Cello Concerto',
+  symphony: 'Symphony',
+  '交响曲': 'Symphony',
+}
+
+function bareFormInClause(text: string, markRange: { start: number; end: number }): string | null {
+  const hits: string[] = []
+  for (const m of findAllMatches(BARE_STANDARD_FORM_RE, text)) {
+    if (!sameClause(text, { start: m.start, end: m.end }, markRange)) continue
+    const label = BARE_FORM_LABELS[m.value.replace(/\s+/g, ' ').toLowerCase()]
+    if (label && !hits.includes(label)) hits.push(label)
+  }
+  return singleOrNull(hits)
+}
+
+function tonalKeyAliasPhrase(key: string): string {
+  const letter = key[0].toLowerCase()
+  const rest = key.slice(1)
+  const acc = rest.startsWith('#') ? 'sharp' : rest.startsWith('b') ? 'flat' : ''
+  const mode = rest.replace(/^[#b]+/, '')
+  return `${letter}${acc}${mode}`
+}
+
 function preferredFamily(cid: string, tag: string): boolean {
   if (prefixOwnerOf(tag) === cid) return true
   if (cid === 'local:schubert' && tag === 'd') return true
   if (cid === 'wd:Q254' && tag === 'k') return true
-  return tag === 'op' && !new Set(['wd:Q254', 'local:bach', 'local:haydn', 'local:scarlatti']).has(cid)
+  return tag === 'op' && !new Set(['wd:Q254', 'local:bach', 'local:haydn', 'local:scarlatti', 'local:mahler']).has(cid)
 }
 
 function extractMarks(t: string): MarkSpan[] {
@@ -414,6 +454,24 @@ export class TitleWorkResolver {
           const loaded = candidatesByTitle.map(canonical).filter((w): w is Work => w !== null)
           if (loaded.length !== candidatesByTitle.length) continue
           const targetKey = tonalKey(text)
+          const matches = distinctWorksById(
+            loaded.filter(w => singleOrNull(fromCatalog(w.composerId))?.id === w.id && tonalKey(w.name) === targetKey),
+          )
+          const onlyMatch = singleOrNull(matches)
+          if (onlyMatch) record(onlyMatch, range)
+        } else if (global.length === 0 && near === null && tonalKey(text) !== null && prefixOwner === null) {
+          const bareForm = bareFormInClause(text, range)
+          const targetKey = tonalKey(text)
+          if (!bareForm || !targetKey) continue
+          const keyWord = tonalKeyAliasPhrase(targetKey)
+          const rawRefs: AliasRef[] = []
+          for (let n = 1; n <= 40; n++) {
+            rawRefs.push(...lookup(normalizeCatalogKey(`${bareForm}No${n}`)))
+          }
+          rawRefs.push(...lookup(normalizeCatalogKey(`${bareForm}in${keyWord}${tag}${number}`)))
+          const candidatesByTitle = distinctRefs(rawRefs)
+          const loaded = candidatesByTitle.map(canonical).filter((w): w is Work => w !== null)
+          if (loaded.length !== candidatesByTitle.length) continue
           const matches = distinctWorksById(
             loaded.filter(w => singleOrNull(fromCatalog(w.composerId))?.id === w.id && tonalKey(w.name) === targetKey),
           )

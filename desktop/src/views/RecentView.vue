@@ -408,10 +408,6 @@ function handleTrackMenuClick(item: ContextMenuActionItem) {
           <button v-if="selectionMode" class="track-select" @click.stop="toggleSelected(entry.track.id)">
             <span class="material-symbols-rounded filled">{{ selectedIds.has(entry.track.id) ? 'check_circle' : 'radio_button_unchecked' }}</span>
           </button>
-          <div v-else class="track-index">
-            <div v-if="player.currentTrack?.id === entry.track.id && player.isPlaying" class="equalizer-bars"><span class="bar"/><span class="bar"/><span class="bar"/></div>
-            <span v-else class="index-num">{{ index + 1 }}</span>
-          </div>
           <div class="track-cover">
             <BilibiliCoverImage v-if="entry.track.coverUrl" :src="entry.track.coverUrl" loading="lazy" />
             <span v-else class="material-symbols-rounded filled">music_note</span>
@@ -433,7 +429,7 @@ function handleTrackMenuClick(item: ContextMenuActionItem) {
               :title="hasOriginal(entry.track) ? '打开 B 站原视频' : '打开 YouTube 原视频'"
               @click.stop="openExternalSource(entry.track)"
             >
-              <MovSourceMark :source="resolveTrackSource(entry.track)" :size="15" />
+              <MovIcon name="out" :size="15" />
             </button>
             <button
               class="recent-op-btn"

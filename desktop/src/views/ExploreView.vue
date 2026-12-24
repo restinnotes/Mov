@@ -26,6 +26,7 @@ import MovIcon from '@/components/mov/MovIcon.vue'
 import MovSourceMark from '@/components/mov/MovSourceMark.vue'
 import {
   fetchBiliVideoPages,
+  getCachedBiliVideoPageCount,
   buildBiliPartTracks,
   type BiliVideoPageItem,
 } from '@/modules/playback/biliParts'
@@ -161,6 +162,19 @@ function searchRowDisplay(r: SearchResult) {
     channel: credit.platform,
   })
   return { title, subtitle }
+}
+
+function knownPartCount(r: SearchResult): number | null {
+  if (r.source !== 'bilibili' && !r.id.startsWith('bilibili:')) return null
+  const bvid = r.id.replace(/^bilibili:/, '')
+  const count = getCachedBiliVideoPageCount(bvid)
+  return count !== null && count > 1 ? count : null
+}
+
+function openPartsForResult(r: SearchResult) {
+  dialogVideo.value = r
+  dialogSelectAll.value = false
+  showBiliPartsDialog.value = true
 }
 
 function toBiliThumb(url?: string | null): string {
@@ -424,6 +438,16 @@ function handleDialogAddToPlaylist(chosenPages: BiliVideoPageItem[]) {
                 <span v-if="r.play_count !== undefined && r.play_count !== null && r.play_count >= 0">
                   · {{ formatCount(r.play_count) }} 播放
                 </span>
+                <button
+                  v-if="knownPartCount(r)"
+                  type="button"
+                  class="parts-count-btn"
+                  title="查看分 P 列表"
+                  @click.stop="openPartsForResult(r)"
+                >
+                  <span>{{ knownPartCount(r) }} P</span>
+                  <MovIcon name="down" :size="12" />
+                </button>
               </div>
             </div>
 
@@ -443,7 +467,7 @@ function handleDialogAddToPlaylist(chosenPages: BiliVideoPageItem[]) {
                 :title="r.source === 'youtube' || r.id.startsWith('youtube:') ? '打开 YouTube 原视频' : '打开 B 站原视频'"
                 @click.stop="openResultExternal(r)"
               >
-                <MovSourceMark :source="resolveTrackSource(searchResultToTrack(r))" :size="15" />
+                <MovIcon name="out" :size="15" />
               </button>
               <button
                 class="op-icon"
@@ -762,6 +786,29 @@ function handleDialogAddToPlaylist(chosenPages: BiliVideoPageItem[]) {
 
   &:hover {
     background: var(--mov-hover);
+  }
+}
+
+.parts-count-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--mov-line);
+  background: transparent;
+  color: var(--mov-low);
+  font-size: 11px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  vertical-align: middle;
+
+  &:hover {
+    background: var(--mov-tint);
+    border-color: color-mix(in srgb, var(--mov-gold) 42%, transparent);
+    color: var(--mov-gold);
   }
 }
 

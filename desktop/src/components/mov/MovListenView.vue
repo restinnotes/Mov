@@ -838,13 +838,85 @@ function closeWin() { appWindow.close().catch(() => {}) }
   .listen-body {
     display: flex;
     flex-direction: column;
-    overflow-y: auto;
-    gap: 24px;
+    overflow: hidden;
+    align-items: stretch;
+    gap: 14px;
+    padding: 4px 16px 14px;
   }
+
+  .spin {
+    flex: none;
+    width: 100%;
+    max-width: 100%;
+    display: grid;
+    grid-template-columns: 76px minmax(0, 1fr);
+    column-gap: 14px;
+    row-gap: 10px;
+    align-items: center;
+  }
+
+  .sleeve {
+    width: 76px;
+    height: 76px;
+    grid-row: 1;
+    grid-column: 1;
+    border-radius: 10px;
+  }
+
+  .np-meta {
+    grid-row: 1;
+    grid-column: 2;
+    margin-top: 0;
+    min-width: 0;
+
+    .title-row {
+      margin: 2px 0 4px;
+      gap: 6px;
+    }
+
+    .np-headline {
+      font-size: clamp(16px, 2.8vw, 20px);
+      line-height: 1.26;
+      -webkit-line-clamp: 2;
+    }
+
+    .artist {
+      font-size: 13px;
+    }
+
+    .np-details,
+    .np-byline {
+      -webkit-line-clamp: 1;
+      font-size: 12px;
+    }
+  }
+
+  .np-transport {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    margin-top: 0;
+
+    .controls {
+      margin: 6px 2% 0;
+    }
+
+    .major-btn {
+      width: 44px;
+      height: 44px;
+    }
+  }
+
+  .np-tools {
+    grid-row: 3;
+    grid-column: 1 / -1;
+    margin-top: 0;
+  }
+
   .np-right {
     width: 100%;
-    height: 64vh;
-    flex: none;
+    height: auto;
+    flex: 1 1 0%;
+    min-height: 140px;
   }
 }
 </style>

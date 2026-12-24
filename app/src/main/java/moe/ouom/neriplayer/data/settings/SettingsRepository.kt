@@ -155,6 +155,10 @@ class SettingsRepository(private val context: Context) {
         settingFlow(AutoSettingsSchema.playback.youtubePlaybackSource)
             .map(YouTubePlaybackSourcePreferencePolicy::fromStorage)
 
+    val biliExternalAppFlow: Flow<BiliExternalAppPreference> =
+        settingFlow(AutoSettingsSchema.general.biliExternalApp)
+            .map(BiliExternalAppPreferencePolicy::fromStorage)
+
     val biliAudioQualityFlow: Flow<String> =
         dataStoreSettingFlow { it[SettingsKeys.BILI_AUDIO_QUALITY] ?: "high" }
 
@@ -695,6 +699,13 @@ class SettingsRepository(private val context: Context) {
         setSetting(
             setting = AutoSettingsSchema.playback.youtubePlaybackSource,
             value = source.storageValue
+        )
+    }
+
+    suspend fun setBiliExternalApp(preference: BiliExternalAppPreference) {
+        setSetting(
+            setting = AutoSettingsSchema.general.biliExternalApp,
+            value = preference.storageValue
         )
     }
 

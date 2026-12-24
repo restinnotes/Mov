@@ -72,7 +72,64 @@ internal fun MovRecordingArtwork(
                 modifier = Modifier.matchParentSize(),
             )
         }
-        MovCoverSourceBadge(source, Modifier.align(Alignment.BottomEnd))
+    }
+}
+
+@Composable
+internal fun MovRecordingLeadingColumn(
+    cover: String?,
+    offlineMode: Boolean,
+    durationMs: Long = 0L,
+    durationText: String? = null,
+    indexText: String? = null,
+    current: Boolean = false,
+    showCover: Boolean = true,
+    fallback: (@Composable () -> Unit)? = null,
+) {
+    val colors = MaterialTheme.colorScheme
+    val resolvedDuration = durationText ?: remember(durationMs) {
+        durationMs.takeIf { it > 0L }?.let(::formatClassicalDuration)
+    }
+    val metaColor = if (current) colors.primary else colors.onSurfaceVariant
+    Column(
+        modifier = Modifier.width(44.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        if (!indexText.isNullOrBlank()) {
+            Text(
+                text = indexText,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 11.sp,
+                    lineHeight = 13.sp,
+                    fontFeatureSettings = "tnum",
+                ),
+                fontWeight = if (current) FontWeight.SemiBold else FontWeight.Medium,
+                color = metaColor,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+        if (showCover) {
+            MovRecordingArtwork(
+                cover = cover,
+                offlineMode = offlineMode,
+                fallback = fallback,
+            )
+        }
+        if (!resolvedDuration.isNullOrBlank()) {
+            Text(
+                text = resolvedDuration,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.sp,
+                    lineHeight = 12.sp,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = metaColor,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }
 

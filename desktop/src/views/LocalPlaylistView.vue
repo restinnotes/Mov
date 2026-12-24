@@ -1101,10 +1101,6 @@ onUnmounted(() => {
           <button v-if="selectionMode" class="track-select" @click.stop="toggleSelected(trackSelectionKey(track))">
             <span class="material-symbols-rounded filled">{{ selectedIds.has(trackSelectionKey(track)) ? 'check_circle' : 'radio_button_unchecked' }}</span>
           </button>
-          <div v-else class="track-index">
-            <div v-if="player.currentTrack && trackSelectionKey(player.currentTrack) === trackSelectionKey(track) && player.isPlaying" class="equalizer-bars"><span class="bar"/><span class="bar"/><span class="bar"/></div>
-            <span v-else class="index-num">{{ index + 1 }}</span>
-          </div>
           <div class="track-cover">
             <BilibiliCoverImage v-if="track.coverUrl" :src="track.coverUrl" loading="lazy">
               <span class="material-symbols-rounded filled">music_note</span>

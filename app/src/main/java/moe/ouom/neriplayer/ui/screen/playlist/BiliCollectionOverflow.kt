@@ -2,6 +2,7 @@ package moe.ouom.neriplayer.ui.screen.playlist
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -24,7 +25,9 @@ internal fun BiliCollectionOverflow(
     hasMore: Boolean,
     onSaveToggle: () -> Unit,
     onCopy: () -> Unit,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    openExternalLabel: String? = null,
+    onOpenExternal: (() -> Unit)? = null
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
@@ -41,6 +44,21 @@ internal fun BiliCollectionOverflow(
                     onClick = {
                         expanded = false
                         onSaveToggle()
+                    }
+                )
+            }
+            if (onOpenExternal != null && !openExternalLabel.isNullOrBlank()) {
+                DropdownMenuItem(
+                    text = { Text(openExternalLabel) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                            contentDescription = null
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onOpenExternal()
                     }
                 )
             }

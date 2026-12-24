@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import {
-  fetchBiliVideoPages,
+  fetchBiliVideoPagesDetailed,
   extractTrackBvid,
+  extractTrackCid,
   extractVideoTitle,
   type BiliVideoPageItem,
 } from '@/modules/playback/biliParts'
-import { biliPartCatalogue } from '@/modules/classical/biliCredits'
-import { createBiliVideoPartPresentation, type BiliVideoPartPresentation } from '@/modules/classical/presentation'
 import { useClassicalCatalogStore } from '@/stores/classicalCatalog'
+import { usePlayerStore } from '@/stores/player'
 import { formatTrackDuration as formatDuration } from '@/utils/timeFormat'
+import BilibiliCoverImage from '@/components/BilibiliCoverImage.vue'
+import MovIcon from '@/components/mov/MovIcon.vue'
 import MovSourceMark from '@/components/mov/MovSourceMark.vue'
 
 const props = defineProps<{
@@ -26,76 +28,124 @@ const emit = defineEmits<{
 }>()
 
 const classical = useClassicalCatalogStore()
+const player = usePlayerStore()
+
+type LoadState = 'idle' | 'loading' | 'ok' | 'empty' | 'error'
 
 const pages = ref<BiliVideoPageItem[]>([])
-const isLoading = ref(false)
+const loadState = ref<LoadState>('idle')
+const loadError = ref('')
+const selectionMode = ref(false)
 const selectedPages = ref<Set<number>>(new Set())
 const query = ref('')
-const showOriginalTitles = ref(false)
+const titleExpanded = ref(false)
+const listRef = ref<HTMLElement | null>(null)
+let fetchToken = 0
 
-watch(
-  () => [props.open, props.video],
-  async ([open, video]) => {
-    if (!open || !video) {
-      pages.value = []
-      selectedPages.value = new Set()
-      query.value = ''
-      showOriginalTitles.value = false
-      return
-    }
-
-    const bvid = extractTrackBvid(video) || String(video.id || '').replace(/^bilibili:/, '')
-    if (!bvid) return
-
-    isLoading.value = true
-    pages.value = []
-    selectedPages.value = new Set()
-    query.value = ''
-
-    try {
-      const result = await fetchBiliVideoPages(bvid)
-      pages.value = result
-      if (props.initialSelectAll) {
-        selectedPages.value = new Set(result.map(p => p.page))
-      }
-    } finally {
-      isLoading.value = false
-    }
-  },
-  { immediate: true },
-)
+const activeBvid = computed(() => {
+  if (!props.video) return ''
+  return extractTrackBvid(props.video) || String(props.video.id || '').replace(/^bilibili:/, '')
+})
 
 const videoTitle = computed(() => {
   if (!props.video) return ''
   return extractVideoTitle(props.video) || props.video.title || ''
 })
 
-interface PartRow {
-  page: BiliVideoPageItem
-  presentation: BiliVideoPartPresentation
+const videoCover = computed(() => {
+  const v = props.video
+  if (!v) return ''
+  const raw = String(v.cover_url || v.coverUrl || v.cover || '').trim()
+  if (!raw) return ''
+  if (!/\.(hdslb|biliimg)\.com/i.test(raw) || raw.includes('@')) return raw
+  return `${raw}@160w_160h_1c.webp`
+})
+
+const currentCid = computed(() => {
+  const track = player.currentTrack
+  if (!track || !activeBvid.value) return null
+  if (extractTrackBvid(track) !== activeBvid.value) return null
+  return extractTrackCid(track)
+})
+
+async function loadPages() {
+  const bvid = activeBvid.value
+  if (!bvid) {
+    pages.value = []
+    loadState.value = 'empty'
+    loadError.value = ''
+    return
+  }
+
+  const token = ++fetchToken
+  loadState.value = 'loading'
+  loadError.value = ''
+  pages.value = []
+  selectedPages.value = new Set()
+
+  const result = await fetchBiliVideoPagesDetailed(bvid)
+  if (token !== fetchToken) return
+
+  if (result.status === 'error') {
+    pages.value = []
+    loadState.value = 'error'
+    loadError.value = result.error || '未能读取到分 P 列表，请检查网络后重试。'
+    return
+  }
+
+  if (result.status === 'empty' || result.pages.length === 0) {
+    pages.value = []
+    loadState.value = 'empty'
+    return
+  }
+
+  pages.value = result.pages
+  loadState.value = 'ok'
+  if (props.initialSelectAll) {
+    selectionMode.value = true
+    selectedPages.value = new Set(result.pages.map(p => p.page))
+  }
 }
 
-// 对齐手机端 BiliVideoPartsSheet：用相邻分P目录编号继承 + RecognitionEngine + ClassicalDisplayNormalizer 规范化每个分P
+watch(
+  () => [props.open, props.video],
+  ([open, video]) => {
+    if (!open || !video) {
+      fetchToken++
+      pages.value = []
+      loadState.value = 'idle'
+      loadError.value = ''
+      selectionMode.value = false
+      selectedPages.value = new Set()
+      query.value = ''
+      titleExpanded.value = false
+      return
+    }
+    selectionMode.value = Boolean(props.initialSelectAll)
+    query.value = ''
+    titleExpanded.value = false
+    void loadPages()
+  },
+  { immediate: true },
+)
+
+interface PartRow {
+  page: BiliVideoPageItem
+  pageNumber: number
+  rawTitle: string
+  searchText: string
+}
+
+// 07 方案 A：前台始终保留分 P 原始标题，后台识别仅用于搜索匹配
 const allRows = computed<PartRow[]>(() => {
-  const list = pages.value
-  if (!list.length) return []
-  const parent = videoTitle.value
-  const titlesByPage = new Map<number, string>()
-  for (const p of list) {
-    if (p.page > 0) titlesByPage.set(p.page, p.part || '')
-  }
-  return list.map((page, index) => {
+  return pages.value.map((page, index) => {
     const pageNumber = page.page > 0 ? page.page : index + 1
     const rawTitle = (page.part || '').trim() || `第 ${pageNumber} 部分`
-    const inheritedCat = biliPartCatalogue(rawTitle, pageNumber, () => titlesByPage)
-    const display = classical.displayForTitle(rawTitle, {
-      parentTitle: parent,
-      partIndex: pageNumber,
-      partCatalogue: inheritedCat,
-    })
     return {
       page,
-      presentation: createBiliVideoPartPresentation(pageNumber, rawTitle, display),
+      pageNumber,
+      rawTitle,
+      searchText: `${rawTitle} P${pageNumber} ${pageNumber}`,
     }
   })
 })
@@ -103,21 +153,44 @@ const allRows = computed<PartRow[]>(() => {
 const visibleRows = computed<PartRow[]>(() => {
   const q = query.value.trim()
   if (!q) return allRows.value
+  const lower = q.toLowerCase()
   return allRows.value.filter(r =>
-    r.presentation.matches(q) ||
-    classical.matchesText(q, [
-      r.presentation.title,
-      r.presentation.details,
-      r.presentation.rawTitle,
-      videoTitle.value,
-      `P${r.page.page}`,
-    ]),
+    r.searchText.toLowerCase().includes(lower) ||
+    classical.matchesText(q, [r.rawTitle, videoTitle.value, `P${r.pageNumber}`]),
   )
+})
+
+const isFiltering = computed(() => query.value.trim().length > 0)
+
+const statusText = computed(() => {
+  if (loadState.value === 'loading') return '正在读取分 P…'
+  if (loadState.value === 'error') return '读取失败'
+  if (loadState.value === 'empty') return '暂无分 P'
+  if (pages.value.length > 0) {
+    if (selectionMode.value) {
+      return isFiltering.value
+        ? `共 ${pages.value.length} 个分 P · 匹配 ${visibleRows.value.length} 项 · 已选 ${selectedPages.value.size} 项`
+        : `共 ${pages.value.length} 个分 P · 已选 ${selectedPages.value.size} 项`
+    }
+    return isFiltering.value
+      ? `共 ${pages.value.length} 个分 P · 匹配 ${visibleRows.value.length} 项`
+      : `共 ${pages.value.length} 个分 P`
+  }
+  return ''
 })
 
 const allVisibleSelected = computed(() => {
   return visibleRows.value.length > 0 && visibleRows.value.every(r => selectedPages.value.has(r.page.page))
 })
+
+function toggleSelectionMode() {
+  if (selectionMode.value) {
+    selectionMode.value = false
+    selectedPages.value = new Set()
+  } else {
+    selectionMode.value = true
+  }
+}
 
 function toggleSelectVisible() {
   const next = new Set(selectedPages.value)
@@ -137,6 +210,10 @@ function toggleSelect(pageNo: number) {
 }
 
 function onPartClick(page: BiliVideoPageItem) {
+  if (selectionMode.value) {
+    toggleSelect(page.page)
+    return
+  }
   emit('play-part', page, pages.value)
   emit('update:open', false)
 }
@@ -153,6 +230,15 @@ function onAddToPlaylistClick() {
   emit('update:open', false)
 }
 
+function locateCurrentPart() {
+  if (currentCid.value === null) return
+  query.value = ''
+  requestAnimationFrame(() => {
+    const el = listRef.value?.querySelector<HTMLElement>('[data-current-part="true"]')
+    el?.scrollIntoView({ block: 'center' })
+  })
+}
+
 function close() {
   emit('update:open', false)
 }
@@ -162,118 +248,151 @@ function close() {
   <Teleport to="body">
     <Transition name="parts-dialog-fade">
       <div v-if="props.open" class="bpd-overlay" @click="close">
-        <div class="bpd-modal" @click.stop>
-          <!-- 弹窗顶栏 -->
+        <div class="bpd-modal" role="dialog" aria-modal="true" :aria-label="videoTitle || '选择分 P'" @click.stop>
+          <!-- 07 方案 A：唱片式选集顶栏（小封面 + 投稿原题 + 状态） -->
           <div class="bpd-header">
-            <div class="bpd-header-title">
-              <MovSourceMark source="bilibili" :size="22" colored class="bpd-icon" />
-              <div class="bpd-title-text">
-                <h3 :title="videoTitle">{{ videoTitle }}</h3>
-                <span class="bpd-count">
-                  {{ pages.length > 0 ? `共 ${pages.length} 个分P` : '分P读取中...' }}
-                </span>
-              </div>
+            <div class="bpd-cover">
+              <BilibiliCoverImage v-if="videoCover" :src="videoCover" loading="eager">
+                <MovSourceMark source="bilibili" :size="20" colored />
+              </BilibiliCoverImage>
+              <MovSourceMark v-else source="bilibili" :size="20" colored />
+              <MovSourceMark source="bilibili" badge />
+            </div>
+            <div class="bpd-title-text">
+              <h3
+                :class="{ expanded: titleExpanded }"
+                :title="videoTitle"
+                @click="titleExpanded = !titleExpanded"
+              >
+                {{ videoTitle }}
+              </h3>
+              <span class="bpd-count" :class="{ error: loadState === 'error' }">{{ statusText }}</span>
             </div>
             <button
-              v-if="pages.length > 0"
-              class="bpd-chip"
-              :class="{ active: showOriginalTitles }"
-              title="切换显示原题或规范化曲名"
-              @click="showOriginalTitles = !showOriginalTitles"
+              v-if="loadState === 'ok' && pages.length > 0"
+              type="button"
+              class="bpd-mode-btn"
+              :class="{ active: selectionMode }"
+              @click="toggleSelectionMode"
             >
-              原题
+              {{ selectionMode ? '完成' : '多选' }}
             </button>
-            <button class="bpd-close-btn" @click="close">
-              <span class="material-symbols-rounded">close</span>
+            <button type="button" class="bpd-close-btn" title="关闭" aria-label="关闭" @click="close">
+              <MovIcon name="close" :size="18" />
             </button>
           </div>
 
-          <!-- 搜索 + 操作条（对齐手机端：可按规范名、作曲家、演奏者、原题或分P号检索） -->
-          <div v-if="pages.length > 1" class="bpd-toolbar">
+          <!-- 搜索条 -->
+          <div v-if="loadState === 'ok' && pages.length > 1" class="bpd-search-row">
             <div class="bpd-search">
-              <span class="material-symbols-rounded">search</span>
+              <MovIcon name="search" :size="16" />
               <input
                 v-model="query"
                 type="search"
-                placeholder="搜分P号、曲名、作品编号、演奏者或原题…"
+                placeholder="搜分 P 号或原题关键词…"
               />
-              <button v-if="query" class="bpd-search-clear" @click="query = ''">
-                <span class="material-symbols-rounded">close</span>
+              <button v-if="query" type="button" class="bpd-search-clear" title="清除搜索" @click="query = ''">
+                <MovIcon name="close" :size="14" />
               </button>
             </div>
-            <div class="bpd-actions">
-              <button class="bpd-btn bpd-btn--primary" @click="onPlayAllClick">
-                <span class="material-symbols-rounded">play_arrow</span>
-                <span>全部播放</span>
-              </button>
-              <button class="bpd-btn" @click="toggleSelectVisible">
-                <span class="material-symbols-rounded">
-                  {{ allVisibleSelected ? 'check_box' : 'check_box_outline_blank' }}
-                </span>
-                <span>{{ allVisibleSelected ? '取消全选' : '全选' }}</span>
-              </button>
-              <button
-                class="bpd-btn"
-                :disabled="selectedPages.size === 0"
-                @click="onAddToPlaylistClick"
-              >
-                <span class="material-symbols-rounded">playlist_add</span>
-                <span>{{ selectedPages.size > 0 ? `加入歌单 (${selectedPages.size})` : '加入歌单' }}</span>
-              </button>
-            </div>
+            <button
+              v-if="currentCid !== null"
+              type="button"
+              class="bpd-locate-btn"
+              title="定位当前播放分 P"
+              @click="locateCurrentPart"
+            >
+              <MovIcon name="target" :size="15" />
+              <span>定位</span>
+            </button>
           </div>
 
-          <!-- 列表区 -->
-          <div v-if="isLoading" class="bpd-loading">
-            <span class="material-symbols-rounded spinning">progress_activity</span>
-            <span>正在读取分P与时长...</span>
+          <!-- 状态区：加载中 / 请求失败 / 暂无分 P / 搜索无匹配 -->
+          <div v-if="loadState === 'loading'" class="bpd-state">
+            <span class="bpd-spinner" aria-hidden="true" />
+            <span>正在读取分 P 与时长…</span>
           </div>
 
-          <div v-else-if="pages.length === 0" class="bpd-empty">
-            <p>未能读取到分P信息</p>
+          <div v-else-if="loadState === 'error'" class="bpd-state">
+            <p class="bpd-state-title">未能读取分 P 列表</p>
+            <p class="bpd-state-desc">{{ loadError }}</p>
+            <button type="button" class="bpd-btn bpd-btn--primary" @click="loadPages">
+              <MovIcon name="refresh" :size="14" />
+              <span>重新加载</span>
+            </button>
           </div>
 
-          <div v-else-if="visibleRows.length === 0" class="bpd-empty">
-            <p>没有匹配的分P</p>
+          <div v-else-if="loadState === 'empty' || pages.length === 0" class="bpd-state">
+            <p class="bpd-state-title">该投稿没有可读取的分 P</p>
           </div>
 
-          <div v-else class="bpd-list">
+          <div v-else-if="visibleRows.length === 0" class="bpd-state">
+            <p class="bpd-state-title">没有匹配「{{ query.trim() }}」的分 P</p>
+            <button type="button" class="bpd-btn" @click="query = ''">
+              <span>清除搜索</span>
+            </button>
+          </div>
+
+          <!-- 曲目单：普通态无复选框，点击整行即播；多选态显示复选框 -->
+          <div v-else ref="listRef" class="bpd-list">
             <div
               v-for="row in visibleRows"
               :key="row.page.cid"
               class="bpd-item"
+              :class="{
+                current: currentCid !== null && row.page.cid === currentCid,
+                selected: selectionMode && selectedPages.has(row.page.page),
+              }"
+              :data-current-part="currentCid !== null && row.page.cid === currentCid ? 'true' : undefined"
               @click="onPartClick(row.page)"
             >
-              <label class="bpd-checkbox-wrap" @click.stop>
-                <input
-                  type="checkbox"
-                  :checked="selectedPages.has(row.page.page)"
-                  @change="toggleSelect(row.page.page)"
+              <span v-if="selectionMode" class="bpd-check" :class="{ checked: selectedPages.has(row.page.page) }">
+                <MovIcon v-if="selectedPages.has(row.page.page)" name="check" :size="13" />
+              </span>
+              <span class="bpd-num">
+                <MovIcon
+                  v-if="!selectionMode && currentCid !== null && row.page.cid === currentCid"
+                  name="equal"
+                  :size="13"
                 />
-              </label>
-              <span class="bpd-num">P{{ row.presentation.pageNumber }}</span>
-              <div class="bpd-item-copy">
-                <template v-if="showOriginalTitles">
-                  <div class="bpd-item-title" :title="row.presentation.rawTitle">{{ row.presentation.rawTitle }}</div>
-                  <div v-if="row.presentation.hasDistinctRawTitle" class="bpd-item-sub">
-                    {{ row.presentation.title }}
-                  </div>
-                </template>
-                <template v-else>
-                  <div class="bpd-item-title" :title="row.presentation.rawTitle">{{ row.presentation.title }}</div>
-                  <div
-                    v-if="row.presentation.display.performer || row.presentation.details"
-                    class="bpd-item-sub"
-                  >
-                    {{ [row.presentation.display.performer, row.presentation.details].filter(Boolean).join(' · ') }}
-                  </div>
-                  <div v-if="row.presentation.hasDistinctRawTitle" class="bpd-item-raw" :title="row.presentation.rawTitle">
-                    原题：{{ row.presentation.rawTitle }}
-                  </div>
-                </template>
-              </div>
+                <template v-else>P{{ row.pageNumber }}</template>
+              </span>
+              <div class="bpd-item-title" :title="row.rawTitle">{{ row.rawTitle }}</div>
               <span class="bpd-item-duration">{{ formatDuration(row.page.duration * 1000) }}</span>
             </div>
+          </div>
+
+          <!-- 底部操作栏（明确区分操作对象和数量） -->
+          <div v-if="loadState === 'ok' && pages.length > 1" class="bpd-footer">
+            <template v-if="selectionMode">
+              <button type="button" class="bpd-btn" :disabled="visibleRows.length === 0" @click="toggleSelectVisible">
+                <span>
+                  {{
+                    allVisibleSelected
+                      ? (isFiltering ? `取消匹配的 ${visibleRows.length} 项` : '取消全选')
+                      : (isFiltering ? `选中匹配的 ${visibleRows.length} 项` : `全选全部 ${visibleRows.length} 项`)
+                  }}
+                </span>
+              </button>
+              <div class="bpd-footer-spacer" />
+              <button
+                type="button"
+                class="bpd-btn bpd-btn--primary"
+                :disabled="selectedPages.size === 0"
+                @click="onAddToPlaylistClick"
+              >
+                <MovIcon name="addlist" :size="15" />
+                <span>{{ selectedPages.size > 0 ? `加入歌单 · ${selectedPages.size}` : '加入歌单' }}</span>
+              </button>
+            </template>
+            <template v-else>
+              <button type="button" class="bpd-btn" @click="onPlayAllClick">
+                <MovIcon name="play" :size="13" />
+                <span>播放全部 {{ pages.length }} 个分 P</span>
+              </button>
+              <div class="bpd-footer-spacer" />
+              <span class="bpd-footer-hint">点击任意一行直接播放</span>
+            </template>
           </div>
         </div>
       </div>
@@ -285,8 +404,8 @@ function close() {
 .bpd-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.65);
-  backdrop-filter: blur(8px);
+  background: rgba(11, 9, 8, 0.72);
+  backdrop-filter: blur(6px);
   z-index: 1100;
   display: flex;
   align-items: center;
@@ -295,38 +414,44 @@ function close() {
 }
 
 .bpd-modal {
-  width: min(100%, 680px);
-  max-height: 82vh;
-  background: var(--mov-panel-bg, var(--md-surface-container, #221f26));
-  border: 1px solid var(--mov-line, var(--md-outline-variant, rgba(255, 255, 255, 0.12)));
-  border-radius: 16px;
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.52);
+  width: min(100%, 640px);
+  max-height: 84vh;
+  background: var(--mov-surface, #1d1a17);
+  border: 1px solid var(--mov-line, rgba(255, 255, 255, 0.12));
+  border-radius: 14px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.56);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  color: var(--mov-text, #fff);
+  color: var(--mov-text, #f5ece2);
 }
 
 .bpd-header {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 16px 20px 12px;
+  gap: 12px;
+  padding: 16px 16px 14px 18px;
   border-bottom: 1px solid var(--mov-line, rgba(255, 255, 255, 0.08));
 }
 
-.bpd-header-title {
+.bpd-cover {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  border-radius: 7px;
+  overflow: hidden;
+  flex: none;
+  background: var(--mov-base, #141210);
   display: flex;
   align-items: center;
-  gap: 12px;
-  flex: 1;
-  min-width: 0;
-}
+  justify-content: center;
 
-.bpd-icon {
-  font-size: 24px;
-  color: var(--mov-gold, var(--md-primary, #9d8df0));
-  flex-shrink: 0;
+  :deep(img) {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
 }
 
 .bpd-title-text {
@@ -334,31 +459,43 @@ function close() {
   min-width: 0;
 
   h3 {
-    font-size: 15px;
-    font-weight: 600;
-    color: var(--mov-text, #fff);
-    margin: 0 0 2px;
+    font: 600 15px/1.32 var(--mov-serif, inherit);
+    color: var(--mov-text, #f5ece2);
+    margin: 0 0 3px;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    cursor: pointer;
+
+    &.expanded {
+      display: block;
+    }
   }
 }
 
 .bpd-count {
-  font-size: 11.5px;
-  color: var(--mov-sub, var(--md-on-surface-variant, rgba(255, 255, 255, 0.6)));
+  font-size: 12px;
+  color: var(--mov-sub, rgba(245, 236, 226, 0.62));
+  font-variant-numeric: tabular-nums;
+
+  &.error {
+    color: #f28b82;
+  }
 }
 
-.bpd-chip {
-  height: 28px;
-  padding: 0 11px;
+.bpd-mode-btn {
+  height: 30px;
+  padding: 0 12px;
   border-radius: 999px;
-  border: 1px solid var(--mov-line, rgba(255, 255, 255, 0.16));
+  border: 1px solid var(--mov-line, rgba(255, 255, 255, 0.14));
   background: transparent;
-  color: var(--mov-sub, rgba(255, 255, 255, 0.72));
-  font-size: 12px;
+  color: var(--mov-low, #e6d8c9);
+  font-size: 12.5px;
+  font-weight: 500;
   cursor: pointer;
-  flex-shrink: 0;
+  flex: none;
+  transition: background 0.14s, color 0.14s, border-color 0.14s;
 
   &:hover {
     background: var(--mov-hover, rgba(255, 255, 255, 0.08));
@@ -366,37 +503,42 @@ function close() {
   }
 
   &.active {
-    background: var(--mov-tint, rgba(255, 193, 140, 0.16));
-    border-color: color-mix(in srgb, var(--mov-gold, #ffc18c) 45%, transparent);
-    color: var(--mov-gold, #ffc18c);
-    font-weight: 500;
+    background: var(--mov-tint, rgba(229, 195, 139, 0.16));
+    border-color: color-mix(in srgb, var(--mov-gold, #e5c38b) 48%, transparent);
+    color: var(--mov-gold, #e5c38b);
   }
 }
 
 .bpd-close-btn {
+  width: 32px;
+  height: 32px;
   border: none;
   background: transparent;
-  color: var(--mov-sub, rgba(255, 255, 255, 0.6));
+  color: var(--mov-sub, rgba(245, 236, 226, 0.62));
   cursor: pointer;
-  padding: 6px;
   border-radius: 50%;
-  display: flex;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
 
   &:hover {
-    background: var(--mov-hover, rgba(255, 255, 255, 0.1));
+    background: var(--mov-hover, rgba(255, 255, 255, 0.08));
     color: var(--mov-text, #fff);
   }
 }
 
-.bpd-toolbar {
+.bpd-search-row {
   display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: 8px;
-  padding: 12px 20px 10px;
+  padding: 10px 18px;
   border-bottom: 1px solid var(--mov-line, rgba(255, 255, 255, 0.06));
 }
 
 .bpd-search {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -404,12 +546,8 @@ function close() {
   padding: 0 10px;
   border-radius: 8px;
   border: 1px solid var(--mov-line, rgba(255, 255, 255, 0.12));
-  background: var(--mov-hover, rgba(255, 255, 255, 0.05));
-  color: var(--mov-sub, rgba(255, 255, 255, 0.6));
-
-  .material-symbols-rounded {
-    font-size: 17px;
-  }
+  background: var(--mov-base, rgba(0, 0, 0, 0.2));
+  color: var(--mov-sub, rgba(245, 236, 226, 0.62));
 
   input {
     flex: 1;
@@ -417,11 +555,11 @@ function close() {
     border: 0;
     background: transparent;
     outline: none;
-    color: var(--mov-text, #fff);
+    color: var(--mov-text, #f5ece2);
     font-size: 13px;
 
     &::placeholder {
-      color: var(--mov-sub, rgba(255, 255, 255, 0.5));
+      color: var(--mov-sub, rgba(245, 236, 226, 0.5));
     }
   }
 }
@@ -433,145 +571,209 @@ function close() {
   cursor: pointer;
   display: inline-flex;
   padding: 2px;
-}
-
-.bpd-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.bpd-btn {
-  border: 1px solid var(--mov-line, rgba(255, 255, 255, 0.15));
-  background: var(--mov-surface, rgba(255, 255, 255, 0.06));
-  color: var(--mov-text, #fff);
-  border-radius: 8px;
-  padding: 6px 12px;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
 
   &:hover {
-    background: var(--mov-hover, rgba(255, 255, 255, 0.12));
-  }
-
-  &--primary {
-    background: var(--mov-gold, var(--md-primary, #6750a4));
-    color: var(--mov-gold-ink, #1b1613);
-    border-color: transparent;
-    font-weight: 600;
-  }
-
-  &:disabled {
-    opacity: 0.35;
-    cursor: not-allowed;
-  }
-
-  .material-symbols-rounded {
-    font-size: 16px;
+    color: var(--mov-text, #fff);
   }
 }
 
-.bpd-loading,
-.bpd-empty {
+.bpd-locate-btn {
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid var(--mov-line, rgba(255, 255, 255, 0.12));
+  background: transparent;
+  color: var(--mov-low, #e6d8c9);
+  font-size: 12.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  flex: none;
+
+  &:hover {
+    background: var(--mov-hover, rgba(255, 255, 255, 0.08));
+    color: var(--mov-gold, #e5c38b);
+  }
+}
+
+.bpd-state {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 10px;
-  padding: 48px 20px;
-  color: var(--mov-sub, rgba(255, 255, 255, 0.6));
-  font-size: 13px;
+  padding: 48px 24px;
+  color: var(--mov-sub, rgba(245, 236, 226, 0.62));
+  font-size: 13.5px;
+  text-align: center;
+}
+
+.bpd-state-title {
+  margin: 0;
+  color: var(--mov-low, #e6d8c9);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.bpd-state-desc {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--mov-sub, rgba(245, 236, 226, 0.62));
+  max-width: 420px;
+  word-break: break-word;
+}
+
+.bpd-spinner {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid var(--mov-line, rgba(255, 255, 255, 0.16));
+  border-top-color: var(--mov-gold, #e5c38b);
+  animation: bpd-spin 0.8s linear infinite;
+}
+
+@keyframes bpd-spin {
+  to { transform: rotate(360deg); }
 }
 
 .bpd-list {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 8px 12px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  padding: 6px 10px;
 }
 
 .bpd-item {
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 10px 12px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 10px;
   border-radius: 8px;
   cursor: pointer;
+  border-bottom: 1px solid color-mix(in srgb, var(--mov-line, rgba(255, 255, 255, 0.08)) 55%, transparent);
   transition: background 120ms;
 
+  &:last-child {
+    border-bottom-color: transparent;
+  }
+
   &:hover {
-    background: var(--mov-hover, rgba(255, 255, 255, 0.08));
+    background: var(--mov-hover, rgba(255, 255, 255, 0.06));
+  }
+
+  &.current {
+    background: var(--mov-tint, rgba(229, 195, 139, 0.12));
+
+    .bpd-num,
+    .bpd-item-title {
+      color: var(--mov-gold, #e5c38b);
+    }
+  }
+
+  &.selected {
+    background: var(--mov-tint, rgba(229, 195, 139, 0.16));
   }
 }
 
-.bpd-checkbox-wrap {
-  display: flex;
+.bpd-check {
+  width: 17px;
+  height: 17px;
+  border-radius: 5px;
+  border: 1.5px solid var(--mov-sub, rgba(245, 236, 226, 0.55));
+  display: inline-flex;
   align-items: center;
-  margin-top: 2px;
-  cursor: pointer;
+  justify-content: center;
+  flex: none;
+  color: var(--mov-gold-ink, #1b1613);
+  transition: background 120ms, border-color 120ms;
 
-  input[type="checkbox"] {
-    cursor: pointer;
-    accent-color: var(--mov-gold, var(--md-primary, #9d8df0));
-    width: 16px;
-    height: 16px;
+  &.checked {
+    background: var(--mov-gold, #e5c38b);
+    border-color: var(--mov-gold, #e5c38b);
   }
 }
 
 .bpd-num {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--mov-gold, var(--md-primary, #9d8df0));
-  background: var(--mov-tint, rgba(157, 141, 240, 0.15));
-  padding: 2px 6px;
-  border-radius: 4px;
-  flex-shrink: 0;
-  margin-top: 1px;
+  width: 34px;
+  flex: none;
+  font-size: 12px;
+  color: var(--mov-sub, rgba(245, 236, 226, 0.58));
   font-variant-numeric: tabular-nums;
-}
-
-.bpd-item-copy {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
 }
 
 .bpd-item-title {
+  flex: 1;
+  min-width: 0;
   font-size: 13.5px;
-  color: var(--mov-text, rgba(255, 255, 255, 0.92));
-  line-height: 1.4;
+  color: var(--mov-text, #f5ece2);
+  line-height: 1.42;
   word-break: break-word;
-}
-
-.bpd-item-sub {
-  font-size: 12px;
-  color: var(--mov-sub, rgba(255, 255, 255, 0.65));
-  font-variant-numeric: tabular-nums;
-}
-
-.bpd-item-raw {
-  font-size: 11.5px;
-  color: var(--mov-sub, rgba(255, 255, 255, 0.5));
-  opacity: 0.78;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .bpd-item-duration {
   font-size: 12px;
-  color: var(--mov-sub, rgba(255, 255, 255, 0.5));
+  color: var(--mov-sub, rgba(245, 236, 226, 0.56));
   font-variant-numeric: tabular-nums;
-  flex-shrink: 0;
-  margin-top: 2px;
+  flex: none;
+}
+
+.bpd-footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 18px;
+  border-top: 1px solid var(--mov-line, rgba(255, 255, 255, 0.08));
+  background: var(--mov-rail-bg, var(--mov-base, #171412));
+}
+
+.bpd-footer-spacer {
+  flex: 1;
+}
+
+.bpd-footer-hint {
+  font-size: 12px;
+  color: var(--mov-sub, rgba(245, 236, 226, 0.52));
+}
+
+.bpd-btn {
+  height: 32px;
+  border: 1px solid var(--mov-line, rgba(255, 255, 255, 0.14));
+  background: var(--mov-surface, rgba(255, 255, 255, 0.05));
+  color: var(--mov-text, #f5ece2);
+  border-radius: 8px;
+  padding: 0 13px;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+
+  &:hover:not(:disabled) {
+    background: var(--mov-hover, rgba(255, 255, 255, 0.1));
+  }
+
+  &--primary {
+    background: var(--mov-gold, #e5c38b);
+    color: var(--mov-gold-ink, #1b1613);
+    border-color: transparent;
+    font-weight: 600;
+
+    &:hover:not(:disabled) {
+      filter: brightness(1.06);
+      background: var(--mov-gold, #e5c38b);
+    }
+  }
+
+  &:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
 }
 
 .parts-dialog-fade-enter-active,

@@ -47,6 +47,10 @@ import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.data.local.playlist.model.LocalPlaylist
 import moe.ouom.neriplayer.data.local.playlist.system.SystemLocalPlaylists
 import moe.ouom.neriplayer.data.model.SongItem
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import moe.ouom.neriplayer.ui.screen.ClassicalRecordingRowMetadata
 import moe.ouom.neriplayer.ui.util.rememberPlaylistDisplayCoverUrl
 import moe.ouom.neriplayer.ui.util.rememberSongDisplayCoverUrl
 import moe.ouom.neriplayer.util.media.fastScrollableImageRequest
@@ -67,7 +71,8 @@ internal fun ClassicalRecentShelf(
         .collectAsStateWithLifecycle(initialValue = ClassicalMetadataLanguage.ENGLISH)
     Column(Modifier.fillMaxWidth()) {
         recordings.take(4).forEach { recording ->
-            val text = rememberRecentRecordingText(recording, metadataLanguage)
+            val rowText = rememberRecentRecordingRowText(recording, metadataLanguage)
+            val colors = MaterialTheme.colorScheme
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -77,8 +82,30 @@ internal fun ClassicalRecentShelf(
                     .testTag("recent-play:${recording.key}"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                MovRecordingArtwork(rememberSongDisplayCoverUrl(recording.song), offlineMode, recording.source)
-                MovRecordingContent(text.title, text.subtitle, titleLines = 2)
+                MovRecordingLeadingColumn(
+                    cover = rememberSongDisplayCoverUrl(recording.song),
+                    offlineMode = offlineMode,
+                    durationMs = recording.song.durationMs,
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = rowText.title,
+                        style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 21.sp),
+                        fontWeight = FontWeight.Medium,
+                        color = colors.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    ClassicalRecordingRowMetadata(
+                        line = rowText,
+                        color = colors.onSurfaceVariant,
+                        source = recording.source,
+                    )
+                }
             }
         }
     }

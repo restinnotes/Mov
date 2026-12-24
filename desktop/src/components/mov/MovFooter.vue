@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch, nextTick } from 'vue'
 import { usePlayerStore } from '@/stores/player'
 import { useLikedSongsStore } from '@/stores/likedSongs'
 import { useMovWorkspaceStore } from '@/stores/movWorkspace'
 import { useClassicalCatalogStore } from '@/stores/classicalCatalog'
-import { classicalRecordingCredit, classicalRecordingRowText } from '@/modules/classical/presentation'
+import { classicalRecordingCredit } from '@/modules/classical/presentation'
 import { hasOriginal, openOriginal } from '@/modules/sourceInspector/openOriginal'
 import { getTrackCoverUrl } from '@/utils/trackCover'
 import { resolveTrackSource, resolveYouTubeWatchUrl } from '@/utils/trackSource'
@@ -30,20 +30,83 @@ const currentSource = computed(() => resolveTrackSource(currentTrack.value))
 const canOpenBili = computed(() => hasOriginal(currentTrack.value))
 const youtubeUrl = computed(() => resolveYouTubeWatchUrl(currentTrack.value))
 
-const footerDisplay = computed(() => {
+const nowTextRef = ref<HTMLElement | null>(null)
+const titleMeasureRef = ref<HTMLElement | null>(null)
+const isTitleOverflowing = ref(false)
+let titleResizeObserver: ResizeObserver | null = null
+
+const rawFooterDisplay = computed(() => {
   const track = currentTrack.value
   if (!track) return null
-  const fields = classical.displayForTrack(track)
   const credit = classicalRecordingCredit(track)
-  const row = classicalRecordingRowText(fields, {
-    fallbackPerformer: credit.performer,
-    uploader: credit.uploader,
-  })
-  const subtitleParts = [row.composer, row.performer, row.recordingInfo].filter((s): s is string => Boolean(s))
   return {
-    title: row.title || track.title,
-    subtitle: subtitleParts.join(' · ') || credit.uploader || track.artist || 'Mov.',
+    title: track.title || '',
+    subtitle: credit.uploader || track.artist || 'Mov.',
   }
+})
+
+// 03 折叠迷你栏：仅在实测原题溢出、非用户自定义标题且能从原题中提取可信连续曲目片段时，
+// 才单独显示该片段并隐藏第二行；宽够或不可靠时保持原题自然展示。
+const overflowWorkExcerpt = computed<string | null>(() => {
+  const track = currentTrack.value
+  if (!track) return null
+  const rawTitle = (track.title || '').trim()
+  if (!rawTitle) return null
+  const fields = classical.displayForTrack(track)
+  if (fields.level === 'ORIGINAL') return null
+  if (fields.rawTitle && fields.rawTitle.trim() !== rawTitle) return null
+  const candidate = fields.headline?.trim()
+  if (!candidate || candidate.length < 2 || candidate.length >= rawTitle.length) return null
+  const idx = rawTitle.indexOf(candidate)
+  if (idx >= 0) {
+    return rawTitle.slice(idx, idx + candidate.length)
+  }
+  return null
+})
+
+function measureTitleOverflow() {
+  const container = nowTextRef.value
+  const measurer = titleMeasureRef.value
+  if (!container || !measurer || !currentTrack.value) {
+    isTitleOverflowing.value = false
+    return
+  }
+  const available = container.clientWidth
+  const needed = measurer.scrollWidth
+  isTitleOverflowing.value = available > 0 && needed > available + 1
+}
+
+const useCompactWorkExcerpt = computed(() =>
+  isTitleOverflowing.value && Boolean(overflowWorkExcerpt.value),
+)
+
+const footerDisplay = computed(() => {
+  const raw = rawFooterDisplay.value
+  if (!raw) return null
+  if (useCompactWorkExcerpt.value && overflowWorkExcerpt.value) {
+    return {
+      title: overflowWorkExcerpt.value,
+      subtitle: '',
+    }
+  }
+  return raw
+})
+
+watch(() => currentTrack.value?.title, () => {
+  void nextTick(measureTitleOverflow)
+})
+
+onMounted(() => {
+  if (typeof ResizeObserver !== 'undefined') {
+    titleResizeObserver = new ResizeObserver(() => measureTitleOverflow())
+    if (nowTextRef.value) titleResizeObserver.observe(nowTextRef.value)
+  }
+  void nextTick(measureTitleOverflow)
+})
+
+onBeforeUnmount(() => {
+  titleResizeObserver?.disconnect()
+  titleResizeObserver = null
 })
 
 function openYouTubeOriginal() {
@@ -117,9 +180,10 @@ function toggleMute() {
         <MovIcon v-else name="equal" :size="20" />
         <MovSourceMark v-if="currentTrack" :source="currentSource" badge />
       </span>
-      <span class="now-text">
+      <span ref="nowTextRef" class="now-text">
+        <span ref="titleMeasureRef" class="now-title-measure" aria-hidden="true">{{ rawFooterDisplay?.title || '' }}</span>
         <span class="now-title mov-trunc">{{ footerDisplay ? footerDisplay.title : '未在播放' }}</span>
-        <span class="now-meta mov-trunc">{{ footerDisplay ? footerDisplay.subtitle : '选择一首录音开始聆听' }}</span>
+        <span v-if="!useCompactWorkExcerpt" class="now-meta mov-trunc">{{ footerDisplay ? footerDisplay.subtitle : '选择一首录音开始聆听' }}</span>
       </span>
     </button>
 
@@ -201,7 +265,7 @@ function toggleMute() {
         title="打开 B 站原视频"
         @click="openOriginal(currentTrack)"
       >
-        <MovSourceMark source="bilibili" :size="17" />
+        <MovIcon name="out" :size="17" />
       </button>
       <button
         v-else-if="youtubeUrl"
@@ -209,7 +273,7 @@ function toggleMute() {
         title="打开 YouTube 原视频"
         @click="openYouTubeOriginal"
       >
-        <MovSourceMark source="youtube" :size="17" />
+        <MovIcon name="out" :size="17" />
       </button>
       <button
         v-if="player.isSleepTimerActive"
@@ -300,8 +364,20 @@ function toggleMute() {
 }
 
 .now-text {
+  position: relative;
   min-width: 0;
   flex: 1;
+}
+
+.now-title-measure {
+  position: absolute;
+  left: 0;
+  top: 0;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 500;
 }
 
 .now-title {

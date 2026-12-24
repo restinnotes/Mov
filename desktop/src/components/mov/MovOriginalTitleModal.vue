@@ -209,7 +209,7 @@ function openExternal() {
             class="orig-btn ghost"
             @click="openExternal"
           >
-            <MovSourceMark :source="source" :size="14" />
+            <MovIcon name="out" :size="14" />
             <span>{{ canOpenBili ? '打开 B 站原视频' : '打开 YouTube 原视频' }}</span>
           </button>
           <div class="orig-foot-spacer" />

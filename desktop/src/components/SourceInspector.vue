@@ -7,6 +7,7 @@ import { usePlayerStore } from '@/stores/player'
 import { useSourceInspectorStore } from '@/stores/sourceInspector'
 import { splitTimestampSegments } from '@/modules/markers'
 import QueuePanel from './QueuePanel.vue'
+import MovIcon from '@/components/mov/MovIcon.vue'
 import MovSourceMark from '@/components/mov/MovSourceMark.vue'
 import type { BiliCommentItem } from '@/modules/sourceInspector/types'
 
@@ -234,7 +235,7 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
       <div class="source-heading">
         <h2>投稿简介</h2>
         <button v-if="inspector.isBilibili" class="external" @click="openOriginal(player.currentTrack)">
-          <MovSourceMark source="bilibili" :size="14" />
+          <MovIcon name="out" :size="14" />
           <span>打开 B 站原视频</span>
         </button>
       </div>

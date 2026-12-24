@@ -1,6 +1,10 @@
 package moe.ouom.neriplayer.ui.screen.classical
 
 import moe.ouom.neriplayer.ui.component.classical.rememberClassicalDisplay
+import moe.ouom.neriplayer.ui.component.classical.MovSourceMark
+import moe.ouom.neriplayer.core.classical.MovRecordingSource
+import moe.ouom.neriplayer.core.classical.formatClassicalDuration
+import moe.ouom.neriplayer.core.classical.movRecordingSource
 import moe.ouom.neriplayer.core.classical.catalog.ClassicalDisplayNormalizer
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.core.classical.catalog.ClassicalMetadataLanguage
@@ -197,13 +201,7 @@ fun BBPlayerPlaybackPortraitContent(
 
         Spacer(Modifier.height(16.dp))
 
-        // 3. 唱片封套：作品、演奏者和录音资料分层，保留来源入口。
-        val language = AppContainer.settingsRepo.classicalMetadataLanguageFlow.collectAsStateWithLifecycle(initialValue = ClassicalMetadataLanguage.ENGLISH).value
-        val display = if (currentSong != null) {
-            val fields = rememberClassicalDisplay(currentSong)
-            remember(fields, language) { ClassicalDisplayNormalizer.localized(fields, language) }
-        } else null
-        val title = remember(display) { display?.let(::classicalPlayerTitle) }
+        // 3. 标题与来源署名：忠实展示原标题，B 站保留 UP 主入口，其它来源展示艺术家与平台图标。
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -211,27 +209,13 @@ fun BBPlayerPlaybackPortraitContent(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                title?.composer?.let {
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 11.sp,
-                            letterSpacing = 1.6.sp,
-                            fontWeight = FontWeight.Medium
-                        ),
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(4.dp))
-                }
                 Text(
-                    text = title?.headline ?: "未在播放",
+                    text = currentSong?.displayName()?.takeIf { it.isNotBlank() } ?: "未在播放",
                     softWrap = true,
                     style = MaterialTheme.typography.titleLarge.copy(
                         fontFamily = FontFamily.Serif,
-                        fontSize = 24.sp,
-                        lineHeight = 30.sp,
+                        fontSize = 22.sp,
+                        lineHeight = 28.sp,
                         fontWeight = FontWeight.SemiBold,
                         fontFeatureSettings = "lnum"
                     ),
@@ -239,43 +223,48 @@ fun BBPlayerPlaybackPortraitContent(
                     modifier = Modifier.fillMaxWidth()
                 )
                 val artist = currentSong?.displayArtist()?.takeIf { it.isNotBlank() }
-                val performer = title?.performer
-                val performerIsArtist = biliUploaderByline == null &&
-                    performer != null && performer.equals(artist?.trim(), ignoreCase = true)
-                performer?.let {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
-                        modifier = if (performerIsArtist) Modifier.clickable(onClick = onOpenArtist) else Modifier
-                    )
-                }
-                title?.details?.let {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 13.sp,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                val source = remember(currentSong) {
+                    currentSong?.movRecordingSource() ?: MovRecordingSource.UNKNOWN
                 }
                 val bylineStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp)
                 if (biliUploaderByline != null) {
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(6.dp))
                     biliUploaderByline(bylineStyle)
-                } else if (artist != null && !performerIsArtist) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = artist,
-                        style = bylineStyle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                } else if (artist != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                         modifier = Modifier.clickable(onClick = onOpenArtist)
+                    ) {
+                        if (source != MovRecordingSource.UNKNOWN) {
+                            MovSourceMark(
+                                source = source,
+                                size = 14.dp,
+                                tint = moe.ouom.neriplayer.ui.component.classical.movSourceMarkTint(
+                                    source,
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            )
+                        }
+                        Text(
+                            text = artist,
+                            style = bylineStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    }
+                } else if (source != MovRecordingSource.UNKNOWN) {
+                    Spacer(Modifier.height(6.dp))
+                    MovSourceMark(
+                        source = source,
+                        size = 14.dp,
+                        tint = moe.ouom.neriplayer.ui.component.classical.movSourceMarkTint(
+                            source,
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     )
                 }
             }
@@ -425,7 +414,7 @@ private fun BBPlayerProgressSection(
     } else {
         0f
     }
-    val durationText = remember(playbackDurationMs) { formatDuration(playbackDurationMs) }
+    val durationText = remember(playbackDurationMs) { formatClassicalDuration(playbackDurationMs) }
     val currentMs = draggingProgressFraction?.let {
         (it * playbackDurationMs).toLong()
     } ?: playbackPositionMs
@@ -455,7 +444,7 @@ private fun BBPlayerProgressSection(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = formatDuration(currentMs),
+                text = formatClassicalDuration(currentMs),
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

@@ -211,6 +211,22 @@ object AutoSettingsSchema {
             icon = AutoSettingIcon.Info
         )
 
+        @AutoSetting(
+            key = "bili_external_app",
+            type = SettingValueType.String,
+            defaultString = DEFAULT_BILI_EXTERNAL_APP,
+            order = 115,
+            ui = SettingUiType.Custom,
+            normalizer = BiliExternalAppPreferencePolicy::class
+        )
+        val biliExternalApp = autoStringSetting(
+            key = "bili_external_app",
+            defaultValue = DEFAULT_BILI_EXTERNAL_APP,
+            titleRes = R.string.settings_bili_external_app,
+            descriptionRes = R.string.settings_bili_external_app_desc,
+            iconRes = R.drawable.ic_bilibili
+        )
+
     }
 
     /*

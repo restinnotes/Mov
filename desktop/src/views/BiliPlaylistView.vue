@@ -29,7 +29,6 @@ import { formatTrackDuration as formatDuration } from '@/utils/timeFormat'
 import { canonicalBilibiliBvid } from '@/modules/markers'
 import { useMovWorkspaceStore } from '@/stores/movWorkspace'
 import { useClassicalCatalogStore } from '@/stores/classicalCatalog'
-import { biliNormalizedPlaylistRow } from '@/modules/classical/presentation'
 
 const route = useRoute()
 const router = useRouter()
@@ -74,14 +73,9 @@ function saveDetailCache(cacheKey: string) {
 }
 
 function trackDisplay(track: TrackInfo) {
-  const fields = classical.displayForTrack(track)
-  const row = biliNormalizedPlaylistRow(fields, track.artist)
-  const metaParts = [row.composer, row.performer, row.recordingInfo, row.uploader].filter(
-    (s): s is string => Boolean(s),
-  )
   return {
-    title: row.title || track.title,
-    meta: metaParts.join(' · ') || track.artist,
+    title: track.title,
+    meta: track.artist,
   }
 }
 
@@ -500,10 +494,6 @@ onMounted(() => {
             <button v-if="selectionMode" class="track-select" @click.stop="toggleSelected(track.id)">
               <span class="material-symbols-rounded filled">{{ selectedIds.has(track.id) ? 'check_circle' : 'radio_button_unchecked' }}</span>
             </button>
-            <div v-else class="track-index">
-              <div v-if="player.currentTrack?.id === track.id && player.isPlaying" class="equalizer-bars"><span class="bar"/><span class="bar"/><span class="bar"/></div>
-              <span v-else class="index-num">{{ index + 1 }}</span>
-            </div>
             <div class="track-cover-wide">
               <BilibiliCoverImage v-if="track.coverUrl" :src="toBiliThumbUrl(track.coverUrl)" loading="lazy">
                 <span class="material-symbols-rounded filled">movie</span>

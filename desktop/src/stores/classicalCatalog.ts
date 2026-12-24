@@ -20,8 +20,11 @@ import {
 } from '@/modules/classical/recognitionEngine'
 import { ClassicalDisplayNormalizer } from '@/modules/classical/displayNormalizer'
 import {
+  buildExploreClassicalSearchPlan,
   expandExploreClassicalQueries,
   matchesClassicalTrackQuery,
+  type ExploreClassicalSearchPlan,
+  type ExploreSearchPlatform,
 } from '@/modules/classical/classicalSearch'
 import type {
   ClassicalDisplayFields,
@@ -187,38 +190,40 @@ export const useClassicalCatalogStore = defineStore('classicalCatalog', () => {
     return fields
   }
 
-  /**
-   * Normalized & localized ClassicalDisplayFields for a TrackInfo.
-   * Reactively updates when bootstrap.json finishes loading, Bili evidence arrives,
-   * or the user switches Classical Metadata Language (EN/ZH).
-   */
-  function displayForTrack(
-    track: TrackInfo | null | undefined,
-    opts?: { description?: string; language?: ClassicalMetadataLanguage },
-  ): ClassicalDisplayFields {
-    if (!track) {
-      return {
-        headline: '',
-        catalogue: null,
-        performer: null,
-        recordingDate: null,
-        movementNote: null,
-        rawTitle: '',
-        level: 'ORIGINAL',
-        composer: null,
-        note: null,
-      }
+  function originalDisplayFields(rawTitle: string): ClassicalDisplayFields {
+    const clean = (rawTitle || '').trim()
+    return {
+      headline: clean,
+      catalogue: null,
+      performer: null,
+      recordingDate: null,
+      movementNote: null,
+      rawTitle: clean,
+      level: 'ORIGINAL',
+      composer: null,
+      note: null,
     }
-    const raw = rawDisplayForTrack(track, opts?.description || '')!
-    return ClassicalDisplayNormalizer.localized(raw, opts?.language ?? language.value)
   }
 
   /**
-   * Normalized & localized ClassicalDisplayFields for a raw title (e.g. feed item, search result, or Bili part).
+   * Foreground display helper: faithfully preserves the original track title without rewriting.
+   * Background recognition (`recognizeTrack`, `rawDisplayForTrack`, `matchesQuery`) remains active
+   * for smart playlists, listening stats, cross-version aggregation, and multilingual search.
+   */
+  function displayForTrack(
+    track: TrackInfo | null | undefined,
+    _opts?: { description?: string; language?: ClassicalMetadataLanguage },
+  ): ClassicalDisplayFields {
+    if (!track) return originalDisplayFields('')
+    return originalDisplayFields(track.title || '')
+  }
+
+  /**
+   * Foreground display helper for raw titles (feed items, search results, Bili parts).
    */
   function displayForTitle(
     rawTitle: string,
-    opts?: {
+    _opts?: {
       parentTitle?: string | null
       partIndex?: number | null
       partCatalogue?: string
@@ -227,34 +232,7 @@ export const useClassicalCatalogStore = defineStore('classicalCatalog', () => {
       language?: ClassicalMetadataLanguage
     },
   ): ClassicalDisplayFields {
-    void evidenceGeneration.value
-    const cat = compiled.value
-    const parent = opts?.parentTitle ?? ''
-    const partCat = opts?.partCatalogue ?? ''
-    const desc = opts?.description ?? ''
-    const artistCredit = opts?.artistCredit ?? ''
-    const cacheKey = `t|${cat ? 'c' : 'n'}|${rawTitle}|${parent}|${opts?.partIndex ?? ''}|${partCat}|${artistCredit}`
-    let raw = displayCache.get(cacheKey)
-    if (!raw) {
-      if (cat) {
-        const rec = cat.engine.recognize({
-          id: `title:${rawTitle}`,
-          groupId: `title:${parent || rawTitle}`,
-          parentTitle: parent,
-          partTitle: rawTitle,
-          uploader: '',
-          description: desc,
-          artistCredit,
-          partIndex: opts?.partIndex ?? null,
-          partCatalogue: partCat,
-        })
-        raw = ClassicalDisplayNormalizer.normalizeMatchingSource(rawTitle, rec)
-      } else {
-        raw = ClassicalDisplayNormalizer.normalize(rawTitle, null, parent || null)
-      }
-      cacheSet(displayCache, cacheKey, raw)
-    }
-    return ClassicalDisplayNormalizer.localized(raw, opts?.language ?? language.value)
+    return originalDisplayFields(rawTitle)
   }
 
   function matchesQuery(
@@ -285,8 +263,16 @@ export const useClassicalCatalogStore = defineStore('classicalCatalog', () => {
     return matchesClassicalTrackQuery(query, dummyTrack, null, compiled.value, texts)
   }
 
-  function expandExploreQueries(query: string, maxQueries = 3): string[] {
-    return expandExploreClassicalQueries(query, compiled.value, maxQueries)
+  function expandExploreQueries(
+    query: string,
+    maxQueries = 3,
+    platform?: ExploreSearchPlatform,
+  ): string[] {
+    return expandExploreClassicalQueries(query, compiled.value, maxQueries, platform)
+  }
+
+  function buildExploreSearchPlan(query: string): ExploreClassicalSearchPlan {
+    return buildExploreClassicalSearchPlan(query, compiled.value)
   }
 
   return {
@@ -302,6 +288,7 @@ export const useClassicalCatalogStore = defineStore('classicalCatalog', () => {
     matchesQuery,
     matchesText,
     expandExploreQueries,
+    buildExploreSearchPlan,
     observeBiliSourceInfo,
     observeBiliVideoPages,
     getObservedBiliEvidence,

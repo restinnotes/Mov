@@ -41,6 +41,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import moe.ouom.neriplayer.R
+import moe.ouom.neriplayer.core.classical.local.LocalTrackOrganizer
+import moe.ouom.neriplayer.core.classical.local.LocalTrackSortHint
 import moe.ouom.neriplayer.core.download.ManagedDownloadStorage
 import moe.ouom.neriplayer.core.download.ParsedManagedDownloadFileName
 import moe.ouom.neriplayer.core.download.candidateManagedDownloadFileNameTemplates
@@ -51,6 +53,7 @@ import moe.ouom.neriplayer.data.local.media.normalizeLocalAlbumIdentity
 import moe.ouom.neriplayer.data.local.media.preferredLocalMediaReference
 import moe.ouom.neriplayer.data.model.identity
 import moe.ouom.neriplayer.data.model.SongItem
+import moe.ouom.neriplayer.data.model.stableKey
 import moe.ouom.neriplayer.core.logging.NPLogger
 import java.io.File
 import java.security.MessageDigest
@@ -287,20 +290,20 @@ object LocalAudioImportManager {
                 "scanFolderSongs uses quick metadata: candidates=${traversalResult.candidates.size}, deepLimit=$FOLDER_SCAN_DEEP_METADATA_LIMIT"
             )
         }
-        val songs = coroutineScope {
+        val scanResults = coroutineScope {
             val scanDispatcher = Dispatchers.IO.limitedParallelism(FOLDER_SCAN_METADATA_PARALLELISM)
             traversalResult.candidates.map { candidate ->
                 async(scanDispatcher) {
                     val itemStartedAt = SystemClock.elapsedRealtime()
                     runCatching {
                         if (useDeepMetadata) {
-                            buildFolderScannedSong(context, candidate.uri)
+                            buildFolderScannedSongWithHint(context, candidate.uri)
                         } else {
                             buildQuickImportedSong(
                                 context = context,
                                 uri = candidate.uri,
                                 resolveNearbyCover = false
-                            )
+                            ) to LocalTrackSortHint()
                         }
                     }.onFailure {
                         NPLogger.w(TAG, "scanFolderSongs skipped ${candidate.uri}: ${it.message}")
@@ -321,16 +324,23 @@ object LocalAudioImportManager {
                 }
             }.awaitAll()
         }
-        val failed = traversalResult.failedCount + songs.count { it == null }
+        val failed = traversalResult.failedCount + scanResults.count { it == null }
+        val nonNullResults = scanResults.filterNotNull()
+        val sortHints = HashMap<String, LocalTrackSortHint>(nonNullResults.size)
+        val distinctSongs = nonNullResults
+            .onEach { (song, hint) -> sortHints.putIfAbsent(song.stableKey(), hint) }
+            .map { it.first }
+            .distinctBy { it.identity() }
+        val orderedSongs = LocalTrackOrganizer.sortByAlbumAndTrack(distinctSongs, sortHints)
         val metadataElapsedMs = SystemClock.elapsedRealtime() - metadataStartedAt
         val totalElapsedMs = SystemClock.elapsedRealtime() - scanStartedAt
         NPLogger.d(
             TAG,
-            "scanFolderSongs finished: mode=${traversalResult.mode}, songs=${songs.count { it != null }}, failed=$failed, slowItems=${slowItemCount.get()}, metadataElapsed=${metadataElapsedMs}ms, totalElapsed=${totalElapsedMs}ms"
+            "scanFolderSongs finished: mode=${traversalResult.mode}, songs=${orderedSongs.size}, failed=$failed, slowItems=${slowItemCount.get()}, metadataElapsed=${metadataElapsedMs}ms, totalElapsed=${totalElapsedMs}ms"
         )
 
         LocalAudioImportResult(
-            songs = songs.filterNotNull().distinctBy { it.identity() },
+            songs = orderedSongs,
             failedCount = failed,
             completed = true
         )
@@ -343,6 +353,7 @@ object LocalAudioImportManager {
         val scanStartedAt = SystemClock.elapsedRealtime()
         NPLogger.d(TAG, "scanDeviceSongs start")
         val songs = mutableListOf<SongItem>()
+        val sortHints = HashMap<String, LocalTrackSortHint>()
         var failed = 0
         var completed = false
         var rawRowCount = 0
@@ -356,6 +367,7 @@ object LocalAudioImportManager {
             add(MediaStore.Audio.Media.ARTIST)
             add(MediaStore.Audio.Media.ALBUM)
             add(MediaStore.Audio.Media.DURATION)
+            add(MediaStore.Audio.Media.TRACK)
             add(MediaStore.MediaColumns.DISPLAY_NAME)
             if (includeRelativePath) {
                 add(MediaStore.MediaColumns.RELATIVE_PATH)
@@ -378,6 +390,7 @@ object LocalAudioImportManager {
                 val idxArtist = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
                 val idxAlbum = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
                 val idxDuration = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+                val idxTrack = cursor.getColumnIndex(MediaStore.Audio.Media.TRACK)
                 val idxDisplayName = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
                 val idxRelativePath = if (includeRelativePath) {
                     cursor.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH)
@@ -392,6 +405,7 @@ object LocalAudioImportManager {
                     rawRowCount++
                     val id = cursor.getLong(idxId)
                     val duration = cursor.getLong(idxDuration)
+                    val rawTrack = idxTrack.takeIf { it >= 0 && !cursor.isNull(it) }?.let(cursor::getInt) ?: 0
                     val contentUri = Uri.withAppendedPath(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id.toString())
                     val resolvedPath = resolveScannedFilePath(
                         rawPath = idxData.takeIf { it >= 0 }?.let(cursor::getString),
@@ -409,7 +423,7 @@ object LocalAudioImportManager {
                         null
                     }
 
-                    songs += buildQuickImportedSong(
+                    val song = buildQuickImportedSong(
                         seed = QuickImportedSongSeed(
                             sourceRef = contentUri.toString(),
                             displayName = displayName,
@@ -422,6 +436,13 @@ object LocalAudioImportManager {
                         ),
                         unknownArtistLabel = context.getString(R.string.music_unknown_artist)
                     )
+                    songs += song
+                    if (rawTrack > 0) {
+                        sortHints.putIfAbsent(
+                            song.stableKey(),
+                            LocalTrackOrganizer.decodeMediaStoreTrackNumber(rawTrack)
+                        )
+                    }
                     val costMs = SystemClock.elapsedRealtime() - itemStartedAt
                     if (costMs >= SLOW_SCAN_ITEM_THRESHOLD_MS) {
                         slowItemCount++
@@ -447,7 +468,10 @@ object LocalAudioImportManager {
         )
 
         LocalAudioImportResult(
-            songs = songs.distinctBy { it.identity() },
+            songs = LocalTrackOrganizer.sortByAlbumAndTrack(
+                songs = songs.distinctBy { it.identity() },
+                hints = sortHints
+            ),
             failedCount = failed,
             completed = completed
         )
@@ -733,9 +757,9 @@ object LocalAudioImportManager {
         return stableKey(source).take(16).toULong(16).toLong()
     }
 
-    private fun buildFolderScannedSong(context: Context, uri: Uri): SongItem {
+    private fun buildFolderScannedSongWithHint(context: Context, uri: Uri): Pair<SongItem, LocalTrackSortHint> {
         val details = LocalMediaSupport.inspectForScan(context, uri)
-        return buildQuickImportedSong(
+        val song = buildQuickImportedSong(
             seed = QuickImportedSongSeed(
                 sourceRef = uri.toString(),
                 displayName = details.displayName,
@@ -752,6 +776,10 @@ object LocalAudioImportManager {
                 originalTranslatedLyric = details.translatedLyricContent
             ),
             unknownArtistLabel = context.getString(R.string.music_unknown_artist)
+        )
+        return song to LocalTrackSortHint(
+            discNumber = details.discNumber,
+            trackNumber = details.trackNumber
         )
     }
 
@@ -772,7 +800,10 @@ object LocalAudioImportManager {
                 failed++
                 error("Unable to query children for $directoryUri")
             }
-            for (child in children) {
+            val sortedChildren = children.sortedWith { a, b ->
+                LocalTrackOrganizer.naturalCompare(a.displayName, b.displayName)
+            }
+            for (child in sortedChildren) {
                 when {
                     child.isDirectory -> pendingDirectories.add(child.documentUri)
                     child.isSupportedAudioDocument() -> candidates += FolderScanCandidate(child.documentUri)
@@ -805,7 +836,10 @@ object LocalAudioImportManager {
                 .getOrNull()
                 ?: continue
 
-            for (child in children) {
+            val sortedChildren = children.sortedWith { a, b ->
+                LocalTrackOrganizer.naturalCompare(a.name.orEmpty(), b.name.orEmpty())
+            }
+            for (child in sortedChildren) {
                 when {
                     child.isDirectory -> pendingDirectories.add(child)
                     child.isFile && child.isSupportedAudioDocument() -> {

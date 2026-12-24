@@ -6,6 +6,7 @@ import moe.ouom.neriplayer.core.classical.ClassicalRecentPlayback
 import moe.ouom.neriplayer.core.classical.catalog.ClassicalDisplayFields
 import moe.ouom.neriplayer.core.classical.catalog.ClassicalDisplayNormalizer
 import moe.ouom.neriplayer.core.classical.catalog.ClassicalMetadataLanguage
+import moe.ouom.neriplayer.ui.screen.ClassicalRecordingRowText
 import moe.ouom.neriplayer.ui.screen.classicalRecordingRowText
 import moe.ouom.neriplayer.ui.screen.tab.classicalRecordingCredit
 import moe.ouom.neriplayer.ui.screen.titleWithWorkNumber
@@ -28,6 +29,48 @@ internal fun rememberRecentRecordingText(
     val fields = rememberClassicalDisplay(recording.song)
     return remember(recording, fields, language) {
         recentRecordingText(recording, ClassicalDisplayNormalizer.localized(fields, language), language)
+    }
+}
+
+@Composable
+internal fun rememberRecentRecordingRowText(
+    recording: ClassicalRecentPlayback,
+    @Suppress("UNUSED_PARAMETER") language: ClassicalMetadataLanguage,
+): ClassicalRecordingRowText {
+    return remember(recording) {
+        val song = recording.song
+        val credit = classicalRecordingCredit(song)
+        val rawTitle = (song.customName?.takeIf(String::isNotBlank) ?: song.name).trim()
+        val placeholder = rawTitle.isBlank() ||
+            ClassicalDisplayNormalizer.isPlaceholderTitle(rawTitle) ||
+            rawTitle.equals("video", ignoreCase = true)
+        val filePart = encodedPart.matchEntire(rawTitle)?.groupValues?.get(1)
+        val useParent = song.customName.isNullOrBlank() && recording.lastPartTitle != null &&
+            (placeholder || filePart != null || numberedPart.matches(rawTitle))
+        val resolvedTitle = if (useParent && recording.title.isNotBlank()) recording.title.trim() else rawTitle
+        val cleanTitle = if (song.customName.isNullOrBlank()) resolvedTitle.unescapeRecordingText() else resolvedTitle
+        val part = (filePart ?: rawTitle).takeIf { useParent && it.any(Char::isDigit) }
+        val uploader = (credit.uploader ?: credit.platform)?.unescapeRecordingText()
+        val artist = if (uploader != null) {
+            song.customArtist?.trim()?.takeIf { it.isNotEmpty() && !it.equals(uploader, ignoreCase = true) }
+                ?.unescapeRecordingText()
+        } else {
+            credit.performer?.unescapeRecordingText()
+        }
+        val remaining = listOfNotNull(
+            if (uploader == null) artist else null,
+            part?.unescapeRecordingText(),
+        ).filter { it.isNotBlank() && !it.equals(cleanTitle, ignoreCase = true) }
+            .distinctBy { it.lowercase() }
+            .joinToString(" · ")
+            .takeIf(String::isNotBlank)
+        ClassicalRecordingRowText(
+            title = cleanTitle,
+            composer = null,
+            performer = if (uploader != null) artist else null,
+            recordingInfo = remaining,
+            uploader = uploader,
+        )
     }
 }
 

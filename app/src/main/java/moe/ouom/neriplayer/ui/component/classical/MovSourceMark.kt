@@ -21,6 +21,12 @@ import androidx.compose.ui.unit.dp
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.classical.MovRecordingSource
 
+internal fun movSourceMarkTint(source: MovRecordingSource, fallback: Color): Color = when (source) {
+    MovRecordingSource.BILIBILI, MovRecordingSource.YOUTUBE -> Color.Unspecified
+    MovRecordingSource.NETEASE -> Color(0xFFD43C33)
+    MovRecordingSource.LOCAL, MovRecordingSource.UNKNOWN -> fallback
+}
+
 @Composable
 internal fun MovSourceMark(
     source: MovRecordingSource,

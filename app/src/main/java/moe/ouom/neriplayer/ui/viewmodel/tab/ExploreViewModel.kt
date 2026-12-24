@@ -29,6 +29,9 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -45,6 +48,10 @@ import moe.ouom.neriplayer.core.api.youtube.YouTubeMusicSearchFilter
 import moe.ouom.neriplayer.core.api.youtube.YouTubeMusicSearchResult
 import moe.ouom.neriplayer.core.api.youtube.YouTubeMusicSearchResultType
 import moe.ouom.neriplayer.core.classical.ClassicalLowPower
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalSearchExpansion
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalSearchPlan
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalSearchPlatform
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.core.logging.NPLogger
 import moe.ouom.neriplayer.core.player.PlayerManager.biliClient
@@ -799,7 +806,7 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private suspend fun fetchBilibiliSearchPage(
+    private suspend fun fetchBilibiliSearchPageSingle(
         keyword: String,
         matchQuery: String,
         page: Int
@@ -820,6 +827,38 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
         )
     }
 
+    private suspend fun fetchBilibiliSearchPage(
+        keyword: String,
+        matchQuery: String,
+        page: Int,
+        precomputedPlan: ClassicalSearchPlan? = null,
+    ): ExploreSearchFetchResult {
+        if (!ClassicalLowPower.enabled || page != 1) {
+            return fetchBilibiliSearchPageSingle(keyword, matchQuery, page)
+        }
+        val plan = precomputedPlan ?: ClassicalCatalog.buildSearchPlan(app, keyword)
+        val queries = plan.queriesFor(ClassicalSearchPlatform.BILIBILI)
+        if (!plan.isClassical || queries.size <= 1) {
+            return fetchBilibiliSearchPageSingle(keyword, matchQuery, page)
+        }
+        val primary = fetchBilibiliSearchPageSingle(queries[0], queries[0], page = 1)
+        val lists = mutableListOf(primary.items)
+        for (i in 1 until queries.size.coerceAtMost(3)) {
+            delay(260)
+            val extra = try {
+                fetchBilibiliSearchPageSingle(queries[i], queries[i], page = 1).items
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                NPLogger.w(TAG, "Expanded Bilibili search skipped for '${queries[i]}': ${e.message}")
+                break
+            }
+            if (extra.isNotEmpty()) lists += extra
+        }
+        val merged = if (lists.size == 1) primary.items else mergeClassicalVariantResults(lists, plan)
+        return primary.copy(items = merged)
+    }
+
     private fun searchAggregate(keyword: String, matchQuery: String, requestVersion: Long) {
         val sources = _uiState.value.aggregateSources
         _uiState.value = _uiState.value.copy(
@@ -830,10 +869,13 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
             )
         )
         searchJob = viewModelScope.launch {
+            val plan = if (ClassicalLowPower.enabled) {
+                ClassicalCatalog.buildSearchPlan(app, keyword)
+            } else null
             supervisorScope {
                 // Publish each result as it arrives, even if a different source is slow or fails.
                 sources.forEach { source ->
-                    launch { searchAggregatePage(source, keyword, matchQuery, page = 1, requestVersion) }
+                    launch { searchAggregatePage(source, keyword, matchQuery, page = 1, requestVersion, plan) }
                 }
             }
         }
@@ -857,26 +899,28 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
         keyword: String,
         matchQuery: String,
         page: Int,
-        requestVersion: Long
+        requestVersion: Long,
+        precomputedPlan: ClassicalSearchPlan? = null,
     ) {
         try {
             val result = dispatchClassicalAggregatePage(
                 source = source,
                 page = page,
-                fetchBilibili = { fetchBilibiliSearchPage(keyword, matchQuery, it) },
+                fetchBilibili = { fetchBilibiliSearchPage(keyword, matchQuery, it, precomputedPlan) },
                 fetchYouTube = {
                     ExploreSearchFetchResult(
                         items = fetchYouTubeSearchItems(
                             keyword = keyword,
                             matchQuery = matchQuery,
-                            searchType = YouTubeExploreSearchType.ALL
+                            searchType = YouTubeExploreSearchType.ALL,
+                            precomputedPlan = precomputedPlan,
                         ),
                         page = it,
                         hasMore = false
                     )
                 },
                 // Same anonymous-capable search and real provider errors as the single-source tab.
-                fetchNetease = { fetchNeteaseSearchPage(keyword, matchQuery, it, NeteaseExploreSearchType.SONG) }
+                fetchNetease = { fetchNeteaseSearchPage(keyword, matchQuery, it, NeteaseExploreSearchType.SONG, precomputedPlan) }
             )
             updateAggregateProvider(requestVersion, source) {
                 it.acceptPage(page, result.items, result.hasMore)
@@ -1507,7 +1551,7 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
         )
     }
 
-    private suspend fun fetchNeteaseSearchPage(
+    private suspend fun fetchNeteaseSearchPageSingle(
         keyword: String,
         matchQuery: String,
         page: Int,
@@ -1535,6 +1579,51 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
             items = items,
             page = page,
             hasMore = hasMoreNeteaseSearchResults(parsed, offset, NETEASE_SEARCH_PAGE_SIZE)
+        )
+    }
+
+    private suspend fun fetchNeteaseSearchPage(
+        keyword: String,
+        matchQuery: String,
+        page: Int,
+        type: NeteaseExploreSearchType,
+        precomputedPlan: ClassicalSearchPlan? = null,
+    ): ExploreSearchFetchResult {
+        if (!ClassicalLowPower.enabled || page != 1 || type != NeteaseExploreSearchType.SONG) {
+            return fetchNeteaseSearchPageSingle(keyword, matchQuery, page, type)
+        }
+        val plan = precomputedPlan ?: ClassicalCatalog.buildSearchPlan(app, keyword)
+        val queries = plan.queriesFor(ClassicalSearchPlatform.NETEASE)
+        if (!plan.isClassical || queries.size <= 1) {
+            return fetchNeteaseSearchPageSingle(keyword, matchQuery, page, type)
+        }
+        val outcomes = supervisorScope {
+            queries.map { q ->
+                async {
+                    try {
+                        Result.success(fetchNeteaseSearchPageSingle(q, q, page = 1, type = type))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Result.failure(e)
+                    }
+                }
+            }.awaitAll()
+        }
+        val succeeded = outcomes.mapNotNull { it.getOrNull() }
+        if (succeeded.isEmpty()) {
+            throw outcomes.firstNotNullOfOrNull { it.exceptionOrNull() }
+                ?: IllegalStateException("Netease search failed")
+        }
+        val merged = if (succeeded.size == 1) {
+            succeeded.first().items
+        } else {
+            mergeClassicalVariantResults(succeeded.map { it.items }, plan)
+        }
+        return ExploreSearchFetchResult(
+            items = merged,
+            page = 1,
+            hasMore = succeeded.first().hasMore
         )
     }
 
@@ -1611,10 +1700,10 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
         return buildBiliPartSong(page, basicInfo, coverUrl)
     }
 
-    private suspend fun fetchYouTubeSearchItems(
+    private suspend fun fetchYouTubeSearchItemsSingle(
         keyword: String,
         matchQuery: String,
-        searchType: YouTubeExploreSearchType = _uiState.value.selectedYouTubeMusicSearchType
+        searchType: YouTubeExploreSearchType
     ): List<ExploreSearchResult> {
         return when (searchType) {
             YouTubeExploreSearchType.ALL -> {
@@ -1646,6 +1735,41 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
                 }.map(ExploreSearchResult::YouTubeCreator)
             }
         }
+    }
+
+    private suspend fun fetchYouTubeSearchItems(
+        keyword: String,
+        matchQuery: String,
+        searchType: YouTubeExploreSearchType = _uiState.value.selectedYouTubeMusicSearchType,
+        precomputedPlan: ClassicalSearchPlan? = null,
+    ): List<ExploreSearchResult> {
+        if (!ClassicalLowPower.enabled || searchType == YouTubeExploreSearchType.CREATOR) {
+            return fetchYouTubeSearchItemsSingle(keyword, matchQuery, searchType)
+        }
+        val plan = precomputedPlan ?: ClassicalCatalog.buildSearchPlan(app, keyword)
+        val queries = plan.queriesFor(ClassicalSearchPlatform.YOUTUBE)
+        if (!plan.isClassical || queries.size <= 1) {
+            return fetchYouTubeSearchItemsSingle(keyword, matchQuery, searchType)
+        }
+        val outcomes = supervisorScope {
+            queries.map { q ->
+                async {
+                    try {
+                        Result.success(fetchYouTubeSearchItemsSingle(q, q, searchType))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Result.failure(e)
+                    }
+                }
+            }.awaitAll()
+        }
+        val succeeded = outcomes.mapNotNull { it.getOrNull() }
+        if (succeeded.isEmpty()) {
+            throw outcomes.firstNotNullOfOrNull { it.exceptionOrNull() }
+                ?: IllegalStateException("YouTube search failed")
+        }
+        return if (succeeded.size == 1) succeeded.first() else mergeClassicalVariantResults(succeeded, plan)
     }
 
     private fun searchYouTubeMusic(keyword: String, matchQuery: String, requestVersion: Long) {

@@ -387,15 +387,13 @@ const isBusy = computed(() => (stats.loading || catalogLoading.value) && allTopi
 
       <div v-else class="track-list">
         <div
-          v-for="(item, idx) in detailTracks"
+          v-for="item in detailTracks"
           :key="item.canonicalKey"
           class="track-row"
           :class="{ playing: player.currentTrack && trackPlaybackIdentityKey(player.currentTrack) === trackPlaybackIdentityKey(item.track) }"
           @click="playTrackFromDetail(item.track)"
           @contextmenu.prevent="ws.openOriginalTitleDialog(item.track)"
         >
-          <span class="row-num">{{ idx + 1 }}</span>
-
           <div class="row-cover">
             <BilibiliCoverImage v-if="item.track.coverUrl" :src="toBiliThumb(item.track.coverUrl)" loading="lazy">
               <MovIcon name="equal" :size="15" />
@@ -425,7 +423,7 @@ const isBusy = computed(() => (stats.loading || catalogLoading.value) && allTopi
               :title="hasOriginal(item.track) ? '打开 B 站原视频' : '打开 YouTube 原视频'"
               @click.stop="openExternalSource(item.track)"
             >
-              <MovSourceMark :source="resolveTrackSource(item.track)" :size="15" />
+              <MovIcon name="out" :size="15" />
             </button>
             <button class="op-btn" title="下一首播放" @click.stop="queueNext(item.track)">
               <MovIcon name="queue" :size="15" />

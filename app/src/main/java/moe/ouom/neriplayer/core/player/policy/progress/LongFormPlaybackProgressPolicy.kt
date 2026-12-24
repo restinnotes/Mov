@@ -1,6 +1,6 @@
 package moe.ouom.neriplayer.core.player.policy.progress
 
-internal const val LONG_FORM_PLAYBACK_MIN_DURATION_MS = 15L * 60L * 1000L
+internal const val LONG_FORM_PLAYBACK_MIN_DURATION_MS = 2L * 60L * 1000L
 private const val LONG_FORM_PLAYBACK_MIN_RESUME_POSITION_MS = 5L * 1000L
 private const val LONG_FORM_PLAYBACK_COMPLETION_TOLERANCE_MS = 30L * 1000L
 

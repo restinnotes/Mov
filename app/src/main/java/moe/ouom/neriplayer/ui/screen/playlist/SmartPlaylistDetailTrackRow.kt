@@ -28,13 +28,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextOverflow
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.api.bili.biliVideoTitleOrNull
+import moe.ouom.neriplayer.core.classical.MovRecordingSource
 import moe.ouom.neriplayer.core.classical.catalog.ClassicalDisplayFields
+import moe.ouom.neriplayer.core.classical.movRecordingSource
 import moe.ouom.neriplayer.data.local.media.displayAlbum
 import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.ui.component.classical.MovRecordingArtwork
+import moe.ouom.neriplayer.ui.component.classical.MovRecordingLeadingColumn
 import moe.ouom.neriplayer.ui.haptic.performHapticFeedback
+import moe.ouom.neriplayer.ui.screen.ClassicalRecordingRowMetadata
+import moe.ouom.neriplayer.ui.screen.ClassicalRecordingRowText
 import moe.ouom.neriplayer.ui.screen.tab.classicalRecordingCredit
 import moe.ouom.neriplayer.ui.util.rememberSongDisplayCoverUrl
 import moe.ouom.neriplayer.util.format.formatDuration
@@ -58,50 +64,40 @@ internal fun SmartPlaylistDetailTrackRow(
 ) {
     val context = LocalContext.current
     val biliParent = remember(song) { song.biliVideoTitleOrNull() }
-    val grouped = versionRow != SmartVersionRow.NORMAL
-    val compact = grouped || repeatSubmission || submissionHeaderShown
-    val title = if (partCatalogue != null && song.customName.isNullOrBlank() &&
-        !displayTitle.contains(partCatalogue, ignoreCase = true) && display.catalogue == null
-    ) "$partCatalogue · $displayTitle" else displayTitle
-    val date = trackDisplay.recordingDate ?: display.recordingDate
+    val compact = repeatSubmission || submissionHeaderShown
+    val rawTitle = (song.customName?.takeIf { it.isNotBlank() } ?: song.originalName?.takeIf { it.isNotBlank() } ?: song.name).trim()
     val part = trackDisplay.explicitPart?.let { "P$it" }
-    val originalTitle = song.originalName ?: song.name
-    val showOriginalLabel = stringResource(R.string.mov_smart_playlist_original_title)
-    var showOriginal by remember(song) { mutableStateOf(false) }
     val credit = remember(song) { classicalRecordingCredit(song) }
-    val platform = credit.platform?.let { stringResource(R.string.explore_classical_platform_credit, it) }
+    val uploader = if (compact) null else (credit.uploader ?: credit.platform)
+    val artist = if (uploader != null) {
+        song.customArtist?.trim()?.takeIf { it.isNotEmpty() && !it.equals(uploader, ignoreCase = true) }
+    } else {
+        credit.performer?.trim()?.takeIf(String::isNotEmpty)
+    }
     val album = when {
         repeatSubmission || submissionHeaderShown -> null
-        biliParent != null -> biliParent
+        biliParent != null && !biliParent.equals(rawTitle, ignoreCase = true) -> biliParent
         song.channelId.equals("bilibili", ignoreCase = true) -> null
-        else -> song.displayAlbum(context)
+        else -> song.displayAlbum(context).trim().takeIf {
+            it.isNotEmpty() && !it.equals(rawTitle, ignoreCase = true) && !it.equals(artist, ignoreCase = true)
+        }
     }
-    val composerLabel = if (omitComposer) null else display.composer?.trim()?.takeIf {
-        it.isNotEmpty() && !title.contains(it, ignoreCase = true)
-    }
-    val secondary = display.copy(
-        performer = song.customArtist?.trim()?.takeIf { it.isNotBlank() } ?: display.performer ?: credit.performer,
-        recordingDate = null,
-    ).secondaryLine(uploader = if (compact) null else credit.uploader, includeCatalogue = false)
-    val creditLine = if (grouped) {
-        smartVersionDetail(date, display.note, title.takeIf { part == null }.orEmpty())
-    } else {
-        val fields = secondary.split(" · ")
-        smartPlaylistDetailRowMetadata(
-            title = title,
-            credits = listOf(composerLabel, date, part.takeUnless { compact }) + fields + platform,
-            parent = album,
-            playlistTitles = listOf(playlistLabel, playlistName),
-        ).joinToString(" · ")
-    }
-    val duration = remember(song.durationMs) {
-        song.durationMs.takeIf { it > 0 }?.let { formatDuration(it) }
-    }
-    val dateStyle = MaterialTheme.typography.bodySmall.copy(
-        lineHeight = 16.sp,
-        fontFeatureSettings = "tnum",
+    val remaining = listOfNotNull(
+        if (uploader == null) artist else null,
+        part.takeUnless { compact },
+        album,
+    ).filter { it.isNotBlank() && !it.equals(uploader, ignoreCase = true) }
+        .distinctBy { it.lowercase() }
+        .joinToString(" · ")
+        .takeIf(String::isNotBlank)
+    val rowText = ClassicalRecordingRowText(
+        title = rawTitle,
+        composer = null,
+        performer = if (uploader != null) artist else null,
+        recordingInfo = remaining,
+        uploader = uploader,
     )
-    val durationColumnWidth = with(LocalDensity.current) { 64.sp.toDp() }
+    val source = remember(song) { song.movRecordingSource() }
     val playLabel = stringResource(R.string.explore_classical_play_result)
 
     Row(
@@ -109,75 +105,45 @@ internal fun SmartPlaylistDetailTrackRow(
             .fillMaxWidth()
             .combinedClickable(
                 onClickLabel = playLabel,
-                onLongClickLabel = showOriginalLabel,
-                onLongClick = {
-                    context.performHapticFeedback()
-                    showOriginal = true
-                },
                 onClick = {
                     context.performHapticFeedback()
                     onClick()
                 },
             )
             .heightIn(min = 48.dp)
-            .padding(horizontal = 16.dp, vertical = if (compact) 5.dp else 10.dp),
+            .padding(horizontal = 16.dp, vertical = if (compact) 6.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (compact) {
-            Box(Modifier.width(with(LocalDensity.current) { 40.sp.toDp() })) {
-                if (part != null) Text(
-                    text = part,
-                    style = dateStyle,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
+            MovRecordingLeadingColumn(
+                cover = null,
+                offlineMode = offlineMode,
+                durationMs = song.durationMs,
+                indexText = part,
+                showCover = false,
+            )
         } else {
-            SmartPlaylistDetailArtwork(song, offlineMode)
+            MovRecordingLeadingColumn(
+                cover = rememberSongDisplayCoverUrl(song),
+                offlineMode = offlineMode,
+                durationMs = song.durationMs,
+            )
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            if (!grouped) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp),
-                    fontWeight = FontWeight.Medium,
-                    softWrap = true,
-                )
-            }
-            if (creditLine.isNotEmpty()) {
-                Text(
-                    text = creditLine,
-                    style = if (grouped) MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
-                        else dateStyle,
-                    color = if (grouped) MaterialTheme.colorScheme.onSurface
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            Text(
+                text = rowText.title,
+                style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 21.sp),
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            ClassicalRecordingRowMetadata(
+                line = rowText,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                source = if (compact) MovRecordingSource.UNKNOWN else source,
+            )
         }
-        Box(Modifier.width(durationColumnWidth), contentAlignment = Alignment.CenterEnd) {
-            if (duration != null) {
-                Text(
-                    text = duration,
-                    modifier = Modifier.fillMaxWidth(),
-                    textAlign = TextAlign.End,
-                    style = dateStyle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-        }
-    }
-    if (showOriginal) {
-        AlertDialog(
-            onDismissRequest = { showOriginal = false },
-            title = { Text(showOriginalLabel) },
-            text = { Text(originalTitle) },
-            confirmButton = {
-                TextButton(onClick = { showOriginal = false }) { Text(stringResource(R.string.action_close)) }
-            },
-        )
     }
 }
 

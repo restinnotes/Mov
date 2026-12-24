@@ -49,6 +49,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.filled.CheckBox
@@ -106,7 +107,9 @@ import moe.ouom.neriplayer.core.api.bili.buildBiliThumbnailUrl
 import moe.ouom.neriplayer.core.api.bili.resolveBiliVideoSkipTargetOptions
 import moe.ouom.neriplayer.core.api.bili.buildBiliSongAlbum
 import moe.ouom.neriplayer.core.classical.ClassicalLowPower
+import moe.ouom.neriplayer.core.classical.MovRecordingSource
 import moe.ouom.neriplayer.core.di.AppContainer
+import moe.ouom.neriplayer.ui.component.classical.MovRecordingLeadingColumn
 import moe.ouom.neriplayer.data.playlist.favorite.FavoritePlaylistRepository
 import moe.ouom.neriplayer.data.local.playlist.system.FavoritesPlaylist
 import moe.ouom.neriplayer.data.local.playlist.system.LocalFilesPlaylist
@@ -139,6 +142,10 @@ import moe.ouom.neriplayer.ui.haptic.HapticFloatingActionButton
 import moe.ouom.neriplayer.core.logging.NPLogger
 import moe.ouom.neriplayer.util.format.formatDurationSec
 import moe.ouom.neriplayer.util.media.offlineCachedImageRequest
+import moe.ouom.neriplayer.util.platform.BiliExternalNavigator
+import moe.ouom.neriplayer.util.platform.BiliExternalTarget
+import moe.ouom.neriplayer.util.platform.biliOpenActionLabel
+import moe.ouom.neriplayer.util.platform.rememberBiliExternalAppPreference
 import moe.ouom.neriplayer.ui.util.ClipboardCopyResult
 import moe.ouom.neriplayer.ui.util.copyPlainTextSafely
 import moe.ouom.neriplayer.ui.haptic.performHapticFeedback
@@ -547,6 +554,10 @@ fun BiliPlaylistDetailScreen(
                             }) { Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.search_video)) }
 
                             if (movMode) {
+                                val biliExternalApp = rememberBiliExternalAppPreference()
+                                val externalTarget = remember(currentHeader) {
+                                    BiliExternalTarget.fromPlaylist(currentHeader)
+                                }
                                 BiliCollectionOverflow(
                                     canSave = canSaveCollection,
                                     isSaved = isFavorite,
@@ -557,6 +568,16 @@ fun BiliPlaylistDetailScreen(
                                     onRefresh = {
                                         accountCheckRevision++
                                         vm.refresh()
+                                    },
+                                    openExternalLabel = biliOpenActionLabel(biliExternalApp),
+                                    onOpenExternal = externalTarget?.let { target ->
+                                        {
+                                            BiliExternalNavigator.open(
+                                                context = context,
+                                                target = target,
+                                                preference = biliExternalApp
+                                            )
+                                        }
                                     }
                                 )
                             } else {
@@ -968,7 +989,10 @@ fun BiliPlaylistDetailScreen(
                         LocalFilesPlaylist.isSystemPlaylist(it, context)
                     },
                     selectedCount = if (partsSelectionMode) selectedParts.size else selectedIds.size,
-                    onDismissRequest = { showExportSheet = false },
+                    onDismissRequest = {
+                        showExportSheet = false
+                        if (partsSelectionMode) exitPartsSelection()
+                    },
                     onCreateAndExport = { name ->
                         val songs = if (partsSelectionMode && partsInfo != null) {
                             val originalVideoItem = displayedVideos.find { it.bvid == partsInfo!!.bvid }
@@ -1175,13 +1199,33 @@ fun BiliPlaylistDetailScreen(
                         }
 
                         AnimatedVisibility(visible = !partsSelectionMode) {
-                            Text(
-                                text = currentPartsInfo.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = currentPartsInfo.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(vertical = 8.dp),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                HapticIconButton(
+                                    onClick = {
+                                        partsSelectionMode = true
+                                        selectedParts = emptySet()
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Outlined.PlaylistAdd,
+                                        contentDescription = stringResource(R.string.explore_export_to_playlist)
+                                    )
+                                }
+                            }
                         }
 
                         HorizontalDivider()
@@ -1322,10 +1366,15 @@ private fun VideoRow(
     val scope = rememberCoroutineScope()
     var showOriginalTitle by remember(video.bvid, video.id) { mutableStateOf(false) }
     val line = if (redesignedFavorites) {
-        val language = AppContainer.settingsRepo.classicalMetadataLanguageFlow.collectAsStateWithLifecycle(initialValue = ClassicalMetadataLanguage.ENGLISH).value
-        val fields = rememberClassicalTitleDisplay(video.title)
-        val localized = remember(fields, language) { ClassicalDisplayNormalizer.localized(fields, language) }
-        biliNormalizedPlaylistRow(localized, video.uploader)
+        remember(video.title, video.uploader) {
+            moe.ouom.neriplayer.ui.screen.ClassicalRecordingRowText(
+                title = video.title,
+                composer = null,
+                performer = null,
+                recordingInfo = null,
+                uploader = video.uploader.trim().takeIf(String::isNotEmpty),
+            )
+        }
     } else null
     val duration = remember(video.durationSec, redesignedFavorites) {
         if (!redesignedFavorites || video.durationSec > 0) formatDurationSec(video.durationSec) else null
@@ -1430,41 +1479,36 @@ private fun VideoRow(
             Spacer(Modifier.width(12.dp))
         } else if (selectionMode) {
             // The whole row handles toggling; the checkbox is its visual state, not a second TalkBack action.
-            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.width(44.dp), contentAlignment = Alignment.Center) {
                 Checkbox(checked = selected, onCheckedChange = null)
             }
         } else {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                contentAlignment = Alignment.Center
-            ) {
-                if (thumbnailUrl.isNotBlank()) {
-                    AsyncImage(
-                        model = coverRequest,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.matchParentSize()
-                    )
-                }
-            }
+            MovRecordingLeadingColumn(
+                cover = thumbnailUrl.takeIf { it.isNotBlank() },
+                offlineMode = offlineMode,
+                durationText = duration,
+                current = isCurrentSong,
+            )
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = line?.title ?: video.title,
-                maxLines = if (redesignedFavorites) Int.MAX_VALUE else 2,
-                overflow = if (redesignedFavorites) TextOverflow.Clip else TextOverflow.Ellipsis,
-                style = if (redesignedFavorites) MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp)
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = if (redesignedFavorites) MaterialTheme.typography.bodyLarge.copy(lineHeight = 21.sp)
                     else MaterialTheme.typography.bodyLarge,
                 fontWeight = if (redesignedFavorites) FontWeight.Medium else null,
-                color = playlistModernListPrimaryContentColor()
+                color = if (redesignedFavorites && isCurrentSong) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    playlistModernListPrimaryContentColor()
+                }
             )
             if (line != null) {
                 ClassicalRecordingRowMetadata(
                     line = line,
                     color = playlistModernListSecondaryContentColor(),
+                    source = MovRecordingSource.BILIBILI,
                     endContent = if (isCurrentSong) {
                         { PlayingIndicator(color = MaterialTheme.colorScheme.primary, animate = animatePlayingIndicator) }
                     } else null,
@@ -1479,9 +1523,7 @@ private fun VideoRow(
                 )
             }
         }
-        if (redesignedFavorites) {
-            ClassicalRecordingRowDuration(duration, playlistModernListSecondaryContentColor())
-        } else {
+        if (!redesignedFavorites) {
             Spacer(Modifier.width(8.dp))
             if (isCurrentSong) {
                 PlayingIndicator(color = MaterialTheme.colorScheme.primary, animate = animatePlayingIndicator)
@@ -1577,6 +1619,27 @@ private fun VideoRow(
                         onClick = {
                             showMoreMenu = false
                             showVideoSkipSheet = true
+                        }
+                    )
+                    val biliExternalApp = rememberBiliExternalAppPreference()
+                    DropdownMenuItem(
+                        text = { Text(biliOpenActionLabel(biliExternalApp)) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                contentDescription = null
+                            )
+                        },
+                        onClick = {
+                            showMoreMenu = false
+                            BiliExternalNavigator.open(
+                                context = context,
+                                target = BiliExternalTarget.Video(
+                                    bvid = video.bvid,
+                                    aid = video.id.takeIf { it > 0L }
+                                ),
+                                preference = biliExternalApp
+                            )
                         }
                     )
                     if (redesignedFavorites) DropdownMenuItem(

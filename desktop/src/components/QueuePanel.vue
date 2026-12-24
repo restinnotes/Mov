@@ -90,6 +90,27 @@ function queueTrackDisplay(track: TrackInfo) {
 
 const query = ref('')
 const allRows = computed(() => groupConsecutiveBiliRuns(player.queue))
+const groupFirstIndexByKey = computed(() => {
+  const map = new Map<string, number>()
+  for (const row of allRows.value) {
+    if (row.type === 'group') map.set(row.groupKey, row.firstQueueIndex)
+  }
+  return map
+})
+
+function queuePartLabel(row: Extract<BiliQueueRow, { type: 'song' }>): string | null {
+  if (!row.groupKey) return null
+  const explicit = storedPart(row.track)
+  if (explicit) return `P${explicit}`
+  const firstIndex = groupFirstIndexByKey.value.get(row.groupKey)
+  if (firstIndex !== undefined) return `P${row.queueIndex - firstIndex + 1}`
+  return null
+}
+
+function ungroupedPartLabel(track: TrackInfo): string | null {
+  const part = storedPart(track)
+  return part && part > 1 ? `P${part}` : null
+}
 const queueRows = computed(() => {
   const word = query.value.trim()
   if (!word) return allRows.value
@@ -273,11 +294,11 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
           @click="playFromQueue(row.queueIndex)"
           @contextmenu.prevent.stop="openQueueContextMenu($event, row.queueIndex)"
         >
-          <div class="qi-index">
+          <div v-if="row.groupKey" class="qi-index">
             <div v-if="row.queueIndex === player.queueIndex && player.isPlaying" class="equalizer-bars">
               <span class="bar" /><span class="bar" /><span class="bar" />
             </div>
-            <span v-else class="qi-num">{{ row.groupKey && storedPart(row.track) ? `P${storedPart(row.track)}` : row.queueIndex + 1 }}</span>
+            <span v-else class="qi-num">{{ queuePartLabel(row) }}</span>
           </div>
           <div v-if="!row.groupKey" class="qi-cover">
             <BilibiliCoverImage v-if="row.track.coverUrl" :src="row.track.coverUrl" loading="lazy">
@@ -288,8 +309,8 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
           </div>
           <div class="qi-info">
             <div class="qi-title" :title="row.track.title">{{ queueTrackDisplay(row.track).title }}</div>
-            <div v-if="queueTrackDisplay(row.track).meta || (!row.groupKey && storedPart(row.track))" class="qi-meta">
-              <span v-if="!row.groupKey && storedPart(row.track)">P{{ storedPart(row.track) }}<template v-if="queueTrackDisplay(row.track).meta"> · </template></span>{{ queueTrackDisplay(row.track).meta }}
+            <div v-if="queueTrackDisplay(row.track).meta || (!row.groupKey && ungroupedPartLabel(row.track))" class="qi-meta">
+              <span v-if="!row.groupKey && ungroupedPartLabel(row.track)">{{ ungroupedPartLabel(row.track) }}<template v-if="queueTrackDisplay(row.track).meta"> · </template></span>{{ queueTrackDisplay(row.track).meta }}
             </div>
           </div>
           <div class="qi-duration">{{ formatDuration(row.track.durationMs) }}</div>
@@ -368,9 +389,9 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
             @click="playFromQueue(row.queueIndex)"
             @contextmenu.prevent.stop="openQueueContextMenu($event, row.queueIndex)"
           >
-            <div class="qi-index">
+            <div v-if="row.groupKey" class="qi-index">
               <div v-if="row.queueIndex === player.queueIndex && player.isPlaying" class="equalizer-bars"><span class="bar"/><span class="bar"/><span class="bar"/></div>
-              <span v-else class="qi-num">{{ row.groupKey && storedPart(row.track) ? `P${storedPart(row.track)}` : row.queueIndex + 1 }}</span>
+              <span v-else class="qi-num">{{ queuePartLabel(row) }}</span>
             </div>
             <div v-if="!row.groupKey" class="qi-cover">
               <BilibiliCoverImage v-if="row.track.coverUrl" :src="row.track.coverUrl" loading="lazy">
@@ -381,8 +402,8 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
             </div>
             <div class="qi-info">
               <div class="qi-title" :title="row.track.title">{{ queueTrackDisplay(row.track).title }}</div>
-              <div v-if="queueTrackDisplay(row.track).meta || (!row.groupKey && storedPart(row.track))" class="qi-meta">
-                <span v-if="!row.groupKey && storedPart(row.track)">P{{ storedPart(row.track) }}<template v-if="queueTrackDisplay(row.track).meta"> · </template></span>{{ queueTrackDisplay(row.track).meta }}
+              <div v-if="queueTrackDisplay(row.track).meta || (!row.groupKey && ungroupedPartLabel(row.track))" class="qi-meta">
+                <span v-if="!row.groupKey && ungroupedPartLabel(row.track)">{{ ungroupedPartLabel(row.track) }}<template v-if="queueTrackDisplay(row.track).meta"> · </template></span>{{ queueTrackDisplay(row.track).meta }}
               </div>
             </div>
             <div class="qi-duration">{{ formatDuration(row.track.durationMs) }}</div>

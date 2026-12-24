@@ -1,25 +1,41 @@
 package moe.ouom.neriplayer.ui.component.classical
 
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.core.classical.catalog.ClassicalMetadataLanguage
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
+import androidx.compose.material.icons.filled.CheckBox
+import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.api.bili.BiliClient
@@ -32,30 +48,75 @@ import moe.ouom.neriplayer.core.classical.formatClassicalDuration
 import moe.ouom.neriplayer.core.classical.queue.buildBiliVideoPartSongs
 import moe.ouom.neriplayer.core.classical.queue.sharedBiliVideoInfoCache
 import moe.ouom.neriplayer.core.player.PlayerManager
+import moe.ouom.neriplayer.data.local.playlist.LocalPlaylistRepository
+import moe.ouom.neriplayer.data.local.playlist.launchLocalPlaylistMutation
+import moe.ouom.neriplayer.data.local.playlist.runLocalPlaylistMutationSafely
+import moe.ouom.neriplayer.data.local.playlist.system.LocalFilesPlaylist
 import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.data.model.displayName
 import moe.ouom.neriplayer.core.api.bili.biliVideoTitleOrNull
+import moe.ouom.neriplayer.ui.component.playlist.PlaylistExportSheet
+import moe.ouom.neriplayer.ui.component.playlist.showPlaylistBatchExportAddedResult
+import moe.ouom.neriplayer.ui.component.playlist.showPlaylistBatchExportCreatedResult
+import moe.ouom.neriplayer.ui.haptic.HapticIconButton
+import moe.ouom.neriplayer.util.platform.BiliExternalNavigator
+import moe.ouom.neriplayer.util.platform.BiliExternalTarget
+import moe.ouom.neriplayer.util.platform.biliOpenActionLabel
+import moe.ouom.neriplayer.util.platform.rememberBiliExternalAppPreference
 
 /** Loads the complete page list independently of which parts happen to be queued. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun BiliVideoPartsSheet(song: SongItem, onDismiss: () -> Unit, onPlay: (SongItem) -> Unit) {
+internal fun BiliVideoPartsSheet(
+    song: SongItem,
+    onDismiss: () -> Unit,
+    onPlay: (SongItem) -> Unit,
+    snackbarHostState: SnackbarHostState? = null,
+    feedbackScope: CoroutineScope? = null
+) {
     val bvid = song.biliBvidOrNull() ?: return
-    BiliVideoPartsSheet(bvid, song.biliVideoTitleOrNull() ?: song.displayName(), song.coverUrl, song.biliCidOrNull(), onDismiss, onPlay)
+    BiliVideoPartsSheet(
+        bvid = bvid,
+        fallbackTitle = song.biliVideoTitleOrNull() ?: song.displayName(),
+        cover = song.coverUrl,
+        preferredCid = song.biliCidOrNull(),
+        onDismiss = onDismiss,
+        onPlay = onPlay,
+        snackbarHostState = snackbarHostState,
+        feedbackScope = feedbackScope
+    )
 }
 
 /** A browse entry is a BV, not a fake playable track. It never changes the queue. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun BiliVideoPartsSheet(bvid: String, fallbackTitle: String, cover: String?, preferredCid: Long?,
-                                onDismiss: () -> Unit, onPlay: (SongItem) -> Unit) {
+internal fun BiliVideoPartsSheet(
+    bvid: String,
+    fallbackTitle: String,
+    cover: String?,
+    preferredCid: Long?,
+    onDismiss: () -> Unit,
+    onPlay: (SongItem) -> Unit,
+    snackbarHostState: SnackbarHostState? = null,
+    feedbackScope: CoroutineScope? = null
+) {
     var info by remember(bvid) { mutableStateOf<BiliClient.VideoBasicInfo?>(null) }
     var failed by remember(bvid) { mutableStateOf(false) }
     var attempt by remember(bvid) { mutableIntStateOf(0) }
     var query by remember(bvid) { mutableStateOf("") }
     var locateRequest by remember(bvid) { mutableIntStateOf(0) }
+    var showOriginalTitles by remember(bvid) { mutableStateOf(false) }
     var expandedOriginalIndex by remember(bvid) { mutableStateOf<Int?>(null) }
-    val appContext = LocalContext.current.applicationContext
+    var selectionMode by remember(bvid) { mutableStateOf(false) }
+    var selectedIndices by remember(bvid) { mutableStateOf<Set<Int>>(emptySet()) }
+    var showExportSheet by remember(bvid) { mutableStateOf(false) }
+    var exportCompleted by remember(bvid) { mutableStateOf(false) }
+    val context = LocalContext.current
+    val appContext = context.applicationContext
+    val sheetScope = rememberCoroutineScope()
+    val localPlaylistRepo = remember(appContext) { LocalPlaylistRepository.getInstance(appContext) }
+    val allLocalPlaylists by localPlaylistRepo.playlists.collectAsStateWithLifecycle(initialValue = emptyList())
+    val biliExternalApp = rememberBiliExternalAppPreference()
     val evidenceGen by ClassicalCatalog.evidenceGenerationFlow.collectAsStateWithLifecycle()
     val current by PlayerManager.currentSongFlow.collectAsStateWithLifecycle()
     val currentCid = current?.takeIf { it.biliBvidOrNull() == bvid }?.biliCidOrNull()
@@ -80,9 +141,11 @@ internal fun BiliVideoPartsSheet(bvid: String, fallbackTitle: String, cover: Str
             )
         }
     }
-    val parts = remember(info, cover) { info?.let { buildBiliVideoPartSongs(it, cover.orEmpty()) }.orEmpty() }
+    val parts = remember(info, cover) {
+        info?.let { buildBiliVideoPartSongs(it, cover?.takeIf(String::isNotBlank) ?: it.coverUrl) }.orEmpty()
+    }
     val pages = info?.pages.orEmpty()
-    val initialRows = remember(parts, pages) {
+    val rows = remember(parts, pages) {
         parts.mapIndexed { index, song ->
             val page = pages[index]
             val rawTitle = page.part.ifBlank { song.displayName() }
@@ -93,39 +156,15 @@ internal fun BiliVideoPartsSheet(bvid: String, fallbackTitle: String, cover: Str
             )
         }
     }
-    // Build one projection for search and rows. Never look up a second network resource,
-    // and never use the presentation copy to play or change a queue item.
-    var rows by remember(initialRows, evidenceGen) { mutableStateOf(initialRows) }
-    LaunchedEffect(initialRows, parts, evidenceGen, appContext) {
-        rows = withContext(Dispatchers.Default) {
-            initialRows.mapIndexed { index, row ->
-                ensureActive()
-                val displaySong = parts[index].copy(name = row.rawTitle)
-                val display = try {
-                    ClassicalCatalog.cachedDisplayFields(displaySong) ?: run {
-                        if (ClassicalCatalog.enabled) {
-                            ClassicalCatalog.recognize(appContext, displaySong, allowNetwork = false)
-                        }
-                        ClassicalCatalog.displayFields(displaySong)
-                    }
-                } catch (cancel: CancellationException) {
-                    throw cancel
-                } catch (_: Exception) {
-                    ClassicalCatalog.displayFields(displaySong)
-                }
-                row.copy(display = display)
-            }
-        }
+    val visibleParts = remember(rows, query) {
+        rows.indices.filter { rows[it].matches(query) }
     }
-    val metadataLanguage = AppContainer.settingsRepo.classicalMetadataLanguageFlow.collectAsStateWithLifecycle(initialValue = ClassicalMetadataLanguage.ENGLISH).value
-    // Locale changes only reformat already-resolved rows; do not reread the catalogue or change the queue.
-    val localizedRows = remember(rows, metadataLanguage) {
-        rows.map { row ->
-            row.copy(display = ClassicalDisplayNormalizer.localized(row.display, metadataLanguage))
-        }
+    val selectedSongs = remember(parts, selectedIndices) {
+        selectedPartsInOrder(parts, selectedIndices)
     }
-    val visibleParts = remember(rows, localizedRows, query) {
-        rows.indices.filter { rows[it].matches(query) || localizedRows[it].matches(query) }
+    fun exitSelection() {
+        selectionMode = false
+        selectedIndices = emptySet()
     }
     LaunchedEffect(info, locateRequest) {
         if (info != null && query.isBlank()) {
@@ -133,100 +172,385 @@ internal fun BiliVideoPartsSheet(bvid: String, fallbackTitle: String, cover: Str
             if (index >= 0) listState.scrollToItem(index)
         }
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp)) {
-            Text(stringResource(R.string.classical_all_parts), style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(horizontal = 20.dp))
-            Text(info?.title ?: fallbackTitle, style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-            if (info != null) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(query, { query = it }, modifier = Modifier.weight(1f), singleLine = true,
-                        placeholder = { Text(stringResource(R.string.classical_parts_search)) })
-                    if (currentCid != null) TextButton(onClick = { query = ""; locateRequest++ }) {
-                        Text(stringResource(R.string.classical_parts_locate))
+    if (showExportSheet) {
+        PlaylistExportSheet(
+            title = stringResource(R.string.playlist_export_to_local),
+            playlists = allLocalPlaylists.filterNot {
+                LocalFilesPlaylist.isSystemPlaylist(it, context)
+            },
+            selectedCount = selectedSongs.size,
+            onDismissRequest = {
+                showExportSheet = false
+                if (exportCompleted) {
+                    exitSelection()
+                    onDismiss()
+                }
+            },
+            onCreateAndExport = { name ->
+                val songsToExport = selectedSongs
+                if (songsToExport.isEmpty()) return@PlaylistExportSheet
+                if (feedbackScope != null && snackbarHostState != null) {
+                    exportCompleted = true
+                    feedbackScope.launchLocalPlaylistMutation(
+                        operation = "createPlaylistFromBiliPartsSheet",
+                        onResult = { result ->
+                            feedbackScope.showPlaylistBatchExportCreatedResult(
+                                context = context,
+                                snackbarHostState = snackbarHostState,
+                                repository = localPlaylistRepo,
+                                result = result
+                            )
+                        }
+                    ) {
+                        localPlaylistRepo.createPlaylistWithSongs(name, songsToExport)
+                    }
+                } else {
+                    sheetScope.launch {
+                        val result = runLocalPlaylistMutationSafely("createPlaylistFromBiliPartsSheet") {
+                            localPlaylistRepo.createPlaylistWithSongs(name, songsToExport)
+                        }
+                        val message = result.getOrNull()?.let { created ->
+                            appContext.resources.getQuantityString(
+                                R.plurals.playlist_batch_export_success,
+                                created.songs.size,
+                                created.songs.size,
+                                created.name
+                            )
+                        } ?: appContext.getString(R.string.playlist_export_failed)
+                        Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
+                        exitSelection()
+                        onDismiss()
                     }
                 }
-                LazyColumn(state = listState, modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp)) {
-                    items(visibleParts, key = { it }) { index ->
-                        val part = parts[index]
-                        val row = localizedRows[index]
-                        val selected = currentCid != null && part.biliCidOrNull() == currentCid
-                        val originalExpanded = expandedOriginalIndex == index
-                        val originalLabel = stringResource(R.string.classical_parts_original_title)
-                        Surface(
-                            color = if (selected) MaterialTheme.colorScheme.primaryContainer
-                                else MaterialTheme.colorScheme.surface,
-                            modifier = Modifier.fillMaxWidth().combinedClickable(
-                                onClick = { onPlay(part) },
-                                onLongClickLabel = originalLabel,
-                                onLongClick = {
-                                    expandedOriginalIndex = if (originalExpanded) null else index
-                                },
+            },
+            onExportToPlaylist = { playlist ->
+                val songsToExport = selectedSongs
+                if (songsToExport.isEmpty()) return@PlaylistExportSheet
+                if (feedbackScope != null && snackbarHostState != null) {
+                    exportCompleted = true
+                    feedbackScope.launchLocalPlaylistMutation(
+                        operation = "exportSongsFromBiliPartsSheet",
+                        onResult = { result ->
+                            feedbackScope.showPlaylistBatchExportAddedResult(
+                                context = context,
+                                snackbarHostState = snackbarHostState,
+                                repository = localPlaylistRepo,
+                                targetPlaylistId = playlist.id,
+                                targetPlaylistName = playlist.name,
+                                result = result
+                            )
+                        }
+                    ) {
+                        localPlaylistRepo.addSongsToPlaylistWithResult(playlist.id, songsToExport)
+                    }
+                } else {
+                    sheetScope.launch {
+                        val result = runLocalPlaylistMutationSafely("exportSongsFromBiliPartsSheet") {
+                            localPlaylistRepo.addSongsToPlaylistWithResult(playlist.id, songsToExport)
+                        }
+                        val message = result.getOrNull()?.let { addResult ->
+                            appContext.resources.getQuantityString(
+                                R.plurals.playlist_batch_export_success,
+                                addResult.addedSongs.size,
+                                addResult.addedSongs.size,
+                                playlist.name
+                            )
+                        } ?: appContext.getString(R.string.playlist_export_failed)
+                        Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
+                        exitSelection()
+                        onDismiss()
+                    }
+                }
+            }
+        )
+    } else {
+        BackHandler(enabled = selectionMode) { exitSelection() }
+        ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp)) {
+                if (selectionMode) {
+                    val allVisibleSelected = visibleParts.isNotEmpty() && visibleParts.all { it in selectedIndices }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        HapticIconButton(onClick = { exitSelection() }) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = stringResource(R.string.action_exit_multi_select)
+                            )
+                        }
+                        Text(
+                            text = pluralStringResource(
+                                R.plurals.common_selected_count,
+                                selectedIndices.size,
+                                selectedIndices.size
                             ),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.Top,
-                            ) {
-                                Text(
-                                    "P${row.pageNumber}",
-                                    modifier = Modifier.widthIn(min = 30.dp),
-                                    color = MaterialTheme.colorScheme.primary,
-                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                    fontWeight = FontWeight.Medium,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        HapticIconButton(
+                            onClick = {
+                                selectedIndices = toggleVisiblePartSelection(
+                                    selectedIndices = selectedIndices,
+                                    visibleIndices = visibleParts
                                 )
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                                ) {
-                                    Text(
-                                        row.title,
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "lnum"),
-                                    )
-                                    row.display.performer?.takeIf { it.isNotBlank() }?.let {
-                                        Text(it, style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                    if (row.details.isNotEmpty()) {
-                                        Text(row.details, style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                    if (originalExpanded) {
-                                        SelectionContainer {
-                                            Text(
-                                                row.rawTitle,
-                                                modifier = Modifier.padding(top = 4.dp),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                    }
+                            },
+                            enabled = visibleParts.isNotEmpty()
+                        ) {
+                            Icon(
+                                imageVector = if (allVisibleSelected) Icons.Filled.CheckBox else Icons.Filled.CheckBoxOutlineBlank,
+                                contentDescription = stringResource(
+                                    if (allVisibleSelected) R.string.action_deselect_all else R.string.action_select_all
+                                )
+                            )
+                        }
+                        HapticIconButton(
+                            onClick = {
+                                if (selectedIndices.isNotEmpty()) {
+                                    exportCompleted = false
+                                    showExportSheet = true
                                 }
-                                if (part.durationMs > 0) {
+                            },
+                            enabled = selectedIndices.isNotEmpty()
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.PlaylistAdd,
+                                contentDescription = stringResource(R.string.explore_export_to_playlist)
+                            )
+                        }
+                    }
+                } else {
+                    val sheetCover = cover?.takeIf(String::isNotBlank) ?: info?.coverUrl?.takeIf(String::isNotBlank)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (sheetCover != null) {
+                            AsyncImage(
+                                model = sheetCover,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp))
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = info?.title ?: fallbackTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = when {
+                                    failed -> stringResource(R.string.classical_parts_failed)
+                                    info == null -> stringResource(R.string.classical_parts_loading)
+                                    else -> stringResource(R.string.classical_parts_count, parts.size)
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                val activeCid = currentCid ?: preferredCid
+                                val activePage = activeCid?.let { cid ->
+                                    info?.pages?.firstOrNull { it.cid == cid }?.page
+                                }
+                                BiliExternalNavigator.open(
+                                    context = context,
+                                    target = BiliExternalTarget.Video(
+                                        bvid = bvid,
+                                        aid = info?.aid?.takeIf { it > 0L },
+                                        cid = activeCid,
+                                        page = activePage
+                                    ),
+                                    preference = biliExternalApp
+                                )
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                contentDescription = biliOpenActionLabel(biliExternalApp)
+                            )
+                        }
+                        TextButton(
+                            onClick = {
+                                selectionMode = true
+                                selectedIndices = emptySet()
+                                expandedOriginalIndex = null
+                            },
+                            enabled = parts.isNotEmpty()
+                        ) {
+                            Text(stringResource(R.string.action_multi_select))
+                        }
+                    }
+                }
+                if (selectionMode) {
+                    Text(
+                        info?.title ?: fallbackTitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                if (info != null) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(query, { query = it }, modifier = Modifier.weight(1f), singleLine = true,
+                            placeholder = { Text(stringResource(R.string.classical_parts_search)) })
+                        if (currentCid != null) TextButton(onClick = { query = ""; locateRequest++ }) {
+                            Text(stringResource(R.string.classical_parts_locate))
+                        }
+                    }
+                    LazyColumn(state = listState, modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp)) {
+                        items(visibleParts, key = { it }) { index ->
+                            val part = parts[index]
+                            val row = rows[index]
+                            val selected = currentCid != null && part.biliCidOrNull() == currentCid
+                            val checked = selectionMode && index in selectedIndices
+                            Surface(
+                                color = when {
+                                    checked -> MaterialTheme.colorScheme.secondaryContainer
+                                    selected -> MaterialTheme.colorScheme.primaryContainer
+                                    else -> MaterialTheme.colorScheme.surface
+                                },
+                                modifier = Modifier.fillMaxWidth().combinedClickable(
+                                    onClick = {
+                                        if (selectionMode) {
+                                            selectedIndices = togglePartSelection(selectedIndices, index)
+                                        } else {
+                                            onPlay(part)
+                                        }
+                                    },
+                                    onLongClick = {
+                                        if (!selectionMode) {
+                                            selectionMode = true
+                                            selectedIndices = setOf(index)
+                                        } else {
+                                            selectedIndices = togglePartSelection(selectedIndices, index)
+                                        }
+                                    },
+                                ),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (selectionMode) {
+                                        Checkbox(
+                                            checked = checked,
+                                            onCheckedChange = {
+                                                selectedIndices = togglePartSelection(selectedIndices, index)
+                                            },
+                                            modifier = Modifier.align(Alignment.CenterVertically)
+                                        )
+                                    }
+                                    MovRecordingLeadingColumn(
+                                        cover = null,
+                                        offlineMode = false,
+                                        durationMs = part.durationMs,
+                                        indexText = "P${row.pageNumber}",
+                                        current = selected,
+                                        showCover = false,
+                                    )
                                     Text(
-                                        formatClassicalDuration(part.durationMs),
-                                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        text = row.rawTitle,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
                                     )
                                 }
                             }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         }
+                        if (visibleParts.isEmpty()) item {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    stringResource(R.string.classical_parts_empty),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (query.isNotBlank()) {
+                                    TextButton(onClick = { query = "" }) {
+                                        Text(stringResource(R.string.classical_parts_clear_search))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (selectionMode) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            TextButton(
+                                onClick = {
+                                    selectedIndices = toggleVisiblePartSelection(
+                                        selectedIndices = selectedIndices,
+                                        visibleIndices = visibleParts
+                                    )
+                                },
+                                enabled = visibleParts.isNotEmpty()
+                            ) {
+                                val allVisibleSelected = visibleParts.isNotEmpty() && visibleParts.all { it in selectedIndices }
+                                Text(
+                                    when {
+                                        allVisibleSelected -> stringResource(R.string.action_deselect_all)
+                                        query.isNotBlank() -> stringResource(R.string.classical_parts_select_matched, visibleParts.size)
+                                        else -> stringResource(R.string.action_select_all)
+                                    }
+                                )
+                            }
+                            Spacer(Modifier.weight(1f))
+                            Button(
+                                onClick = {
+                                    if (selectedIndices.isNotEmpty()) {
+                                        exportCompleted = false
+                                        showExportSheet = true
+                                    }
+                                },
+                                enabled = selectedIndices.isNotEmpty()
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.PlaylistAdd,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    if (selectedIndices.isNotEmpty()) {
+                                        stringResource(R.string.classical_parts_add_count, selectedIndices.size)
+                                    } else {
+                                        stringResource(R.string.explore_export_to_playlist)
+                                    }
+                                )
+                            }
+                        }
                     }
-                    if (visibleParts.isEmpty()) item {
-                        Text(stringResource(R.string.classical_parts_empty), modifier = Modifier.padding(24.dp))
+                } else if (failed) {
+                    Text(stringResource(R.string.classical_parts_failed), modifier = Modifier.padding(20.dp))
+                    TextButton(onClick = { attempt++ }, modifier = Modifier.padding(horizontal = 12.dp)) {
+                        Text(stringResource(R.string.classical_parts_retry))
                     }
+                } else {
+                    Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 }
-            } else if (failed) {
-                Text(stringResource(R.string.classical_parts_failed), modifier = Modifier.padding(20.dp))
-                TextButton(onClick = { attempt++ }, modifier = Modifier.padding(horizontal = 12.dp)) {
-                    Text(stringResource(R.string.classical_parts_retry))
-                }
-            } else {
-                Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             }
         }
     }

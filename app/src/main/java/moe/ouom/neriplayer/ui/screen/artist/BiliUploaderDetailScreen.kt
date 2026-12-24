@@ -50,6 +50,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.VideoLibrary
@@ -108,6 +109,10 @@ import moe.ouom.neriplayer.ui.util.currentWindowWidthDp
 import moe.ouom.neriplayer.util.format.formatDurationSec
 import moe.ouom.neriplayer.util.format.formatPlayCount
 import moe.ouom.neriplayer.util.media.offlineCachedImageRequest
+import moe.ouom.neriplayer.util.platform.BiliExternalNavigator
+import moe.ouom.neriplayer.util.platform.BiliExternalTarget
+import moe.ouom.neriplayer.util.platform.biliOpenActionLabel
+import moe.ouom.neriplayer.util.platform.rememberBiliExternalAppPreference
 
 private const val UPLOADER_AVATAR_BACKDROP_BLUR_RADIUS = 100f
 private const val UPLOADER_AVATAR_BACKDROP_SIZE_PX = 256
@@ -146,6 +151,7 @@ fun BiliUploaderDetailScreen(
         }
     )
     val ui by viewModel.uiState.collectAsState()
+    val biliExternalApp = rememberBiliExternalAppPreference()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var selectedTab by rememberSaveable(uploader.mid) { mutableIntStateOf(0) }
     val isTabletLayout = currentWindowWidthDp() >= 720.dp
@@ -173,6 +179,25 @@ fun BiliUploaderDetailScreen(
                             Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(R.string.cd_back)
                         )
+                    }
+                },
+                actions = {
+                    val mid = ui.header?.mid?.takeIf { it > 0L } ?: uploader.mid.takeIf { it > 0L }
+                    if (mid != null) {
+                        HapticIconButton(
+                            onClick = {
+                                BiliExternalNavigator.open(
+                                    context = context,
+                                    target = BiliExternalTarget.Space(mid),
+                                    preference = biliExternalApp
+                                )
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                contentDescription = biliOpenActionLabel(biliExternalApp)
+                            )
+                        }
                     }
                 },
                 windowInsets = WindowInsets.statusBars,

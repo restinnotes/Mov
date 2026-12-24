@@ -269,7 +269,7 @@ onMounted(() => {
             title="打开 B 站原视频"
             @click.stop="openOriginal(feedItemToTrack(item))"
           >
-            <MovSourceMark source="bilibili" :size="15" />
+            <MovIcon name="out" :size="15" />
           </button>
           <button
             class="row-icon-btn"

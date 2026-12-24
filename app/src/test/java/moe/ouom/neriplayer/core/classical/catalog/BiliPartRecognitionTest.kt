@@ -161,4 +161,39 @@ class BiliPartRecognitionTest {
         assertEquals(ContentKind.LECTURE, engine.recognize(PlayableSource("l:1", "l:1", "", "西贝柳斯第五交响曲聆听指南")).kind)
         assertEquals(ContentKind.LECTURE, engine.recognize(PlayableSource("l:2", "l:2", "", "【版本挑选】巴赫全集 Vol.5——室内乐作品(BWV1014-1040)")).kind)
     }
+
+    @Test fun mahlersConcertmasterDoesNotMisattributeBeethovenOp131ToMahler() {
+        val seed = bootstrapFixture()
+        val dict = object : Dictionary by seed {
+            override fun possible(key: String) =
+                key in setOf("stringquartetno14", "wdq255op131", "pianosonatano29", "pianosonatainbflatmajorop106", "wdq255op106", "localmendelssohnop106") ||
+                    seed.possible(key)
+            override fun alias(key: String) = when (key) {
+                "stringquartetno14", "wdq255op131" -> listOf(AliasRef("local:beethoven-op131", "work"))
+                "pianosonatano29", "wdq255op106" -> listOf(AliasRef("local:beethoven-op106", "work"))
+                "pianosonatainbflatmajorop106", "localmendelssohnop106" -> listOf(AliasRef("oo:mendelssohn-op106", "work"))
+                else -> seed.alias(key)
+            }
+            override fun work(id: String) = when (id) {
+                "local:beethoven-op131" -> Work(id, "String Quartet no. 14 in C sharp minor, op. 131", "wd:Q255", "chamber", catalogue = "Op.131")
+                "local:beethoven-op106" -> Work(id, "Piano Sonata no. 29 in B flat major, op. 106", "wd:Q255", "sonata", catalogue = "Op.106")
+                "oo:mendelssohn-op106" -> Work(id, "Piano Sonata in B flat major, op. 106", "local:mendelssohn", "sonata", catalogue = "Op.106")
+                else -> seed.work(id)
+            }
+        }
+        val engine = RecognitionEngine(dict)
+        val parent = "[Biddulph] Mahler's Concertmaster Arnold Rosé and the Rosé String Quartet"
+        val part = "String Quartet in C-Sharp Minor, Op. 131 - I Adagio non troppo e molto espressiv"
+
+        val parentRec = engine.recognize(PlayableSource("bili:av98871065", "bili:av98871065", "", parent))
+        assertFalse("Mahler's Concertmaster must not be treated as composer Mahler", parentRec.composer?.id == "local:mahler")
+
+        val partRec = engine.recognize(PlayableSource("bili:av98871065:10", "bili:av98871065", parent, part, partIndex = 10))
+        assertEquals("wd:Q255", partRec.composer?.id)
+        assertEquals(listOf("local:beethoven-op131"), partRec.works.map { it.id })
+
+        // Cross-composer collision for unnumbered Piano Sonata in B-flat major, Op. 106 must NOT guess.
+        val ambiguous = engine.recognize(PlayableSource("bili:ambig", "bili:ambig", "", "Piano Sonata in B-flat Major, Op. 106"))
+        assertTrue("Ambiguous unnumbered opus should not guess a composer: ${ambiguous.works}", ambiguous.works.isEmpty())
+    }
 }

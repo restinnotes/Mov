@@ -28,6 +28,37 @@
         android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
 
+    <queries>
+        <package android:name="tv.danmaku.bili" />
+        <package android:name="com.bilibili.app.in" />
+        <package android:name="tv.danmaku.bilibilihd" />
+        <package android:name="com.example.piliplus" />
+        <package android:name="com.example.piliplus.dev" />
+        <package android:name="com.example.piliplus.debug" />
+        <package android:name="com.lemontea.piliplus" />
+        <package android:name="com.lemontea.piliplus.dev" />
+        <package android:name="com.lemontea.piliplus.debug" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="bilibili" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data
+                android:scheme="bilibili"
+                android:host="video" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data
+                android:scheme="https"
+                android:host="www.bilibili.com" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"

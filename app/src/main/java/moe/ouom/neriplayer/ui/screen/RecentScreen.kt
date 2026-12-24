@@ -141,6 +141,12 @@ import moe.ouom.neriplayer.data.model.stableKey
 import moe.ouom.neriplayer.ui.LocalMiniPlayerHeight
 import moe.ouom.neriplayer.ui.component.classical.MovRecordingArtwork
 import moe.ouom.neriplayer.ui.component.classical.MovRecordingContent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material.icons.outlined.DownloadDone
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import moe.ouom.neriplayer.ui.component.classical.MovRecordingLeadingColumn
+import moe.ouom.neriplayer.ui.component.classical.rememberRecentRecordingRowText
 import moe.ouom.neriplayer.ui.component.classical.rememberRecentRecordingText
 import moe.ouom.neriplayer.ui.component.classical.unescapeRecordingText
 import moe.ouom.neriplayer.ui.component.download.SongDownloadSubtitle
@@ -806,7 +812,7 @@ private fun RecentRowRich(
         GlobalDownloadManager.hasDownloadedSongCached(song)
     }
     if (recentGroup != null) {
-        val text = rememberRecentRecordingText(recentGroup, language)
+        val rowText = rememberRecentRecordingRowText(recentGroup, language)
         val colors = MaterialTheme.colorScheme
         val current = isCurrentSong && !selectionMode
         val currentLabel = stringResource(R.string.nowplaying_queue_current_item)
@@ -834,20 +840,46 @@ private fun RecentRowRich(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (selectionMode) {
-                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.width(44.dp), contentAlignment = Alignment.Center) {
                     Checkbox(checked = selected, onCheckedChange = null)
                 }
             } else {
-                MovRecordingArtwork(coverUrl, offlineMode, recentGroup.source)
+                MovRecordingLeadingColumn(
+                    cover = coverUrl,
+                    offlineMode = offlineMode,
+                    durationMs = song.durationMs,
+                    current = current,
+                )
             }
-            MovRecordingContent(
-                title = text.title,
-                subtitle = text.subtitle,
-                durationMs = song.durationMs,
-                current = current,
-                downloaded = downloaded,
-                subtitleLines = 3,
-            )
+            Spacer(Modifier.width(10.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = rowText.title,
+                    style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 21.sp),
+                    fontWeight = FontWeight.Medium,
+                    color = if (current) colors.primary else colors.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                ClassicalRecordingRowMetadata(
+                    line = rowText,
+                    color = colors.onSurfaceVariant,
+                    source = recentGroup.source,
+                    endContent = if (downloaded) {
+                        {
+                            Icon(
+                                Icons.Outlined.DownloadDone,
+                                contentDescription = stringResource(R.string.cd_downloaded),
+                                modifier = Modifier.size(14.dp),
+                                tint = colors.primary,
+                            )
+                        }
+                    } else null,
+                )
+            }
             if (!selectionMode) moreMenu()
         }
         return

@@ -18,12 +18,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import moe.ouom.neriplayer.core.classical.MovRecordingSource
 import moe.ouom.neriplayer.ui.component.classical.MovSourceMark
+import moe.ouom.neriplayer.ui.component.classical.movSourceMarkTint
 
-/** Recording dates and edition notes belong to the left text column, not the duration cell. */
+/**
+ * Compact 2-line metadata block under the single-line title:
+ * - Line 2: Composer · Performer (single line, ellipsized at end)
+ * - Line 3: [PlatformIcon] Uploader · Year & remaining info (single line, ellipsized at end)
+ */
 @Composable
 internal fun ClassicalRecordingRowMetadata(
     line: ClassicalRecordingRowText,
     color: Color,
+    source: MovRecordingSource = if (line.uploader != null) MovRecordingSource.BILIBILI else MovRecordingSource.UNKNOWN,
     endContent: (@Composable () -> Unit)? = null,
 ) {
     val style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp)
@@ -32,27 +38,43 @@ internal fun ClassicalRecordingRowMetadata(
         .distinctBy { it.lowercase() }
         .joinToString(" · ")
         .takeIf(String::isNotEmpty)
+    val tailInfo = listOfNotNull(line.uploader, line.recordingInfo)
+        .filter(String::isNotBlank)
+        .distinctBy { it.lowercase() }
+        .joinToString(" · ")
+        .takeIf(String::isNotEmpty)
+    val showSourceIcon = source != MovRecordingSource.UNKNOWN && (tailInfo != null || line.uploader != null)
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         creditLine?.let {
             Text(
                 text = it,
                 color = color,
                 style = style,
-                maxLines = 3,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        line.recordingInfo?.let {
-            Text(it, color = color, style = style.copy(fontFeatureSettings = "tnum"))
-        }
-        if (line.uploader != null || endContent != null) {
+        if (tailInfo != null || endContent != null || showSourceIcon) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                line.uploader?.let {
-                    MovSourceMark(MovRecordingSource.BILIBILI, size = 14.dp, tint = Color.Unspecified)
-                    Text(it, color = color, style = style, modifier = Modifier.weight(1f, fill = false))
+                if (showSourceIcon) {
+                    MovSourceMark(
+                        source = source,
+                        size = 14.dp,
+                        tint = movSourceMarkTint(source, color),
+                    )
+                }
+                tailInfo?.let {
+                    Text(
+                        text = it,
+                        color = color,
+                        style = style.copy(fontFeatureSettings = "tnum"),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
                 }
                 endContent?.invoke()
             }

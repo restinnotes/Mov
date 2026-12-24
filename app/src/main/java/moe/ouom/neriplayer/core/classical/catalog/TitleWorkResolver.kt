@@ -171,6 +171,22 @@ internal class TitleWorkResolver(private val dict: Dictionary) {
                         fromCatalog(w.composerId).singleOrNull()?.id == w.id && tonalKey(w.name) == tonalKey(text)
                     }.distinctBy { it.id }
                     if (matches.size == 1) record(matches.single(), range)
+                } else if (global.isEmpty() && near == null && tonalKey(text) != null && prefixOwner == null) {
+                    // Unnumbered standard form + tonal key + opus (e.g. "String Quartet in C-Sharp Minor, Op. 131").
+                    // Probe both numbered and unnumbered aliases so cross-composer collisions are rejected.
+                    val bareForm = bareFormInClause(text, range) ?: continue
+                    val targetKey = tonalKey(text) ?: continue
+                    val keyWord = tonalKeyAliasPhrase(targetKey)
+                    val candidatesByTitle = buildList {
+                        for (n in 1..40) addAll(lookup(CatalogKeys.normalize(bareForm + "No" + n)))
+                        addAll(lookup(CatalogKeys.normalize(bareForm + "in" + keyWord + tag + number)))
+                    }.distinct()
+                    val loaded = candidatesByTitle.mapNotNull(::canonical)
+                    if (loaded.size != candidatesByTitle.size) continue
+                    val matches = loaded.filter { w ->
+                        fromCatalog(w.composerId).singleOrNull()?.id == w.id && tonalKey(w.name) == targetKey
+                    }.distinctBy { it.id }
+                    if (matches.size == 1) record(matches.single(), range)
                 }
             }
 
@@ -339,7 +355,29 @@ internal class TitleWorkResolver(private val dict: Dictionary) {
         }
         private fun preferredFamily(cid: String, tag: String) =
             owner(tag) == cid || cid == "local:schubert" && tag == "d" || cid == "wd:Q254" && tag == "k" ||
-                tag == "op" && cid !in setOf("wd:Q254", "local:bach", "local:haydn", "local:scarlatti")
+                tag == "op" && cid !in setOf("wd:Q254", "local:bach", "local:haydn", "local:scarlatti", "local:mahler")
+        private val bareStandardForm = Regex(
+            "(?i)\\b(string\\s+quartet|piano\\s+sonata|violin\\s+sonata|cello\\s+sonata|piano\\s+concerto|violin\\s+concerto|cello\\s+concerto|symphony)\\b|弦乐四重奏|钢琴奏鸣曲|小提琴奏鸣曲|大提琴奏鸣曲|钢琴协奏曲|小提琴协奏曲|大提琴协奏曲|交响曲"
+        )
+        private fun bareFormInClause(text: String, markRange: IntRange): String? {
+            val hits = bareStandardForm.findAll(text)
+                .filter { sameClause(text, it.range, markRange) }
+                .mapNotNull { m -> forms[m.value.replace(spaces, " ").lowercase()]?.first }
+                .distinct()
+                .toList()
+            return hits.singleOrNull()
+        }
+        private fun tonalKeyAliasPhrase(key: String): String {
+            val letter = key.first().lowercaseChar()
+            val rest = key.drop(1)
+            val acc = when {
+                rest.startsWith("#") -> "sharp"
+                rest.startsWith("b") -> "flat"
+                else -> ""
+            }
+            val mode = rest.trimStart('#', 'b')
+            return "$letter$acc$mode"
+        }
         private fun marks(t: String): List<Mark> = buildList {
             for (m in catalogNumber.findAll(t)) {
                 val tag = canonicalTag(m.groupValues[1])

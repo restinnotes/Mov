@@ -72,13 +72,14 @@ internal fun PlaylistExportSheet(
     onDismissRequest: () -> Unit,
     onCreateAndExport: (String) -> Unit,
     onExportToPlaylist: (LocalPlaylist) -> Unit,
-    createActionLabel: String? = null
+    createActionLabel: String? = null,
+    initialNewName: String = ""
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val playlistListState = rememberLazyListState()
-    var newName by remember { mutableStateOf("") }
+    var newName by remember(initialNewName) { mutableStateOf(initialNewName) }
     var pendingExport by remember { mutableStateOf<PendingPlaylistExport?>(null) }
     val resolvedCreateActionLabel =
         createActionLabel ?: stringResource(R.string.playlist_create_and_export)

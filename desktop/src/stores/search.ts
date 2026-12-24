@@ -3,6 +3,8 @@ import { ref } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { createLogger } from '@/utils/logger'
 import { useClassicalCatalogStore } from './classicalCatalog'
+import { normalizeCatalogKey } from '@/modules/classical/catalogFold'
+import type { ExploreClassicalSearchPlan } from '@/modules/classical/classicalSearch'
 
 const log = createLogger('search')
 
@@ -28,22 +30,45 @@ function dedupeKey(item: SearchResult): string {
   return `${(item.source || '').toLowerCase()}:${(item.id || '').toLowerCase()}`
 }
 
+function relevanceAdjustment(item: SearchResult, plan: ExploreClassicalSearchPlan, variantIdx: number): number {
+  if (!plan.isClassical || plan.relevanceKeys.length === 0) return 0
+  const haystack = normalizeCatalogKey(`${item.title} ${item.artist} ${item.album}`)
+  if (!haystack) return 0
+
+  let bonus = 0
+  const hasComposer = plan.composerKeys.length > 0 && plan.composerKeys.some(k => haystack.includes(k))
+  const hasWork = plan.workKeys.length > 0 && plan.workKeys.some(k => haystack.includes(k))
+  const hasPerformer = plan.performerKeys.length > 0 && plan.performerKeys.some(k => haystack.includes(k))
+
+  if (hasComposer) bonus += 24
+  if (hasWork) bonus += 28
+  if (hasPerformer) bonus += 24
+  // Expanded variant returned an item matching NONE of composer/work/performer -> gently demote noise
+  if (variantIdx > 0 && !hasComposer && !hasWork && !hasPerformer) {
+    bonus -= 45
+  }
+  return bonus
+}
+
 /**
  * 合并同一平台下多个扩展检索词的结果：
  * - 按 source:id 去重
- * - 多组扩展词同时命中的条目优先（通常是最精准的版本）
- * - 主检索词排名权重略高于扩展词，避免冲掉用户精确搜索的结果
+ * - 多组扩展词同时命中的条目优先（跨语言共识加分，通常是最精准版本）
+ * - 结合古典实体相关性微调，压低扩展词带来的无关噪音
  */
-function mergePlatformVariantResults(variantLists: SearchResult[][]): SearchResult[] {
+function mergePlatformVariantResults(
+  variantLists: SearchResult[][],
+  plan: ExploreClassicalSearchPlan,
+): SearchResult[] {
   const map = new Map<string, { item: SearchResult; score: number; bestRank: number }>()
   variantLists.forEach((list, variantIdx) => {
-    const baseBonus = variantIdx === 0 ? 120 : 80
+    const baseBonus = variantIdx === 0 ? 120 : 88
     list.forEach((item, rank) => {
       const key = dedupeKey(item)
-      const rankScore = Math.max(1, baseBonus - rank * 3)
+      const rankScore = Math.max(1, baseBonus - rank * 3) + relevanceAdjustment(item, plan, variantIdx)
       const existing = map.get(key)
       if (existing) {
-        existing.score += rankScore + 45 // 多语言扩展词交叉命中加分
+        existing.score += Math.max(10, rankScore) + 45 // 多语言扩展词交叉命中加分
         existing.bestRank = Math.min(existing.bestRank, rank)
       } else {
         map.set(key, { item, score: rankScore, bestRank: rank })
@@ -67,40 +92,50 @@ export const useSearchStore = defineStore('search', () => {
 
   async function searchSinglePlatform(
     targetPlatform: string,
-    queries: string[],
+    plan: ExploreClassicalSearchPlan,
     gen: number,
   ): Promise<{ ok: boolean; items: SearchResult[] }> {
+    const queries =
+      targetPlatform === 'bilibili' || targetPlatform === 'netease' || targetPlatform === 'youtube' || targetPlatform === 'qq'
+        ? plan.byPlatform[targetPlatform]
+        : plan.allVariants.slice(0, 3)
+
     if (queries.length === 0) return { ok: true, items: [] }
 
-    // B 站搜索有严格 WBI / -412 频控：最多扩展 1 个互补检索词，且轻度错峰 280ms，扩展失败不影响主检索结果
+    // B 站搜索有 WBI / -412 频控：最多发 3 条互补检索词（原词 -> 中文俗称 -> 精简外文名），
+    // 轻度错峰 260ms 串行执行，任一扩展词触发风控静默保留已召回结果
     if (targetPlatform === 'bilibili') {
-      const biliQueries = queries.slice(0, 2)
-      let primaryItems: SearchResult[] | null = null
+      const biliQueries = queries.slice(0, 3)
+      const collected: SearchResult[][] = []
       try {
         const res = await invoke<SearchResult[]>('search', { query: biliQueries[0], platform: 'bilibili' })
-        primaryItems = Array.isArray(res) ? res : []
+        collected.push(Array.isArray(res) ? res : [])
       } catch (err) {
         log.error('search failed:', 'bilibili', err)
         return { ok: false, items: [] }
       }
-      if (gen !== generation) return { ok: true, items: primaryItems }
-      if (biliQueries.length === 1) return { ok: true, items: primaryItems }
+      if (gen !== generation) return { ok: true, items: collected[0] }
 
-      await delay(280)
-      if (gen !== generation) return { ok: true, items: primaryItems }
-      try {
-        const extra = await invoke<SearchResult[]>('search', { query: biliQueries[1], platform: 'bilibili' })
-        if (Array.isArray(extra) && extra.length > 0) {
-          return { ok: true, items: mergePlatformVariantResults([primaryItems, extra]) }
+      for (let i = 1; i < biliQueries.length; i++) {
+        await delay(260)
+        if (gen !== generation) break
+        try {
+          const extra = await invoke<SearchResult[]>('search', { query: biliQueries[i], platform: 'bilibili' })
+          if (Array.isArray(extra) && extra.length > 0) {
+            collected.push(extra)
+          }
+        } catch (err) {
+          log.warn('expanded bilibili search skipped:', biliQueries[i], err)
+          break // 触发风控即停止后续扩展请求
         }
-      } catch (err) {
-        // 扩展词触发风控或超时时静默保留主检索词结果
-        log.warn('expanded bilibili search skipped:', biliQueries[1], err)
       }
-      return { ok: true, items: primaryItems }
+      return {
+        ok: true,
+        items: collected.length === 1 ? collected[0] : mergePlatformVariantResults(collected, plan),
+      }
     }
 
-    // 网易云 / YouTube / QQ：最多 3 个扩展检索词异步并发执行，速度最快
+    // 网易云 / YouTube / QQ：按平台定制的最多 3 个扩展检索词并发执行
     const settled = await Promise.allSettled(
       queries.map(q => invoke<SearchResult[]>('search', { query: q, platform: targetPlatform })),
     )
@@ -120,7 +155,7 @@ export const useSearchStore = defineStore('search', () => {
     }
     return {
       ok: true,
-      items: lists.length === 1 ? lists[0] : mergePlatformVariantResults(lists),
+      items: lists.length === 1 ? lists[0] : mergePlatformVariantResults(lists, plan),
     }
   }
 
@@ -140,15 +175,31 @@ export const useSearchStore = defineStore('search', () => {
     await classical.ensureLoaded()
     if (g !== generation) return
 
-    const variants = classical.expandExploreQueries(trimmed, 3)
-    expandedQueries.value = variants
-
+    const plan = classical.buildExploreSearchPlan(trimmed)
     const requested = platform.value === 'aggregate'
       ? [...new Set(sources?.length ? sources : ['bilibili', 'netease'])]
       : [platform.value]
 
+    // 展示本次实际触发的所有互补检索词（去重）
+    const activeQueries: string[] = [trimmed]
+    const seenChip = new Set<string>([normalizeCatalogKey(trimmed)])
+    for (const target of requested) {
+      const list =
+        target === 'bilibili' || target === 'netease' || target === 'youtube' || target === 'qq'
+          ? plan.byPlatform[target]
+          : plan.allVariants.slice(0, 3)
+      for (const item of list) {
+        const k = normalizeCatalogKey(item)
+        if (!seenChip.has(k)) {
+          seenChip.add(k)
+          activeQueries.push(item)
+        }
+      }
+    }
+    expandedQueries.value = activeQueries
+
     const settled = await Promise.allSettled(
-      requested.map(target => searchSinglePlatform(target, variants, g)),
+      requested.map(target => searchSinglePlatform(target, plan, g)),
     )
     if (g !== generation) return
 

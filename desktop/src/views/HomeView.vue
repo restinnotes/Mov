@@ -426,7 +426,7 @@ watch(() => auth.youtube.loggedIn, (loggedIn) => {
                 title="打开 B 站原视频"
                 @click.stop="openOriginal(feedItemToTrack(item))"
               >
-                <MovSourceMark source="bilibili" :size="15" />
+                <MovIcon name="out" :size="15" />
               </button>
               <button
                 class="op-icon"
@@ -546,7 +546,7 @@ watch(() => auth.youtube.loggedIn, (loggedIn) => {
                 :title="hasOriginal(item.track) ? '打开 B 站原视频' : '打开 YouTube 原视频'"
                 @click.stop="openExternalSource(item.track)"
               >
-                <MovSourceMark :source="resolveTrackSource(item.track)" :size="15" />
+                <MovIcon name="out" :size="15" />
               </button>
               <button
                 class="op-icon"

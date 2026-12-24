@@ -1,5 +1,7 @@
 package moe.ouom.neriplayer.ui.viewmodel.tab
 
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalSearchExpansion
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalSearchPlan
 import moe.ouom.neriplayer.data.search.ClassicalAggregateSource
 import moe.ouom.neriplayer.data.search.ClassicalDefaultSearchMode
 
@@ -73,6 +75,52 @@ internal fun mergeAggregateProviderItems(
     current: List<ExploreSearchResult>,
     incoming: List<ExploreSearchResult>
 ): List<ExploreSearchResult> = mergeExploreSearchResults(current, incoming)
+
+/**
+ * 合并同一平台下多个古典多语言扩展词的结果：
+ * - 按 stableKey 去重（同 BVID / 同 videoId / 同网易云 ID）
+ * - 多组扩展词同时命中的版本获得跨语言共识加分（+45）
+ * - 结合古典实体相关性加分/降噪，压低无关扩展结果
+ */
+internal fun mergeClassicalVariantResults(
+    variantLists: List<List<ExploreSearchResult>>,
+    plan: ClassicalSearchPlan,
+): List<ExploreSearchResult> {
+    if (variantLists.isEmpty()) return emptyList()
+    if (variantLists.size == 1) return variantLists.first()
+    data class Entry(
+        val item: ExploreSearchResult,
+        var score: Int,
+        var bestRank: Int,
+    )
+    val merged = LinkedHashMap<String, Entry>()
+    variantLists.forEachIndexed { variantIdx, list ->
+        val baseBonus = if (variantIdx == 0) 120 else 88
+        list.forEachIndexed { rank, item ->
+            val song = (item as? ExploreSearchResult.Song)?.song
+            val relAdj = if (song != null) {
+                ClassicalSearchExpansion.relevanceAdjustment(
+                    title = song.name,
+                    artist = song.artist,
+                    album = song.album,
+                    plan = plan,
+                    variantIndex = variantIdx,
+                )
+            } else 0
+            val rankScore = (baseBonus - rank * 3).coerceAtLeast(1) + relAdj
+            val existing = merged[item.stableKey]
+            if (existing != null) {
+                existing.score += rankScore.coerceAtLeast(10) + 45
+                if (rank < existing.bestRank) existing.bestRank = rank
+            } else {
+                merged[item.stableKey] = Entry(item = item, score = rankScore, bestRank = rank)
+            }
+        }
+    }
+    return merged.values
+        .sortedWith(compareByDescending<Entry> { it.score }.thenBy { it.bestRank })
+        .map { it.item }
+}
 
 /**
  * 初始搜索模式：Classical 干净安装默认 Bilibili；

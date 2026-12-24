@@ -22,7 +22,8 @@ fun NeriMiniPlayer(
     enableBlur: Boolean = true,
     offlineMode: Boolean = false,
     isPlaybackWaiting: Boolean = false,
-    isAudioRouteMuted: Boolean = false
+    isAudioRouteMuted: Boolean = false,
+    overflowWorkExcerpt: String? = null
 ) {
     moe.ouom.neriplayer.ui.component.playback.NeriMiniPlayer(
         title = title,
@@ -38,7 +39,8 @@ fun NeriMiniPlayer(
         enableBlur = enableBlur,
         offlineMode = offlineMode,
         isPlaybackWaiting = isPlaybackWaiting,
-        isAudioRouteMuted = isAudioRouteMuted
+        isAudioRouteMuted = isAudioRouteMuted,
+        overflowWorkExcerpt = overflowWorkExcerpt
     )
 }
 

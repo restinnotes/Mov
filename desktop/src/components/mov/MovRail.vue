@@ -328,4 +328,33 @@ async function onDrop(e: DragEvent, pl: RailPlaylistItem) {
     height: 1px;
   }
 }
+
+@media (max-width: 820px) {
+  #mov-rail {
+    padding: 0 9px;
+
+    .brand,
+    .nav,
+    .nav.pl {
+      padding: 0;
+      gap: 0;
+      justify-content: center;
+    }
+
+    .brand-text,
+    .nav-label,
+    .pl-name,
+    .pl-count,
+    .railcap-btn {
+      display: none;
+    }
+
+    .railcap {
+      margin: 12px 6px;
+      border-top: 1px solid var(--mov-line);
+      font-size: 0;
+      height: 1px;
+    }
+  }
+}
 </style>

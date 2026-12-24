@@ -35,13 +35,32 @@ export function registerBiliPagesObserver(observer: BiliPagesObserver): () => vo
   return () => pageObservers.delete(observer)
 }
 
-export async function fetchBiliVideoPages(bvid: string): Promise<BiliVideoPageItem[]> {
+export interface BiliVideoPagesResult {
+  status: 'ok' | 'empty' | 'error'
+  pages: BiliVideoPageItem[]
+  error?: string
+}
+
+export function getCachedBiliVideoPageCount(bvid: string): number | null {
   const canonical = canonicalBilibiliBvid(bvid)
-  if (!canonical) return []
+  if (!canonical) return null
+  const cached = pageCache.get(canonical)
+  if (cached && Date.now() - cached.time < PAGE_CACHE_TTL_MS) {
+    return cached.pages.length
+  }
+  return null
+}
+
+export async function fetchBiliVideoPagesDetailed(bvid: string): Promise<BiliVideoPagesResult> {
+  const canonical = canonicalBilibiliBvid(bvid)
+  if (!canonical) return { status: 'empty', pages: [] }
 
   const cached = pageCache.get(canonical)
   if (cached && Date.now() - cached.time < PAGE_CACHE_TTL_MS) {
-    return cached.pages
+    return {
+      status: cached.pages.length > 0 ? 'ok' : 'empty',
+      pages: cached.pages,
+    }
   }
 
   try {
@@ -55,12 +74,18 @@ export async function fetchBiliVideoPages(bvid: string): Promise<BiliVideoPageIt
       for (const observer of pageObservers) {
         try { observer(canonical, pages) } catch { /* ignore */ }
       }
-      return pages
+      return { status: 'ok', pages }
     }
-  } catch {
-    // 接口失败时不影响当前播放
+    return { status: 'empty', pages: [] }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err || '读取分 P 失败')
+    return { status: 'error', pages: [], error: message }
   }
-  return []
+}
+
+export async function fetchBiliVideoPages(bvid: string): Promise<BiliVideoPageItem[]> {
+  const result = await fetchBiliVideoPagesDetailed(bvid)
+  return result.pages
 }
 
 function extractAlbumStrings(track: TrackInfo | null | undefined): string[] {

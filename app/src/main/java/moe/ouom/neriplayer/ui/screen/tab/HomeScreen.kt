@@ -55,6 +55,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.filled.Favorite
@@ -175,6 +176,10 @@ import moe.ouom.neriplayer.core.api.youtube.YouTubeMusicParser
 import moe.ouom.neriplayer.ui.haptic.HapticIconButton
 import moe.ouom.neriplayer.util.media.fastScrollableImageRequest
 import moe.ouom.neriplayer.util.format.formatPlayCount
+import moe.ouom.neriplayer.util.platform.BiliExternalNavigator
+import moe.ouom.neriplayer.util.platform.BiliExternalTarget
+import moe.ouom.neriplayer.util.platform.biliOpenActionLabel
+import moe.ouom.neriplayer.util.platform.rememberBiliExternalAppPreference
 import kotlin.math.ceil
 import kotlin.math.min
 import java.util.Locale
@@ -326,13 +331,6 @@ fun HomeScreen(
         if (classical) classicalRecentBrowsingEntries(entries, currentClassicalSong) else entries
     }
     var browsedParent by remember { mutableStateOf<UsageEntry?>(null) }
-    browsedParent?.let { entry ->
-        entry.browseId?.let { bv ->
-            moe.ouom.neriplayer.ui.component.classical.BiliVideoPartsSheet(
-                bv, entry.name, entry.picUrl, null, { browsedParent = null },
-                { song -> browsedParent = null; onSongPlayPreservingQueue(song) })
-        }
-    }
     val hasLocalUsage = remember(visibleUsageEntries) {
         visibleUsageEntries.any {
             it.source == PlaylistUsageRepository.SOURCE_LOCAL ||
@@ -395,6 +393,20 @@ fun HomeScreen(
             }
     }
     val scope = rememberCoroutineScope()
+    browsedParent?.let { entry ->
+        entry.browseId?.let { bv ->
+            moe.ouom.neriplayer.ui.component.classical.BiliVideoPartsSheet(
+                bvid = bv,
+                fallbackTitle = entry.name,
+                cover = entry.picUrl,
+                preferredCid = null,
+                onDismiss = { browsedParent = null },
+                onPlay = { song -> browsedParent = null; onSongPlayPreservingQueue(song) },
+                snackbarHostState = snackbarHostState,
+                feedbackScope = scope
+            )
+        }
+    }
     val showContinue = shouldShowHomeContinueSection(
         showContinueCard = showContinueCard,
         usageLoaded = usageLoaded,
@@ -558,7 +570,12 @@ fun HomeScreen(
                                 key = registerGridItemKey("home:classical:musicUpdates"),
                                 span = { GridItemSpan(maxLineSpan) }
                             ) {
-                                MusicUpdatesShelf(musicUpdates, onSongPlayPreservingQueue)
+                                MusicUpdatesShelf(
+                                    vm = musicUpdates,
+                                    onPlay = onSongPlayPreservingQueue,
+                                    snackbarHostState = snackbarHostState,
+                                    feedbackScope = scope
+                                )
                             }
                         }
                         item(
@@ -1355,6 +1372,27 @@ private fun SongRowMini(
                         showMenu = false
                     }
                 )
+                val biliTarget = remember(song) { BiliExternalTarget.fromSong(song) }
+                if (biliTarget != null) {
+                    val biliExternalApp = rememberBiliExternalAppPreference()
+                    DropdownMenuItem(
+                        text = { Text(biliOpenActionLabel(biliExternalApp)) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                contentDescription = null
+                            )
+                        },
+                        onClick = {
+                            showMenu = false
+                            BiliExternalNavigator.open(
+                                context = context,
+                                target = biliTarget,
+                                preference = biliExternalApp
+                            )
+                        }
+                    )
+                }
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.action_copy_song_info)) },
                     leadingIcon = {

@@ -537,6 +537,9 @@ export function extractYears(raw: string, latestDeath: number | null): YearEvide
   return out
 }
 
+const POSSESSIVE_BIOGRAPHICAL_AFTER_RE =
+  /^(?:['’]s\s+(?:concertmaster|konzertmeister|violinist|pianist|cellist|violist|organist|soprano|alto|tenor|baritone|bass|singer|conductor|pupil|student|disciple|friend|assistant|successor|mentor|teacher|biographer|patron|wife|widow|husband|daughter|son|brother|sister|family|circle|era|world|vienna|protege|protégé|collaborator|colleague|interpreter|specialist|champion)\b|的(?:首席|小提琴手|钢琴家|大提琴家|指挥|弟子|学生|學生|挚友|摯友|好友|时代|時代|传人|傳人|妻子|遗孀|遺孀|女儿|女兒|儿子|兒子))/iu
+
 function emptyRecognition(kind: ContentKind, source: PlayableSource, extra?: Partial<RecordingRecognition>): RecordingRecognition {
   return {
     kind,
@@ -840,6 +843,7 @@ export class RecognitionEngine {
         return false
       }
       if (THEME_REFERENCE_PREFIX_RE.test(fields[m.field].slice(0, m.start))) return false
+      if (POSSESSIVE_BIOGRAPHICAL_AFTER_RE.test(fields[m.field].slice(m.end))) return false
       return true
     }
 

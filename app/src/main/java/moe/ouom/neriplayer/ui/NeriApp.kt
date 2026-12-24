@@ -4295,35 +4295,9 @@ private fun NeriAppContent(
                                 ) + fadeOut(animationSpec = tween(durationMillis = 120))
                                 ) {
                                     val song = currentSong
-                                    val classicalMode = moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled
-                                    val classicalMetadataLanguage by AppContainer.settingsRepo.classicalMetadataLanguageFlow
-                                        .collectAsStateWithLifecycle(
-                                            initialValue = moe.ouom.neriplayer.core.classical.catalog.ClassicalMetadataLanguage.ENGLISH
-                                        )
-                                    val display = if (classicalMode && song != null) {
-                                        val rawDisplay = rememberClassicalDisplay(song)
-                                        remember(rawDisplay, classicalMetadataLanguage) {
-                                            moe.ouom.neriplayer.core.classical.catalog.ClassicalDisplayNormalizer.localized(
-                                                rawDisplay,
-                                                classicalMetadataLanguage,
-                                            )
-                                        }
-                                    } else null
-                                    val miniTitle = display?.titleWithWorkNumber(includeComposer = false)
-                                        ?.takeIf(String::isNotBlank)
-                                        ?: song?.displayName()
+                                    val miniTitle = song?.displayName()
                                         ?: composeResources.getString(R.string.nowplaying_no_playback)
-                                    val miniArtist = if (display != null) {
-                                        listOfNotNull(
-                                            display.composer?.trim()?.takeIf { c ->
-                                                c.isNotEmpty() && !miniTitle.contains(c, ignoreCase = true)
-                                            },
-                                            display.performer?.trim()?.takeIf(String::isNotEmpty),
-                                        ).distinctBy { it.lowercase() }.joinToString(" · ")
-                                            .ifBlank { song?.displayArtist().orEmpty() }
-                                    } else {
-                                        song?.displayArtist().orEmpty()
-                                    }
+                                    val miniArtist = song?.displayArtist().orEmpty()
                                     NeriMiniPlayerHost(
                                         title = miniTitle,
                                         artist = miniArtist,
@@ -4725,12 +4699,30 @@ private fun NeriMiniPlayerHost(
     val isPlaybackControlPlaying by PlayerManager.playbackControlPlayingFlow.collectAsStateWithLifecycle()
     val isAudioRouteMuted by PlayerManager.audioRouteMuteSuppressedFlow.collectAsStateWithLifecycle()
     val isPlaying by PlayerManager.isPlayingFlow.collectAsStateWithLifecycle()
+    val currentSong by PlayerManager.currentSongFlow.collectAsStateWithLifecycle()
     val usbPlaybackPreparing by PlayerManager.usbExclusivePlaybackPreparingFlow.collectAsStateWithLifecycle()
     val isPlaybackWaiting = resolvePlaybackWaiting(
         playbackRequested = isPlaybackControlPlaying,
         isPlaying = isPlaying,
         usbPlaybackPreparing = usbPlaybackPreparing
     )
+    val classicalDisplay = currentSong?.let {
+        moe.ouom.neriplayer.ui.component.classical.rememberClassicalDisplay(it)
+    }
+    val overflowWorkExcerpt = remember(currentSong, classicalDisplay, title) {
+        val song = currentSong
+        val display = classicalDisplay
+        if (song == null || display == null || !song.customName.isNullOrBlank()) {
+            null
+        } else if (display.level == moe.ouom.neriplayer.core.classical.catalog.ClassicalDisplayLevel.ORIGINAL) {
+            null
+        } else {
+            moe.ouom.neriplayer.ui.component.playback.resolveOverflowMiniPlayerWorkExcerpt(
+                rawTitle = title,
+                candidateWork = display.headline
+            )
+        }
+    }
     NeriMiniPlayer(
         title = title,
         artist = artist,
@@ -4745,6 +4737,7 @@ private fun NeriMiniPlayerHost(
         enableBlur = enableBlur,
         offlineMode = offlineMode,
         isPlaybackWaiting = isPlaybackWaiting,
-        isAudioRouteMuted = isAudioRouteMuted
+        isAudioRouteMuted = isAudioRouteMuted,
+        overflowWorkExcerpt = overflowWorkExcerpt
     )
 }

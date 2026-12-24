@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="classical_parts_original_title">Original part title</string>
+    <string name="classical_parts_original_title_toggle">Original</string>
+    <string name="classical_parts_original_title_inline">Original: %1$s</string>
+    <string name="classical_parts_count">%1$d parts</string>
+    <string name="classical_parts_loading">Loading parts…</string>
+    <string name="classical_parts_clear_search">Clear search</string>
+    <string name="classical_parts_add_count">Add to playlist · %1$d</string>
+    <string name="classical_parts_select_matched">Select %1$d matching</string>
 </resources>

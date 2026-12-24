@@ -273,15 +273,6 @@ onMounted(load)
           :class="{ active: player.currentTrack?.id === track.id }"
           @click="playTrack(index)"
         >
-          <div class="track-index">
-            <div
-              v-if="player.currentTrack?.id === track.id && player.isPlaying"
-              class="equalizer-bars"
-            >
-              <span class="bar" /><span class="bar" /><span class="bar" />
-            </div>
-            <span v-else class="index-num">{{ index + 1 }}</span>
-          </div>
           <div class="track-cover">
             <BilibiliCoverImage v-if="track.coverUrl" :src="track.coverUrl" loading="lazy" />
             <span v-else class="material-symbols-rounded filled">music_note</span>
