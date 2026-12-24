@@ -1580,29 +1580,31 @@ class AudioPlayerService : Service() {
             }
         }
 
-        serviceScope.launch {
-            statusBarLyricNotificationStateFlow(
-                enabledFlow = AppContainer.settingsRepo.statusBarLyricsEnabledFlow,
-                lineFlow = externalBluetoothLyricLineFlow,
-            ).collectSafely("statusBarLyricNotificationStateFlow") { state ->
-                if (statusBarLyricState != state) {
-                    statusBarLyricState = state
-                    updateNotification()
-                }
-            }
-        }
-        serviceScope.launch {
-            AppContainer.settingsRepo.floatingLyricsPreferencesFlow
-                .map { it.enabled }
-                .distinctUntilChanged()
-                .collectSafely("floatingLyricsEnabledFlow") { enabled ->
-                    if (floatingLyricsEnabledForNotification != enabled) {
-                        floatingLyricsEnabledForNotification = enabled
-                        updatePlaybackState(force = true)
+        if (!moe.ouom.neriplayer.core.classical.ClassicalLowPower.externalLyricsDisabled) {
+            serviceScope.launch {
+                statusBarLyricNotificationStateFlow(
+                    enabledFlow = AppContainer.settingsRepo.statusBarLyricsEnabledFlow,
+                    lineFlow = externalBluetoothLyricLineFlow,
+                ).collectSafely("statusBarLyricNotificationStateFlow") { state ->
+                    if (statusBarLyricState != state) {
+                        statusBarLyricState = state
                         updateNotification()
-                        updatePlaybackWidget(force = true)
                     }
                 }
+            }
+            serviceScope.launch {
+                AppContainer.settingsRepo.floatingLyricsPreferencesFlow
+                    .map { it.enabled }
+                    .distinctUntilChanged()
+                    .collectSafely("floatingLyricsEnabledFlow") { enabled ->
+                        if (floatingLyricsEnabledForNotification != enabled) {
+                            floatingLyricsEnabledForNotification = enabled
+                            updatePlaybackState(force = true)
+                            updateNotification()
+                            updatePlaybackWidget(force = true)
+                        }
+                    }
+            }
         }
         becomingNoisyReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
@@ -2001,24 +2003,26 @@ class AudioPlayerService : Service() {
                 pendingIntent = nextIntent
             )
         )
-        val floatingLyricsEnabled = isFloatingLyricsCurrentlyEnabled()
-        builder.addAction(
-            mediaNotificationAction(
-                iconRes = if (floatingLyricsEnabled) {
-                    R.drawable.ic_lyrics_off_24
-                } else {
-                    R.drawable.ic_lyrics_24
-                },
-                title = getString(
-                    if (floatingLyricsEnabled) {
-                        R.string.notification_hide_floating_lyrics
+        if (!moe.ouom.neriplayer.core.classical.ClassicalLowPower.externalLyricsDisabled) {
+            val floatingLyricsEnabled = isFloatingLyricsCurrentlyEnabled()
+            builder.addAction(
+                mediaNotificationAction(
+                    iconRes = if (floatingLyricsEnabled) {
+                        R.drawable.ic_lyrics_off_24
                     } else {
-                        R.string.notification_show_floating_lyrics
-                    }
-                ),
-                pendingIntent = toggleFloatingLyricsIntent
+                        R.drawable.ic_lyrics_24
+                    },
+                    title = getString(
+                        if (floatingLyricsEnabled) {
+                            R.string.notification_hide_floating_lyrics
+                        } else {
+                            R.string.notification_show_floating_lyrics
+                        }
+                    ),
+                    pendingIntent = toggleFloatingLyricsIntent
+                )
             )
-        )
+        }
 
         builder.setContentTitle(song?.displayName() ?: getString(R.string.app_name))
         val currentStatusBarLyricState = statusBarLyricState
@@ -2571,7 +2575,9 @@ class AudioPlayerService : Service() {
         if (canToggleFavoriteFromExternalSurface(song)) {
             stateBuilder.addCustomAction(favCustom)
         }
-        stateBuilder.addCustomAction(floatingLyricsCustom)
+        if (!moe.ouom.neriplayer.core.classical.ClassicalLowPower.externalLyricsDisabled) {
+            stateBuilder.addCustomAction(floatingLyricsCustom)
+        }
 
         mediaSession.setPlaybackState(stateBuilder.build())
         mediaSessionPlaybackStateThrottler.recordDispatch(

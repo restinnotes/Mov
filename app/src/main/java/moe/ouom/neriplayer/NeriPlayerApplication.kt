@@ -24,8 +24,11 @@ package moe.ouom.neriplayer
  */
 
 import android.app.Application
+import android.content.ComponentCallbacks2
 import android.content.res.Configuration
+import android.database.sqlite.SQLiteDatabase
 import android.webkit.WebView
+import coil.Coil
 import kotlinx.coroutines.flow.collect
 import moe.ouom.neriplayer.activity.UsbDeviceAttachHandling
 import moe.ouom.neriplayer.core.di.AppContainer
@@ -86,6 +89,27 @@ class NeriPlayerApplication : Application() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         LanguageManager.applyLanguage(this)
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (!normalComponentsInitialized) return
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            releaseTransientMemory()
+        }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        if (!normalComponentsInitialized) return
+        releaseTransientMemory()
+    }
+
+    private fun releaseTransientMemory() {
+        runCatching { Coil.imageLoader(this).memoryCache?.clear() }
+        runCatching { moe.ouom.neriplayer.util.media.CoverArtColorCache.clear() }
+        runCatching { moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog.trimMemory() }
+        runCatching { SQLiteDatabase.releaseMemory() }
     }
 
     private fun configureWebViewDataDirectoryIfNeeded(runningInMainProcess: Boolean) {

@@ -29,10 +29,18 @@ import coil.size.Precision
 import coil.request.ImageRequest
 import coil.request.CachePolicy
 import coil.transform.Transformation
+import moe.ouom.neriplayer.core.api.bili.buildBiliThumbnailUrl
+import moe.ouom.neriplayer.core.classical.ClassicalLowPower
 import moe.ouom.neriplayer.data.traffic.isOfflineModeNow
 
 private const val DEFAULT_LOCAL_IMAGE_REQUEST_SIZE_PX = 512
+private const val DEFAULT_CLASSICAL_REMOTE_IMAGE_REQUEST_SIZE_PX = 720
 private const val DEFAULT_IMAGE_CROSSFADE_DURATION_MILLIS = 180
+
+private fun maybeResizeBiliImageData(data: Any?, sizePx: Int?): Any? {
+    if (sizePx == null || sizePx <= 0 || data !is String) return data
+    return buildBiliThumbnailUrl(data, sizePx, sizePx)
+}
 
 /**
  * 创建支持离线缓存的图片请求
@@ -48,15 +56,24 @@ fun offlineCachedImageRequest(
 ): ImageRequest {
     val localSource = isLocalImageSource(data)
     val remoteSource = isRemoteImageSource(data)
-    val resolvedSizePx = sizePx ?: if (localSource) DEFAULT_LOCAL_IMAGE_REQUEST_SIZE_PX else null
+    val resolvedSizePx = sizePx ?: when {
+        localSource -> DEFAULT_LOCAL_IMAGE_REQUEST_SIZE_PX
+        remoteSource && ClassicalLowPower.enabled -> DEFAULT_CLASSICAL_REMOTE_IMAGE_REQUEST_SIZE_PX
+        else -> null
+    }
+    val resolvedData = if (remoteSource && ClassicalLowPower.enabled) {
+        maybeResizeBiliImageData(data, resolvedSizePx)
+    } else {
+        data
+    }
     val resolvedAllowHardware = if (localSource && sizePx == null) false else allowHardware
     val builder = ImageRequest.Builder(context)
-        .data(data)
+        .data(resolvedData)
         .allowHardware(resolvedAllowHardware)
         .diskCachePolicy(CachePolicy.ENABLED)
         .memoryCachePolicy(CachePolicy.ENABLED)
         .networkCachePolicy(if (offlineMode && remoteSource) CachePolicy.DISABLED else CachePolicy.ENABLED)
-    if (localSource && !resolvedAllowHardware) {
+    if (!resolvedAllowHardware && (localSource || ClassicalLowPower.enabled)) {
         builder.bitmapConfig(Bitmap.Config.RGB_565)
     }
     if (resolvedSizePx != null) {
@@ -83,8 +100,13 @@ fun fastScrollableImageRequest(
     offlineMode: Boolean = context.isOfflineModeNow()
 ): ImageRequest {
     val remoteSource = isRemoteImageSource(data)
+    val resolvedData = if (remoteSource && ClassicalLowPower.enabled) {
+        maybeResizeBiliImageData(data, sizePx)
+    } else {
+        data
+    }
     val builder = ImageRequest.Builder(context)
-        .data(data)
+        .data(resolvedData)
         .size(sizePx)
         .precision(Precision.INEXACT)
         .diskCachePolicy(CachePolicy.ENABLED)

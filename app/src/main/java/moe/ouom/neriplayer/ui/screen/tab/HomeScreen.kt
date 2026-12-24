@@ -412,10 +412,10 @@ fun HomeScreen(
         usageLoaded = usageLoaded,
         hasUsage = visibleUsageEntries.isNotEmpty()
     )
-    val isInternational = ui.internationalizationEnabled
-    val showNeteaseTrending = showTrendingCard
-    val showNeteaseRadar = showRadarCard
-    val showOnlineFeeds = !offlineMode
+    val isInternational = ui.internationalizationEnabled && !ClassicalLowPower.homePopFeedsDisabled
+    val showNeteaseTrending = showTrendingCard && !ClassicalLowPower.homePopFeedsDisabled
+    val showNeteaseRadar = showRadarCard && !ClassicalLowPower.homePopFeedsDisabled
+    val showOnlineFeeds = !offlineMode && !ClassicalLowPower.homePopFeedsDisabled
     var wasOffline by remember { mutableStateOf(offlineMode) }
     val windowWidthDp = currentWindowWidthDp()
     val isTabletLayout = windowWidthDp >= 720.dp

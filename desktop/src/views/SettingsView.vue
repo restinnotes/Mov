@@ -1244,8 +1244,8 @@ function confirmDataSaverChange() {
             </template>
           </div>
 
-          <!-- YouTube 国际化开关紧跟平台账号区，语义更清晰 -->
-          <div class="setting-card sub-card">
+          <!-- YouTube 国际化开关紧跟平台账号区，语义更清晰（古典版不采用 YTM 推荐流，隐藏） -->
+          <div v-if="!ClassicalLowPower.enabled" class="setting-card sub-card">
             <div class="setting-icon-wrap"><MovSourceMark source="youtube" :size="20" colored /></div>
             <div class="setting-info">
               <div class="setting-title">{{ t('settings.internationalization') }}</div>
@@ -1551,69 +1551,71 @@ function confirmDataSaverChange() {
               </div>
             </div>
 
-            <div class="setting-card">
-              <div class="setting-icon-wrap"><span class="material-symbols-rounded">badge</span></div>
-              <div class="setting-info">
-                <div class="setting-title">{{ t('settings.cover_badge') }}</div>
-                <div class="setting-desc">{{ t('settings.cover_badge_desc') }}</div>
+            <template v-if="!ClassicalLowPower.enabled">
+              <div class="setting-card">
+                <div class="setting-icon-wrap"><span class="material-symbols-rounded">badge</span></div>
+                <div class="setting-info">
+                  <div class="setting-title">{{ t('settings.cover_badge') }}</div>
+                  <div class="setting-desc">{{ t('settings.cover_badge_desc') }}</div>
+                </div>
+                <label class="m3-switch"><input type="checkbox" v-model="showCoverBadge" /><span class="track"><span class="thumb"><span v-if="showCoverBadge" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
               </div>
-              <label class="m3-switch"><input type="checkbox" v-model="showCoverBadge" /><span class="track"><span class="thumb"><span v-if="showCoverBadge" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-            </div>
 
-            <div class="setting-card">
-              <div class="setting-icon-wrap"><span class="material-symbols-rounded">title</span></div>
-              <div class="setting-info">
-                <div class="setting-title">{{ t('settings.np_title') }}</div>
-                <div class="setting-desc">{{ t('settings.np_title_desc') }}</div>
+              <div class="setting-card">
+                <div class="setting-icon-wrap"><span class="material-symbols-rounded">title</span></div>
+                <div class="setting-info">
+                  <div class="setting-title">{{ t('settings.np_title') }}</div>
+                  <div class="setting-desc">{{ t('settings.np_title_desc') }}</div>
+                </div>
+                <label class="m3-switch"><input type="checkbox" v-model="showNowPlayingTitle" /><span class="track"><span class="thumb"><span v-if="showNowPlayingTitle" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
               </div>
-              <label class="m3-switch"><input type="checkbox" v-model="showNowPlayingTitle" /><span class="track"><span class="thumb"><span v-if="showNowPlayingTitle" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-            </div>
 
-            <div class="setting-card">
-              <div class="setting-icon-wrap"><span class="material-symbols-rounded">dock_to_bottom</span></div>
-              <div class="setting-info">
-                <div class="setting-title">{{ t('settings.np_toolbar') }}</div>
-                <div class="setting-desc">{{ t('settings.np_toolbar_desc') }}</div>
+              <div class="setting-card">
+                <div class="setting-icon-wrap"><span class="material-symbols-rounded">dock_to_bottom</span></div>
+                <div class="setting-info">
+                  <div class="setting-title">{{ t('settings.np_toolbar') }}</div>
+                  <div class="setting-desc">{{ t('settings.np_toolbar_desc') }}</div>
+                </div>
+                <label class="m3-switch"><input type="checkbox" v-model="showToolbarDock" /><span class="track"><span class="thumb"><span v-if="showToolbarDock" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
               </div>
-              <label class="m3-switch"><input type="checkbox" v-model="showToolbarDock" /><span class="track"><span class="thumb"><span v-if="showToolbarDock" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-            </div>
 
-            <div class="setting-card">
-              <div class="setting-icon-wrap"><span class="material-symbols-rounded">high_quality</span></div>
-              <div class="setting-info">
-                <div class="setting-title">{{ t('settings.quality_switch') }}</div>
-                <div class="setting-desc">{{ t('settings.quality_switch_desc') }}</div>
+              <div class="setting-card">
+                <div class="setting-icon-wrap"><span class="material-symbols-rounded">high_quality</span></div>
+                <div class="setting-info">
+                  <div class="setting-title">{{ t('settings.quality_switch') }}</div>
+                  <div class="setting-desc">{{ t('settings.quality_switch_desc') }}</div>
+                </div>
+                <label class="m3-switch"><input type="checkbox" v-model="showQualitySwitch" /><span class="track"><span class="thumb"><span v-if="showQualitySwitch" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
               </div>
-              <label class="m3-switch"><input type="checkbox" v-model="showQualitySwitch" /><span class="track"><span class="thumb"><span v-if="showQualitySwitch" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-            </div>
 
-            <div class="setting-card">
-              <div class="setting-icon-wrap"><span class="material-symbols-rounded">audio_file</span></div>
-              <div class="setting-info">
-                <div class="setting-title">{{ t('settings.audio_codec') }}</div>
-                <div class="setting-desc">{{ t('settings.audio_codec_desc') }}</div>
+              <div class="setting-card">
+                <div class="setting-icon-wrap"><span class="material-symbols-rounded">audio_file</span></div>
+                <div class="setting-info">
+                  <div class="setting-title">{{ t('settings.audio_codec') }}</div>
+                  <div class="setting-desc">{{ t('settings.audio_codec_desc') }}</div>
+                </div>
+                <label class="m3-switch"><input type="checkbox" v-model="showAudioCodec" /><span class="track"><span class="thumb"><span v-if="showAudioCodec" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
               </div>
-              <label class="m3-switch"><input type="checkbox" v-model="showAudioCodec" /><span class="track"><span class="thumb"><span v-if="showAudioCodec" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-            </div>
 
-            <div class="setting-card">
-              <div class="setting-icon-wrap"><span class="material-symbols-rounded">equalizer</span></div>
-              <div class="setting-info">
-                <div class="setting-title">{{ t('settings.audio_spec') }}</div>
-                <div class="setting-desc">{{ t('settings.audio_spec_desc') }}</div>
+              <div class="setting-card">
+                <div class="setting-icon-wrap"><span class="material-symbols-rounded">equalizer</span></div>
+                <div class="setting-info">
+                  <div class="setting-title">{{ t('settings.audio_spec') }}</div>
+                  <div class="setting-desc">{{ t('settings.audio_spec_desc') }}</div>
+                </div>
+                <label class="m3-switch"><input type="checkbox" v-model="showAudioSpec" /><span class="track"><span class="thumb"><span v-if="showAudioSpec" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
               </div>
-              <label class="m3-switch"><input type="checkbox" v-model="showAudioSpec" /><span class="track"><span class="thumb"><span v-if="showAudioSpec" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-            </div>
 
-            <div class="setting-card">
-              <div class="setting-icon-wrap"><span class="material-symbols-rounded">album</span></div>
-              <div class="setting-info">
-                <div class="setting-title">{{ t('settings.cover_style') }}</div>
+              <div class="setting-card">
+                <div class="setting-icon-wrap"><span class="material-symbols-rounded">album</span></div>
+                <div class="setting-info">
+                  <div class="setting-title">{{ t('settings.cover_style') }}</div>
+                </div>
+                <div class="chip-row">
+                  <button v-for="o in coverStyleOptions" :key="o.value" class="m3-chip" :class="{ active: coverStyle === o.value }" @click="coverStyle = o.value as any">{{ o.label }}</button>
+                </div>
               </div>
-              <div class="chip-row">
-                <button v-for="o in coverStyleOptions" :key="o.value" class="m3-chip" :class="{ active: coverStyle === o.value }" @click="coverStyle = o.value as any">{{ o.label }}</button>
-              </div>
-            </div>
+            </template>
 
             <div class="setting-card">
               <div class="setting-icon-wrap"><span class="material-symbols-rounded">wallpaper</span></div>
@@ -1663,66 +1665,68 @@ function confirmDataSaverChange() {
               </div>
             </template>
 
-            <div class="setting-card">
-              <div class="setting-icon-wrap"><span class="material-symbols-rounded">wallpaper</span></div>
-              <div class="setting-info">
-                <div class="setting-title">{{ t('settings.dynamic_bg') }}</div>
-                <div class="setting-desc">{{ t('settings.dynamic_bg_desc') }}</div>
-              </div>
-              <label class="m3-switch"><input type="checkbox" v-model="dynamicBackground" /><span class="track"><span class="thumb"><span v-if="dynamicBackground" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-            </div>
-
-            <div v-if="dynamicBackground" class="setting-card sub-card">
-              <div class="setting-icon-wrap"><span class="material-symbols-rounded">graphic_eq</span></div>
-              <div class="setting-info">
-                <div class="setting-title">{{ t('settings.audio_reactive') }}</div>
-                <div class="setting-desc">{{ t('settings.audio_reactive_desc') }}</div>
-              </div>
-              <label class="m3-switch"><input type="checkbox" v-model="audioReactive" /><span class="track"><span class="thumb"><span v-if="audioReactive" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-            </div>
-
-            <div class="setting-card">
-              <div class="setting-icon-wrap"><span class="material-symbols-rounded">blur_circular</span></div>
-              <div class="setting-info">
-                <div class="setting-title">{{ t('settings.cover_blur') }}</div>
-                <div class="setting-desc">{{ t('settings.cover_blur_desc') }}</div>
-              </div>
-              <label class="m3-switch"><input type="checkbox" v-model="coverBlurBg" /><span class="track"><span class="thumb"><span v-if="coverBlurBg" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-            </div>
-
-            <template v-if="coverBlurBg">
-              <div class="setting-card sub-card">
+            <template v-if="!ClassicalLowPower.enabled">
+              <div class="setting-card">
+                <div class="setting-icon-wrap"><span class="material-symbols-rounded">wallpaper</span></div>
                 <div class="setting-info">
-                  <div class="setting-title">{{ t('settings.blur_amount') }}</div>
-                  <EditableRangeValue
-                    v-model="coverBlurAmount"
-                    class="setting-desc"
-                    :min="0"
-                    :max="500"
-                    :step="10"
-                    :display-value="coverBlurAmount.toFixed(1)"
-                    :aria-label="t('settings.blur_amount')"
-                  />
+                  <div class="setting-title">{{ t('settings.dynamic_bg') }}</div>
+                  <div class="setting-desc">{{ t('settings.dynamic_bg_desc') }}</div>
                 </div>
-                <input type="range" class="m3-slider" v-model.number="coverBlurAmount" min="0" max="500" step="10" />
+                <label class="m3-switch"><input type="checkbox" v-model="dynamicBackground" /><span class="track"><span class="thumb"><span v-if="dynamicBackground" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
               </div>
-              <div class="setting-card sub-card">
+
+              <div v-if="dynamicBackground" class="setting-card sub-card">
+                <div class="setting-icon-wrap"><span class="material-symbols-rounded">graphic_eq</span></div>
                 <div class="setting-info">
-                  <div class="setting-title">{{ t('settings.bg_darken') }}</div>
-                  <EditableRangeValue
-                    v-model="coverBlurDarken"
-                    class="setting-desc"
-                    :min="0"
-                    :max="0.8"
-                    :step="0.05"
-                    :inputScale="100"
-                    :display-value="`${(coverBlurDarken * 100).toFixed(0)}%`"
-                    input-suffix="%"
-                    :aria-label="t('settings.bg_darken')"
-                  />
+                  <div class="setting-title">{{ t('settings.audio_reactive') }}</div>
+                  <div class="setting-desc">{{ t('settings.audio_reactive_desc') }}</div>
                 </div>
-                <input type="range" class="m3-slider" v-model.number="coverBlurDarken" min="0" max="0.8" step="0.05" />
+                <label class="m3-switch"><input type="checkbox" v-model="audioReactive" /><span class="track"><span class="thumb"><span v-if="audioReactive" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
               </div>
+
+              <div class="setting-card">
+                <div class="setting-icon-wrap"><span class="material-symbols-rounded">blur_circular</span></div>
+                <div class="setting-info">
+                  <div class="setting-title">{{ t('settings.cover_blur') }}</div>
+                  <div class="setting-desc">{{ t('settings.cover_blur_desc') }}</div>
+                </div>
+                <label class="m3-switch"><input type="checkbox" v-model="coverBlurBg" /><span class="track"><span class="thumb"><span v-if="coverBlurBg" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
+              </div>
+
+              <template v-if="coverBlurBg">
+                <div class="setting-card sub-card">
+                  <div class="setting-info">
+                    <div class="setting-title">{{ t('settings.blur_amount') }}</div>
+                    <EditableRangeValue
+                      v-model="coverBlurAmount"
+                      class="setting-desc"
+                      :min="0"
+                      :max="500"
+                      :step="10"
+                      :display-value="coverBlurAmount.toFixed(1)"
+                      :aria-label="t('settings.blur_amount')"
+                    />
+                  </div>
+                  <input type="range" class="m3-slider" v-model.number="coverBlurAmount" min="0" max="500" step="10" />
+                </div>
+                <div class="setting-card sub-card">
+                  <div class="setting-info">
+                    <div class="setting-title">{{ t('settings.bg_darken') }}</div>
+                    <EditableRangeValue
+                      v-model="coverBlurDarken"
+                      class="setting-desc"
+                      :min="0"
+                      :max="0.8"
+                      :step="0.05"
+                      :inputScale="100"
+                      :display-value="`${(coverBlurDarken * 100).toFixed(0)}%`"
+                      input-suffix="%"
+                      :aria-label="t('settings.bg_darken')"
+                    />
+                  </div>
+                  <input type="range" class="m3-slider" v-model.number="coverBlurDarken" min="0" max="0.8" step="0.05" />
+                </div>
+              </template>
             </template>
 
             <template v-if="!ClassicalLowPower.lyricsDisabled">
@@ -1882,7 +1886,7 @@ function confirmDataSaverChange() {
             </div>
           </div>
 
-          <div class="setting-card quality-card">
+          <div v-if="!ClassicalLowPower.enabled" class="setting-card quality-card">
             <div class="setting-icon-wrap"><MovSourceMark source="qq" :size="22" colored /></div>
             <div class="setting-info">
               <div class="setting-title">{{ t('settings.qq_quality') }}</div>
@@ -1892,6 +1896,7 @@ function confirmDataSaverChange() {
             </div>
           </div>
 
+          <template v-if="!ClassicalLowPower.enabled">
           <div class="section-label clickable" @click="toggleSection('playback_advanced')">
             <span class="material-symbols-rounded" style="font-size: 18px">graphic_eq</span>
             <span>音量均衡与淡入淡出（进阶）</span>
@@ -1908,103 +1913,106 @@ function confirmDataSaverChange() {
               <label class="m3-switch"><input type="checkbox" v-model="normalizeVolume" /><span class="track"><span class="thumb"><span v-if="normalizeVolume" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
             </div>
 
-            <div class="setting-card">
-              <div class="setting-icon-wrap"><span class="material-symbols-rounded">swap_horiz</span></div>
-              <div class="setting-info">
-                <div class="setting-title">{{ t('settings.crossfade') }}</div>
-                <div class="setting-desc">{{ t('settings.crossfade_desc') }}</div>
-              </div>
-              <label class="m3-switch"><input type="checkbox" v-model="crossfade" /><span class="track"><span class="thumb"><span v-if="crossfade" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-            </div>
-
-            <div class="setting-card">
-              <div class="setting-icon-wrap"><span class="material-symbols-rounded">volume_up</span></div>
-              <div class="setting-info">
-                <div class="setting-title">{{ t('settings.fade_in') }}</div>
-                <div class="setting-desc">{{ t('settings.fade_in_desc') }}</div>
-              </div>
-              <label class="m3-switch"><input type="checkbox" v-model="fadeIn" /><span class="track"><span class="thumb"><span v-if="fadeIn" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-            </div>
-
-            <template v-if="fadeIn || crossfade">
-              <div class="setting-card sub-card">
+            <template v-if="!ClassicalLowPower.enabled">
+              <div class="setting-card">
+                <div class="setting-icon-wrap"><span class="material-symbols-rounded">swap_horiz</span></div>
                 <div class="setting-info">
-                  <div class="setting-title">{{ t('settings.fade_in_duration') }}</div>
-                  <EditableRangeValue
-                    v-model="fadeInDuration"
-                    class="setting-desc"
-                    :min="0"
-                    :max="3000"
-                    :step="100"
-                    :display-value="`${fadeInDuration}ms`"
-                    input-suffix="ms"
-                    :aria-label="t('settings.fade_in_duration')"
-                  />
+                  <div class="setting-title">{{ t('settings.crossfade') }}</div>
+                  <div class="setting-desc">{{ t('settings.crossfade_desc') }}</div>
                 </div>
-                <input type="range" class="m3-slider" v-model.number="fadeInDuration" min="0" max="3000" step="100" />
+                <label class="m3-switch"><input type="checkbox" v-model="crossfade" /><span class="track"><span class="thumb"><span v-if="crossfade" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
               </div>
-              <div class="setting-card sub-card">
-                <div class="setting-info">
-                  <div class="setting-title">{{ t('settings.fade_out_duration') }}</div>
-                  <EditableRangeValue
-                    v-model="fadeOutDuration"
-                    class="setting-desc"
-                    :min="0"
-                    :max="3000"
-                    :step="100"
-                    :display-value="`${fadeOutDuration}ms`"
-                    input-suffix="ms"
-                    :aria-label="t('settings.fade_out_duration')"
-                  />
-                </div>
-                <input type="range" class="m3-slider" v-model.number="fadeOutDuration" min="0" max="3000" step="100" />
-              </div>
-            </template>
 
-            <div class="setting-card">
-              <div class="setting-icon-wrap"><span class="material-symbols-rounded">sync_alt</span></div>
-              <div class="setting-info">
-                <div class="setting-title">{{ t('settings.crossfade_next') }}</div>
-                <div class="setting-desc">{{ t('settings.crossfade_next_desc') }}</div>
+              <div class="setting-card">
+                <div class="setting-icon-wrap"><span class="material-symbols-rounded">volume_up</span></div>
+                <div class="setting-info">
+                  <div class="setting-title">{{ t('settings.fade_in') }}</div>
+                  <div class="setting-desc">{{ t('settings.fade_in_desc') }}</div>
+                </div>
+                <label class="m3-switch"><input type="checkbox" v-model="fadeIn" /><span class="track"><span class="thumb"><span v-if="fadeIn" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
               </div>
-              <label class="m3-switch"><input type="checkbox" v-model="crossfadeNext" /><span class="track"><span class="thumb"><span v-if="crossfadeNext" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-            </div>
 
-            <template v-if="crossfadeNext">
-              <div class="setting-card sub-card">
-                <div class="setting-info">
-                  <div class="setting-title">{{ t('settings.crossfade_in_duration') }}</div>
-                  <EditableRangeValue
-                    v-model="crossfadeInDuration"
-                    class="setting-desc"
-                    :min="0"
-                    :max="3000"
-                    :step="100"
-                    :display-value="`${crossfadeInDuration}ms`"
-                    input-suffix="ms"
-                    :aria-label="t('settings.crossfade_in_duration')"
-                  />
+              <template v-if="fadeIn || crossfade">
+                <div class="setting-card sub-card">
+                  <div class="setting-info">
+                    <div class="setting-title">{{ t('settings.fade_in_duration') }}</div>
+                    <EditableRangeValue
+                      v-model="fadeInDuration"
+                      class="setting-desc"
+                      :min="0"
+                      :max="3000"
+                      :step="100"
+                      :display-value="`${fadeInDuration}ms`"
+                      input-suffix="ms"
+                      :aria-label="t('settings.fade_in_duration')"
+                    />
+                  </div>
+                  <input type="range" class="m3-slider" v-model.number="fadeInDuration" min="0" max="3000" step="100" />
                 </div>
-                <input type="range" class="m3-slider" v-model.number="crossfadeInDuration" min="0" max="3000" step="100" />
-              </div>
-              <div class="setting-card sub-card">
-                <div class="setting-info">
-                  <div class="setting-title">{{ t('settings.crossfade_out_duration') }}</div>
-                  <EditableRangeValue
-                    v-model="crossfadeOutDuration"
-                    class="setting-desc"
-                    :min="0"
-                    :max="3000"
-                    :step="100"
-                    :display-value="`${crossfadeOutDuration}ms`"
-                    input-suffix="ms"
-                    :aria-label="t('settings.crossfade_out_duration')"
-                  />
+                <div class="setting-card sub-card">
+                  <div class="setting-info">
+                    <div class="setting-title">{{ t('settings.fade_out_duration') }}</div>
+                    <EditableRangeValue
+                      v-model="fadeOutDuration"
+                      class="setting-desc"
+                      :min="0"
+                      :max="3000"
+                      :step="100"
+                      :display-value="`${fadeOutDuration}ms`"
+                      input-suffix="ms"
+                      :aria-label="t('settings.fade_out_duration')"
+                    />
+                  </div>
+                  <input type="range" class="m3-slider" v-model.number="fadeOutDuration" min="0" max="3000" step="100" />
                 </div>
-                <input type="range" class="m3-slider" v-model.number="crossfadeOutDuration" min="0" max="3000" step="100" />
+              </template>
+
+              <div class="setting-card">
+                <div class="setting-icon-wrap"><span class="material-symbols-rounded">sync_alt</span></div>
+                <div class="setting-info">
+                  <div class="setting-title">{{ t('settings.crossfade_next') }}</div>
+                  <div class="setting-desc">{{ t('settings.crossfade_next_desc') }}</div>
+                </div>
+                <label class="m3-switch"><input type="checkbox" v-model="crossfadeNext" /><span class="track"><span class="thumb"><span v-if="crossfadeNext" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
               </div>
+
+              <template v-if="crossfadeNext">
+                <div class="setting-card sub-card">
+                  <div class="setting-info">
+                    <div class="setting-title">{{ t('settings.crossfade_in_duration') }}</div>
+                    <EditableRangeValue
+                      v-model="crossfadeInDuration"
+                      class="setting-desc"
+                      :min="0"
+                      :max="3000"
+                      :step="100"
+                      :display-value="`${crossfadeInDuration}ms`"
+                      input-suffix="ms"
+                      :aria-label="t('settings.crossfade_in_duration')"
+                    />
+                  </div>
+                  <input type="range" class="m3-slider" v-model.number="crossfadeInDuration" min="0" max="3000" step="100" />
+                </div>
+                <div class="setting-card sub-card">
+                  <div class="setting-info">
+                    <div class="setting-title">{{ t('settings.crossfade_out_duration') }}</div>
+                    <EditableRangeValue
+                      v-model="crossfadeOutDuration"
+                      class="setting-desc"
+                      :min="0"
+                      :max="3000"
+                      :step="100"
+                      :display-value="`${crossfadeOutDuration}ms`"
+                      input-suffix="ms"
+                      :aria-label="t('settings.crossfade_out_duration')"
+                    />
+                  </div>
+                  <input type="range" class="m3-slider" v-model.number="crossfadeOutDuration" min="0" max="3000" step="100" />
+                </div>
+              </template>
             </template>
           </div></Transition>
+          </template>
         </div>
 
         <!-- 4. 存储、下载与网络（常用代理开关 + 下载/缓存合并，诊断日志折叠） -->

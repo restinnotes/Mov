@@ -46,6 +46,26 @@ object ClassicalLowPower {
     val youTubePrewarmDisabled: Boolean
         get() = enabled
 
+    /** 播放/切歌淡入淡出：古典音乐不能接受吞掉弱起（pp）开头或破坏乐章衔接，Classical 下彻底禁用。 */
+    val playbackFadeDisabled: Boolean
+        get() = enabled
+
+    /** 首页流行推荐流（网易云热力与榜单/私人雷达/推荐歌单及 YTM 首页流）：Classical 下隐藏入口并跳过启动拉取。 */
+    val homePopFeedsDisabled: Boolean
+        get() = enabled
+
+    /** 进度条音质/解码格式/音源规格展示：Classical 播放页采用极简进度条，隐藏对应开关并关闭展示。 */
+    val progressAudioInfoDisabled: Boolean
+        get() = enabled
+
+    /** 国际化（首页/探索页切 YouTube Music 推荐流）：Classical 首页与探索页均不采用 YTM 推荐流，隐藏入口。 */
+    val internationalizationDisabled: Boolean
+        get() = enabled
+
+    /** 上游旧版播放页外观/主控排版开关：Classical 竖屏使用自研 BBPlayerPlaybackContent，隐藏未接入的死开关。 */
+    val legacyNowPlayingChromeDisabled: Boolean
+        get() = enabled
+
     /** Classical 默认 2GB 流式缓存（仅用于新安装默认值，不改已有用户设置）。 */
     const val DEFAULT_CLASSICAL_CACHE_BYTES = 2L * 1024L * 1024L * 1024L
 

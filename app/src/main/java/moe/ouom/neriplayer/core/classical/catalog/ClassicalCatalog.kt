@@ -57,6 +57,10 @@ internal class PrivateCatalogDb(context: Context, name: String = "classical_cach
         error("Unknown classical cache schema: " + oldVersion + " -> " + newVersion)
     }
 
+    fun shrinkMemory() {
+        runCatching { writableDatabase.rawQuery("PRAGMA shrink_memory", null).use {} }
+    }
+
     override fun read(namespace: String, key: String): ByteArray? =
         readableDatabase
             .query("kv", arrayOf("v"), "ns=? AND k=?", arrayOf(namespace, key), null, null, "i")
@@ -200,11 +204,22 @@ private class OfflineCatalogDb(
         recordingCache[workId] = out
         return out
     }
+
+    fun trimMemory() {
+        aliasCache.clear()
+        composerCache.clear()
+        performerCache.clear()
+        workCache.clear()
+        recordingCache.clear()
+        publishedSetCache.clear()
+        runCatching { db.rawQuery("PRAGMA shrink_memory", null).use {} }
+    }
 }
 
 private class Runtime(private val app: Context) {
     val db = PrivateCatalogDb(app)
     val transport = StaticHttpsTransport()
+    @Volatile private var offlineCatalogDb: OfflineCatalogDb? = null
     private val seedInfo: Pair<String, Dictionary> by lazy {
         loadFullOfflineDb() ?: run {
             // Android AAPT2 decompresses and strips .gz from assets/, so package plain files (APK ZIP compresses them).
@@ -217,6 +232,13 @@ private class Runtime(private val app: Context) {
     @Volatile private var store: CatalogStore? = null
 
     fun dictionary(): Dictionary = seedInfo.second
+
+    fun trimMemory() {
+        sources.clear()
+        results.clearMemory()
+        offlineCatalogDb?.trimMemory()
+        db.shrinkMemory()
+    }
 
     private fun asset(name: String, limit: Int = 1_000_000) =
         app.assets.open("classical/v1/" + name).use { it.readLimited(limit) }
@@ -244,7 +266,13 @@ private class Runtime(private val app: Context) {
                 }
             }
             val sqlDb = SQLiteDatabase.openDatabase(target.path, null, SQLiteDatabase.OPEN_READONLY)
-            ("full-db:" + bloomSha) to OfflineCatalogDb(sqlDb, BloomFilter.read(bloomBytes))
+            runCatching {
+                sqlDb.rawQuery("PRAGMA cache_size = -1024", null).use {}
+                sqlDb.rawQuery("PRAGMA mmap_size = 0", null).use {}
+            }
+            val offlineDb = OfflineCatalogDb(sqlDb, BloomFilter.read(bloomBytes))
+            offlineCatalogDb = offlineDb
+            ("full-db:" + bloomSha) to offlineDb
         } catch (_: Exception) {
             null
         }
@@ -565,6 +593,12 @@ object ClassicalCatalog {
 
     private const val PREF = "mov_local_classical_catalog"
     @Volatile private var cached: Runtime? = null
+
+    /** Release transient recognition/catalog caches and SQLite page caches when UI is backgrounded. */
+    fun trimMemory() {
+        displayCache.clear()
+        cached?.trimMemory()
+    }
 
     private fun runtime(context: Context): Runtime =
         cached

@@ -319,6 +319,16 @@ function normalizeSnapshot(input: unknown): AppSettings {
     result.normalizeVolume = false
     result.fadeIn = false
     result.crossfadeNext = false
+    result.internationalizationEnabled = false
+    result.showCoverBadge = false
+    result.showNowPlayingTitle = false
+    result.showToolbarDock = false
+    result.showQualitySwitch = false
+    result.showAudioCodec = false
+    result.showAudioSpec = false
+    result.dynamicBackground = false
+    result.audioReactive = false
+    result.coverBlurBg = false
     result.loudnessGainMb = 0
     result.equalizerEnabled = false
     result.equalizerPresetId = 'flat'

@@ -102,7 +102,10 @@ internal fun PlayerManager.schedulePlaybackRuntimeWatchdog(reason: String) {
                     }.getOrDefault(0L),
                     elapsedSinceProgressMs = initialElapsedMs,
                     timeoutMs = PLAYBACK_RUNTIME_STALL_TIMEOUT_MS,
-                    minPollIntervalMs = PLAYBACK_RUNTIME_STALL_POLL_INTERVAL_MS
+                    minPollIntervalMs = PLAYBACK_RUNTIME_STALL_POLL_INTERVAL_MS,
+                    allowLowPowerHealthyBackgroundPoll =
+                        moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled &&
+                            !interactiveNowPlayingVisible
                 )
                 delay(nextPollDelayMs)
                 if (watchdogToken != playbackRuntimeWatchdogToken) return@launch

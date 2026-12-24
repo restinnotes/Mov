@@ -3,6 +3,7 @@ package moe.ouom.neriplayer.core.classical.source
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import moe.ouom.neriplayer.core.api.bili.BiliClient
+import moe.ouom.neriplayer.core.di.AppContainer
 
 /**
  * Lightweight Bilibili Source data layer for the Classical negative-one page.
@@ -36,7 +37,7 @@ data class BiliSourceSnapshot(
 )
 
 open class BiliSourceRepository(
-    private val api: BiliSourceApi = BiliClient()
+    private val api: BiliSourceApi = if (AppContainer.isInitialized) AppContainer.biliClient else BiliClient()
 ) {
     companion object {
         const val MAX_CACHED_SOURCES = 5

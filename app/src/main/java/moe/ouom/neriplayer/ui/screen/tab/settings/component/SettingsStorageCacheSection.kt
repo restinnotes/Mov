@@ -505,16 +505,18 @@ internal fun SettingsStorageCacheSection(
                         ),
                         onCheckedChange = onClearSharedMediaCacheChange
                     )
-                    CacheTypeRow(
-                        checked = clearLyricsCache,
-                        title = stringResource(R.string.storage_type_lyrics_cache),
-                        description = cacheTypeDescription(
-                            storageDetails = storageDetails,
-                            kind = StorageCacheKind.Lyrics,
-                            fallback = stringResource(R.string.storage_desc_lyrics_cache)
-                        ),
-                        onCheckedChange = onClearLyricsCacheChange
-                    )
+                    if (!moe.ouom.neriplayer.core.classical.ClassicalLowPower.lyricsDisabled) {
+                        CacheTypeRow(
+                            checked = clearLyricsCache,
+                            title = stringResource(R.string.storage_type_lyrics_cache),
+                            description = cacheTypeDescription(
+                                storageDetails = storageDetails,
+                                kind = StorageCacheKind.Lyrics,
+                                fallback = stringResource(R.string.storage_desc_lyrics_cache)
+                            ),
+                            onCheckedChange = onClearLyricsCacheChange
+                        )
+                    }
                     CacheTypeRow(
                         checked = clearNeteasePlaylistCache,
                         title = stringResource(R.string.storage_type_netease_playlist_cache),
@@ -583,7 +585,7 @@ internal fun SettingsStorageCacheSection(
                     imageCache = clearImageCache,
                     downloadStaging = clearDownloadStagingCache && downloadStagingClearEnabled,
                     sharedMedia = clearSharedMediaCache,
-                    lyricsCache = clearLyricsCache,
+                    lyricsCache = clearLyricsCache && !moe.ouom.neriplayer.core.classical.ClassicalLowPower.lyricsDisabled,
                     neteasePlaylistCache = clearNeteasePlaylistCache,
                     biliFavoriteCache = clearBiliFavoriteCache,
                     biliArchiveCache = clearBiliArchiveCache,

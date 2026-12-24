@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import moe.ouom.neriplayer.R
+import moe.ouom.neriplayer.core.classical.ClassicalLowPower
 import moe.ouom.neriplayer.data.settings.generated.AutoSettingInfo
 import moe.ouom.neriplayer.data.settings.generated.AutoSettingsMetadata
 import moe.ouom.neriplayer.data.settings.generated.AutoSettingsSections
@@ -60,8 +61,49 @@ internal fun buildSettingsSearchEntries(context: Context): List<SettingsSearchEn
             )
         }
 
-    return pageEntries + settingEntries + manualSettingsSearchEntries(context)
+    val entries = pageEntries + settingEntries + manualSettingsSearchEntries(context)
+    return if (ClassicalLowPower.enabled) {
+        entries.filterNot { entry ->
+            entry.page == SettingsPage.Lyrics || entry.id in ClassicalHiddenSearchEntryIds
+        }
+    } else {
+        entries
+    }
 }
+
+private val ClassicalHiddenSearchEntryIds = setOf(
+    "setting:nowplaying_cover_lyrics_enabled",
+    "manual:lyrics_control_size",
+    "setting:advanced_lyrics_enabled",
+    "setting:lyric_blur_enabled",
+    "setting:lyric_blur_amount",
+    "setting:nowplaying_audio_reactive_enabled",
+    "setting:nowplaying_dynamic_background_enabled",
+    "setting:enhanced_advanced_blur_enabled",
+    "setting:bili_sponsor_block_enabled",
+    "setting:netease_auto_source_switch",
+    "setting:netease_local_source_fallback",
+    "setting:standardized_lyric_embedding_enabled",
+    "setting:playback_fade_in",
+    "setting:playback_fade_in_duration_ms",
+    "setting:playback_fade_out_duration_ms",
+    "setting:playback_crossfade_next",
+    "setting:playback_crossfade_in_duration_ms",
+    "setting:playback_crossfade_out_duration_ms",
+    "setting:home_card_trending",
+    "setting:home_card_radar",
+    "setting:home_card_recommended",
+    "setting:nowplaying_progress_show_quality_switch",
+    "setting:nowplaying_progress_show_audio_codec",
+    "setting:nowplaying_progress_show_audio_spec",
+    "manual:internationalization",
+    "setting:show_cover_source_badge",
+    "setting:nowplaying_show_title",
+    "setting:nowplaying_song_title_marquee_enabled",
+    "setting:nowplaying_toolbar_dock_enabled",
+    "manual:nowplaying_control_placement",
+    "manual:nowplaying_control_size"
+)
 
 internal fun searchSettingsEntries(
     entries: List<SettingsSearchEntry>,

@@ -12,6 +12,10 @@ internal class RecognitionIndex(private val disk: BytesKv) {
 
     private val recent = Lru<Key, RecordingRecognition>(192)
 
+    fun clearMemory() {
+        recent.clear()
+    }
+
     private fun identity(s: PlayableSource) = CatalogKeys.sha256(s.id.toByteArray())
 
     private fun fingerprint(s: PlayableSource, version: String): String {

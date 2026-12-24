@@ -602,11 +602,31 @@ class BiliClient(
     internal suspend fun getSearchQueueVideo(bvid: String): VideoBasicInfo =
         fetchVideoBasicInfo(mapOf("bvid" to bvid), includeEpisodes = true)
 
+    private data class CachedVideoBasicInfo(
+        val info: VideoBasicInfo,
+        val cachedAtMs: Long
+    )
+
+    private val videoBasicInfoCacheLock = Any()
+    private val videoBasicInfoCache = object : LinkedHashMap<String, CachedVideoBasicInfo>(24, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedVideoBasicInfo>): Boolean {
+            return size > 16
+        }
+    }
+
     private suspend fun fetchVideoBasicInfo(
         params: Map<String, String>,
         includeEpisodes: Boolean = false
     ): VideoBasicInfo =
         withContext(Dispatchers.IO) {
+            val cacheKey = "${params["bvid"].orEmpty()}|${params["aid"].orEmpty()}|$includeEpisodes"
+            val nowMs = System.currentTimeMillis()
+            synchronized(videoBasicInfoCacheLock) {
+                val cached = videoBasicInfoCache[cacheKey]
+                if (cached != null && nowMs - cached.cachedAtMs <= 5 * 60 * 1000L) {
+                    return@withContext cached.info
+                }
+            }
             // 优先 WBI 版本
             val jo = getJsonWbi(VIEW_URL, params)
             val data = jo.optJSONObject("data") ?: JSONObject()
@@ -675,6 +695,11 @@ class BiliClient(
                 tidV2 = data.optInt("tid_v2", 0),
                 tnameV2 = data.optString("tname_v2", "").trim()
             ).also { info ->
+                if (info.bvid.isNotBlank() || info.aid > 0L) {
+                    synchronized(videoBasicInfoCacheLock) {
+                        videoBasicInfoCache[cacheKey] = CachedVideoBasicInfo(info, System.currentTimeMillis())
+                    }
+                }
                 if (moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog.enabled && AppContainer.isInitialized) {
                     moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog.observedBiliSource(AppContainer.applicationContext, info)
                 }

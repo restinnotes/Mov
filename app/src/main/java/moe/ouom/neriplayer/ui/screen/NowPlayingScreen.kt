@@ -2841,9 +2841,9 @@ fun NowPlayingScreen(
     ) {
         buildNowPlayingProgressInfoSegments(
             audioInfo = currentPlaybackAudioInfo,
-            showQualitySwitch = showProgressQualitySwitch,
-            showAudioCodec = showProgressAudioCodec,
-            showAudioSpec = showProgressAudioSpec,
+            showQualitySwitch = showProgressQualitySwitch && !ClassicalLowPower.progressAudioInfoDisabled,
+            showAudioCodec = showProgressAudioCodec && !ClassicalLowPower.progressAudioInfoDisabled,
+            showAudioSpec = showProgressAudioSpec && !ClassicalLowPower.progressAudioInfoDisabled,
             playbackSpeed = playbackSoundState.speed
         )
     }
