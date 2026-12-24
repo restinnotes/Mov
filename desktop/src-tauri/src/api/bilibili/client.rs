@@ -411,42 +411,67 @@ impl BiliClient {
 
         let mut streams = Vec::new();
 
-        // 普通音频流
+        let push_stream = |out: &mut Vec<BiliAudioStream>,
+                           obj: &serde_json::Map<String, Value>,
+                           codecs: String,
+                           quality_id: u32| {
+            let bandwidth = obj.get("bandwidth").and_then(|v| v.as_u64()).unwrap_or(0);
+            if let Some(url) = obj
+                .get("baseUrl")
+                .or_else(|| obj.get("base_url"))
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+            {
+                out.push(BiliAudioStream {
+                    url: url.to_string(),
+                    bandwidth,
+                    codecs: codecs.clone(),
+                    quality_id,
+                });
+            }
+            if let Some(backups) = obj
+                .get("backupUrl")
+                .or_else(|| obj.get("backup_url"))
+                .and_then(|v| v.as_array())
+            {
+                for backup in backups.iter().filter_map(|v| v.as_str()) {
+                    if !backup.is_empty() && !out.iter().any(|s| s.url == backup) {
+                        out.push(BiliAudioStream {
+                            url: backup.to_string(),
+                            bandwidth,
+                            codecs: codecs.clone(),
+                            quality_id,
+                        });
+                    }
+                }
+            }
+        };
+
+        // 普通音频流（保留 backupUrl 作为 CDN 回退候选）
         if let Some(audios) = dash["audio"].as_array() {
             for a in audios {
-                if let Some(url) = a["baseUrl"].as_str().or(a["base_url"].as_str()) {
-                    streams.push(BiliAudioStream {
-                        url: url.to_string(),
-                        bandwidth: a["bandwidth"].as_u64().unwrap_or(0),
-                        codecs: a["codecs"].as_str().unwrap_or("").to_string(),
-                        quality_id: a["id"].as_u64().unwrap_or(0) as u32,
-                    });
+                if let Some(obj) = a.as_object() {
+                    let codecs = obj
+                        .get("codecs")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let quality_id = obj.get("id").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+                    push_stream(&mut streams, obj, codecs, quality_id);
                 }
             }
         }
 
         // FLAC 无损
         if let Some(flac) = dash["flac"]["audio"].as_object() {
-            if let Some(url) = flac.get("baseUrl").or(flac.get("base_url")).and_then(|v| v.as_str()) {
-                streams.push(BiliAudioStream {
-                    url: url.to_string(),
-                    bandwidth: flac.get("bandwidth").and_then(|v| v.as_u64()).unwrap_or(0),
-                    codecs: "flac".to_string(),
-                    quality_id: 30251,
-                });
-            }
+            push_stream(&mut streams, flac, "flac".to_string(), 30251);
         }
 
         // Dolby
         if let Some(dolby_audios) = dash["dolby"]["audio"].as_array() {
             for a in dolby_audios {
-                if let Some(url) = a["baseUrl"].as_str().or(a["base_url"].as_str()) {
-                    streams.push(BiliAudioStream {
-                        url: url.to_string(),
-                        bandwidth: a["bandwidth"].as_u64().unwrap_or(0),
-                        codecs: "ec-3".to_string(),
-                        quality_id: 30250,
-                    });
+                if let Some(obj) = a.as_object() {
+                    push_stream(&mut streams, obj, "ec-3".to_string(), 30250);
                 }
             }
         }

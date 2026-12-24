@@ -315,8 +315,15 @@ function closeWin() { appWindow.close().catch(() => {}) }
             <button class="icon-btn" title="上一首" @click="player.previous()">
               <MovIcon name="prev" :size="22" />
             </button>
-            <button class="major-btn" :title="player.isPlaying ? '暂停' : '播放'" @click="player.togglePlayPause()">
-              <MovIcon :name="player.isPlaying ? 'pause' : 'play'" :size="26" />
+            <button
+              class="major-btn"
+              :class="{ loading: player.isLoadingAudioSlow }"
+              :title="player.isLoadingAudio ? '正在加载音频…' : (player.isPlaying ? '暂停' : '播放')"
+              :aria-busy="player.isLoadingAudio || undefined"
+              @click="player.togglePlayPause()"
+            >
+              <span v-if="player.isLoadingAudioSlow" class="btn-spinner" aria-hidden="true" />
+              <MovIcon v-else :name="player.isPlaying ? 'pause' : 'play'" :size="26" />
             </button>
             <button class="icon-btn" title="下一首" @click="player.next()">
               <MovIcon name="next" :size="22" />
@@ -708,7 +715,22 @@ function closeWin() { appWindow.close().catch(() => {}) }
     box-shadow: 0 5px 18px rgba(30, 14, 7, 0.2);
 
     &:hover { filter: brightness(1.08); }
+
+    &.loading { cursor: progress; }
   }
+
+  .btn-spinner {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 2.5px solid color-mix(in srgb, var(--mov-gold-ink) 28%, transparent);
+    border-top-color: var(--mov-gold-ink);
+    animation: mov-listen-spin 0.75s linear infinite;
+  }
+}
+
+@keyframes mov-listen-spin {
+  to { transform: rotate(360deg); }
 }
 
 .np-tools {

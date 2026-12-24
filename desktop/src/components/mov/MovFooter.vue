@@ -198,11 +198,14 @@ function toggleMute() {
         </button>
         <button
           class="major-btn"
-          :title="player.isPlaying ? '暂停' : '播放'"
+          :class="{ loading: player.isLoadingAudioSlow }"
+          :title="player.isLoadingAudio ? '正在加载音频…' : (player.isPlaying ? '暂停' : '播放')"
+          :aria-busy="player.isLoadingAudio || undefined"
           :disabled="!currentTrack"
           @click="player.togglePlayPause()"
         >
-          <MovIcon :name="player.isPlaying ? 'pause' : 'play'" :size="20" />
+          <span v-if="player.isLoadingAudioSlow" class="btn-spinner" aria-hidden="true" />
+          <MovIcon v-else :name="player.isPlaying ? 'pause' : 'play'" :size="20" />
         </button>
         <button class="icon-btn" title="下一首" :disabled="!currentTrack" @click="player.next()">
           <MovIcon name="next" :size="19" />
@@ -462,6 +465,23 @@ function toggleMute() {
     opacity: 0.4;
     cursor: default;
   }
+
+  &.loading {
+    cursor: progress;
+  }
+}
+
+.btn-spinner {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--mov-gold-ink) 28%, transparent);
+  border-top-color: var(--mov-gold-ink);
+  animation: mov-btn-spin 0.75s linear infinite;
+}
+
+@keyframes mov-btn-spin {
+  to { transform: rotate(360deg); }
 }
 
 .scrub {

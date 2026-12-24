@@ -608,16 +608,7 @@ pub async fn play_url(
         duration_hint_ms
     );
 
-    // 根据 URL 域名动态设置 Referer
-    let referer = if url.contains("bilibili.com") || url.contains("bilivideo.") {
-        "https://www.bilibili.com"
-    } else if url.contains("youtube.com") || url.contains("googlevideo.com") {
-        "https://music.youtube.com"
-    } else if url.contains("qqmusic.qq.com") || url.contains("y.qq.com") {
-        "https://y.qq.com"
-    } else {
-        "https://music.163.com"
-    };
+    let referer = playback_referer(&url);
 
     let start = std::time::Instant::now();
     let resp = state.http().get(&url)
@@ -1400,12 +1391,18 @@ pub async fn crossfade_file(
     .await
 }
 
-fn playback_referer(url: &str) -> &'static str {
-    if url.contains("bilibili.com") || url.contains("bilivideo.") {
+pub(crate) fn playback_referer(url: &str) -> &'static str {
+    let lower = url.to_ascii_lowercase();
+    if lower.contains("bilibili.com")
+        || lower.contains("bilivideo.")
+        || lower.contains("hdslb.com")
+        || lower.contains("biliapi.")
+        || (lower.contains("akamaized.net") && (lower.contains("upos-") || lower.contains("mirror")))
+    {
         "https://www.bilibili.com"
-    } else if url.contains("youtube.com") || url.contains("googlevideo.com") {
+    } else if lower.contains("youtube.com") || lower.contains("googlevideo.com") {
         "https://music.youtube.com"
-    } else if url.contains("qqmusic.qq.com") || url.contains("y.qq.com") {
+    } else if lower.contains("qqmusic.qq.com") || lower.contains("y.qq.com") {
         "https://y.qq.com"
     } else {
         "https://music.163.com"
@@ -2007,6 +2004,31 @@ mod tests {
         assert_eq!(
             playback_trace_field(Some("failed https://media.example/audio?id=secret")),
             "failed [url]",
+        );
+    }
+
+    #[test]
+    fn playback_referer_matches_bilibili_overseas_and_domestic_cdns() {
+        use crate::commands::player_cmd::playback_referer;
+        assert_eq!(
+            playback_referer("https://upos-hz-mirrorakam.akamaized.net/upgcxcode/12/34/file.m4s"),
+            "https://www.bilibili.com",
+        );
+        assert_eq!(
+            playback_referer("https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/12/34/file.m4s"),
+            "https://www.bilibili.com",
+        );
+        assert_eq!(
+            playback_referer("https://m801.music.126.net/2026/track.mp3"),
+            "https://music.163.com",
+        );
+        assert_eq!(
+            playback_referer("https://rr1---sn-abcd.googlevideo.com/videoplayback"),
+            "https://music.youtube.com",
+        );
+        assert_eq!(
+            playback_referer("https://dl.stream.qqmusic.qq.com/M800.mp3"),
+            "https://y.qq.com",
         );
     }
 }
