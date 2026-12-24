@@ -45,6 +45,7 @@ import kotlinx.coroutines.withContext
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.api.netease.mergeNeteaseSessionCookies
 import moe.ouom.neriplayer.core.api.youtube.YouTubeMusicHomeShelf
+import moe.ouom.neriplayer.core.classical.ClassicalLowPower
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.data.auth.youtube.YouTubeAuthBundle
 import moe.ouom.neriplayer.data.auth.youtube.buildRefreshObserverFingerprint
@@ -213,7 +214,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         cookies
     }
     private var hasRecommendLogin = !initialRecommendCookies["MUSIC_U"].isNullOrBlank()
-    private val _uiState = MutableStateFlow(createHomeUiState(hasRecommendLogin, loading = true))
+    private val _uiState = MutableStateFlow(
+        createHomeUiState(hasRecommendLogin, loading = !ClassicalLowPower.homePopFeedsDisabled)
+    )
     val uiState: StateFlow<HomeUiState> = _uiState
 
     private var playlistJob: Job? = null
@@ -345,7 +348,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             ) { internationalizationEnabled, youtubeEnabled ->
                 internationalizationEnabled to youtubeEnabled
             }.collect { (internationalizationEnabled, youtubeEnabled) ->
-                val useYouTubeHome = internationalizationEnabled && youtubeEnabled
+                val useYouTubeHome =
+                    !ClassicalLowPower.homePopFeedsDisabled && internationalizationEnabled && youtubeEnabled
                 NPLogger.d(
                     TAG,
                     "home source updated: international=$internationalizationEnabled, youtube=$youtubeEnabled"
@@ -439,7 +443,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             delay(HOME_INITIAL_LOAD_DEFER_MS)
-            if (!homeRecommendationsBootstrapped) {
+            if (!ClassicalLowPower.homePopFeedsDisabled && !homeRecommendationsBootstrapped) {
                 homeRecommendationsBootstrapped = true
                 refreshNeteaseHome()
             }
@@ -482,7 +486,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refreshNeteaseHome() {
-        if (offlineMode) return
+        if (offlineMode || ClassicalLowPower.homePopFeedsDisabled) return
 
         refreshRecommend()
         loadHomeRecommendations(force = true)
@@ -491,7 +495,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 拉首页推荐歌单 */
     fun refreshRecommend() {
-        if (offlineMode) return
+        if (offlineMode || ClassicalLowPower.homePopFeedsDisabled) return
 
         val sources = availableNeteaseHomePlaylistSources(
             candidates = NeteaseHomePlaylistSources,
@@ -528,7 +532,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun loadHomeRecommendations(force: Boolean = false) {
-        if (offlineMode) return
+        if (offlineMode || ClassicalLowPower.homePopFeedsDisabled) return
 
         val state = _uiState.value
         if (!force) {
@@ -626,7 +630,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun refreshRadarPlaylists() {
-        if (offlineMode) return
+        if (offlineMode || ClassicalLowPower.homePopFeedsDisabled) return
 
         NPLogger.d(TAG, "refreshRadarPlaylists start")
         radarPlaylistsJob?.cancel()
@@ -693,7 +697,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun requestYtMusicHomeRefresh(queueIfLoading: Boolean) {
-        if (offlineMode || !_uiState.value.internationalizationEnabled) return
+        if (offlineMode || ClassicalLowPower.homePopFeedsDisabled || !_uiState.value.internationalizationEnabled) return
 
         if (ytMusicHomeJob?.isActive == true) {
             if (queueIfLoading) {

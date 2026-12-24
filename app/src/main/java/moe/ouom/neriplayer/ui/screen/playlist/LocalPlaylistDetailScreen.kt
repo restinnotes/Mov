@@ -72,8 +72,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
+import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.Close
@@ -152,6 +154,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
@@ -168,6 +171,18 @@ import moe.ouom.neriplayer.data.library.LibraryDownloadEvidence
 import moe.ouom.neriplayer.data.library.LibraryAudioReferences
 import moe.ouom.neriplayer.data.library.LibraryOfflineCopies
 import moe.ouom.neriplayer.core.classical.ClassicalLowPower
+import moe.ouom.neriplayer.core.classical.formatClassicalDuration
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalDisplayNormalizer
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalMetadataLanguage
+import moe.ouom.neriplayer.core.classical.local.LocalTrackSortMode
+import moe.ouom.neriplayer.ui.component.classical.rememberClassicalDisplay
+import moe.ouom.neriplayer.ui.screen.ClassicalRecordingRowDuration
+import moe.ouom.neriplayer.core.classical.movRecordingSource
+import moe.ouom.neriplayer.ui.component.classical.MovRecordingLeadingColumn
+import moe.ouom.neriplayer.ui.screen.ClassicalRecordingRowMetadata
+import moe.ouom.neriplayer.ui.screen.classicalRecordingRowText
+import moe.ouom.neriplayer.ui.screen.tab.classicalRecordingCredit
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import moe.ouom.neriplayer.ui.screen.tab.LibraryOfflineFolder
 import moe.ouom.neriplayer.core.download.countPendingDownloadTasks
 import moe.ouom.neriplayer.core.download.DownloadedSong
@@ -230,6 +245,10 @@ import moe.ouom.neriplayer.util.media.offlineCachedImageRequest
 import moe.ouom.neriplayer.util.search.playlistSearchValues
 import moe.ouom.neriplayer.util.search.SearchTextMatcher
 import moe.ouom.neriplayer.ui.haptic.performHapticFeedback
+import moe.ouom.neriplayer.util.platform.BiliExternalNavigator
+import moe.ouom.neriplayer.util.platform.BiliExternalTarget
+import moe.ouom.neriplayer.util.platform.biliOpenActionLabel
+import moe.ouom.neriplayer.util.platform.rememberBiliExternalAppPreference
 import moe.ouom.neriplayer.ui.screen.tab.settings.miuix.MiuixSettingsButton
 import moe.ouom.neriplayer.ui.screen.tab.settings.miuix.MiuixSettingsDialog
 import moe.ouom.neriplayer.ui.screen.tab.settings.miuix.MiuixSettingsDialogContent
@@ -552,6 +571,7 @@ fun LocalPlaylistDetailScreen(
                 onQueryChange = { searchQuery = it }
             )
             var showDownloadManager by remember { mutableStateOf(false) }
+            var showOrganizeOrderMenu by remember { mutableStateOf(false) }
             var showLocalScanModeDialog by rememberSaveable(playlistId) { mutableStateOf(startImport && isLocalFilesPlaylist) }
             var showScanPlaylistExportSheet by remember { mutableStateOf(false) }
             val searchFocusRequester = remember { FocusRequester() }
@@ -1664,6 +1684,54 @@ fun LocalPlaylistDetailScreen(
                                     }
                                 }
                                 
+                                if (!showingDownloads && localSongs.size > 1) {
+                                    Box {
+                                        HapticIconButton(onClick = { showOrganizeOrderMenu = true }) {
+                                            Icon(
+                                                Icons.AutoMirrored.Outlined.Sort,
+                                                contentDescription = stringResource(R.string.mov_playlist_organize)
+                                            )
+                                        }
+                                        DropdownMenu(
+                                            expanded = showOrganizeOrderMenu,
+                                            onDismissRequest = { showOrganizeOrderMenu = false }
+                                        ) {
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.mov_playlist_organize_album)) },
+                                                onClick = {
+                                                    showOrganizeOrderMenu = false
+                                                    vm.organizePlaylistSongs(LocalTrackSortMode.ALBUM_AND_TRACK) { changed ->
+                                                        scope.launch {
+                                                            snackbarHostState.showNeriSnackbar(
+                                                                composeResources.getString(
+                                                                    if (changed) R.string.mov_playlist_organize_done
+                                                                    else R.string.mov_playlist_organize_unchanged
+                                                                )
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.mov_playlist_organize_classical)) },
+                                                onClick = {
+                                                    showOrganizeOrderMenu = false
+                                                    vm.organizePlaylistSongs(LocalTrackSortMode.CLASSICAL) { changed ->
+                                                        scope.launch {
+                                                            snackbarHostState.showNeriSnackbar(
+                                                                composeResources.getString(
+                                                                    if (changed) R.string.mov_playlist_organize_done
+                                                                    else R.string.mov_playlist_organize_unchanged
+                                                                )
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+
                                 if (
                                     isLocalFilesPlaylist &&
                                     selectedLocalFilesTab == LocalFilesSongTab.MANUALLY_ADDED
@@ -1980,23 +2048,33 @@ fun LocalPlaylistDetailScreen(
                                                     )
                                                 )
                                             }
-                                            LocalPlaylistPlaybackActions(
-                                                songCount = tabSongs.size,
-                                                shuffleEnabled = shuffleEnabled,
-                                                repeatMode = repeatMode,
-                                                compact = compactPlaylistControls,
-                                                onPlayInOrder = { playPlaylist(shuffle = false) },
-                                                onShufflePlay = { playPlaylist(shuffle = true) },
-                                                onToggleShuffle = {
-                                                    PlayerManager.setShuffle(!shuffleEnabled)
-                                                },
-                                                onCycleRepeatMode = {
-                                                    PlayerManager.cycleRepeatMode()
-                                                },
-                                                onExportToLocalPlaylist = {
-                                                    showExportAllSheet = true
-                                                }
-                                            )
+                                            if (compactPlaylistControls) {
+                                                ClassicalPlaylistPlaybackActions(
+                                                    hasSongs = tabSongs.isNotEmpty(),
+                                                    shuffleEnabled = shuffleEnabled,
+                                                    repeatMode = repeatMode,
+                                                    onPlay = { playPlaylist(shuffle = shuffleEnabled) },
+                                                    onToggleShuffle = { PlayerManager.setShuffle(!shuffleEnabled) },
+                                                    onCycleRepeatMode = { PlayerManager.cycleRepeatMode() },
+                                                )
+                                            } else {
+                                                LocalPlaylistPlaybackActions(
+                                                    songCount = tabSongs.size,
+                                                    shuffleEnabled = shuffleEnabled,
+                                                    repeatMode = repeatMode,
+                                                    onPlayInOrder = { playPlaylist(shuffle = false) },
+                                                    onShufflePlay = { playPlaylist(shuffle = true) },
+                                                    onToggleShuffle = {
+                                                        PlayerManager.setShuffle(!shuffleEnabled)
+                                                    },
+                                                    onCycleRepeatMode = {
+                                                        PlayerManager.cycleRepeatMode()
+                                                    },
+                                                    onExportToLocalPlaylist = {
+                                                        showExportAllSheet = true
+                                                    }
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -2044,6 +2122,7 @@ fun LocalPlaylistDetailScreen(
                                         modifier = Modifier
                                             .graphicsLayer { scaleX = rowScale; scaleY = rowScale }
                                     ) {
+                                        val classicalRowLayout = ClassicalLowPower.enabled
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -2067,58 +2146,120 @@ fun LocalPlaylistDetailScreen(
                                                         }
                                                     }
                                                 )
-                                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                                                .padding(
+                                                    start = if (classicalRowLayout) 12.dp else 16.dp,
+                                                    end = if (classicalRowLayout) 4.dp else 16.dp,
+                                                    top = if (classicalRowLayout) 10.dp else 12.dp,
+                                                    bottom = if (classicalRowLayout) 10.dp else 12.dp,
+                                                ),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
+                                        val isPlayingSong = currentSong?.sameIdentityAs(song) == true
                                         Row(
                                             modifier = Modifier.weight(1f),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            // 序号/复选框
-                                            Box(
-                                                Modifier.width(48.dp),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                if (selectionMode) {
-                                                    Checkbox(
-                                                        checked = selectedKeysState.value.contains(rowKey(song)),
-                                                        onCheckedChange = { toggleSelect(song) }
-                                                    )
-                                                } else {
-                                                    Text(
-                                                        text = (revIndex + 1).toString(),
-                                                        style = MaterialTheme.typography.titleSmall,
-                                                        color = playlistModernListTertiaryContentColor(),
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Clip
-                                                    )
-                                                }
-                                            }
-
-                                            // 封面
                                             val itemContext = LocalContext.current
                                             val displayCoverUrl = rememberSongDisplayCoverUrl(song)
-                                            if (!displayCoverUrl.isNullOrBlank()) {
-                                                AsyncImage(
-                                                    model = fastScrollableImageRequest(
-                                                        context = itemContext,
-                                                        data = displayCoverUrl,
-                                                        sizePx = 128,
-                                                        crossfade = false,
-                                                        offlineMode = offlineMode
-                                                    ),
-                                                    contentDescription = null,
-                                                    contentScale = ContentScale.Crop,
-                                                    modifier = Modifier
-                                                        .size(48.dp)
-                                                        .clip(RoundedCornerShape(10.dp))
-                                                )
+                                            if (classicalRowLayout) {
+                                                if (selectionMode) {
+                                                    Box(
+                                                        Modifier.width(44.dp),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Checkbox(
+                                                            checked = selectedKeysState.value.contains(rowKey(song)),
+                                                            onCheckedChange = { toggleSelect(song) }
+                                                        )
+                                                    }
+                                                } else {
+                                                    MovRecordingLeadingColumn(
+                                                        cover = displayCoverUrl,
+                                                        offlineMode = offlineMode,
+                                                        durationMs = song.durationMs,
+                                                        current = isPlayingSong,
+                                                    )
+                                                }
+                                                Spacer(Modifier.width(10.dp))
                                             } else {
-                                                Spacer(Modifier.size(48.dp))
+                                                // 序号/复选框
+                                                Box(
+                                                    Modifier.width(48.dp),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    if (selectionMode) {
+                                                        Checkbox(
+                                                            checked = selectedKeysState.value.contains(rowKey(song)),
+                                                            onCheckedChange = { toggleSelect(song) }
+                                                        )
+                                                    } else {
+                                                        Text(
+                                                            text = (revIndex + 1).toString(),
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            color = playlistModernListTertiaryContentColor(),
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Clip
+                                                        )
+                                                    }
+                                                }
+
+                                                // 封面
+                                                if (!displayCoverUrl.isNullOrBlank()) {
+                                                    AsyncImage(
+                                                        model = fastScrollableImageRequest(
+                                                            context = itemContext,
+                                                            data = displayCoverUrl,
+                                                            sizePx = 128,
+                                                            crossfade = false,
+                                                            offlineMode = offlineMode
+                                                        ),
+                                                        contentDescription = null,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier
+                                                            .size(48.dp)
+                                                            .clip(RoundedCornerShape(10.dp))
+                                                    )
+                                                } else {
+                                                    Spacer(Modifier.size(48.dp))
+                                                }
+                                                Spacer(Modifier.width(12.dp))
                                             }
-                                            Spacer(Modifier.width(12.dp))
 
                                             // 标题/歌手
+                                            val classical = ClassicalLowPower.enabled
+                                            val classicalRow = if (classical) {
+                                                remember(song, itemContext) {
+                                                    val rawTitle = song.displayName()
+                                                    val credit = classicalRecordingCredit(song)
+                                                    val uploader = credit.uploader ?: credit.platform
+                                                    val artist = if (uploader != null) {
+                                                        song.customArtist?.trim()?.takeIf {
+                                                            it.isNotEmpty() && !it.equals(uploader, ignoreCase = true)
+                                                        }
+                                                    } else {
+                                                        song.displayArtist().trim().takeIf(String::isNotEmpty)
+                                                    }
+                                                    val album = if (song.channelId.equals("bilibili", ignoreCase = true) ||
+                                                        song.album.startsWith("Bilibili", ignoreCase = true)
+                                                    ) {
+                                                        null
+                                                    } else {
+                                                        song.displayAlbum(itemContext).trim().takeIf {
+                                                            it.isNotEmpty() &&
+                                                                !it.equals(rawTitle, ignoreCase = true) &&
+                                                                !it.equals(artist, ignoreCase = true)
+                                                        }
+                                                    }
+                                                    moe.ouom.neriplayer.ui.screen.ClassicalRecordingRowText(
+                                                        title = rawTitle,
+                                                        composer = null,
+                                                        performer = if (uploader != null) artist else null,
+                                                        recordingInfo = if (uploader != null) album else listOfNotNull(artist, album)
+                                                            .joinToString(" · ").takeIf(String::isNotEmpty),
+                                                        uploader = uploader,
+                                                    )
+                                                }
+                                            } else null
                                             Column(Modifier.weight(1f)) {
                                                 val offlineLabel = when {
                                                     verifiedCopies?.containsKey(song) == true -> stringResource(R.string.library_available_offline)
@@ -2126,23 +2267,57 @@ fun LocalPlaylistDetailScreen(
                                                     else -> null
                                                 }
                                                 Text(
-                                                    text = song.displayName(),
-                                                    maxLines = 1,
+                                                    text = classicalRow?.title?.ifBlank { song.displayName() } ?: song.displayName(),
+                                                    maxLines = if (classical) 2 else 1,
                                                     overflow = TextOverflow.Ellipsis,
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    color = playlistModernListPrimaryContentColor()
+                                                    style = if (classical) MaterialTheme.typography.bodyLarge.copy(lineHeight = 21.sp)
+                                                        else MaterialTheme.typography.titleMedium,
+                                                    color = if (classical && isPlayingSong) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        playlistModernListPrimaryContentColor()
+                                                    }
                                                 )
-                                                SongDownloadSubtitle(
-                                                    text = song.displayArtist(),
-                                                    downloaded = !ClassicalLowPower.enabled && song.stableKey() in legacyDownloadedKeys,
-                                                    statusLabel = offlineLabel,
-                                                    color = playlistModernListSecondaryContentColor()
-                                                )
+                                                if (classicalRow != null) {
+                                                    ClassicalRecordingRowMetadata(
+                                                        line = classicalRow,
+                                                        color = playlistModernListSecondaryContentColor(),
+                                                        source = remember(song) { song.movRecordingSource() },
+                                                        endContent = if (isPlayingSong || offlineLabel != null) {
+                                                            {
+                                                                Row(
+                                                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                                    verticalAlignment = Alignment.CenterVertically
+                                                                ) {
+                                                                    offlineLabel?.let { label ->
+                                                                        Text(
+                                                                            text = label,
+                                                                            style = MaterialTheme.typography.labelSmall,
+                                                                            color = playlistModernListSecondaryContentColor(),
+                                                                        )
+                                                                    }
+                                                                    if (isPlayingSong) {
+                                                                        PlayingIndicator(
+                                                                            color = MaterialTheme.colorScheme.primary,
+                                                                            animate = isPlaying
+                                                                        )
+                                                                    }
+                                                                }
+                                                            }
+                                                        } else null
+                                                    )
+                                                } else {
+                                                    SongDownloadSubtitle(
+                                                        text = song.displayArtist(),
+                                                        downloaded = !ClassicalLowPower.enabled && song.stableKey() in legacyDownloadedKeys,
+                                                        statusLabel = offlineLabel,
+                                                        color = playlistModernListSecondaryContentColor()
+                                                    )
+                                                }
                                             }
                                         }
 
                                         // 右侧: 非多选为时间/播放态; 多选为手柄
-                                        val isPlayingSong = currentSong?.sameIdentityAs(song) == true
                                         val trailingVisible = !isDragging && !selectionMode
 
                                         if (!selectionMode) {
@@ -2153,19 +2328,21 @@ fun LocalPlaylistDetailScreen(
                                             ) {
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    horizontalArrangement = Arrangement.spacedBy(if (classicalRowLayout) 2.dp else 8.dp)
                                                 ) {
-                                                    if (isPlayingSong) {
-                                                        PlayingIndicator(
-                                                            color = MaterialTheme.colorScheme.primary,
-                                                            animate = isPlaying
-                                                        )
-                                                    } else {
-                                                        Text(
-                                                            text = formatDuration(song.durationMs),
-                                                            color = playlistModernListSecondaryContentColor(),
-                                                            style = MaterialTheme.typography.bodySmall
-                                                        )
+                                                    if (!ClassicalLowPower.enabled) {
+                                                        if (isPlayingSong) {
+                                                            PlayingIndicator(
+                                                                color = MaterialTheme.colorScheme.primary,
+                                                                animate = isPlaying
+                                                            )
+                                                        } else {
+                                                            Text(
+                                                                text = formatDuration(song.durationMs),
+                                                                color = playlistModernListSecondaryContentColor(),
+                                                                style = MaterialTheme.typography.bodySmall
+                                                            )
+                                                        }
                                                     }
 
                                                     // 更多操作菜单
@@ -2275,6 +2452,29 @@ fun LocalPlaylistDetailScreen(
                                                                     showMoreMenu = false
                                                                 }
                                                             )
+                                                            val biliTarget = remember(song) {
+                                                                BiliExternalTarget.fromSong(song)
+                                                            }
+                                                            if (biliTarget != null) {
+                                                                val biliExternalApp = rememberBiliExternalAppPreference()
+                                                                DropdownMenuItem(
+                                                                    text = { Text(biliOpenActionLabel(biliExternalApp)) },
+                                                                    leadingIcon = {
+                                                                        Icon(
+                                                                            imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                                                            contentDescription = null
+                                                                        )
+                                                                    },
+                                                                    onClick = {
+                                                                        showMoreMenu = false
+                                                                        BiliExternalNavigator.open(
+                                                                            context = context,
+                                                                            target = biliTarget,
+                                                                            preference = biliExternalApp
+                                                                        )
+                                                                    }
+                                                                )
+                                                            }
                                                             DropdownMenuItem(
                                                                 text = { Text(stringResource(R.string.action_copy_song_info)) },
                                                                 leadingIcon = {

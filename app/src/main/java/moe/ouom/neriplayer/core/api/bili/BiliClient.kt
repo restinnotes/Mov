@@ -98,6 +98,13 @@ class BiliClient(
             "https://api.bilibili.com/x/polymer/web-space/seasons_series_list"
         private const val SERIES_ARCHIVES_URL = "https://api.bilibili.com/x/series/archives"
         private const val PAGELIST_URL = "https://api.bilibili.com/x/player/pagelist"
+        private const val DYNAMIC_FEED_ALL_URL = "https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/all"
+        private const val DYNAMIC_FEED_SPACE_URL = "https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/space"
+        private const val DYNAMIC_REFERER = "https://t.bilibili.com/"
+        private const val DYNAMIC_ORIGIN = "https://t.bilibili.com"
+        private const val SPACE_ORIGIN = "https://space.bilibili.com"
+        private const val DYNAMIC_FEED_FEATURES =
+            "itemOpusStyle,listOnlyfans,opusBigCover,onlyfansVote,decorationCard,forwardListHidden,ugcDelete"
 
         /** 默认 UA (Web) */
         private const val DEFAULT_WEB_UA =
@@ -284,7 +291,12 @@ class BiliClient(
         val pages: List<VideoPage>,
         val ugcSeason: UgcSeason? = null,
         /** 发布时间（秒级时间戳，view 接口 pubdate/ctime）。 */
-        val pubdateSec: Long = 0L
+        val pubdateSec: Long = 0L,
+        /** 视频分区 ID/名称（view 接口 tid/tname/tid_v2/tname_v2）。 */
+        val tid: Int = 0,
+        val tname: String = "",
+        val tidV2: Int = 0,
+        val tnameV2: String = ""
     )
 
     data class UgcSeason(
@@ -590,11 +602,31 @@ class BiliClient(
     internal suspend fun getSearchQueueVideo(bvid: String): VideoBasicInfo =
         fetchVideoBasicInfo(mapOf("bvid" to bvid), includeEpisodes = true)
 
+    private data class CachedVideoBasicInfo(
+        val info: VideoBasicInfo,
+        val cachedAtMs: Long
+    )
+
+    private val videoBasicInfoCacheLock = Any()
+    private val videoBasicInfoCache = object : LinkedHashMap<String, CachedVideoBasicInfo>(24, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedVideoBasicInfo>): Boolean {
+            return size > 16
+        }
+    }
+
     private suspend fun fetchVideoBasicInfo(
         params: Map<String, String>,
         includeEpisodes: Boolean = false
     ): VideoBasicInfo =
         withContext(Dispatchers.IO) {
+            val cacheKey = "${params["bvid"].orEmpty()}|${params["aid"].orEmpty()}|$includeEpisodes"
+            val nowMs = System.currentTimeMillis()
+            synchronized(videoBasicInfoCacheLock) {
+                val cached = videoBasicInfoCache[cacheKey]
+                if (cached != null && nowMs - cached.cachedAtMs <= 5 * 60 * 1000L) {
+                    return@withContext cached.info
+                }
+            }
             // 优先 WBI 版本
             val jo = getJsonWbi(VIEW_URL, params)
             val data = jo.optJSONObject("data") ?: JSONObject()
@@ -657,8 +689,17 @@ class BiliClient(
                 pages = pages,
                 ugcSeason = ugcSeason,
                 pubdateSec = data.optLong("pubdate", 0L).takeIf { it > 0L }
-                    ?: data.optLong("ctime", 0L)
+                    ?: data.optLong("ctime", 0L),
+                tid = data.optInt("tid", 0),
+                tname = data.optString("tname", "").trim(),
+                tidV2 = data.optInt("tid_v2", 0),
+                tnameV2 = data.optString("tname_v2", "").trim()
             ).also { info ->
+                if (info.bvid.isNotBlank() || info.aid > 0L) {
+                    synchronized(videoBasicInfoCacheLock) {
+                        videoBasicInfoCache[cacheKey] = CachedVideoBasicInfo(info, System.currentTimeMillis())
+                    }
+                }
                 if (moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog.enabled && AppContainer.isInitialized) {
                     moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog.observedBiliSource(AppContainer.applicationContext, info)
                 }
@@ -995,25 +1036,134 @@ class BiliClient(
         parseBiliUploaderProfile(data, fallbackMid = mid)
     }
 
+    internal suspend fun getMyFollowings(mid: Long): List<BiliFollow> = withContext(Dispatchers.IO) {
+        require(mid > 0)
+        collectBiliFollowings { page ->
+            ensureLoggedInFor(mid)
+            val response = getJson(
+                "https://api.bilibili.com/x/relation/followings",
+                mapOf("vmid" to mid.toString(), "pn" to page.toString(), "ps" to "50")
+            )
+            if (response.optInt("code") == -101) throw BiliLoginRequired()
+            response.requireSuccessfulData("followings")
+        }
+    }
+
+    internal suspend fun getFollowingVideoFeed(
+        mid: Long,
+        offset: String = "",
+    ): BiliDynamicVideoPage = withContext(Dispatchers.IO) {
+        val data = fetchFollowingDynamicFeed(mid = mid, type = "video", offset = offset)
+        parseBiliDynamicVideoFeed(data)
+    }
+
+    internal suspend fun getFollowingPostFeed(
+        mid: Long,
+        offset: String = "",
+    ): BiliDynamicPostPage = withContext(Dispatchers.IO) {
+        val data = fetchFollowingDynamicFeed(mid = mid, type = "all", offset = offset)
+        parseBiliDynamicPostFeed(data)
+    }
+
+    internal suspend fun getSpacePostFeed(
+        upMid: Long,
+        offset: String = "",
+    ): BiliDynamicPostPage = withContext(Dispatchers.IO) {
+        require(upMid > 0L)
+        val params = linkedMapOf(
+            "host_mid" to upMid.toString(),
+            "timezone_offset" to "-480",
+            "platform" to "web",
+            "features" to DYNAMIC_FEED_FEATURES,
+        )
+        if (offset.isNotBlank()) params["offset"] = offset
+        val response = getJsonWbi(
+            baseUrl = DYNAMIC_FEED_SPACE_URL,
+            params = params,
+            referer = "https://space.bilibili.com/$upMid/dynamic",
+            origin = SPACE_ORIGIN,
+        )
+        if (response.optInt("code", -1) == -101) throw BiliLoginRequired()
+        val data = response.requireSuccessfulData("space feed($upMid)")
+        parseBiliDynamicPostFeed(data)
+    }
+
+    internal suspend fun getVideoPartition(bvid: String): BiliVideoPartition = withContext(Dispatchers.IO) {
+        val cached = moe.ouom.neriplayer.core.classical.queue.sharedBiliVideoInfoCache.get(bvid)
+        if (cached != null && (cached.tid > 0 || cached.tidV2 > 0 || cached.tname.isNotBlank() || cached.tnameV2.isNotBlank())) {
+            return@withContext BiliVideoPartition(
+                tid = cached.tid,
+                tname = cached.tname,
+                tidV2 = cached.tidV2,
+                tnameV2 = cached.tnameV2,
+                pubdateSec = cached.pubdateSec,
+            )
+        }
+        val response = getJsonWbi(VIEW_URL, mapOf("bvid" to bvid))
+        val data = response.requireSuccessfulData("video partition($bvid)")
+        parseBiliVideoPartition(data)
+    }
+
+    private suspend fun fetchFollowingDynamicFeed(
+        mid: Long,
+        type: String,
+        offset: String,
+    ): JSONObject {
+        require(mid > 0)
+        ensureLoggedInFor(mid)
+        val params = linkedMapOf(
+            "timezone_offset" to "-480",
+            "type" to type,
+            "platform" to "web",
+            "features" to DYNAMIC_FEED_FEATURES,
+        )
+        if (offset.isNotBlank()) params["offset"] = offset
+        val response = getJson(
+            baseUrl = DYNAMIC_FEED_ALL_URL,
+            params = params,
+            referer = DYNAMIC_REFERER,
+            origin = DYNAMIC_ORIGIN,
+        )
+        val code = response.optInt("code", -1)
+        if (code == -101) throw BiliLoginRequired()
+        if (code != 0) {
+            NPLogger.w(
+                TAG,
+                "Dynamic feed failed: type=$type offset=${offset.take(12)} code=$code msg=${response.optString("message")}"
+            )
+        }
+        return response.requireSuccessfulData("dynamic feed($type)")
+    }
+
+    private fun ensureLoggedInFor(mid: Long) {
+        val cookies = cookieRepo.getCookiesOnce()
+        if (cookies["DedeUserID"]?.toLongOrNull() != mid || cookies["SESSDATA"].isNullOrBlank()) {
+            throw BiliLoginRequired()
+        }
+    }
+
     suspend fun getUploaderVideos(
         mid: Long,
         page: Int = 1,
         pageSize: Int = UPLOADER_VIDEO_PAGE_SIZE,
         order: String = "pubdate",
-        keyword: String = ""
+        keyword: String = "",
+        tid: Int = 0
     ): UploaderVideoPage = withContext(Dispatchers.IO) {
         require(mid > 0L) { "Uploader mid must be positive" }
         val resolvedPage = page.coerceAtLeast(1)
         val resolvedPageSize = pageSize.coerceIn(1, UPLOADER_VIDEO_PAGE_SIZE)
+        val params = linkedMapOf(
+            "mid" to mid.toString(),
+            "pn" to resolvedPage.toString(),
+            "ps" to resolvedPageSize.toString(),
+            "order" to order,
+            "keyword" to keyword.trim()
+        )
+        if (tid > 0) params["tid"] = tid.toString()
         val data = getJsonWbi(
             SPACE_ARCHIVES_URL,
-            mapOf(
-                "mid" to mid.toString(),
-                "pn" to resolvedPage.toString(),
-                "ps" to resolvedPageSize.toString(),
-                "order" to order,
-                "keyword" to keyword.trim()
-            )
+            params
         ).requireSuccessfulData("uploader videos")
         parseBiliUploaderVideoPage(
             data = data,
@@ -1618,14 +1768,21 @@ class BiliClient(
 
     // 请求封装 //
 
-    private suspend fun executeGetAsText(url: HttpUrl): String {
+    private suspend fun executeGetAsText(
+        url: HttpUrl,
+        referer: String = REFERER,
+        origin: String? = null,
+    ): String {
         val cookieHeader = getEffectiveCookies().toCookieHeader()
 
         val req = Request.Builder()
             .url(url)
             .header("User-Agent", DEFAULT_WEB_UA)
-            .header("Referer", REFERER)
-            .apply { headerCookieIfPresent(cookieHeader) }
+            .header("Referer", referer)
+            .apply {
+                if (!origin.isNullOrBlank()) header("Origin", origin)
+                headerCookieIfPresent(cookieHeader)
+            }
             .get()
             .build()
 
@@ -1634,17 +1791,27 @@ class BiliClient(
         }
     }
 
-    private suspend fun getJsonWbi(baseUrl: String, params: Map<String, String>): JSONObject {
+    private suspend fun getJsonWbi(
+        baseUrl: String,
+        params: Map<String, String>,
+        referer: String = REFERER,
+        origin: String? = null,
+    ): JSONObject {
         val signed = signWbiUrl(baseUrl, params)
-        val text = executeGetAsText(signed)
+        val text = executeGetAsText(signed, referer = referer, origin = origin)
         return JSONObject(text)
     }
 
-    private suspend fun getJson(baseUrl: String, params: Map<String, String>): JSONObject {
+    private suspend fun getJson(
+        baseUrl: String,
+        params: Map<String, String>,
+        referer: String = REFERER,
+        origin: String? = null,
+    ): JSONObject {
         val builder = baseUrl.toHttpUrl().newBuilder()
         params.forEach { (k, v) -> builder.addQueryParameter(k, v) }
         val url = builder.build()
-        val text = executeGetAsText(url)
+        val text = executeGetAsText(url, referer = referer, origin = origin)
         return JSONObject(text)
     }
 

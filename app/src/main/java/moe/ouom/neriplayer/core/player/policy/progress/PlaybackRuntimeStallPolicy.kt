@@ -4,6 +4,8 @@ import androidx.media3.common.Player
 
 internal const val PLAYBACK_RUNTIME_STALL_TIMEOUT_MS = 12_000L
 internal const val PLAYBACK_RUNTIME_STALL_POLL_INTERVAL_MS = 1_500L
+internal const val PLAYBACK_RUNTIME_HEALTHY_BACKGROUND_POLL_INTERVAL_MS = 60_000L
+internal const val PLAYBACK_RUNTIME_HEALTHY_BACKGROUND_MIN_BUFFER_MS = 15_000L
 internal const val PLAYBACK_RUNTIME_STALL_POSITION_TOLERANCE_MS = 10L
 internal const val PLAYBACK_RUNTIME_STALL_MAX_RECOVERY_ATTEMPTS = 2
 internal const val PLAYBACK_RUNTIME_READY_NOT_PLAYING_TIMEOUT_MS = 4_000L
@@ -96,7 +98,8 @@ internal object PlaybackRuntimeStallPolicy {
         bufferedDurationMs: Long,
         elapsedSinceProgressMs: Long,
         timeoutMs: Long = PLAYBACK_RUNTIME_STALL_TIMEOUT_MS,
-        minPollIntervalMs: Long = PLAYBACK_RUNTIME_STALL_POLL_INTERVAL_MS
+        minPollIntervalMs: Long = PLAYBACK_RUNTIME_STALL_POLL_INTERVAL_MS,
+        allowLowPowerHealthyBackgroundPoll: Boolean = false
     ): Long {
         val effectiveTimeoutMs = resolveEffectiveTimeoutMs(
             playbackState = playbackState,
@@ -105,6 +108,15 @@ internal object PlaybackRuntimeStallPolicy {
             timeoutMs = timeoutMs
         )
         val floorMs = minPollIntervalMs.coerceAtLeast(1L)
+        if (
+            allowLowPowerHealthyBackgroundPoll &&
+            playbackState == Player.STATE_READY &&
+            isPlaying &&
+            bufferedDurationMs >= PLAYBACK_RUNTIME_HEALTHY_BACKGROUND_MIN_BUFFER_MS &&
+            elapsedSinceProgressMs < effectiveTimeoutMs
+        ) {
+            return PLAYBACK_RUNTIME_HEALTHY_BACKGROUND_POLL_INTERVAL_MS.coerceAtLeast(effectiveTimeoutMs)
+        }
         val ceilingMs = effectiveTimeoutMs.coerceAtLeast(floorMs)
         val remainingMs = effectiveTimeoutMs - elapsedSinceProgressMs.coerceAtLeast(0L)
         return remainingMs.coerceIn(floorMs, ceilingMs)

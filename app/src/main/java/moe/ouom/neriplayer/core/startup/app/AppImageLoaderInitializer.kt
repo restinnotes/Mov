@@ -6,13 +6,16 @@ import coil.ImageLoader
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import coil.request.CachePolicy
+import moe.ouom.neriplayer.core.classical.ClassicalLowPower
 import moe.ouom.neriplayer.core.di.AppContainer
 
 internal object AppImageLoaderInitializer {
     fun initialize(app: Application) {
+        val classical = ClassicalLowPower.enabled
         val imageLoader = ImageLoader.Builder(app)
             .okHttpClient { AppContainer.sharedOkHttpClient }
             .respectCacheHeaders(false)
+            .allowRgb565(classical)
             .diskCachePolicy(CachePolicy.ENABLED)
             .memoryCachePolicy(CachePolicy.ENABLED)
             .diskCache {
@@ -23,7 +26,7 @@ internal object AppImageLoaderInitializer {
             }
             .memoryCache {
                 MemoryCache.Builder(app)
-                    .maxSizePercent(0.12)
+                    .maxSizePercent(if (classical) 0.06 else 0.12)
                     .build()
             }
             .build()

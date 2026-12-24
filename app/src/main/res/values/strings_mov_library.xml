@@ -13,4 +13,19 @@
     <string name="mov_play_last_recording">播放上次听的曲目</string>
     <string name="mov_select_all_sources">全选</string>
     <string name="mov_search_prompt">搜索</string>
+    <string name="mov_offline_view_all">全部曲目</string>
+    <string name="mov_offline_view_classical">古典整理</string>
+    <string name="mov_offline_view_album">按专辑</string>
+    <string name="mov_offline_save_playlist">存为歌单</string>
+    <string name="mov_offline_save_group_playlist">将此组存为歌单</string>
+    <string name="mov_offline_ungrouped">其他曲目</string>
+    <string name="mov_offline_saved_playlist_created">已创建歌单「%1$s」（%2$d 首）</string>
+    <string name="mov_offline_saved_playlist_added">已添加到「%1$s」（新增 %2$d 首）</string>
+    <string name="mov_offline_saved_playlist_no_new">「%1$s」中已包含所选曲目</string>
+    <string name="mov_offline_saved_playlist_failed">保存到歌单失败</string>
+    <string name="mov_playlist_organize">整理排序</string>
+    <string name="mov_playlist_organize_album">按专辑与音轨排序</string>
+    <string name="mov_playlist_organize_classical">按古典解析排序（作曲家 · 作品 · 乐章）</string>
+    <string name="mov_playlist_organize_done">已整理歌单顺序</string>
+    <string name="mov_playlist_organize_unchanged">当前顺序无需调整</string>
 </resources>

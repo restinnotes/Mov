@@ -70,6 +70,18 @@ internal fun ClassicalExploreDiscoveryPanel(
             s.identityKey to s.toPlaybackStatsSongItem().withListeningOrigin(s.identityKey)
         }
     }
+    LaunchedEffect(app, topics, songs, evidence, existingNames, offline) {
+        val currentTopics = topics ?: return@LaunchedEffect
+        val currentEvidence = evidence ?: return@LaunchedEffect
+        if (existingNames.isEmpty()) return@LaunchedEffect
+        try {
+            syncAllSavedSmartPlaylists(app, currentTopics, songs, currentEvidence, offline)
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            // Auto-sync is best-effort; never interrupt explore browsing.
+        }
+    }
     ExploreDiscoveryContent(
         topics = topics,
         offline = offline,
@@ -94,6 +106,7 @@ internal fun ClassicalExploreDiscoveryPanel(
             }
             saveHistoryPlaylists(app, expandedReqs)
         },
+        unsave = { topic -> removeSavedSmartPlaylist(app, topic) },
         onSongClick = onSongClick,
         onSearchQuery = onSearchQuery,
         modifier = modifier,

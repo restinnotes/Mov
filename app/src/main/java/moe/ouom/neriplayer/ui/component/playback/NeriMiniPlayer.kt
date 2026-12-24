@@ -32,6 +32,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -67,7 +68,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -267,6 +270,18 @@ internal fun EllipsizingMiniPlayerText(
     )
 }
 
+internal fun resolveOverflowMiniPlayerWorkExcerpt(
+    rawTitle: String,
+    candidateWork: String?
+): String? {
+    val full = rawTitle.trim()
+    val candidate = candidateWork?.trim().orEmpty()
+    if (full.isEmpty() || candidate.length < 2 || candidate.length >= full.length) return null
+    val index = rawTitle.indexOf(candidate)
+    if (index < 0) return null
+    return rawTitle.substring(index, index + candidate.length)
+}
+
 @Composable
 fun NeriMiniPlayer(
     title: String,
@@ -282,7 +297,8 @@ fun NeriMiniPlayer(
     enableBlur: Boolean = true,
     offlineMode: Boolean = false,
     isPlaybackWaiting: Boolean = false,
-    isAudioRouteMuted: Boolean = false
+    isAudioRouteMuted: Boolean = false,
+    overflowWorkExcerpt: String? = null
 ) {
     val shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
     val context = LocalContext.current
@@ -484,23 +500,55 @@ fun NeriMiniPlayer(
                     }
                 }
 
-                Column(modifier = Modifier.weight(1f)) {
-                    EllipsizingMiniPlayerText(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                val compactExcerpt = remember(title, overflowWorkExcerpt) {
+                    resolveOverflowMiniPlayerWorkExcerpt(title, overflowWorkExcerpt)
+                }
+                val textMeasurer = rememberTextMeasurer()
+                BoxWithConstraints(modifier = Modifier.weight(1f)) {
+                    val titleStyle = MaterialTheme.typography.titleMedium
+                    val titleLineHeightEm = titleStyle.miniPlayerLineHeightEm()
+                    val titleRange = rememberMiniPlayerTextAutoSizeRange(
+                        style = titleStyle,
                         maxLineHeightDp = MINI_PLAYER_TITLE_LINE_HEIGHT_DP,
                         minVisualFontSizeSp = MINI_PLAYER_TITLE_MIN_VISUAL_FONT_SIZE_SP,
-                        modifier = Modifier.fillMaxWidth()
+                        lineHeightEm = titleLineHeightEm
                     )
-                    AutoSizingMiniPlayerText(
-                        text = artist,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
-                        maxLineHeightDp = MINI_PLAYER_ARTIST_LINE_HEIGHT_DP,
-                        minVisualFontSizeSp = MINI_PLAYER_ARTIST_MIN_VISUAL_FONT_SIZE_SP,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    val measuredTitleStyle = titleStyle
+                        .withMiniPlayerLineHeight(titleLineHeightEm)
+                        .copy(fontSize = titleRange.maxFontSizeSp.sp)
+                    val useCompactExcerpt = compactExcerpt != null && remember(
+                        title,
+                        constraints.maxWidth,
+                        measuredTitleStyle
+                    ) {
+                        constraints.maxWidth > 0 && textMeasurer.measure(
+                            text = title,
+                            style = measuredTitleStyle,
+                            maxLines = 1,
+                            softWrap = false,
+                            constraints = Constraints(maxWidth = constraints.maxWidth)
+                        ).hasVisualOverflow
+                    }
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        EllipsizingMiniPlayerText(
+                            text = if (useCompactExcerpt) compactExcerpt else title,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            maxLineHeightDp = MINI_PLAYER_TITLE_LINE_HEIGHT_DP,
+                            minVisualFontSizeSp = MINI_PLAYER_TITLE_MIN_VISUAL_FONT_SIZE_SP,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (!useCompactExcerpt) {
+                            AutoSizingMiniPlayerText(
+                                text = artist,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
+                                maxLineHeightDp = MINI_PLAYER_ARTIST_LINE_HEIGHT_DP,
+                                minVisualFontSizeSp = MINI_PLAYER_ARTIST_MIN_VISUAL_FONT_SIZE_SP,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
                 }
 
                 HapticIconButton(

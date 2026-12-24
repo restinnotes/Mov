@@ -20,8 +20,11 @@ internal data class HistorySaveResult(
 // an existing local playlist or creating a second copy when the name limit changes.
 private const val LEGACY_PLAYLIST_NAME_LENGTH = 10
 
+internal fun legacyHistoryPlaylistName(name: String): String =
+    historyPlaylistName(name, LEGACY_PLAYLIST_NAME_LENGTH)
+
 internal fun historyPlaylistNames(name: String, maxLength: Int): Set<String> =
-    linkedSetOf(historyPlaylistName(name, maxLength), name.trim(), historyPlaylistName(name, LEGACY_PLAYLIST_NAME_LENGTH))
+    linkedSetOf(historyPlaylistName(name, maxLength), name.trim(), legacyHistoryPlaylistName(name))
 
 internal fun historyPlaylistName(name: String, maxLength: Int): String {
     val full = name.trim()

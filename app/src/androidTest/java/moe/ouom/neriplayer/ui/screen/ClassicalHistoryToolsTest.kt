@@ -108,7 +108,7 @@ class ClassicalHistoryToolsTest {
         val data = androidx.compose.runtime.mutableStateOf(listOf(c))
         ui.setContent { MaterialTheme {
             HistoryToolsContent(data.value, true, true, songs, { HistoryBrowseResults(emptyList()) },
-                { error("Empty history cannot save") }, { _, _ -> error("Empty history cannot play") })
+                save = { error("Empty history cannot save") }, onSongClick = { _, _ -> error("Empty history cannot play") })
         } }
         ui.onNodeWithTag("discover:COMPOSER:c").assertExists()
         ui.runOnIdle { data.value = emptyList() }

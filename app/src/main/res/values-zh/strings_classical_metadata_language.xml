@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_classical_metadata_language">古典曲目信息语言</string>
+    <string name="settings_classical_metadata_language_desc">作品、作曲家及演奏者</string>
+</resources>

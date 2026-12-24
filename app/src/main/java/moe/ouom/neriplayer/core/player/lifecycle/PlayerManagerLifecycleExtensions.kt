@@ -368,9 +368,12 @@ internal fun PlayerManager.initializeImpl(
             initialPlaybackPreferences.neteaseAutoSourceSwitch
         neteaseLocalSourceFallbackEnabled =
             initialPlaybackPreferences.neteaseLocalSourceFallback
-        playbackFadeInEnabled = initialPlaybackPreferences.playbackFadeIn
+        playbackFadeInEnabled =
+            !moe.ouom.neriplayer.core.classical.ClassicalLowPower.playbackFadeDisabled &&
+                initialPlaybackPreferences.playbackFadeIn
         playbackCrossfadeNextEnabled =
-            initialPlaybackPreferences.playbackCrossfadeNext
+            !moe.ouom.neriplayer.core.classical.ClassicalLowPower.playbackFadeDisabled &&
+                initialPlaybackPreferences.playbackCrossfadeNext
         playbackFadeInDurationMs =
             initialPlaybackPreferences.playbackFadeInDurationMs
         playbackFadeOutDurationMs =
@@ -1173,12 +1176,16 @@ internal fun PlayerManager.initializeImpl(
         }
         ioScope.launch {
             settingsRepo.playbackFadeInFlow.collect { enabled ->
-                playbackFadeInEnabled = enabled
+                playbackFadeInEnabled =
+                    !moe.ouom.neriplayer.core.classical.ClassicalLowPower.playbackFadeDisabled &&
+                        enabled
             }
         }
         ioScope.launch {
             settingsRepo.playbackCrossfadeNextFlow.collect { enabled ->
-                playbackCrossfadeNextEnabled = enabled
+                playbackCrossfadeNextEnabled =
+                    !moe.ouom.neriplayer.core.classical.ClassicalLowPower.playbackFadeDisabled &&
+                        enabled
             }
         }
         ioScope.launch {

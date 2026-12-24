@@ -1,0 +1,16 @@
+name = "mov-cloud-sync"
+main = "src/index.ts"
+compatibility_date = "2025-04-15"
+
+routes = [
+  { pattern = "sync.restinnotes.me", custom_domain = true }
+]
+
+[vars]
+PUBLIC_ORIGIN = "https://sync.restinnotes.me"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "mov-sync-db"
+database_id = "b1c36a04-f306-46ce-a07c-c01f88a32977"
+migrations_dir = "migrations"

@@ -37,11 +37,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog
+import moe.ouom.neriplayer.core.classical.local.LocalTrackOrganizer
+import moe.ouom.neriplayer.core.classical.local.LocalTrackSortHint
+import moe.ouom.neriplayer.core.classical.local.LocalTrackSortMode
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.core.download.DownloadedSong
 import moe.ouom.neriplayer.core.download.GlobalDownloadManager
 import moe.ouom.neriplayer.data.local.audioimport.LocalAudioImportManager
 import moe.ouom.neriplayer.data.local.audioimport.LocalAudioImportResult
+import moe.ouom.neriplayer.data.local.media.LocalMediaSupport
 import moe.ouom.neriplayer.data.local.playlist.system.LocalFilesPlaylist
 import moe.ouom.neriplayer.data.local.playlist.model.LocalPlaylist
 import moe.ouom.neriplayer.data.local.playlist.LocalPlaylistRepository
@@ -644,52 +649,69 @@ class LocalPlaylistDetailViewModel(application: Application) : AndroidViewModel(
         }
     }
 
+    fun organizePlaylistSongs(
+        mode: LocalTrackSortMode,
+        onResult: (Boolean) -> Unit
+    ) {
+        val current = _uiState.value.playlist
+        val songs = current?.songs.orEmpty()
+        if (current == null || songs.size <= 1) {
+            onResult(false)
+            return
+        }
+        viewModelScope.launch {
+            val reordered = withContext(Dispatchers.IO) {
+                val hints = collectLocalTrackSortHints(songs)
+                when (mode) {
+                    LocalTrackSortMode.ALBUM_AND_TRACK ->
+                        LocalTrackOrganizer.sortByAlbumAndTrack(songs, hints)
+                    LocalTrackSortMode.CLASSICAL -> {
+                        val recognitions = HashMap<String, moe.ouom.neriplayer.core.classical.catalog.RecordingRecognition>(songs.size)
+                        for (song in songs) {
+                            recognitions[song.stableKey()] = ClassicalCatalog.recognize(
+                                context = app,
+                                song = song,
+                                allowNetwork = false
+                            )
+                        }
+                        LocalTrackOrganizer.sortByClassical(songs, recognitions, hints)
+                    }
+                }
+            }
+            val newOrder = reordered.map { it.identity() }
+            val oldOrder = songs.map { it.identity() }
+            if (newOrder == oldOrder) {
+                onResult(false)
+                return@launch
+            }
+            runLocalPlaylistMutationSafely("organizePlaylistSongs") {
+                repo.reorderSongs(current.id, newOrder)
+            }.onSuccess {
+                onResult(true)
+            }.onFailure {
+                onResult(false)
+            }
+        }
+    }
+
+    private fun collectLocalTrackSortHints(songs: List<SongItem>): Map<String, LocalTrackSortHint> {
+        if (songs.size > 250) return emptyMap()
+        val hints = HashMap<String, LocalTrackSortHint>()
+        for (song in songs) {
+            if (!LocalSongSupport.isLocalSong(song, app)) continue
+            val details = runCatching { LocalMediaSupport.inspectMetadataOnly(app, song) }.getOrNull() ?: continue
+            if (details.discNumber != null || details.trackNumber != null) {
+                hints[song.stableKey()] = LocalTrackSortHint(
+                    discNumber = details.discNumber,
+                    trackNumber = details.trackNumber
+                )
+            }
+        }
+        return hints
+    }
+
     private fun prepareScannedSongs(songs: List<SongItem>): List<SongItem> {
-        return songs.sortedWith(localScanSongComparator())
-    }
-
-    private fun localScanSongComparator(): Comparator<SongItem> {
-        return compareByDescending<SongItem> { metadataRichnessScore(it) }
-            .thenByDescending { it.durationMs.coerceAtLeast(0L) }
-            .thenBy { it.name.lowercase() }
-            .thenBy { it.artist.lowercase() }
-            .thenBy { it.album.lowercase() }
-            .thenBy { it.localFilePath.orEmpty().lowercase() }
-            .thenBy { it.stableKey() }
-    }
-
-    private fun metadataRichnessScore(song: SongItem): Int {
-        val fileTitle = song.localFileName
-            ?.substringBeforeLast('.', song.localFileName)
-            ?.trim()
-            .orEmpty()
-        var score = 0
-
-        val hasMeaningfulTitle = song.name.isNotBlank()
-        if (hasMeaningfulTitle) {
-            score += if (fileTitle.isNotBlank() && !song.name.equals(fileTitle, ignoreCase = true)) 3 else 1
-        }
-
-        if (song.artist.isMeaningfulMetadata(app.getString(moe.ouom.neriplayer.R.string.music_unknown_artist))) {
-            score += 2
-        }
-        if (song.album.isMeaningfulAlbum(app)) {
-            score += 2
-        }
-        if (song.durationMs > 0L) {
-            score += 1
-        }
-        if (!song.coverUrl.isNullOrBlank() || !song.originalCoverUrl.isNullOrBlank()) {
-            score += 1
-        }
-        if (!song.originalName.isNullOrBlank() && !song.originalName.equals(fileTitle, ignoreCase = true)) {
-            score += 1
-        }
-        if (!song.originalArtist.isNullOrBlank()) {
-            score += 1
-        }
-
-        return score
+        return songs
     }
 
     private fun hasMeaningfulScanMetadata(song: SongItem): Boolean {

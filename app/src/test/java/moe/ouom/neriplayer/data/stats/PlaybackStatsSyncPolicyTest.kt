@@ -1,6 +1,7 @@
 package moe.ouom.neriplayer.data.stats
 
 import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
 import moe.ouom.neriplayer.data.sync.github.GitHubSyncWorker
 import moe.ouom.neriplayer.data.sync.webdav.WebDavSyncWorker
 import org.junit.Assert.assertEquals
@@ -20,6 +21,8 @@ class PlaybackStatsSyncPolicyTest {
 
         assertEquals(PLAYBACK_STATS_SYNC_DELAY_MS, githubRequest.workSpec.initialDelay)
         assertEquals(PLAYBACK_STATS_SYNC_DELAY_MS, webDavRequest.workSpec.initialDelay)
+        assertEquals(NetworkType.CONNECTED, githubRequest.workSpec.constraints.requiredNetworkType)
+        assertEquals(NetworkType.CONNECTED, webDavRequest.workSpec.constraints.requiredNetworkType)
     }
 
     @Test

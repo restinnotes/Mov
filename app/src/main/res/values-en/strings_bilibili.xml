@@ -21,4 +21,21 @@
     <string name="bili_downloading_current">Downloading: %s</string>
     <string name="bili_overall_progress">Overall progress: %d%%</string>
     <string name="bili_current_file_progress" formatted="false">Current file: %d%% (%d KB/s)</string>
+
+    <!-- External Bilibili / PiliPlus Jump -->
+    <string name="settings_bili_external_app">Open Bilibili Links With</string>
+    <string name="settings_bili_external_app_desc">Choose which app opens Bilibili videos, posts, playlists, and creator pages</string>
+    <string name="settings_bili_external_app_bilibili">Bilibili (Official)</string>
+    <string name="settings_bili_external_app_bilibili_desc">Open in the official Bilibili app when installed</string>
+    <string name="settings_bili_external_app_piliplus">PiliPlus</string>
+    <string name="settings_bili_external_app_piliplus_desc">Open in the third-party PiliPlus client when installed</string>
+    <string name="settings_bili_external_app_browser">Browser / System default</string>
+    <string name="settings_bili_external_app_browser_desc">Open the web URL with the system default handler</string>
+    <string name="settings_bili_external_app_installed">Installed</string>
+    <string name="settings_bili_external_app_not_installed">Not installed · falls back to system default</string>
+    <string name="bili_open_in_bilibili">Open in Bilibili</string>
+    <string name="bili_open_in_piliplus">Open in PiliPlus</string>
+    <string name="bili_open_in_browser">Open on Bilibili (Web)</string>
+    <string name="bili_external_fallback_toast">%1$s not detected; opened with default handler</string>
+    <string name="bili_external_open_failed">No app available to open this Bilibili link</string>
 </resources>

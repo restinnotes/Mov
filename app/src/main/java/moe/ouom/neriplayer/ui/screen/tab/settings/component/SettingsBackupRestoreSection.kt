@@ -707,8 +707,8 @@ internal fun SettingsBackupRestoreSection(
                 onHighlightFinished = onHighlightFinished
             ) {
             MiuixSettingsSectionIntro(
-                title = stringResource(R.string.settings_backup_webdav_section),
-                description = stringResource(R.string.settings_backup_webdav_section_desc)
+                title = "Mov. 云同步账号 / WebDAV",
+                description = "登录 Mov. 账号免配置跨网络同步（sync.restinnotes.me），也支持自定义 WebDAV"
             )
 
             ListItem(
@@ -719,13 +719,15 @@ internal fun SettingsBackupRestoreSection(
                         tint = MaterialTheme.colorScheme.primary
                     )
                 },
-                headlineContent = { Text(stringResource(R.string.webdav_sync_title)) },
+                headlineContent = {
+                    Text(if (webDavState.isMovCloud) "Mov. 云同步账号" else stringResource(R.string.webdav_sync_title))
+                },
                 supportingContent = {
                     Text(
-                        if (webDavState.isConfigured) {
-                            stringResource(R.string.settings_configured)
-                        } else {
-                            stringResource(R.string.settings_not_configured)
+                        when {
+                            webDavState.isMovCloud -> "已登录 ${webDavState.username}"
+                            webDavState.isConfigured -> stringResource(R.string.settings_configured)
+                            else -> "未登录 · 点击登录或注册 Mov. 账号"
                         }
                     )
                 },
@@ -747,8 +749,8 @@ internal fun SettingsBackupRestoreSection(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     },
-                    headlineContent = { Text(stringResource(R.string.sync_config)) },
-                    supportingContent = { Text(stringResource(R.string.webdav_sync_desc)) },
+                    headlineContent = { Text("登录 / 注册 Mov. 云账号") },
+                    supportingContent = { Text("只需用户名和密码，手机与电脑随时跨网络自动同步（也可切换自定义 WebDAV）") },
                     modifier = Modifier
                         .settingsHighlightTarget(
                             targetId = "manual:webdav_auto_sync",

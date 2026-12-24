@@ -128,29 +128,17 @@ internal class UsbExclusiveAudioSink(
 
     private val appContext = context.applicationContext
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-    private val systemVolumeThread = if (observeSystemVolume) {
-        HandlerThread("NeriUsbVolume").apply { start() }
-    } else {
-        null
-    }
-    private val systemVolumeHandler = Handler(systemVolumeThread?.looper ?: Looper.getMainLooper())
+    private val systemVolumeLock = Any()
+    private var systemVolumeThread: HandlerThread? = null
+    private var systemVolumeHandler: Handler? = null
+    private var systemVolumeObserver: ContentObserver? = null
     @Volatile
     private var cachedMusicVolumeFraction = 1f
-    private val systemVolumeObserver = object : ContentObserver(systemVolumeHandler) {
-        override fun onChange(selfChange: Boolean, uri: Uri?) {
-            applySystemVolumeChange(acceptUserVolumeChange = true)
-        }
-    }
     private val systemVolumePoll = object : Runnable {
         override fun run() {
-            if (!systemVolumeObserverRegistered) return
+            if (!systemVolumeObserverRegistered || !usingNative || nativeHandle == 0L) return
             applySystemVolumeChange()
-            val intervalMs = if (usingNative && nativeHandle != 0L) {
-                SYSTEM_VOLUME_POLL_INTERVAL_ACTIVE_MS
-            } else {
-                SYSTEM_VOLUME_POLL_INTERVAL_IDLE_MS
-            }
-            systemVolumeHandler.postDelayed(this, intervalMs)
+            systemVolumeHandler?.postDelayed(this, SYSTEM_VOLUME_POLL_INTERVAL_ACTIVE_MS)
         }
     }
     private var listener: AudioSink.Listener? = null
@@ -221,19 +209,8 @@ internal class UsbExclusiveAudioSink(
     private var lastSystemVolumeReadFailureLogAtMs = 0L
 
     init {
-        cachedMusicVolumeFraction = readMusicVolumeFractionFromSystem()
-        systemVolumeBridgeSubscription = UsbExclusiveSystemVolumeBridge.subscribe { volumeFraction ->
-            systemVolumeHandler.post {
-                if (volumeFraction == null) {
-                    applySystemVolumeChange()
-                } else {
-                    applySessionVolumeChange(volumeFraction)
-                }
-            }
-        }
-        if (observeSystemVolume) {
-            registerSystemVolumeObserver()
-        }
+        // 仅在真正打开原生 USB 独占通道时按需启动音量监听线程与轮询，
+        // 避免普通播放 / 熄屏 Audio Offload 期间白跑 1s 周期轮询与 Binder IPC。
     }
 
     override fun setListener(listener: AudioSink.Listener) {
@@ -813,10 +790,7 @@ internal class UsbExclusiveAudioSink(
 
     override fun release() {
         clearSystemFallbackPlaybackSuppression()
-        unregisterSystemVolumeObserver()
-        UsbExclusiveSystemVolumeBridge.unsubscribe(systemVolumeBridgeSubscription)
-        systemVolumeBridgeSubscription = null
-        systemVolumeThread?.quitSafely()
+        stopSystemVolumeObservation(quitThread = true)
         closeNative()
         directScratch = null
         fallbackConfigured = false
@@ -877,6 +851,7 @@ internal class UsbExclusiveAudioSink(
 
         nativeHandle = openedHandle
         usingNative = true
+        startSystemVolumeObservationIfNeeded()
         updateSoftwareFloatConversionState()
         failoverRequested = false
         nativeOpenGateRetryAttempts = 0
@@ -1566,29 +1541,81 @@ internal class UsbExclusiveAudioSink(
         }
     }
 
-    private fun registerSystemVolumeObserver() {
+    private fun startSystemVolumeObservationIfNeeded() {
+        synchronized(systemVolumeLock) {
+            cachedMusicVolumeFraction = readMusicVolumeFractionFromSystem()
+            val handler = systemVolumeHandler ?: run {
+                val looper = if (observeSystemVolume) {
+                    val thread = systemVolumeThread ?: HandlerThread("NeriUsbVolume").apply { start() }
+                        .also { systemVolumeThread = it }
+                    thread.looper
+                } else {
+                    Looper.getMainLooper()
+                }
+                Handler(looper).also { systemVolumeHandler = it }
+            }
+            if (systemVolumeBridgeSubscription == null) {
+                systemVolumeBridgeSubscription = UsbExclusiveSystemVolumeBridge.subscribe { volumeFraction ->
+                    systemVolumeHandler?.post {
+                        if (volumeFraction == null) {
+                            applySystemVolumeChange()
+                        } else {
+                            applySessionVolumeChange(volumeFraction)
+                        }
+                    }
+                }
+            }
+            if (observeSystemVolume) {
+                registerSystemVolumeObserver(handler)
+            }
+        }
+    }
+
+    private fun stopSystemVolumeObservation(quitThread: Boolean) {
+        synchronized(systemVolumeLock) {
+            unregisterSystemVolumeObserver()
+            UsbExclusiveSystemVolumeBridge.unsubscribe(systemVolumeBridgeSubscription)
+            systemVolumeBridgeSubscription = null
+            if (quitThread) {
+                systemVolumeObserver = null
+                systemVolumeHandler = null
+                systemVolumeThread?.quitSafely()
+                systemVolumeThread = null
+            }
+        }
+    }
+
+    private fun registerSystemVolumeObserver(handler: Handler) {
         if (systemVolumeObserverRegistered) return
+        val observer = systemVolumeObserver ?: object : ContentObserver(handler) {
+            override fun onChange(selfChange: Boolean, uri: Uri?) {
+                applySystemVolumeChange(acceptUserVolumeChange = true)
+            }
+        }.also { systemVolumeObserver = it }
         runCatching {
             appContext.contentResolver.registerContentObserver(
                 Settings.System.CONTENT_URI,
                 true,
-                systemVolumeObserver
+                observer
             )
             systemVolumeObserverRegistered = true
-            systemVolumeHandler.removeCallbacks(systemVolumePoll)
-            systemVolumeHandler.post(systemVolumePoll)
+            handler.removeCallbacks(systemVolumePoll)
+            handler.post(systemVolumePoll)
         }.onFailure { error ->
             NPLogger.w("NERI-UsbExclusive", "system volume observer registration failed", error)
         }
     }
 
     private fun unregisterSystemVolumeObserver() {
-        systemVolumeHandler.removeCallbacks(systemVolumePoll)
+        systemVolumeHandler?.removeCallbacks(systemVolumePoll)
         if (!systemVolumeObserverRegistered) return
-        runCatching {
-            appContext.contentResolver.unregisterContentObserver(systemVolumeObserver)
-        }.onFailure { error ->
-            NPLogger.w("NERI-UsbExclusive", "system volume observer unregistration failed", error)
+        val observer = systemVolumeObserver
+        if (observer != null) {
+            runCatching {
+                appContext.contentResolver.unregisterContentObserver(observer)
+            }.onFailure { error ->
+                NPLogger.w("NERI-UsbExclusive", "system volume observer unregistration failed", error)
+            }
         }
         systemVolumeObserverRegistered = false
     }
@@ -1678,6 +1705,7 @@ internal class UsbExclusiveAudioSink(
             nativeHandle = 0L
         }
         usingNative = false
+        stopSystemVolumeObservation(quitThread = false)
         softwareFloatInputFormat = null
         softwareFloatConversionLogged = false
         nativeBackpressureSoftRestartAttempts = 0

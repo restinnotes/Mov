@@ -23,6 +23,10 @@ package moe.ouom.neriplayer.ui.screen.playlist
  * Created: 2025/8/15
  */
 
+import moe.ouom.neriplayer.ui.component.classical.rememberClassicalTitleDisplay
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalDisplayNormalizer
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalMetadataLanguage
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.app.Application
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -39,13 +43,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.filled.CheckBox
@@ -55,14 +59,10 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.SkipNext
-import androidx.compose.material.icons.outlined.Repeat
-import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -98,7 +98,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import androidx.media3.common.Player
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -109,9 +108,8 @@ import moe.ouom.neriplayer.core.api.bili.resolveBiliVideoSkipTargetOptions
 import moe.ouom.neriplayer.core.api.bili.buildBiliSongAlbum
 import moe.ouom.neriplayer.core.classical.ClassicalLowPower
 import moe.ouom.neriplayer.core.classical.MovRecordingSource
-import moe.ouom.neriplayer.ui.component.classical.MovCoverSourceBadge
-import moe.ouom.neriplayer.ui.component.classical.rememberClassicalTitleDisplay
 import moe.ouom.neriplayer.core.di.AppContainer
+import moe.ouom.neriplayer.ui.component.classical.MovRecordingLeadingColumn
 import moe.ouom.neriplayer.data.playlist.favorite.FavoritePlaylistRepository
 import moe.ouom.neriplayer.data.local.playlist.system.FavoritesPlaylist
 import moe.ouom.neriplayer.data.local.playlist.system.LocalFilesPlaylist
@@ -119,6 +117,8 @@ import moe.ouom.neriplayer.data.local.playlist.LocalPlaylistRepository
 import moe.ouom.neriplayer.data.local.playlist.launchLocalPlaylistMutation
 import moe.ouom.neriplayer.ui.LocalMiniPlayerHeight
 import moe.ouom.neriplayer.ui.rememberMainTabDetailVisibilityState
+import moe.ouom.neriplayer.ui.screen.ClassicalRecordingRowDuration
+import moe.ouom.neriplayer.ui.screen.ClassicalRecordingRowMetadata
 import moe.ouom.neriplayer.ui.screen.BiliVideoSkipIntervalsSheet
 import moe.ouom.neriplayer.ui.component.download.BatchDownloadManagerSheet
 import moe.ouom.neriplayer.ui.component.overlay.DensityScaledModalBottomSheet
@@ -137,13 +137,15 @@ import moe.ouom.neriplayer.ui.viewmodel.playlist.BiliPlaylistDetailViewModel
 import moe.ouom.neriplayer.ui.viewmodel.playlist.BiliVideoItem
 import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.data.model.sameIdentityAs
-import moe.ouom.neriplayer.ui.haptic.HapticButton
-import moe.ouom.neriplayer.ui.haptic.HapticFilledIconButton
 import moe.ouom.neriplayer.ui.haptic.HapticIconButton
 import moe.ouom.neriplayer.ui.haptic.HapticFloatingActionButton
 import moe.ouom.neriplayer.core.logging.NPLogger
 import moe.ouom.neriplayer.util.format.formatDurationSec
 import moe.ouom.neriplayer.util.media.offlineCachedImageRequest
+import moe.ouom.neriplayer.util.platform.BiliExternalNavigator
+import moe.ouom.neriplayer.util.platform.BiliExternalTarget
+import moe.ouom.neriplayer.util.platform.biliOpenActionLabel
+import moe.ouom.neriplayer.util.platform.rememberBiliExternalAppPreference
 import moe.ouom.neriplayer.ui.util.ClipboardCopyResult
 import moe.ouom.neriplayer.ui.util.copyPlainTextSafely
 import moe.ouom.neriplayer.ui.haptic.performHapticFeedback
@@ -552,6 +554,10 @@ fun BiliPlaylistDetailScreen(
                             }) { Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.search_video)) }
 
                             if (movMode) {
+                                val biliExternalApp = rememberBiliExternalAppPreference()
+                                val externalTarget = remember(currentHeader) {
+                                    BiliExternalTarget.fromPlaylist(currentHeader)
+                                }
                                 BiliCollectionOverflow(
                                     canSave = canSaveCollection,
                                     isSaved = isFavorite,
@@ -562,6 +568,16 @@ fun BiliPlaylistDetailScreen(
                                     onRefresh = {
                                         accountCheckRevision++
                                         vm.refresh()
+                                    },
+                                    openExternalLabel = biliOpenActionLabel(biliExternalApp),
+                                    onOpenExternal = externalTarget?.let { target ->
+                                        {
+                                            BiliExternalNavigator.open(
+                                                context = context,
+                                                target = target,
+                                                preference = biliExternalApp
+                                            )
+                                        }
                                     }
                                 )
                             } else {
@@ -760,7 +776,7 @@ fun BiliPlaylistDetailScreen(
                                 hasCustomBackground = hasCustomBackground
                             ) {
                                     if (redesignedFavorites) {
-                                        BiliSleevePlaybackActions(
+                                        ClassicalPlaylistPlaybackActions(
                                             hasSongs = ui.videos.isNotEmpty(),
                                             shuffleEnabled = shuffleEnabled,
                                             repeatMode = repeatMode,
@@ -973,7 +989,10 @@ fun BiliPlaylistDetailScreen(
                         LocalFilesPlaylist.isSystemPlaylist(it, context)
                     },
                     selectedCount = if (partsSelectionMode) selectedParts.size else selectedIds.size,
-                    onDismissRequest = { showExportSheet = false },
+                    onDismissRequest = {
+                        showExportSheet = false
+                        if (partsSelectionMode) exitPartsSelection()
+                    },
                     onCreateAndExport = { name ->
                         val songs = if (partsSelectionMode && partsInfo != null) {
                             val originalVideoItem = displayedVideos.find { it.bvid == partsInfo!!.bvid }
@@ -1180,13 +1199,33 @@ fun BiliPlaylistDetailScreen(
                         }
 
                         AnimatedVisibility(visible = !partsSelectionMode) {
-                            Text(
-                                text = currentPartsInfo.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = currentPartsInfo.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(vertical = 8.dp),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                HapticIconButton(
+                                    onClick = {
+                                        partsSelectionMode = true
+                                        selectedParts = emptySet()
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Outlined.PlaylistAdd,
+                                        contentDescription = stringResource(R.string.explore_export_to_playlist)
+                                    )
+                                }
+                            }
                         }
 
                         HorizontalDivider()
@@ -1302,64 +1341,6 @@ private fun BiliCollectionTitleHeader(
     }
 }
 
-@Composable
-private fun BiliSleevePlaybackActions(
-    hasSongs: Boolean,
-    shuffleEnabled: Boolean,
-    repeatMode: Int,
-    onPlay: () -> Unit,
-    onToggleShuffle: () -> Unit,
-    onCycleRepeatMode: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        HapticButton(
-            onClick = onPlay,
-            enabled = hasSongs,
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            shape = CircleShape,
-            colors = ButtonDefaults.buttonColors(containerColor = colors.primary, contentColor = colors.onPrimary),
-        ) {
-            Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(stringResource(if (shuffleEnabled) R.string.player_shuffle_play else R.string.player_play_all))
-        }
-        HapticFilledIconButton(
-            onClick = onToggleShuffle,
-            enabled = hasSongs,
-            modifier = Modifier.size(48.dp),
-            shape = CircleShape,
-            colors = IconButtonDefaults.filledIconButtonColors(
-                containerColor = if (shuffleEnabled) colors.primaryContainer else colors.surfaceContainerHigh,
-                contentColor = if (shuffleEnabled) colors.onPrimaryContainer else colors.onSurfaceVariant,
-            ),
-        ) {
-            Icon(Icons.Outlined.Shuffle, stringResource(
-                if (shuffleEnabled) R.string.playlist_mode_shuffle else R.string.playlist_mode_order
-            ))
-        }
-        val repeatActive = repeatMode != Player.REPEAT_MODE_OFF
-        HapticFilledIconButton(
-            onClick = onCycleRepeatMode,
-            modifier = Modifier.size(48.dp),
-            shape = CircleShape,
-            colors = IconButtonDefaults.filledIconButtonColors(
-                containerColor = if (repeatActive) colors.primaryContainer else colors.surfaceContainerHigh,
-                contentColor = if (repeatActive) colors.onPrimaryContainer else colors.onSurfaceVariant,
-            ),
-        ) {
-            Icon(
-                if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Outlined.Repeat,
-                stringResource(playlistRepeatModeLabelRes(repeatMode)),
-            )
-        }
-    }
-}
-
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun VideoRow(
@@ -1385,7 +1366,15 @@ private fun VideoRow(
     val scope = rememberCoroutineScope()
     var showOriginalTitle by remember(video.bvid, video.id) { mutableStateOf(false) }
     val line = if (redesignedFavorites) {
-        biliNormalizedPlaylistRow(rememberClassicalTitleDisplay(video.title), video.uploader)
+        remember(video.title, video.uploader) {
+            moe.ouom.neriplayer.ui.screen.ClassicalRecordingRowText(
+                title = video.title,
+                composer = null,
+                performer = null,
+                recordingInfo = null,
+                uploader = video.uploader.trim().takeIf(String::isNotEmpty),
+            )
+        }
     } else null
     val duration = remember(video.durationSec, redesignedFavorites) {
         if (!redesignedFavorites || video.durationSec > 0) formatDurationSec(video.durationSec) else null
@@ -1490,60 +1479,40 @@ private fun VideoRow(
             Spacer(Modifier.width(12.dp))
         } else if (selectionMode) {
             // The whole row handles toggling; the checkbox is its visual state, not a second TalkBack action.
-            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.width(44.dp), contentAlignment = Alignment.Center) {
                 Checkbox(checked = selected, onCheckedChange = null)
             }
         } else {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                contentAlignment = Alignment.Center
-            ) {
-                if (thumbnailUrl.isNotBlank()) {
-                    AsyncImage(
-                        model = coverRequest,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.matchParentSize()
-                    )
-                }
-                MovCoverSourceBadge(MovRecordingSource.BILIBILI, Modifier.align(Alignment.BottomEnd))
-            }
+            MovRecordingLeadingColumn(
+                cover = thumbnailUrl.takeIf { it.isNotBlank() },
+                offlineMode = offlineMode,
+                durationText = duration,
+                current = isCurrentSong,
+            )
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = line?.title ?: video.title,
-                maxLines = if (redesignedFavorites) 3 else 2,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                style = if (redesignedFavorites) MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp)
+                style = if (redesignedFavorites) MaterialTheme.typography.bodyLarge.copy(lineHeight = 21.sp)
                     else MaterialTheme.typography.bodyLarge,
                 fontWeight = if (redesignedFavorites) FontWeight.Medium else null,
-                color = playlistModernListPrimaryContentColor()
+                color = if (redesignedFavorites && isCurrentSong) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    playlistModernListPrimaryContentColor()
+                }
             )
             if (line != null) {
-                if (line.secondary.isNotBlank()) {
-                    Text(
-                        text = line.secondary,
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
-                        color = playlistModernListSecondaryContentColor()
-                    )
-                }
-                val sourceLine = line.uploader.orEmpty()
-                if (isCurrentSong || sourceLine.isNotBlank()) Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    if (isCurrentSong) {
-                        PlayingIndicator(color = MaterialTheme.colorScheme.primary, animate = animatePlayingIndicator)
-                    }
-                    if (sourceLine.isNotBlank()) Text(
-                        text = sourceLine,
-                        style = MaterialTheme.typography.bodySmall.copy(lineHeight = 16.sp),
-                        color = playlistModernListSecondaryContentColor()
-                    )
-                }
+                ClassicalRecordingRowMetadata(
+                    line = line,
+                    color = playlistModernListSecondaryContentColor(),
+                    source = MovRecordingSource.BILIBILI,
+                    endContent = if (isCurrentSong) {
+                        { PlayingIndicator(color = MaterialTheme.colorScheme.primary, animate = animatePlayingIndicator) }
+                    } else null,
+                )
             } else {
                 Text(
                     text = video.uploader,
@@ -1554,20 +1523,7 @@ private fun VideoRow(
                 )
             }
         }
-        if (redesignedFavorites) {
-            // Reserve the same width even when no duration is known; scale with system text.
-            val durationColumnWidth = with(LocalDensity.current) { 64.sp.toDp() }
-            Box(Modifier.width(durationColumnWidth), contentAlignment = Alignment.CenterEnd) {
-                if (duration != null) Text(
-                    text = duration,
-                    maxLines = 1,
-                    softWrap = false,
-                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                    color = playlistModernListSecondaryContentColor(),
-                    textAlign = TextAlign.End
-                )
-            }
-        } else {
+        if (!redesignedFavorites) {
             Spacer(Modifier.width(8.dp))
             if (isCurrentSong) {
                 PlayingIndicator(color = MaterialTheme.colorScheme.primary, animate = animatePlayingIndicator)
@@ -1663,6 +1619,27 @@ private fun VideoRow(
                         onClick = {
                             showMoreMenu = false
                             showVideoSkipSheet = true
+                        }
+                    )
+                    val biliExternalApp = rememberBiliExternalAppPreference()
+                    DropdownMenuItem(
+                        text = { Text(biliOpenActionLabel(biliExternalApp)) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                contentDescription = null
+                            )
+                        },
+                        onClick = {
+                            showMoreMenu = false
+                            BiliExternalNavigator.open(
+                                context = context,
+                                target = BiliExternalTarget.Video(
+                                    bvid = video.bvid,
+                                    aid = video.id.takeIf { it > 0L }
+                                ),
+                                preference = biliExternalApp
+                            )
                         }
                     )
                     if (redesignedFavorites) DropdownMenuItem(

@@ -35,6 +35,9 @@ import moe.ouom.neriplayer.core.api.bili.biliBvidOrNull
 import moe.ouom.neriplayer.core.api.bili.biliCidOrNull
 import moe.ouom.neriplayer.core.api.bili.biliVideoTitleOrNull
 import moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalDisplayNormalizer
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalMetadataLanguage
+import moe.ouom.neriplayer.ui.screen.titleWithWorkNumber
 import moe.ouom.neriplayer.core.classical.listening.ListeningDimension
 import moe.ouom.neriplayer.core.classical.listening.LocalListeningEvidence
 import moe.ouom.neriplayer.core.classical.listening.listeningMeasure
@@ -227,6 +230,19 @@ internal fun SmartPlaylistDetailScreen(
         playlists.firstOrNull { playlist -> playlist.name.trim().lowercase(Locale.ROOT) in names }
     }
     val alreadySaved = savedPlaylist != null
+    val metadataLanguage by AppContainer.settingsRepo.classicalMetadataLanguageFlow
+        .collectAsStateWithLifecycle(initialValue = ClassicalMetadataLanguage.ENGLISH)
+    LaunchedEffect(app, topic?.key, savedPlaylist?.id, detail.savingTracks, detail.loading) {
+        val currentTopic = topic ?: return@LaunchedEffect
+        if (!alreadySaved || detail.loading || detail.savingTracks.isEmpty()) return@LaunchedEffect
+        try {
+            syncSavedSmartPlaylist(app, currentTopic, detail.savingTracks)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            // Keep screen responsive if background playlist sync fails.
+        }
+    }
     val displayedSaveState = when {
         saveState == SaveState.SAVING -> SaveState.SAVING
         alreadySaved -> SaveState.SAVED
@@ -403,20 +419,27 @@ internal fun SmartPlaylistDetailScreen(
                     (startsComposer && entry?.groupLabel != null && entry.groupLabel == next?.groupLabel)
                 val trackDisplay = trackDisplays[index]
                 val versionRow = versionRows[index]
-                val display = rememberClassicalDisplay(song)
+                val rawDisplay = rememberClassicalDisplay(song)
+                val display = remember(rawDisplay, metadataLanguage) {
+                    ClassicalDisplayNormalizer.localized(rawDisplay, metadataLanguage)
+                }
+                val rowWorkTitle = display.titleWithWorkNumber(includeComposer = false)
                 val displayTitle = smartDetailDisplayTitle(
-                    song.customName?.takeIf { it.isNotBlank() } ?: display.listTitle,
+                    song.customName?.takeIf { it.isNotBlank() } ?: rowWorkTitle,
                     display.rawTitle,
                     trackDisplay.title,
                 )
+                val omitComposerInRow = topic?.dimension == ListeningDimension.COMPOSER ||
+                    hasHeader || startsComposer || !entry?.groupLabel.isNullOrBlank()
                 if (hasHeader) {
+                    val parent = song.biliVideoTitleOrNull()
                     val composer = when (topic?.dimension) {
                         ListeningDimension.PERFORMER -> entry?.groupLabel ?: display.composer
-                        ListeningDimension.COMPOSER -> display.composer ?: topic.name
+                        ListeningDimension.COMPOSER -> null
                         else -> display.composer
                     }
-                    val parent = song.biliVideoTitleOrNull()
                     val headerText = composer ?: entry?.groupLabel ?: parent
+                        ?: display.composer
                         ?: stringResource(R.string.smart_pl_other_group)
                     val bvid = song.biliBvidOrNull()
                     val uploader = bvid?.let { submissionParts.uploaders[it] } ?:
@@ -458,9 +481,11 @@ internal fun SmartPlaylistDetailScreen(
                         }
                     }
                 }
-                if (startsComposer && !hasHeader) {
+                if (startsComposer && !hasHeader && !entry?.groupLabel.isNullOrBlank() &&
+                    entry?.groupLabel == next?.groupLabel
+                ) {
                     Text(
-                        text = entry?.groupLabel ?: stringResource(R.string.smart_pl_other_group),
+                        text = entry?.groupLabel.orEmpty(),
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                             .semantics { heading() },
                         style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Serif, fontSize = 17.sp),
@@ -468,10 +493,8 @@ internal fun SmartPlaylistDetailScreen(
                     )
                 }
                 if (versionRow == SmartVersionRow.FIRST) {
-                    val catalogue = display.copy(performer = null, recordingDate = null, note = null)
-                        .secondaryLine().takeIf { displayTitle == display.listTitle && it.isNotBlank() }
                     Text(
-                        text = listOfNotNull(displayTitle, catalogue).joinToString(", "),
+                        text = displayTitle,
                         modifier = Modifier.fillMaxWidth()
                             .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp)
                             .semantics { heading() },
@@ -483,6 +506,7 @@ internal fun SmartPlaylistDetailScreen(
                     trackDisplay = trackDisplay,
                     display = display,
                     displayTitle = displayTitle,
+                    omitComposer = omitComposerInRow,
                     submissionHeaderShown = hasHeader,
                     versionRow = versionRow,
                     partCatalogue = entry?.partCatalogue,

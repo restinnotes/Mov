@@ -23,6 +23,9 @@ package moe.ouom.neriplayer.ui.screen
  * Updated: 2026/3/23
  */
 
+import moe.ouom.neriplayer.ui.component.classical.rememberClassicalDisplay
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalDisplayNormalizer
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalMetadataLanguage
 import android.Manifest
 import android.content.ClipData
 import android.content.Context
@@ -120,6 +123,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import moe.ouom.neriplayer.core.api.bili.biliBvidOrNull
+import moe.ouom.neriplayer.core.api.bili.biliCidOrNull
 import moe.ouom.neriplayer.core.api.bili.biliVideoTitleOrNull
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.MusicNote
@@ -131,7 +135,6 @@ import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SkipPrevious
 import androidx.compose.material.icons.outlined.Timer
-import moe.ouom.neriplayer.ui.component.classical.rememberClassicalDisplay
 import moe.ouom.neriplayer.ui.component.classical.rememberClassicalTitleDisplay
 import moe.ouom.neriplayer.ui.component.overlay.DensityScaledAlertDialog as AlertDialog
 import androidx.compose.material3.Card
@@ -225,7 +228,9 @@ import moe.ouom.neriplayer.core.classical.classicalBiliUploaderTarget
 import moe.ouom.neriplayer.core.classical.queue.BiliQueueRow
 import moe.ouom.neriplayer.core.classical.queue.groupConsecutiveBiliRuns
 import moe.ouom.neriplayer.core.classical.isClassicalBiliCreditSource
+import moe.ouom.neriplayer.ui.component.classical.MovRecordingLeadingColumn
 import moe.ouom.neriplayer.ui.screen.classical.ClassicalBiliUploaderByline
+import moe.ouom.neriplayer.ui.screen.tab.classicalRecordingCredit
 import moe.ouom.neriplayer.core.api.lyrics.EditableLyricMatchRequest
 import moe.ouom.neriplayer.core.api.lyrics.EditableLyricMatchConfidence
 import moe.ouom.neriplayer.core.api.lyrics.EditableLyricMatchSource
@@ -744,10 +749,10 @@ private fun NowPlayingQueueGroupHeader(
     count: Int,
     totalDurationMs: Long,
     coverUrl: String?,
+    offlineMode: Boolean,
     marksCurrent: Boolean,
     expanded: Boolean,
     onToggle: () -> Unit,
-    onPlayAll: () -> Unit,
     onOpenParts: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -762,31 +767,20 @@ private fun NowPlayingQueueGroupHeader(
         color = MaterialTheme.colorScheme.surfaceContainer
     ) {
         Row(
-            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+            modifier = Modifier.padding(start = 10.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (!coverUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = coverUrl,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(RoundedCornerShape(12.dp)),
-                    contentScale = ContentScale.Crop
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Outlined.PlayArrow,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(56.dp)
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
+            MovRecordingLeadingColumn(
+                cover = coverUrl,
+                offlineMode = offlineMode,
+                durationMs = totalDurationMs,
+                current = marksCurrent,
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (marksCurrent) {
-                        Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+                        Box(Modifier.size(7.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
                         Spacer(Modifier.width(6.dp))
                     }
                     Text(
@@ -798,28 +792,24 @@ private fun NowPlayingQueueGroupHeader(
                         modifier = Modifier.weight(1f)
                     )
                 }
-                Text(
-                    text = stringResource(
-                        R.string.classical_queue_group_summary_format,
-                        pluralStringResource(R.plurals.classical_queue_part_count, count, count),
-                        formatDuration(totalDurationMs)
-                    ),
-                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = stringResource(R.string.classical_all_parts),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.clickable(onClick = onOpenParts).padding(vertical = 4.dp)
-                )
-            }
-            IconButton(onClick = onPlayAll) {
-                Icon(
-                    imageVector = Icons.Outlined.PlayArrow,
-                    contentDescription = stringResource(R.string.cd_play_all),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = pluralStringResource(R.plurals.classical_queue_part_count, count, count),
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = stringResource(R.string.classical_all_parts),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clickable(onClick = onOpenParts).padding(vertical = 2.dp)
+                    )
+                }
             }
             Icon(
                 imageVector = if (expanded) {
@@ -842,17 +832,21 @@ internal fun classicalQueueTrackText(
     fallbackArtist: String,
     showPartArtist: Boolean,
 ): ClassicalQueueTrackText {
+    val title = display.titleWithWorkNumber(includeComposer = false)
+    val composer = display.composer?.trim()?.takeIf { !inGroup && it.isNotEmpty() && !title.contains(it, ignoreCase = true) }
     val subtitle = if (inGroup) {
         listOfNotNull(
             display.recordingDate,
-            display.catalogue,
             display.performer ?: fallbackArtist.takeIf { showPartArtist && it.isNotBlank() },
             display.note,
         ).distinct().joinToString(" · ")
     } else {
-        display.secondaryLine(uploader = fallbackArtist)
+        listOfNotNull(
+            composer,
+            display.secondaryLine(uploader = fallbackArtist, includeCatalogue = false).takeIf(String::isNotBlank),
+        ).distinct().joinToString(" · ")
     }
-    return ClassicalQueueTrackText(if (inGroup) display.headline else display.listTitle, subtitle)
+    return ClassicalQueueTrackText(title, subtitle)
 }
 
 @Composable
@@ -867,6 +861,7 @@ private fun NowPlayingQueueRow(
     selected: Boolean,
     classical: Boolean,
     compactPart: Boolean = false,
+    partLabel: String? = null,
     showPartArtist: Boolean = false,
     onPlay: () -> Unit,
     onLongPress: () -> Unit,
@@ -881,14 +876,35 @@ private fun NowPlayingQueueRow(
     val context = LocalContext.current
     val coverUrl = remember(song, context) { song.displayCoverUrl(context) }
     var showMoreMenu by remember { mutableStateOf(false) }
-    val titleText = if (classical) {
-        val display = rememberClassicalDisplay(song)
-        classicalQueueTrackText(
-            display = display,
-            inGroup = compactPart,
-            fallbackArtist = song.displayArtist(),
-            showPartArtist = showPartArtist,
-        )
+    val classicalRow = if (classical) {
+        remember(song, compactPart, showPartArtist) {
+            val rawTitle = song.displayName()
+            val credit = classicalRecordingCredit(song)
+            val uploader = credit.uploader ?: credit.platform
+            if (compactPart) {
+                ClassicalRecordingRowText(
+                    title = rawTitle,
+                    composer = null,
+                    performer = song.customArtist?.trim()?.takeIf(String::isNotEmpty)
+                        ?: song.displayArtist().trim().takeIf { showPartArtist && it.isNotEmpty() },
+                    recordingInfo = null,
+                    uploader = null,
+                )
+            } else {
+                val artist = if (uploader != null) {
+                    song.customArtist?.trim()?.takeIf { it.isNotEmpty() && !it.equals(uploader, ignoreCase = true) }
+                } else {
+                    song.displayArtist().trim().takeIf(String::isNotEmpty)
+                }
+                ClassicalRecordingRowText(
+                    title = rawTitle,
+                    composer = null,
+                    performer = if (uploader != null) artist else null,
+                    recordingInfo = if (uploader == null) artist else null,
+                    uploader = uploader,
+                )
+            }
+        }
     } else null
     val isCurrentClassical = classical && isCurrent
     val rowShape = RoundedCornerShape(if (classical) 14.dp else 20.dp)
@@ -903,7 +919,7 @@ private fun NowPlayingQueueRow(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = if (compactPart) 52.dp else 72.dp)
+            .heightIn(min = if (compactPart) 48.dp else 64.dp)
             .clip(rowShape)
             .combinedClickable(
                 onClick = {
@@ -918,10 +934,77 @@ private fun NowPlayingQueueRow(
         shape = rowShape,
         color = containerColor
     ) {
+        if (classical && classicalRow != null) {
+            val source = remember(song) { song.movRecordingSource() }
+            Row(
+                modifier = Modifier.padding(
+                    start = 10.dp,
+                    end = if (selectionMode && dragHandle != null) 6.dp else 12.dp,
+                    top = if (compactPart) 6.dp else 8.dp,
+                    bottom = if (compactPart) 6.dp else 8.dp,
+                ),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (selectionMode) {
+                    Icon(
+                        imageVector = if (selected) {
+                            Icons.Filled.CheckBox
+                        } else {
+                            Icons.Filled.CheckBoxOutlineBlank
+                        },
+                        contentDescription = if (selected) {
+                            stringResource(R.string.common_selected)
+                        } else {
+                            stringResource(R.string.action_select)
+                        },
+                        tint = if (selected) {
+                            MaterialTheme.colorScheme.secondary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.padding(end = 8.dp)
+                    )
+                }
+                MovRecordingLeadingColumn(
+                    cover = if (compactPart) null else coverUrl,
+                    offlineMode = offlineMode,
+                    durationMs = song.durationMs,
+                    indexText = if (compactPart) partLabel else null,
+                    current = isCurrentClassical,
+                    showCover = !compactPart,
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = classicalRow.title.ifBlank { song.displayName() },
+                        style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 21.sp),
+                        color = if (isCurrentClassical) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    ClassicalRecordingRowMetadata(
+                        line = classicalRow,
+                        color = if (isCurrentClassical) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        source = if (compactPart) MovRecordingSource.UNKNOWN else source,
+                    )
+                }
+                if (selectionMode && dragHandle != null) {
+                    dragHandle()
+                }
+            }
+            return@Surface
+        }
         Row(
-            modifier = if (compactPart) {
-                Modifier.padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp)
-            } else Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (selectionMode) {
@@ -945,13 +1028,12 @@ private fun NowPlayingQueueRow(
                 )
             }
             Box(
-                modifier = Modifier.width(if (compactPart) 40.dp else 34.dp),
+                modifier = Modifier.width(34.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
                 Text(
                     text = (index + 1).toString(),
-                    style = if (compactPart) MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp)
-                        else MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.labelLarge,
                     color = if (isCurrent) {
                         MaterialTheme.colorScheme.primary
                     } else {
@@ -960,74 +1042,57 @@ private fun NowPlayingQueueRow(
                     maxLines = 1
                 )
             }
-            if (!compactPart) {
-                if (!coverUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = offlineCachedImageRequest(
-                            context = context,
-                            data = coverUrl,
-                            sizePx = 128,
-                            allowHardware = false,
-                            crossfade = true,
-                            offlineMode = offlineMode
-                        ),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(52.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                    )
-                } else {
-                    Surface(
-                        modifier = Modifier.size(52.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.64f)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Outlined.MusicNote,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+            if (!coverUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = offlineCachedImageRequest(
+                        context = context,
+                        data = coverUrl,
+                        sizePx = 128,
+                        allowHardware = false,
+                        crossfade = true,
+                        offlineMode = offlineMode
+                    ),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(52.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                )
+            } else {
+                Surface(
+                    modifier = Modifier.size(52.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.64f)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.MusicNote,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
-                Spacer(Modifier.width(12.dp))
             }
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = titleText?.title ?: song.displayName(),
-                    style = if (compactPart && !isCurrent) MaterialTheme.typography.bodyLarge
-                        else MaterialTheme.typography.titleMedium,
-                    color = if (isCurrentClassical) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurface,
+                    text = song.displayName(),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth()
                 )
-                val subtitle = titleText?.subtitle ?: song.displayArtist()
-                if (subtitle.isNotBlank() || !classical) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = if (classical) 2 else 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            if (classical) {
+                Spacer(Modifier.height(2.dp))
                 Text(
-                    text = formatDuration(song.durationMs.coerceAtLeast(0L)),
-                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                    color = if (isCurrentClassical) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 8.dp),
-                    maxLines = 1
+                    text = song.displayArtist(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            if (isCurrent && !selectionMode && !compactPart) {
+            if (isCurrent && !selectionMode) {
                 Icon(
                     imageVector = Icons.Outlined.PlayArrow,
                     contentDescription = stringResource(R.string.nowplaying_queue_current_item),
@@ -1144,6 +1209,7 @@ private fun NowPlayingQueueSelectionToolbar(
     onSelectAll: () -> Unit,
     onInvertSelection: () -> Unit,
     onExport: () -> Unit,
+    onRemoveSelected: (() -> Unit)? = null,
     onExitSelection: () -> Unit
 ) {
     Row(
@@ -1190,6 +1256,17 @@ private fun NowPlayingQueueSelectionToolbar(
         }
         HapticTextButton(onClick = onInvertSelection) {
             Text(stringResource(R.string.action_inverse_select))
+        }
+        if (onRemoveSelected != null) {
+            HapticIconButton(
+                enabled = canExport,
+                onClick = onRemoveSelected
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.DeleteOutline,
+                    contentDescription = stringResource(R.string.nowplaying_queue_remove)
+                )
+            }
         }
         HapticIconButton(
             enabled = canExport,
@@ -1549,6 +1626,15 @@ internal fun NowPlayingQueueSheet(
                                 showExportSheet = true
                             }
                         },
+                        onRemoveSelected = if (classicalQueueGrouping) {
+                            {
+                                val positions = queueEntries.indices
+                                    .filter { queueEntries[it].key in selectedKeys }
+                                    .sortedDescending()
+                                positions.forEach { PlayerManager.removeQueueItem(it) }
+                                exitSelection()
+                            }
+                        } else null,
                         onExitSelection = ::exitSelection
                     )
                 } else {
@@ -1629,14 +1715,13 @@ internal fun NowPlayingQueueSheet(
                                 val firstCover = firstSong?.let { remember(it) { it.displayCoverUrl(context) } }
                                 // A group represents the whole submission, not the first part's work/date.
                                 val parentTitle = firstSong?.biliVideoTitleOrNull()?.takeIf { it.isNotBlank() }
-                                val groupTitle = if (parentTitle != null) {
-                                    rememberClassicalTitleDisplay(parentTitle).listTitle
-                                } else row.title
+                                val groupTitle = parentTitle ?: row.title
                                 NowPlayingQueueGroupHeader(
                                     title = groupTitle,
                                     count = row.count,
                                     totalDurationMs = row.totalDurationMs,
                                     coverUrl = firstCover,
+                                    offlineMode = offlineMode,
                                     marksCurrent = shouldMarkCollapsedQueueGroup(
                                         row, collapsedQueueGroups, currentIndexInQueueEntries
                                     ),
@@ -1654,10 +1739,6 @@ internal fun NowPlayingQueueSheet(
                                             collapsedQueueGroups + row.groupKey
                                         }
                                     },
-                                    onPlayAll = {
-                                        PlayerManager.playFromQueue(row.firstQueueIndex)
-                                        if (!embedded) dismissQueue()
-                                    }
                                 )
                             }
                             is moe.ouom.neriplayer.core.classical.queue.BiliQueueRow.Song -> {
@@ -1683,6 +1764,20 @@ internal fun NowPlayingQueueSheet(
                                 ),
                                 label = "queue_row_scale"
                             )
+                            val queuePartLabel = remember(row.groupKey, row.queueIndex, entry.song) {
+                                val groupKey = row.groupKey ?: return@remember null
+                                val bvid = entry.song.biliBvidOrNull()
+                                val cid = entry.song.biliCidOrNull()
+                                val cachedPage = if (bvid != null && cid != null) {
+                                    moe.ouom.neriplayer.core.classical.queue.sharedBiliVideoInfoCache
+                                        .get(bvid)?.pages?.firstOrNull { it.cid == cid }?.page
+                                        ?.takeIf { it > 0 }
+                                } else null
+                                val fallbackOrder = queueGroupHeaders[groupKey]?.firstQueueIndex?.let { firstIndex ->
+                                    (row.queueIndex - firstIndex + 1).takeIf { it > 0 }
+                                }
+                                (cachedPage ?: fallbackOrder)?.let { "P$it" }
+                            }
                             NowPlayingQueueRow(
                                 modifier = Modifier
                                     .graphicsLayer {
@@ -1699,6 +1794,7 @@ internal fun NowPlayingQueueSheet(
                                 selected = entry.key in selectedKeys,
                                 classical = classicalQueueGrouping,
                                 compactPart = classicalQueueGrouping && row.groupKey != null,
+                                partLabel = queuePartLabel,
                                 showPartArtist = row.groupKey?.let { key ->
                                     queueGroupHeaders[key]?.firstQueueIndex?.let { firstIndex ->
                                         queueEntriesSnapshot.getOrNull(firstIndex)?.song?.displayArtist()
@@ -2745,9 +2841,9 @@ fun NowPlayingScreen(
     ) {
         buildNowPlayingProgressInfoSegments(
             audioInfo = currentPlaybackAudioInfo,
-            showQualitySwitch = showProgressQualitySwitch,
-            showAudioCodec = showProgressAudioCodec,
-            showAudioSpec = showProgressAudioSpec,
+            showQualitySwitch = showProgressQualitySwitch && !ClassicalLowPower.progressAudioInfoDisabled,
+            showAudioCodec = showProgressAudioCodec && !ClassicalLowPower.progressAudioInfoDisabled,
+            showAudioSpec = showProgressAudioSpec && !ClassicalLowPower.progressAudioInfoDisabled,
             playbackSpeed = playbackSoundState.speed
         )
     }
@@ -3717,7 +3813,9 @@ fun NowPlayingScreen(
                     onPlay = { part ->
                         PlayerManager.playSongAppendingToQueue(part)
                         biliPartsSong = null
-                    }
+                    },
+                    snackbarHostState = snackbarHostState,
+                    feedbackScope = screenScope
                 )
             }
             if (showQueueSheet) {

@@ -11,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Download
@@ -83,6 +84,10 @@ import moe.ouom.neriplayer.ui.viewmodel.album.neteaseAlbumDisplayName
 import moe.ouom.neriplayer.ui.viewmodel.album.resolveNeteaseAlbum
 import moe.ouom.neriplayer.ui.viewmodel.tab.AlbumSummary
 import moe.ouom.neriplayer.util.media.buildRemoteSongShareUrl
+import moe.ouom.neriplayer.util.platform.BiliExternalNavigator
+import moe.ouom.neriplayer.util.platform.BiliExternalTarget
+import moe.ouom.neriplayer.util.platform.biliOpenActionLabel
+import moe.ouom.neriplayer.util.platform.rememberBiliExternalAppPreference
 import kotlin.math.roundToInt
 
 @Composable
@@ -157,6 +162,11 @@ internal fun MoreOptionsMainContent(
             snackbarHostState = snackbarHostState
         )
         if (PlayerManager.isBiliTrack(originalSong)) {
+            OpenInBiliExternalAction(
+                song = originalSong,
+                queue = queue,
+                onDismissSheet = onDismissSheet
+            )
             ListItem(
                 headlineContent = { Text(stringResource(R.string.bili_video_skip_manage)) },
                 leadingContent = { Icon(Icons.Outlined.SkipNext, null) },
@@ -419,6 +429,31 @@ private fun LyricsAndAlbumActions(
         modifier = Modifier.clickable(enabled = !resolvingAlbum) {
             resolvingAlbum = true
             albumResolveRequest++
+        }
+    )
+}
+
+@Composable
+private fun OpenInBiliExternalAction(
+    song: SongItem,
+    queue: List<SongItem>,
+    onDismissSheet: (() -> Unit) -> Unit
+) {
+    val context = LocalContext.current
+    val biliExternalApp = rememberBiliExternalAppPreference()
+    val target = remember(song, queue) {
+        BiliExternalTarget.fromSong(song, queue)
+    } ?: return
+    ListItem(
+        headlineContent = { Text(biliOpenActionLabel(biliExternalApp)) },
+        leadingContent = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null) },
+        modifier = Modifier.clickable {
+            val isCurrent = PlayerManager.currentSongFlow.value?.stableKey() == song.stableKey()
+            val progressMs = if (isCurrent) PlayerManager.playbackPositionFlow.value else null
+            val launchTarget = target.copy(progressMs = progressMs)
+            onDismissSheet {
+                BiliExternalNavigator.open(context, launchTarget, biliExternalApp)
+            }
         }
     )
 }

@@ -33,6 +33,12 @@ object CoverArtColorCache {
         }
     }
 
+    fun clear() {
+        synchronized(cacheLock) {
+            cache.evictAll()
+        }
+    }
+
     suspend fun preload(
         context: Context,
         coverUrl: String?,

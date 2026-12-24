@@ -101,12 +101,19 @@ class GitHubSyncWorker(
             }
         }
 
+        private fun networkConnectedConstraints(): Constraints {
+            return Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build()
+        }
+
         internal fun buildDelayedSyncRequest(
             triggerByUserAction: Boolean,
             initialDelayMs: Long
         ): OneTimeWorkRequest {
             return OneTimeWorkRequestBuilder<GitHubSyncWorker>()
                 .setInitialDelay(initialDelayMs.coerceAtLeast(0L), TimeUnit.MILLISECONDS)
+                .setConstraints(networkConnectedConstraints())
                 .addTag(WORK_NAME)
                 .setInputData(workDataOf("trigger_by_user_action" to triggerByUserAction))
                 .build()
@@ -120,13 +127,14 @@ class GitHubSyncWorker(
                 1, TimeUnit.HOURS,
                 15, TimeUnit.MINUTES // 灵活间隔
             )
+                .setConstraints(networkConnectedConstraints())
                 .addTag(PERIODIC_WORK_NAME)
                 .build()
 
             WorkManager.getInstance(context)
                 .enqueueUniquePeriodicWork(
                     PERIODIC_WORK_NAME,
-                    ExistingPeriodicWorkPolicy.KEEP,
+                    ExistingPeriodicWorkPolicy.UPDATE,
                     syncRequest
                 )
         }

@@ -21,4 +21,21 @@
     <string name="bili_downloading_current">正在下载: %s</string>
     <string name="bili_overall_progress">总体进度: %d%%</string>
     <string name="bili_current_file_progress" formatted="false">当前文件: %d%% (%d KB/s)</string>
+
+    <!-- External Bilibili / PiliPlus Jump -->
+    <string name="settings_bili_external_app">B 站外部跳转应用</string>
+    <string name="settings_bili_external_app_desc">选择跳转到外部查看 B 站视频、动态或 UP 主主页时打开的应用</string>
+    <string name="settings_bili_external_app_bilibili">哔哩哔哩（官方）</string>
+    <string name="settings_bili_external_app_bilibili_desc">优先跳转到官方哔哩哔哩客户端</string>
+    <string name="settings_bili_external_app_piliplus">PiliPlus</string>
+    <string name="settings_bili_external_app_piliplus_desc">优先跳转到第三方客户端 PiliPlus</string>
+    <string name="settings_bili_external_app_browser">浏览器 / 系统默认</string>
+    <string name="settings_bili_external_app_browser_desc">直接打开网页链接，由系统决定打开方式</string>
+    <string name="settings_bili_external_app_installed">已安装</string>
+    <string name="settings_bili_external_app_not_installed">未安装 · 将回退到系统默认</string>
+    <string name="bili_open_in_bilibili">在哔哩哔哩打开</string>
+    <string name="bili_open_in_piliplus">在 PiliPlus 打开</string>
+    <string name="bili_open_in_browser">在浏览器打开 B 站</string>
+    <string name="bili_external_fallback_toast">未检测到 %1$s，已改用默认方式打开</string>
+    <string name="bili_external_open_failed">没有可用的应用可打开此 B 站链接</string>
 </resources>

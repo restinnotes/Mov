@@ -190,6 +190,7 @@ import moe.ouom.neriplayer.navigation.LauncherShortcutRequest
 import moe.ouom.neriplayer.navigation.launcherShortcutMainTabRoute
 import moe.ouom.neriplayer.ui.component.navigation.NeriBottomBar
 import moe.ouom.neriplayer.ui.component.navigation.resolveBottomBarSelectionAlpha
+import moe.ouom.neriplayer.ui.screen.titleWithWorkNumber
 import moe.ouom.neriplayer.ui.component.classical.rememberClassicalDisplay
 import moe.ouom.neriplayer.ui.component.playback.NeriMiniPlayer
 import moe.ouom.neriplayer.ui.component.playback.NeriMiniPlayerDefaults
@@ -4294,15 +4295,12 @@ private fun NeriAppContent(
                                 ) + fadeOut(animationSpec = tween(durationMillis = 120))
                                 ) {
                                     val song = currentSong
-                                    val display = if (moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled && song != null) {
-                                        rememberClassicalDisplay(song)
-                                    } else null
+                                    val miniTitle = song?.displayName()
+                                        ?: composeResources.getString(R.string.nowplaying_no_playback)
+                                    val miniArtist = song?.displayArtist().orEmpty()
                                     NeriMiniPlayerHost(
-                                        title = display?.listTitle?.takeIf(String::isNotBlank)
-                                            ?: song?.displayName()
-                                            ?: composeResources.getString(R.string.nowplaying_no_playback),
-                                        artist = display?.performer?.takeIf(String::isNotBlank)
-                                            ?: song?.displayArtist().orEmpty(),
+                                        title = miniTitle,
+                                        artist = miniArtist,
                                         coverUrl = displayCoverUrl,
                                         onPlayPause = { PlayerManager.togglePlayPause() },
                                         onPrevious = { PlayerManager.previous() },
@@ -4701,12 +4699,30 @@ private fun NeriMiniPlayerHost(
     val isPlaybackControlPlaying by PlayerManager.playbackControlPlayingFlow.collectAsStateWithLifecycle()
     val isAudioRouteMuted by PlayerManager.audioRouteMuteSuppressedFlow.collectAsStateWithLifecycle()
     val isPlaying by PlayerManager.isPlayingFlow.collectAsStateWithLifecycle()
+    val currentSong by PlayerManager.currentSongFlow.collectAsStateWithLifecycle()
     val usbPlaybackPreparing by PlayerManager.usbExclusivePlaybackPreparingFlow.collectAsStateWithLifecycle()
     val isPlaybackWaiting = resolvePlaybackWaiting(
         playbackRequested = isPlaybackControlPlaying,
         isPlaying = isPlaying,
         usbPlaybackPreparing = usbPlaybackPreparing
     )
+    val classicalDisplay = currentSong?.let {
+        moe.ouom.neriplayer.ui.component.classical.rememberClassicalDisplay(it)
+    }
+    val overflowWorkExcerpt = remember(currentSong, classicalDisplay, title) {
+        val song = currentSong
+        val display = classicalDisplay
+        if (song == null || display == null || !song.customName.isNullOrBlank()) {
+            null
+        } else if (display.level == moe.ouom.neriplayer.core.classical.catalog.ClassicalDisplayLevel.ORIGINAL) {
+            null
+        } else {
+            moe.ouom.neriplayer.ui.component.playback.resolveOverflowMiniPlayerWorkExcerpt(
+                rawTitle = title,
+                candidateWork = display.headline
+            )
+        }
+    }
     NeriMiniPlayer(
         title = title,
         artist = artist,
@@ -4721,6 +4737,7 @@ private fun NeriMiniPlayerHost(
         enableBlur = enableBlur,
         offlineMode = offlineMode,
         isPlaybackWaiting = isPlaybackWaiting,
-        isAudioRouteMuted = isAudioRouteMuted
+        isAudioRouteMuted = isAudioRouteMuted,
+        overflowWorkExcerpt = overflowWorkExcerpt
     )
 }

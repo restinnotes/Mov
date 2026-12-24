@@ -77,6 +77,7 @@ import kotlin.math.roundToLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import moe.ouom.neriplayer.R
+import moe.ouom.neriplayer.core.classical.ClassicalLowPower
 import moe.ouom.neriplayer.core.player.model.MAX_PLAYBACK_VOLUME_BALANCE
 import moe.ouom.neriplayer.core.player.model.MIN_PLAYBACK_VOLUME_BALANCE
 import moe.ouom.neriplayer.core.player.model.normalizePlaybackVolumeBalance
@@ -138,9 +139,6 @@ internal fun SettingsPlaybackSection(
     highlightPulse: Int = 0,
     onHighlightFinished: (() -> Unit)? = null
 ) {
-    val biliSponsorBlockEnabled by autoSettingsRepository.biliSponsorBlockEnabledFlow.collectAsState(
-        initial = false
-    )
     fun shouldShowCard(index: Int): Boolean = cardIndex == null || cardIndex == index
 
     if (showHeader) {
@@ -253,31 +251,36 @@ internal fun SettingsPlaybackSection(
                     onHighlightFinished = onHighlightFinished
                 )
 
-                PlaybackSwitchItem(
-                    setting = AutoSettingsMetadata.requireSetting(
-                        AutoSettingsKeys.BILI_SPONSOR_BLOCK_ENABLED
-                    ),
-                    checked = biliSponsorBlockEnabled,
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Outlined.FastForward,
-                            contentDescription = stringResource(R.string.settings_bili_sponsor_block),
-                            modifier = Modifier.size(24.dp),
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    },
-                    onToggle = {
-                        scope.launch {
-                            autoSettingsRepository.setBiliSponsorBlockEnabled(!biliSponsorBlockEnabled)
-                        }
-                    },
-                    onCheckedChange = { enabled ->
-                        scope.launch { autoSettingsRepository.setBiliSponsorBlockEnabled(enabled) }
-                    },
-                    highlightTargetId = highlightTargetId,
-                    highlightPulse = highlightPulse,
-                    onHighlightFinished = onHighlightFinished
-                )
+                if (!ClassicalLowPower.enabled) {
+                    val biliSponsorBlockEnabled by autoSettingsRepository
+                        .biliSponsorBlockEnabledFlow
+                        .collectAsState(initial = false)
+                    PlaybackSwitchItem(
+                        setting = AutoSettingsMetadata.requireSetting(
+                            AutoSettingsKeys.BILI_SPONSOR_BLOCK_ENABLED
+                        ),
+                        checked = biliSponsorBlockEnabled,
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Outlined.FastForward,
+                                contentDescription = stringResource(R.string.settings_bili_sponsor_block),
+                                modifier = Modifier.size(24.dp),
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        },
+                        onToggle = {
+                            scope.launch {
+                                autoSettingsRepository.setBiliSponsorBlockEnabled(!biliSponsorBlockEnabled)
+                            }
+                        },
+                        onCheckedChange = { enabled ->
+                            scope.launch { autoSettingsRepository.setBiliSponsorBlockEnabled(enabled) }
+                        },
+                        highlightTargetId = highlightTargetId,
+                        highlightPulse = highlightPulse,
+                        onHighlightFinished = onHighlightFinished
+                    )
+                }
 
                 PlaybackSwitchItem(
                     setting = AutoSettingsMetadata.requireSetting(AutoSettingsKeys.KEEP_PLAYBACK_MODE_STATE),
@@ -434,102 +437,104 @@ internal fun SettingsPlaybackSection(
                 )
             }
 
-            if (cardIndex == null) DetailSectionGap(showHeader)
-            if (shouldShowCard(2)) DetailSectionCard(
-                showCard = !showHeader,
-                highlighted = false,
-                highlightPulse = highlightPulse,
-                onHighlightFinished = onHighlightFinished
-            ) {
-                MiuixSettingsSectionIntro(
-                    title = stringResource(R.string.settings_playback_fade_in),
-                    description = stringResource(R.string.settings_playback_fade_in_desc)
-                )
-
-                PlaybackSwitchItem(
-                    setting = AutoSettingsMetadata.requireSetting(AutoSettingsKeys.PLAYBACK_FADE_IN),
-                    checked = playbackFadeIn,
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Outlined.GraphicEq,
-                            contentDescription = stringResource(R.string.settings_playback_fade_in),
-                            modifier = Modifier.size(24.dp),
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    },
-                    onToggle = { onPlaybackFadeInChange(!playbackFadeIn) },
-                    onCheckedChange = onPlaybackFadeInChange,
-                    highlightTargetId = highlightTargetId,
+            if (!ClassicalLowPower.playbackFadeDisabled) {
+                if (cardIndex == null) DetailSectionGap(showHeader)
+                if (shouldShowCard(2)) DetailSectionCard(
+                    showCard = !showHeader,
+                    highlighted = false,
                     highlightPulse = highlightPulse,
                     onHighlightFinished = onHighlightFinished
-                )
+                ) {
+                    MiuixSettingsSectionIntro(
+                        title = stringResource(R.string.settings_playback_fade_in),
+                        description = stringResource(R.string.settings_playback_fade_in_desc)
+                    )
 
-                LazyAnimatedVisibility(visible = playbackFadeIn) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
-                    ) {
-                        DurationSliderListItem(
-                            title = stringResource(R.string.settings_playback_fade_in_duration),
-                            durationMs = playbackFadeInDurationMs,
-                            onDurationChange = onPlaybackFadeInDurationMsChange
-                        )
-                        DurationSliderListItem(
-                            title = stringResource(R.string.settings_playback_fade_out_duration),
-                            durationMs = playbackFadeOutDurationMs,
-                            onDurationChange = onPlaybackFadeOutDurationMsChange
-                        )
+                    PlaybackSwitchItem(
+                        setting = AutoSettingsMetadata.requireSetting(AutoSettingsKeys.PLAYBACK_FADE_IN),
+                        checked = playbackFadeIn,
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Outlined.GraphicEq,
+                                contentDescription = stringResource(R.string.settings_playback_fade_in),
+                                modifier = Modifier.size(24.dp),
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        },
+                        onToggle = { onPlaybackFadeInChange(!playbackFadeIn) },
+                        onCheckedChange = onPlaybackFadeInChange,
+                        highlightTargetId = highlightTargetId,
+                        highlightPulse = highlightPulse,
+                        onHighlightFinished = onHighlightFinished
+                    )
+
+                    LazyAnimatedVisibility(visible = playbackFadeIn) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
+                        ) {
+                            DurationSliderListItem(
+                                title = stringResource(R.string.settings_playback_fade_in_duration),
+                                durationMs = playbackFadeInDurationMs,
+                                onDurationChange = onPlaybackFadeInDurationMsChange
+                            )
+                            DurationSliderListItem(
+                                title = stringResource(R.string.settings_playback_fade_out_duration),
+                                durationMs = playbackFadeOutDurationMs,
+                                onDurationChange = onPlaybackFadeOutDurationMsChange
+                            )
+                        }
                     }
                 }
-            }
 
-            if (cardIndex == null) DetailSectionGap(showHeader)
-            if (shouldShowCard(3)) DetailSectionCard(
-                showCard = !showHeader,
-                highlighted = false,
-                highlightPulse = highlightPulse,
-                onHighlightFinished = onHighlightFinished
-            ) {
-                MiuixSettingsSectionIntro(
-                    title = stringResource(R.string.settings_playback_crossfade_next),
-                    description = stringResource(R.string.settings_playback_crossfade_next_desc)
-                )
-
-                PlaybackSwitchItem(
-                    setting = AutoSettingsMetadata.requireSetting(AutoSettingsKeys.PLAYBACK_CROSSFADE_NEXT),
-                    checked = playbackCrossfadeNext,
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Outlined.Sync,
-                            contentDescription = stringResource(R.string.settings_playback_crossfade_next),
-                            modifier = Modifier.size(24.dp),
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    },
-                    onToggle = { onPlaybackCrossfadeNextChange(!playbackCrossfadeNext) },
-                    onCheckedChange = onPlaybackCrossfadeNextChange,
-                    highlightTargetId = highlightTargetId,
+                if (cardIndex == null) DetailSectionGap(showHeader)
+                if (shouldShowCard(3)) DetailSectionCard(
+                    showCard = !showHeader,
+                    highlighted = false,
                     highlightPulse = highlightPulse,
                     onHighlightFinished = onHighlightFinished
-                )
+                ) {
+                    MiuixSettingsSectionIntro(
+                        title = stringResource(R.string.settings_playback_crossfade_next),
+                        description = stringResource(R.string.settings_playback_crossfade_next_desc)
+                    )
 
-                LazyAnimatedVisibility(visible = playbackCrossfadeNext) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
-                    ) {
-                        DurationSliderListItem(
-                            title = stringResource(R.string.settings_playback_crossfade_in_duration),
-                            durationMs = playbackCrossfadeInDurationMs,
-                            onDurationChange = onPlaybackCrossfadeInDurationMsChange
-                        )
-                        DurationSliderListItem(
-                            title = stringResource(R.string.settings_playback_crossfade_out_duration),
-                            durationMs = playbackCrossfadeOutDurationMs,
-                            onDurationChange = onPlaybackCrossfadeOutDurationMsChange
-                        )
+                    PlaybackSwitchItem(
+                        setting = AutoSettingsMetadata.requireSetting(AutoSettingsKeys.PLAYBACK_CROSSFADE_NEXT),
+                        checked = playbackCrossfadeNext,
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Outlined.Sync,
+                                contentDescription = stringResource(R.string.settings_playback_crossfade_next),
+                                modifier = Modifier.size(24.dp),
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        },
+                        onToggle = { onPlaybackCrossfadeNextChange(!playbackCrossfadeNext) },
+                        onCheckedChange = onPlaybackCrossfadeNextChange,
+                        highlightTargetId = highlightTargetId,
+                        highlightPulse = highlightPulse,
+                        onHighlightFinished = onHighlightFinished
+                    )
+
+                    LazyAnimatedVisibility(visible = playbackCrossfadeNext) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
+                        ) {
+                            DurationSliderListItem(
+                                title = stringResource(R.string.settings_playback_crossfade_in_duration),
+                                durationMs = playbackCrossfadeInDurationMs,
+                                onDurationChange = onPlaybackCrossfadeInDurationMsChange
+                            )
+                            DurationSliderListItem(
+                                title = stringResource(R.string.settings_playback_crossfade_out_duration),
+                                durationMs = playbackCrossfadeOutDurationMs,
+                                onDurationChange = onPlaybackCrossfadeOutDurationMsChange
+                            )
+                        }
                     }
                 }
             }

@@ -20,6 +20,7 @@ import moe.ouom.neriplayer.data.settings.PlaybackServiceIdleShutdownPreference
 import moe.ouom.neriplayer.data.settings.CacheSizePolicy
 import moe.ouom.neriplayer.data.settings.SettingsKeys
 import moe.ouom.neriplayer.data.settings.ThemeDefaults
+import moe.ouom.neriplayer.data.settings.BiliExternalAppPreferencePolicy
 import moe.ouom.neriplayer.data.settings.YouTubePlaybackSourcePreferencePolicy
 import moe.ouom.neriplayer.data.settings.generated.AutoSettingsBackupKeys
 import moe.ouom.neriplayer.data.settings.normalizeFloatingLyricsAlignment
@@ -218,6 +219,9 @@ internal class ConfigSettingsSanitizer(private val context: Context) {
         }
         sanitizeStringValue(strings, SettingsKeys.YOUTUBE_PLAYBACK_SOURCE.name, onAdjusted) {
             YouTubePlaybackSourcePreferencePolicy.normalize(it)
+        }
+        sanitizeStringValue(strings, SettingsKeys.BILI_EXTERNAL_APP.name, onAdjusted) {
+            BiliExternalAppPreferencePolicy.normalize(it)
         }
         sanitizeStringValue(strings, SettingsKeys.BILI_AUDIO_QUALITY.name, onAdjusted) {
             normalizeChoice(it, BILI_AUDIO_QUALITY_VALUES, DEFAULT_BILI_AUDIO_QUALITY)

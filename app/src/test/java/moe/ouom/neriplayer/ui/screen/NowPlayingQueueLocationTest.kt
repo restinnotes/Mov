@@ -74,17 +74,17 @@ class NowPlayingQueueLocationTest {
         )
         val july = may.copy(recordingDate = "1954.7.28")
         assertEquals(
-            ClassicalQueueTrackText("Piano Sonata No. 32 in C minor", "1954.5.18-20 · Op. 111"),
+            ClassicalQueueTrackText("Piano Sonata No. 32 in C minor, Op. 111", "1954.5.18-20"),
             classicalQueueTrackText(may, inGroup = true, fallbackArtist = "tANcL-4", showPartArtist = false),
         )
         assertEquals(
-            "1954.7.28 · Op. 111",
+            "1954.7.28",
             classicalQueueTrackText(july, inGroup = true, fallbackArtist = "tANcL-4", showPartArtist = false).subtitle,
         )
     }
 
     @Test
-    fun standaloneQueueTitleUsesComposerAndDoesNotRepeatAnEqualArtist() {
+    fun standaloneQueueTitleMovesComposerToSubtitleAndDoesNotRepeatAnEqualArtist() {
         val display = ClassicalDisplayFields(
             composer = "巴赫",
             headline = "B小调弥撒",
@@ -93,7 +93,7 @@ class NowPlayingQueueLocationTest {
             rawTitle = "巴赫：B小调弥撒",
         )
         assertEquals(
-            ClassicalQueueTrackText("巴赫 · B小调弥撒", "Busch Quartet · tahra"),
+            ClassicalQueueTrackText("B小调弥撒", "巴赫 · Busch Quartet · tahra"),
             classicalQueueTrackText(display, inGroup = false, fallbackArtist = "Busch Quartet", showPartArtist = false),
         )
     }

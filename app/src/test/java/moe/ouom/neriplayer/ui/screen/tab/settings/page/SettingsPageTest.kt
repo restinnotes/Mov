@@ -547,31 +547,93 @@ class SettingsPageTest {
 
     @Test
     fun dynamicIslandLyricsSettingIsSearchable() {
-        val entries = buildSettingsSearchEntries(settingsStringContext())
+        ClassicalLowPower.overrideForTests(false)
+        try {
+            val entries = buildSettingsSearchEntries(settingsStringContext())
 
-        assertTrue(
-            searchSettingsEntries(entries, "dynamic island").any {
-                it.targetId == "setting:dynamic_island_lyrics_enabled"
+            assertTrue(
+                searchSettingsEntries(entries, "dynamic island").any {
+                    it.targetId == "setting:dynamic_island_lyrics_enabled"
+                }
+            )
+        } finally {
+            ClassicalLowPower.overrideForTests(null)
+        }
+    }
+
+    @Test
+    fun classicalFiltersLyricsAndDeadSettingsFromSearch() {
+        ClassicalLowPower.overrideForTests(true)
+        try {
+            val entries = buildSettingsSearchEntries(settingsStringContext())
+            val ids = entries.map { it.id }.toSet()
+
+            assertTrue(entries.none { it.page == SettingsPage.Lyrics })
+            listOf(
+                "setting:nowplaying_cover_lyrics_enabled",
+                "manual:lyrics_control_size",
+                "setting:advanced_lyrics_enabled",
+                "setting:lyric_blur_enabled",
+                "setting:lyric_blur_amount",
+                "setting:nowplaying_audio_reactive_enabled",
+                "setting:nowplaying_dynamic_background_enabled",
+                "setting:enhanced_advanced_blur_enabled",
+                "setting:bili_sponsor_block_enabled",
+                "setting:netease_auto_source_switch",
+                "setting:netease_local_source_fallback",
+                "setting:standardized_lyric_embedding_enabled",
+                "setting:playback_fade_in",
+                "setting:playback_fade_in_duration_ms",
+                "setting:playback_fade_out_duration_ms",
+                "setting:playback_crossfade_next",
+                "setting:playback_crossfade_in_duration_ms",
+                "setting:playback_crossfade_out_duration_ms",
+                "setting:home_card_trending",
+                "setting:home_card_radar",
+                "setting:home_card_recommended",
+                "setting:nowplaying_progress_show_quality_switch",
+                "setting:nowplaying_progress_show_audio_codec",
+                "setting:nowplaying_progress_show_audio_spec",
+                "manual:internationalization",
+                "setting:show_cover_source_badge",
+                "setting:nowplaying_show_title",
+                "setting:nowplaying_song_title_marquee_enabled",
+                "setting:nowplaying_toolbar_dock_enabled",
+                "manual:nowplaying_control_placement",
+                "manual:nowplaying_control_size"
+            ).forEach { hiddenId ->
+                assertTrue("Expected $hiddenId to be hidden in classical search", hiddenId !in ids)
             }
-        )
+            assertTrue("setting:coherent_feedback_enabled" in ids)
+            assertTrue("setting:advanced_blur_enabled" in ids)
+            assertTrue("setting:nowplaying_cover_blur_background_enabled" in ids)
+            assertTrue("setting:youtube_playback_source" in ids)
+        } finally {
+            ClassicalLowPower.overrideForTests(null)
+        }
     }
 
     @Test
     fun internationalHomeCardTitlesAreSearchable() {
-        val entries = buildSettingsSearchEntries(settingsStringContext())
-        val expectedTargets = listOf(
-            "guess you like" to "setting:home_card_trending",
-            "猜你喜欢" to "setting:home_card_trending",
-            "daily discover" to "setting:home_card_radar",
-            "每日发现" to "setting:home_card_radar",
-            "more recommendations" to "setting:home_card_recommended",
-            "更多推荐" to "setting:home_card_recommended"
-        )
-
-        expectedTargets.forEach { (query, targetId) ->
-            assertTrue(
-                searchSettingsEntries(entries, query).any { it.targetId == targetId }
+        ClassicalLowPower.overrideForTests(false)
+        try {
+            val entries = buildSettingsSearchEntries(settingsStringContext())
+            val expectedTargets = listOf(
+                "guess you like" to "setting:home_card_trending",
+                "猜你喜欢" to "setting:home_card_trending",
+                "daily discover" to "setting:home_card_radar",
+                "每日发现" to "setting:home_card_radar",
+                "more recommendations" to "setting:home_card_recommended",
+                "更多推荐" to "setting:home_card_recommended"
             )
+
+            expectedTargets.forEach { (query, targetId) ->
+                assertTrue(
+                    searchSettingsEntries(entries, query).any { it.targetId == targetId }
+                )
+            }
+        } finally {
+            ClassicalLowPower.overrideForTests(null)
         }
     }
 

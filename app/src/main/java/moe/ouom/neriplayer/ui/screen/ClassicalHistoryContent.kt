@@ -40,6 +40,7 @@ import moe.ouom.neriplayer.core.classical.playlists.*
 import moe.ouom.neriplayer.data.local.playlist.LocalPlaylistRepository
 import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.data.model.stableKey
+import moe.ouom.neriplayer.ui.component.classical.MovRecordingContent
 import moe.ouom.neriplayer.ui.component.overlay.DensityScaledAlertDialog as AlertDialog
 import moe.ouom.neriplayer.ui.effect.glass.AdvancedGlassRole
 import moe.ouom.neriplayer.ui.effect.glass.AdvancedGlassSurface
@@ -74,6 +75,7 @@ internal fun ExploreDiscoveryContent(
     contentPadding: PaddingValues,
     browse: suspend (HistoryTopic) -> HistoryBrowseResults,
     save: suspend (List<HistorySaveRequest<SongItem>>) -> HistorySaveResult,
+    unsave: (suspend (HistoryTopic) -> String?)? = null,
     onSongClick: (List<SongItem>, Int) -> Unit,
     onSearchQuery: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -88,6 +90,34 @@ internal fun ExploreDiscoveryContent(
     var savedKeys by remember { mutableStateOf(emptySet<String>()) }
     var skippedKeys by remember { mutableStateOf(emptySet<String>()) }
     var failedKeys by remember { mutableStateOf(emptySet<String>()) }
+    var pendingRemoveTopic by remember { mutableStateOf<HistoryTopic?>(null) }
+
+    fun removeSingle(t: HistoryTopic) {
+        val remover = unsave ?: return
+        if (t.key in savingKeys) return
+        savingKeys = savingKeys + t.key
+        scope.launch {
+            try {
+                val removedName = try {
+                    remover(t)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                if (removedName != null) {
+                    savedKeys = savedKeys - t.key
+                    skippedKeys = skippedKeys - t.key
+                    failedKeys = failedKeys - t.key
+                    onMessage(composeResources.getString(R.string.smart_pl_removed_toast, removedName))
+                } else {
+                    onMessage(composeResources.getString(R.string.smart_pl_remove_failed_toast))
+                }
+            } finally {
+                savingKeys = savingKeys - t.key
+            }
+        }
+    }
 
     val visiblePlaylists = remember(topics, filterDim) {
         val list = topics.orEmpty()
@@ -215,7 +245,7 @@ internal fun ExploreDiscoveryContent(
                 )
             }
         } else {
-            itemsIndexed(visiblePlaylists, key = { _, t -> "smartpl:${t.key}" }) { idx, t ->
+            itemsIndexed(visiblePlaylists, key = { _, t -> "smartpl:${t.key}" }) { _, t ->
                 val alreadySaved = t.key in savedKeys || isAlreadySaved(t, existingPlaylistNames)
                 val skipped = t.key in skippedKeys
                 val failed = t.key in failedKeys
@@ -238,51 +268,40 @@ internal fun ExploreDiscoveryContent(
                     Row(
                         Modifier.weight(1f).clickable {
                             if (onOpenTopic == null) browseKey = t.key else onOpenTopic(t)
-                        }.padding(vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        }.padding(vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        SmartPlaylistEntityCover(
-                            t, Modifier.size(48.dp), imageUrl = cover,
-                        )
-                        Column(Modifier.weight(1f).padding(end = 4.dp)) {
-                            Text(
-                                t.name,
-                                style = MaterialTheme.typography.bodyLarge,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            val playsText = t.plays.takeIf { it > 0L }?.let {
-                                stringResource(R.string.classical_stat_plays, it)
-                            }
-                            val count = stringResource(R.string.collection_track_count_format, t.sourceKeys.size)
-                            Text(
-                                listOfNotNull(
-                                    stringResource(t.category),
-                                    t.composerName?.takeIf {
-                                        t.dimension == ListeningDimension.WORK && it.isNotBlank()
-                                    },
-                                    playsText,
-                                    count,
-                                ).joinToString(" · "),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                        SmartPlaylistEntityCover(t, Modifier.size(40.dp), imageUrl = cover)
+                        val playsText = t.plays.takeIf { it > 0L }?.let {
+                            stringResource(R.string.classical_stat_plays, it)
                         }
+                        MovRecordingContent(
+                            title = t.name,
+                            subtitle = listOfNotNull(
+                                stringResource(t.category),
+                                t.composerName?.takeIf {
+                                    t.dimension == ListeningDimension.WORK && it.isNotBlank()
+                                },
+                                playsText,
+                                stringResource(R.string.collection_track_count_format, t.sourceKeys.size),
+                            ).joinToString(" · "),
+                            titleLines = 2,
+                        )
                     }
                     IconButton(
                         enabled = !busy,
                         onClick = {
                             if (alreadySaved || skipped) {
-                                onMessage(
-                                    composeResources.getString(
-                                        R.string.smart_pl_already_in_library_toast,
-                                        t.playlistTitle(),
+                                if (unsave != null) {
+                                    pendingRemoveTopic = t
+                                } else {
+                                    onMessage(
+                                        composeResources.getString(
+                                            R.string.smart_pl_already_in_library_toast,
+                                            t.playlistTitle(),
+                                        )
                                     )
-                                )
+                                }
                             } else {
                                 saveSingle(t)
                             }
@@ -309,11 +328,29 @@ internal fun ExploreDiscoveryContent(
                         }
                     }
                 }
-                if (idx < visiblePlaylists.lastIndex) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                }
             }
         }
+    }
+
+    pendingRemoveTopic?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingRemoveTopic = null },
+            title = { Text(stringResource(R.string.smart_pl_remove_title)) },
+            text = { Text(stringResource(R.string.smart_pl_remove_message, target.playlistTitle())) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingRemoveTopic = null
+                        removeSingle(target)
+                    },
+                ) { Text(stringResource(R.string.smart_pl_remove_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRemoveTopic = null }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
     }
 
     if (browseKey != null) {
@@ -346,6 +383,7 @@ internal fun HistoryToolsContent(
     topics: List<HistoryTopic>?, discover: Boolean, offline: Boolean, songs: Map<String, SongItem>,
     browse: suspend (HistoryTopic) -> HistoryBrowseResults,
     save: suspend (List<HistorySaveRequest<SongItem>>) -> HistorySaveResult,
+    unsave: (suspend (HistoryTopic) -> String?)? = null,
     onSongClick: (List<SongItem>, Int) -> Unit,
     onSearchQuery: ((String) -> Unit)? = null,
 ) {

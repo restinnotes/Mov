@@ -55,7 +55,9 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
 import moe.ouom.neriplayer.R
+import moe.ouom.neriplayer.core.classical.ClassicalLowPower
 import moe.ouom.neriplayer.data.settings.AdvancedBlurQuality
+import moe.ouom.neriplayer.data.settings.AutoSettingsSchema
 import moe.ouom.neriplayer.data.settings.ENHANCED_ADVANCED_BLUR_RADIUS_STEP_DP
 import moe.ouom.neriplayer.data.settings.EnhancedAdvancedBlurPreference
 import moe.ouom.neriplayer.data.settings.MAX_ENHANCED_ADVANCED_BLUR_RADIUS_DP
@@ -221,14 +223,23 @@ internal fun SettingsMotionSection(
                     title = stringResource(R.string.settings_motion_general_section),
                     description = stringResource(R.string.settings_motion_general_section_desc)
                 )
-                AutoSettingsSwitchItems(
-                    repository = autoSettingsRepository,
-                    scope = scope,
-                    sectionScope = AutoSettingsScopes.motion,
-                    highlightTargetId = highlightTargetId,
-                    highlightPulse = highlightPulse,
-                    onHighlightFinished = onHighlightFinished
-                )
+                if (ClassicalLowPower.enabled) {
+                    AutoSettingSpecSwitchItem(
+                        setting = AutoSettingsSchema.motion.coherentFeedbackEnabled,
+                        highlightTargetId = highlightTargetId,
+                        highlightPulse = highlightPulse,
+                        onHighlightFinished = onHighlightFinished
+                    )
+                } else {
+                    AutoSettingsSwitchItems(
+                        repository = autoSettingsRepository,
+                        scope = scope,
+                        sectionScope = AutoSettingsScopes.motion,
+                        highlightTargetId = highlightTargetId,
+                        highlightPulse = highlightPulse,
+                        onHighlightFinished = onHighlightFinished
+                    )
+                }
             }
             if (cardIndex == null) MotionDetailGap(showHeader)
 
@@ -285,15 +296,17 @@ internal fun SettingsMotionSection(
                     }
                 }
 
-                EnhancedAdvancedBlurSettingItem(
-                    sdkInt = Build.VERSION.SDK_INT,
-                    advancedBlurEnabled = advancedBlurEnabled,
-                    enhancedAdvancedBlurEnabled = enhancedAdvancedBlurEnabled,
-                    onEnhancedAdvancedBlurEnabledChange = onEnhancedAdvancedBlurEnabledChange,
-                    highlightTargetId = highlightTargetId,
-                    highlightPulse = highlightPulse,
-                    onHighlightFinished = onHighlightFinished
-                )
+                if (!ClassicalLowPower.enabled) {
+                    EnhancedAdvancedBlurSettingItem(
+                        sdkInt = Build.VERSION.SDK_INT,
+                        advancedBlurEnabled = advancedBlurEnabled,
+                        enhancedAdvancedBlurEnabled = enhancedAdvancedBlurEnabled,
+                        onEnhancedAdvancedBlurEnabledChange = onEnhancedAdvancedBlurEnabledChange,
+                        highlightTargetId = highlightTargetId,
+                        highlightPulse = highlightPulse,
+                        onHighlightFinished = onHighlightFinished
+                    )
+                }
             }
             if (cardIndex == null) MotionDetailGap(showHeader)
 
@@ -355,91 +368,95 @@ internal fun SettingsMotionSection(
                     }
                 }
 
-                MotionSwitchItem(
-                    setting = AutoSettingsMetadata.requireSetting(AutoSettingsKeys.NOWPLAYING_AUDIO_REACTIVE_ENABLED),
-                    disabledSuffix = audioReactiveDisabledSuffix,
-                    checked = audioReactiveAvailable && nowPlayingAudioReactiveEnabled,
-                    enabled = audioReactiveAvailable,
-                    alpha = if (audioReactiveAvailable) 1f else 0.5f,
-                    onToggle = {
-                        if (audioReactiveAvailable) {
-                            onNowPlayingAudioReactiveEnabledChange(!nowPlayingAudioReactiveEnabled)
-                        }
-                    },
-                    onCheckedChange = {
-                        if (audioReactiveAvailable) {
-                            onNowPlayingAudioReactiveEnabledChange(it)
-                        }
-                    },
-                    highlightTargetId = highlightTargetId,
-                    highlightPulse = highlightPulse,
-                    onHighlightFinished = onHighlightFinished
-                )
-
-                MotionSwitchItem(
-                    setting = AutoSettingsMetadata.requireSetting(AutoSettingsKeys.NOWPLAYING_DYNAMIC_BACKGROUND_ENABLED),
-                    disabledSuffix = dynamicBackgroundDisabledSuffix,
-                    checked = dynamicBackgroundAvailable && nowPlayingDynamicBackgroundEnabled,
-                    enabled = dynamicBackgroundAvailable,
-                    alpha = if (dynamicBackgroundAvailable) 1f else 0.5f,
-                    onToggle = {
-                        if (dynamicBackgroundAvailable) {
-                            onDynamicBackgroundToggle(!nowPlayingDynamicBackgroundEnabled)
-                        }
-                    },
-                    onCheckedChange = {
-                        if (dynamicBackgroundAvailable) {
-                            onDynamicBackgroundToggle(it)
-                        }
-                    },
-                    highlightTargetId = highlightTargetId,
-                    highlightPulse = highlightPulse,
-                    onHighlightFinished = onHighlightFinished
-                )
-            }
-            if (cardIndex == null) MotionDetailGap(showHeader)
-
-            if (shouldShowCard(3)) MotionDetailCard(
-                showCard = !showHeader,
-                highlighted = false,
-                highlightPulse = highlightPulse,
-                onHighlightFinished = onHighlightFinished
-            ) {
-                MiuixSettingsSectionIntro(
-                    title = stringResource(R.string.settings_motion_lyrics_section),
-                    description = stringResource(R.string.settings_motion_lyrics_section_desc)
-                )
-                MotionSwitchItem(
-                    setting = AutoSettingsMetadata.requireSetting(AutoSettingsKeys.LYRIC_BLUR_ENABLED),
-                    descriptionOverride = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        null
-                    } else {
-                        stringResource(R.string.lyrics_blur_desc) +
-                            " · " +
-                            stringResource(R.string.lyrics_blur_low_cost_hint)
-                    },
-                    disabledSuffix = null,
-                    checked = lyricBlurEnabled,
-                    enabled = true,
-                    alpha = 1f,
-                    onToggle = { onLyricBlurEnabledChange(!lyricBlurEnabled) },
-                    onCheckedChange = onLyricBlurEnabledChange,
-                    highlightTargetId = highlightTargetId,
-                    highlightPulse = highlightPulse,
-                    onHighlightFinished = onHighlightFinished
-                )
-
-                LazyAnimatedVisibility(visible = lyricBlurEnabled) {
-                    SnappedFloatSliderListItem(
-                        setting = AutoSettingsMetadata.requireSetting(AutoSettingsKeys.LYRIC_BLUR_AMOUNT),
-                        value = lyricBlurAmount,
-                        valueText = { current ->
-                            stringResource(R.string.lyrics_blur_current, current)
+                if (!ClassicalLowPower.enabled) {
+                    MotionSwitchItem(
+                        setting = AutoSettingsMetadata.requireSetting(AutoSettingsKeys.NOWPLAYING_AUDIO_REACTIVE_ENABLED),
+                        disabledSuffix = audioReactiveDisabledSuffix,
+                        checked = audioReactiveAvailable && nowPlayingAudioReactiveEnabled,
+                        enabled = audioReactiveAvailable,
+                        alpha = if (audioReactiveAvailable) 1f else 0.5f,
+                        onToggle = {
+                            if (audioReactiveAvailable) {
+                                onNowPlayingAudioReactiveEnabledChange(!nowPlayingAudioReactiveEnabled)
+                            }
                         },
-                        valueRange = 0f..8f,
-                        steps = 79,
-                        onValueCommitted = onLyricBlurAmountChange
+                        onCheckedChange = {
+                            if (audioReactiveAvailable) {
+                                onNowPlayingAudioReactiveEnabledChange(it)
+                            }
+                        },
+                        highlightTargetId = highlightTargetId,
+                        highlightPulse = highlightPulse,
+                        onHighlightFinished = onHighlightFinished
                     )
+
+                    MotionSwitchItem(
+                        setting = AutoSettingsMetadata.requireSetting(AutoSettingsKeys.NOWPLAYING_DYNAMIC_BACKGROUND_ENABLED),
+                        disabledSuffix = dynamicBackgroundDisabledSuffix,
+                        checked = dynamicBackgroundAvailable && nowPlayingDynamicBackgroundEnabled,
+                        enabled = dynamicBackgroundAvailable,
+                        alpha = if (dynamicBackgroundAvailable) 1f else 0.5f,
+                        onToggle = {
+                            if (dynamicBackgroundAvailable) {
+                                onDynamicBackgroundToggle(!nowPlayingDynamicBackgroundEnabled)
+                            }
+                        },
+                        onCheckedChange = {
+                            if (dynamicBackgroundAvailable) {
+                                onDynamicBackgroundToggle(it)
+                            }
+                        },
+                        highlightTargetId = highlightTargetId,
+                        highlightPulse = highlightPulse,
+                        onHighlightFinished = onHighlightFinished
+                    )
+                }
+            }
+            if (!ClassicalLowPower.enabled) {
+                if (cardIndex == null) MotionDetailGap(showHeader)
+
+                if (shouldShowCard(3)) MotionDetailCard(
+                    showCard = !showHeader,
+                    highlighted = false,
+                    highlightPulse = highlightPulse,
+                    onHighlightFinished = onHighlightFinished
+                ) {
+                    MiuixSettingsSectionIntro(
+                        title = stringResource(R.string.settings_motion_lyrics_section),
+                        description = stringResource(R.string.settings_motion_lyrics_section_desc)
+                    )
+                    MotionSwitchItem(
+                        setting = AutoSettingsMetadata.requireSetting(AutoSettingsKeys.LYRIC_BLUR_ENABLED),
+                        descriptionOverride = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            null
+                        } else {
+                            stringResource(R.string.lyrics_blur_desc) +
+                                " · " +
+                                stringResource(R.string.lyrics_blur_low_cost_hint)
+                        },
+                        disabledSuffix = null,
+                        checked = lyricBlurEnabled,
+                        enabled = true,
+                        alpha = 1f,
+                        onToggle = { onLyricBlurEnabledChange(!lyricBlurEnabled) },
+                        onCheckedChange = onLyricBlurEnabledChange,
+                        highlightTargetId = highlightTargetId,
+                        highlightPulse = highlightPulse,
+                        onHighlightFinished = onHighlightFinished
+                    )
+
+                    LazyAnimatedVisibility(visible = lyricBlurEnabled) {
+                        SnappedFloatSliderListItem(
+                            setting = AutoSettingsMetadata.requireSetting(AutoSettingsKeys.LYRIC_BLUR_AMOUNT),
+                            value = lyricBlurAmount,
+                            valueText = { current ->
+                                stringResource(R.string.lyrics_blur_current, current)
+                            },
+                            valueRange = 0f..8f,
+                            steps = 79,
+                            onValueCommitted = onLyricBlurAmountChange
+                        )
+                    }
                 }
             }
         }

@@ -10,6 +10,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.data.sync.DEFAULT_SYNC_AUTO_ENABLED
+import moe.ouom.neriplayer.data.sync.webdav.MOV_CLOUD_SERVER_URL
+import moe.ouom.neriplayer.data.sync.webdav.MovCloudAuthClient
 import moe.ouom.neriplayer.data.sync.webdav.WebDavApiClient
 import moe.ouom.neriplayer.data.sync.webdav.WebDavAuthException
 import moe.ouom.neriplayer.data.sync.webdav.WebDavStorage
@@ -46,6 +48,61 @@ class WebDavSyncViewModel : ViewModel() {
             username = store.getUsername().orEmpty(),
             lastSyncTime = store.getLastSyncTime()
         )
+    }
+
+    fun authenticateMovCloud(
+        context: Context,
+        isRegister: Boolean,
+        username: String,
+        password: String
+    ) {
+        val appContext = context.applicationContext
+        val trimmedUser = username.trim()
+        if (trimmedUser.isBlank() || password.length < 6) {
+            _uiState.value = _uiState.value.copy(
+                errorMessage = "请输入用户名和至少 6 位密码"
+            )
+            return
+        }
+
+        _uiState.value = _uiState.value.copy(isValidating = true, errorMessage = null, successMessage = null)
+
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                MovCloudAuthClient.authenticate(
+                    isRegister = isRegister,
+                    username = trimmedUser,
+                    password = password
+                )
+            }
+
+            if (result.isSuccess) {
+                val auth = result.getOrThrow()
+                storage?.saveConfiguration(
+                    serverUrl = auth.serverUrl,
+                    username = auth.account,
+                    password = auth.token,
+                    basePath = auth.basePath
+                )
+                storage?.setAutoSyncEnabled(true)
+                WebDavSyncWorker.schedulePeriodicSync(appContext)
+                _uiState.value = _uiState.value.copy(
+                    isConfigured = true,
+                    isValidating = false,
+                    autoSyncEnabled = true,
+                    serverUrl = auth.serverUrl,
+                    basePath = auth.basePath,
+                    username = auth.account,
+                    successMessage = if (isRegister) "注册成功，正在同步云端数据…" else "登录成功，正在同步云端数据…"
+                )
+                performSync(appContext)
+            } else {
+                _uiState.value = _uiState.value.copy(
+                    isValidating = false,
+                    errorMessage = result.exceptionOrNull()?.message ?: "登录失败，请稍后重试"
+                )
+            }
+        }
     }
 
     fun validateAndSaveConfiguration(
@@ -161,6 +218,14 @@ class WebDavSyncViewModel : ViewModel() {
 
     fun clearConfiguration(context: Context) {
         val appContext = context.applicationContext
+        val serverUrl = storage?.getServerUrl().orEmpty()
+        val username = storage?.getUsername().orEmpty()
+        val token = storage?.getPassword().orEmpty()
+        if (serverUrl.contains("sync.restinnotes.me")) {
+            viewModelScope.launch(Dispatchers.IO) {
+                MovCloudAuthClient.logout(serverUrl, username, token)
+            }
+        }
         storage?.clearAll()
         WebDavSyncWorker.cancelAllSync(appContext)
         _uiState.value = WebDavSyncUiState()
@@ -183,4 +248,7 @@ data class WebDavSyncUiState(
     val syncResult: SyncResult? = null,
     val successMessage: String? = null,
     val errorMessage: String? = null
-)
+) {
+    val isMovCloud: Boolean
+        get() = isConfigured && serverUrl.contains("sync.restinnotes.me", ignoreCase = true)
+}

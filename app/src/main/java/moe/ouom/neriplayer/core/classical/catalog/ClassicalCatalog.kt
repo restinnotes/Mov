@@ -57,6 +57,10 @@ internal class PrivateCatalogDb(context: Context, name: String = "classical_cach
         error("Unknown classical cache schema: " + oldVersion + " -> " + newVersion)
     }
 
+    fun shrinkMemory() {
+        runCatching { writableDatabase.rawQuery("PRAGMA shrink_memory", null).use {} }
+    }
+
     override fun read(namespace: String, key: String): ByteArray? =
         readableDatabase
             .query("kv", arrayOf("v"), "ns=? AND k=?", arrayOf(namespace, key), null, null, "i")
@@ -200,11 +204,22 @@ private class OfflineCatalogDb(
         recordingCache[workId] = out
         return out
     }
+
+    fun trimMemory() {
+        aliasCache.clear()
+        composerCache.clear()
+        performerCache.clear()
+        workCache.clear()
+        recordingCache.clear()
+        publishedSetCache.clear()
+        runCatching { db.rawQuery("PRAGMA shrink_memory", null).use {} }
+    }
 }
 
 private class Runtime(private val app: Context) {
     val db = PrivateCatalogDb(app)
     val transport = StaticHttpsTransport()
+    @Volatile private var offlineCatalogDb: OfflineCatalogDb? = null
     private val seedInfo: Pair<String, Dictionary> by lazy {
         loadFullOfflineDb() ?: run {
             // Android AAPT2 decompresses and strips .gz from assets/, so package plain files (APK ZIP compresses them).
@@ -215,6 +230,15 @@ private class Runtime(private val app: Context) {
     private val sources = Lru<String, JSONObject>(32)
     private val results = RecognitionIndex(db)
     @Volatile private var store: CatalogStore? = null
+
+    fun dictionary(): Dictionary = seedInfo.second
+
+    fun trimMemory() {
+        sources.clear()
+        results.clearMemory()
+        offlineCatalogDb?.trimMemory()
+        db.shrinkMemory()
+    }
 
     private fun asset(name: String, limit: Int = 1_000_000) =
         app.assets.open("classical/v1/" + name).use { it.readLimited(limit) }
@@ -242,7 +266,13 @@ private class Runtime(private val app: Context) {
                 }
             }
             val sqlDb = SQLiteDatabase.openDatabase(target.path, null, SQLiteDatabase.OPEN_READONLY)
-            ("full-db:" + bloomSha) to OfflineCatalogDb(sqlDb, BloomFilter.read(bloomBytes))
+            runCatching {
+                sqlDb.rawQuery("PRAGMA cache_size = -1024", null).use {}
+                sqlDb.rawQuery("PRAGMA mmap_size = 0", null).use {}
+            }
+            val offlineDb = OfflineCatalogDb(sqlDb, BloomFilter.read(bloomBytes))
+            offlineCatalogDb = offlineDb
+            ("full-db:" + bloomSha) to offlineDb
         } catch (_: Exception) {
             null
         }
@@ -439,7 +469,7 @@ private class Runtime(private val app: Context) {
         val s = storeFor(base)
         val (seedVersion, seed) = seedInfo
         // The dictionary can stay byte-identical across a rules fix. Re-evaluate existing listening rows.
-        fun version() = "title-rules-9|" + seedVersion + "|" + base + "|" + (s?.stamp() ?: "local")
+        fun version() = "title-rules-12|" + seedVersion + "|" + base + "|" + (s?.stamp() ?: "local")
         val before = version()
         if (!network)
             results.find(source, before)?.let {
@@ -455,10 +485,26 @@ private class Runtime(private val app: Context) {
     }
 }
 
+private val legacySplitBiliPartArtist = Regex(
+    """(?i)^(?:\d{1,3}\.\s+\S|(?:no|nr)\.?\s*\d{1,3}(?:\s*[,.:–—-]|\s+\S)|[IVX]{1,5}\.\s+\S|第[一二三四五六七八九十\d]+[乐樂]章)"""
+)
+
 internal fun basicSource(song: SongItem, description: String = ""): PlayableSource {
     val isBili = song.channelId.equals("bilibili", true) || song.album.startsWith("Bilibili", true)
-    val recordingTitle = song.originalName?.takeIf { it.isNotBlank() } ?: song.name
+    val baseRecordingTitle = song.originalName?.takeIf { it.isNotBlank() } ?: song.name
     if (isBili) {
+        val rawArtist = (song.originalArtist ?: song.artist).trim()
+        val hasExplicitCid = song.biliCidOrNull() != null
+        val recordingTitle = if (
+            hasExplicitCid &&
+            rawArtist.isNotEmpty() &&
+            !baseRecordingTitle.contains(rawArtist, ignoreCase = true) &&
+            legacySplitBiliPartArtist.containsMatchIn(rawArtist)
+        ) {
+            "$baseRecordingTitle - $rawArtist"
+        } else {
+            baseRecordingTitle
+        }
         val group =
             "bilibili:" +
                 (song.biliBvidOrNull()
@@ -470,11 +516,11 @@ internal fun basicSource(song: SongItem, description: String = ""): PlayableSour
             group,
             song.biliVideoTitleOrNull().orEmpty(),
             recordingTitle,
-            uploader =
-                if (song.biliCidOrNull() == null) (song.originalArtist ?: song.artist) else "",
+            uploader = if (!hasExplicitCid) rawArtist else "",
             description = description,
         )
     }
+    val recordingTitle = baseRecordingTitle
     val provider =
         song.channelId?.takeIf { it.isNotBlank() }
             ?: if (
@@ -547,6 +593,12 @@ object ClassicalCatalog {
 
     private const val PREF = "mov_local_classical_catalog"
     @Volatile private var cached: Runtime? = null
+
+    /** Release transient recognition/catalog caches and SQLite page caches when UI is backgrounded. */
+    fun trimMemory() {
+        displayCache.clear()
+        cached?.trimMemory()
+    }
 
     private fun runtime(context: Context): Runtime =
         cached
@@ -729,6 +781,17 @@ object ClassicalCatalog {
             }
         }
 
+    suspend fun buildSearchPlan(
+        context: Context,
+        rawQuery: String,
+    ): ClassicalSearchPlan =
+        withContext(Dispatchers.IO) {
+            val dict = if (enabled) {
+                runCatching { runtime(context).dictionary() }.getOrNull()
+            } else null
+            ClassicalSearchExpansion.buildPlan(rawQuery, dict)
+        }
+
     suspend fun recognize(
         context: Context,
         song: SongItem,
@@ -750,8 +813,13 @@ object ClassicalCatalog {
                 return@withContext rt.fallback(base)
             }
             if (!allowNetwork && generation == listeningEvidenceGeneration()) {
+                val effectiveRawTitle = if (song.biliCidOrNull() != null) {
+                    result.source.partTitle.ifBlank { base.partTitle }
+                } else {
+                    base.partTitle
+                }
                 val display = ClassicalDisplayNormalizer.normalizeMatchingSource(
-                    rawTitle = base.partTitle,
+                    rawTitle = effectiveRawTitle,
                     recognition = result,
                 )
                 // The key also prevents an update during projection from leaking old evidence

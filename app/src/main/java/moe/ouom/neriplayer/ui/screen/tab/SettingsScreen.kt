@@ -23,6 +23,7 @@
  * Created: 2025/8/8
  */
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.content.Context
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -54,6 +55,8 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.automirrored.outlined.AltRoute
 import androidx.compose.material.icons.outlined.AspectRatio
 import androidx.compose.material.icons.outlined.Bolt
@@ -113,6 +116,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalMetadataLanguage
 import moe.ouom.neriplayer.ui.component.classical.rememberRecommendationSwitch
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -133,6 +137,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.api.netease.NeteaseRealIpMode
+import moe.ouom.neriplayer.core.classical.ClassicalLowPower
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.core.download.GlobalDownloadManager
 import moe.ouom.neriplayer.core.download.ManagedDownloadStorage
@@ -199,6 +204,7 @@ import moe.ouom.neriplayer.ui.screen.tab.settings.component.SettingsTrafficManag
 import moe.ouom.neriplayer.ui.screen.tab.settings.component.ThemeModeActionButton
 import moe.ouom.neriplayer.ui.screen.tab.settings.component.ThemeSeedListItem
 import moe.ouom.neriplayer.ui.screen.tab.settings.component.UsbExclusiveSettingsSection
+import moe.ouom.neriplayer.ui.screen.tab.settings.component.BiliExternalAppSetting
 import moe.ouom.neriplayer.ui.screen.tab.settings.component.YouTubePlaybackSourceSetting
 import moe.ouom.neriplayer.ui.screen.tab.settings.component.settingsItemClickable
 import moe.ouom.neriplayer.ui.screen.tab.settings.dialog.SettingsGitHubDialogs
@@ -1036,7 +1042,8 @@ fun SettingsScreen(
     val density = LocalDensity.current
 
     val homeStartAvailable =
-        showHomeTrendingCard ||
+        ClassicalLowPower.enabled ||
+            showHomeTrendingCard ||
             showHomeRadarCard ||
             showHomeRecommendedCard ||
             (showHomeContinueCard && homeHasRecentUsage)
@@ -1356,6 +1363,12 @@ fun SettingsScreen(
                             highlightPulse = settingsHighlightPulse,
                             onHighlightFinished = onSettingsHighlightFinished
                         )
+                        BiliExternalAppSetting(
+                            repository = AppContainer.settingsRepo,
+                            highlightTargetId = settingsHighlightTargetId,
+                            highlightPulse = settingsHighlightPulse,
+                            onHighlightFinished = onSettingsHighlightFinished
+                        )
                         LanguageSettingItem(
                             modifier = Modifier.settingsHighlightTarget(
                                 targetId = "manual:language",
@@ -1365,39 +1378,51 @@ fun SettingsScreen(
                             ),
                             onLanguageChanged = onLanguageChanged
                         )
-                        ListItem(
-                            modifier = Modifier.settingsHighlightTarget(
-                                targetId = "manual:internationalization",
+                        if (ClassicalCatalog.enabled) {
+                            ClassicalMetadataLanguageSetting(
+                                onChange = { language ->
+                                    scope.launch { AppContainer.settingsRepo.setClassicalMetadataLanguage(language) }
+                                },
                                 highlightTargetId = settingsHighlightTargetId,
                                 highlightPulse = settingsHighlightPulse,
                                 onHighlightFinished = onSettingsHighlightFinished
-                            ),
-                            leadingContent = {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.ic_i18n),
-                                    contentDescription = stringResource(R.string.settings_internationalization),
-                                    modifier = Modifier.size(24.dp),
-                                    tint = MaterialTheme.colorScheme.onSurface
-                                )
-                            },
-                            headlineContent = { Text(stringResource(R.string.settings_internationalization)) },
-                            supportingContent = {
-                                Text(
-                                    stringResource(R.string.settings_internationalization_desc)
-                                )
-                            },
-                            trailingContent = {
-                                MiuixSettingsSwitch(
-                                    checked = internationalEnabled,
-                                    onCheckedChange = { enabled ->
-                                        scope.launch {
-                                            AppContainer.settingsRepo.setInternationalizationEnabled(enabled)
+                            )
+                        }
+                        if (!ClassicalLowPower.internationalizationDisabled) {
+                            ListItem(
+                                modifier = Modifier.settingsHighlightTarget(
+                                    targetId = "manual:internationalization",
+                                    highlightTargetId = settingsHighlightTargetId,
+                                    highlightPulse = settingsHighlightPulse,
+                                    onHighlightFinished = onSettingsHighlightFinished
+                                ),
+                                leadingContent = {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_i18n),
+                                        contentDescription = stringResource(R.string.settings_internationalization),
+                                        modifier = Modifier.size(24.dp),
+                                        tint = MaterialTheme.colorScheme.onSurface
+                                    )
+                                },
+                                headlineContent = { Text(stringResource(R.string.settings_internationalization)) },
+                                supportingContent = {
+                                    Text(
+                                        stringResource(R.string.settings_internationalization_desc)
+                                    )
+                                },
+                                trailingContent = {
+                                    MiuixSettingsSwitch(
+                                        checked = internationalEnabled,
+                                        onCheckedChange = { enabled ->
+                                            scope.launch {
+                                                AppContainer.settingsRepo.setInternationalizationEnabled(enabled)
+                                            }
                                         }
-                                    }
-                                )
-                            },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-                        )
+                                    )
+                                },
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                            )
+                        }
                         MiuixSettingsSectionIntro(
                             title = stringResource(R.string.settings_ui_scale),
                             description = stringResource(R.string.settings_ui_scale_global_desc)
@@ -1553,7 +1578,12 @@ fun SettingsScreen(
                 }
 
                 SettingsPage.Personalization -> {
-                    for (cardIndex in 0..4) {
+                    val personalizationCardIndices = if (ClassicalLowPower.legacyNowPlayingChromeDisabled) {
+                        listOf(0, 1, 3, 4)
+                    } else {
+                        listOf(0, 1, 2, 3, 4)
+                    }
+                    for (cardIndex in personalizationCardIndices) {
                         item(key = "${selectedPage.name}:card:$cardIndex") {
                             SettingsPersonalizationPageContent(
                                 autoSettingsRepository = autoSettingsRepository,
@@ -1615,7 +1645,8 @@ fun SettingsScreen(
                 }
 
                 SettingsPage.Motion -> {
-                    for (cardIndex in 0..3) {
+                    val motionCardCount = if (ClassicalLowPower.enabled) 3 else 4
+                    for (cardIndex in 0 until motionCardCount) {
                         item(key = "${selectedPage.name}:card:$cardIndex") {
                             SettingsMotionSection(
                                 expanded = true,
@@ -1733,7 +1764,8 @@ fun SettingsScreen(
                 }
 
                 SettingsPage.Playback -> {
-                    for (cardIndex in 0..3) {
+                    val playbackCardCount = if (ClassicalLowPower.playbackFadeDisabled) 2 else 4
+                    for (cardIndex in 0 until playbackCardCount) {
                         item(key = "${selectedPage.name}:card:$cardIndex") {
                             SettingsPlaybackSection(
                                 expanded = true,
@@ -1880,60 +1912,62 @@ fun SettingsScreen(
                             highlightPulse = settingsHighlightPulse,
                             onHighlightFinished = onSettingsHighlightFinished
                         )
-                        AutoSettingsListItem(
-                            setting = AutoSettingsMetadata.requireSetting(
-                                AutoSettingsKeys.NETEASE_LOCAL_SOURCE_FALLBACK
-                            ),
-                            leadingContent = {
-                                Icon(
-                                    imageVector = Icons.Outlined.LibraryMusic,
-                                    contentDescription = stringResource(
-                                        R.string.settings_netease_local_source_fallback
-                                    ),
-                                    modifier = Modifier.size(24.dp),
-                                    tint = MaterialTheme.colorScheme.onSurface
-                                )
-                            },
-                            trailingContent = {
-                                MiuixSettingsSwitch(
-                                    checked = neteaseLocalSourceFallback,
-                                    onCheckedChange = onNeteaseLocalSourceFallbackChange
-                                )
-                            },
-                            highlightTargetId = settingsHighlightTargetId,
-                            highlightPulse = settingsHighlightPulse,
-                            onHighlightFinished = onSettingsHighlightFinished,
-                            onClick = {
-                                onNeteaseLocalSourceFallbackChange(!neteaseLocalSourceFallback)
-                            }
-                        )
-                        AutoSettingsListItem(
-                            setting = AutoSettingsMetadata.requireSetting(
-                                AutoSettingsKeys.NETEASE_AUTO_SOURCE_SWITCH
-                            ),
-                            leadingContent = {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_bilibili),
-                                    contentDescription = stringResource(
-                                        R.string.settings_netease_auto_source_switch
-                                    ),
-                                    modifier = Modifier.size(24.dp),
-                                    tint = MaterialTheme.colorScheme.onSurface
-                                )
-                            },
-                            trailingContent = {
-                                MiuixSettingsSwitch(
-                                    checked = neteaseAutoSourceSwitch,
-                                    onCheckedChange = onNeteaseAutoSourceSwitchChange
-                                )
-                            },
-                            highlightTargetId = settingsHighlightTargetId,
-                            highlightPulse = settingsHighlightPulse,
-                            onHighlightFinished = onSettingsHighlightFinished,
-                            onClick = {
-                                onNeteaseAutoSourceSwitchChange(!neteaseAutoSourceSwitch)
-                            }
-                        )
+                        if (!ClassicalLowPower.enabled) {
+                            AutoSettingsListItem(
+                                setting = AutoSettingsMetadata.requireSetting(
+                                    AutoSettingsKeys.NETEASE_LOCAL_SOURCE_FALLBACK
+                                ),
+                                leadingContent = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.LibraryMusic,
+                                        contentDescription = stringResource(
+                                            R.string.settings_netease_local_source_fallback
+                                        ),
+                                        modifier = Modifier.size(24.dp),
+                                        tint = MaterialTheme.colorScheme.onSurface
+                                    )
+                                },
+                                trailingContent = {
+                                    MiuixSettingsSwitch(
+                                        checked = neteaseLocalSourceFallback,
+                                        onCheckedChange = onNeteaseLocalSourceFallbackChange
+                                    )
+                                },
+                                highlightTargetId = settingsHighlightTargetId,
+                                highlightPulse = settingsHighlightPulse,
+                                onHighlightFinished = onSettingsHighlightFinished,
+                                onClick = {
+                                    onNeteaseLocalSourceFallbackChange(!neteaseLocalSourceFallback)
+                                }
+                            )
+                            AutoSettingsListItem(
+                                setting = AutoSettingsMetadata.requireSetting(
+                                    AutoSettingsKeys.NETEASE_AUTO_SOURCE_SWITCH
+                                ),
+                                leadingContent = {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_bilibili),
+                                        contentDescription = stringResource(
+                                            R.string.settings_netease_auto_source_switch
+                                        ),
+                                        modifier = Modifier.size(24.dp),
+                                        tint = MaterialTheme.colorScheme.onSurface
+                                    )
+                                },
+                                trailingContent = {
+                                    MiuixSettingsSwitch(
+                                        checked = neteaseAutoSourceSwitch,
+                                        onCheckedChange = onNeteaseAutoSourceSwitchChange
+                                    )
+                                },
+                                highlightTargetId = settingsHighlightTargetId,
+                                highlightPulse = settingsHighlightPulse,
+                                onHighlightFinished = onSettingsHighlightFinished,
+                                onClick = {
+                                    onNeteaseAutoSourceSwitchChange(!neteaseAutoSourceSwitch)
+                                }
+                            )
+                        }
                     }
                 }
 
@@ -3240,9 +3274,6 @@ private fun SettingsPersonalizationPageContent(
         val playbackControlLayoutPreferences by AppContainer.settingsRepo
             .playbackControlLayoutPreferencesFlow
             .collectAsState(initial = PlaybackControlLayoutPreferences())
-        val nowPlayingCoverLyricsEnabled by autoSettingsRepository.nowPlayingCoverLyricsEnabledFlow.collectAsState(
-            initial = true
-        )
         val nowPlayingProgressShowQualitySwitch by autoSettingsRepository
             .nowPlayingProgressShowQualitySwitchFlow
             .collectAsState(initial = true)
@@ -3320,41 +3351,43 @@ private fun SettingsPersonalizationPageContent(
                 onHighlightFinished = onHighlightFinished
             )
 
-            SettingsHomeCardSwitch(
-                title = stringResource(homeTrendingLabelRes),
-                description = homeTrendingSupportingRes?.let { stringResource(it) },
-                icon = Icons.Outlined.Bolt,
-                checked = showHomeTrendingCard,
-                onCheckedChange = onShowHomeTrendingCardChange,
-                targetId = "setting:home_card_trending",
-                highlightTargetId = highlightTargetId,
-                highlightPulse = highlightPulse,
-                onHighlightFinished = onHighlightFinished
-            )
+            if (!ClassicalLowPower.homePopFeedsDisabled) {
+                SettingsHomeCardSwitch(
+                    title = stringResource(homeTrendingLabelRes),
+                    description = homeTrendingSupportingRes?.let { stringResource(it) },
+                    icon = Icons.Outlined.Bolt,
+                    checked = showHomeTrendingCard,
+                    onCheckedChange = onShowHomeTrendingCardChange,
+                    targetId = "setting:home_card_trending",
+                    highlightTargetId = highlightTargetId,
+                    highlightPulse = highlightPulse,
+                    onHighlightFinished = onHighlightFinished
+                )
 
-            SettingsHomeCardSwitch(
-                title = stringResource(homeRadarLabelRes),
-                description = homeRadarSupportingRes?.let { stringResource(it) },
-                icon = if (internationalEnabled) Icons.Outlined.Explore else Icons.Outlined.Radar,
-                checked = showHomeRadarCard,
-                onCheckedChange = onShowHomeRadarCardChange,
-                targetId = "setting:home_card_radar",
-                highlightTargetId = highlightTargetId,
-                highlightPulse = highlightPulse,
-                onHighlightFinished = onHighlightFinished
-            )
+                SettingsHomeCardSwitch(
+                    title = stringResource(homeRadarLabelRes),
+                    description = homeRadarSupportingRes?.let { stringResource(it) },
+                    icon = if (internationalEnabled) Icons.Outlined.Explore else Icons.Outlined.Radar,
+                    checked = showHomeRadarCard,
+                    onCheckedChange = onShowHomeRadarCardChange,
+                    targetId = "setting:home_card_radar",
+                    highlightTargetId = highlightTargetId,
+                    highlightPulse = highlightPulse,
+                    onHighlightFinished = onHighlightFinished
+                )
 
-            SettingsHomeCardSwitch(
-                title = stringResource(homeRecommendedLabelRes),
-                description = homeRecommendedSupportingRes?.let { stringResource(it) },
-                icon = Icons.Outlined.Star,
-                checked = showHomeRecommendedCard,
-                onCheckedChange = onShowHomeRecommendedCardChange,
-                targetId = "setting:home_card_recommended",
-                highlightTargetId = highlightTargetId,
-                highlightPulse = highlightPulse,
-                onHighlightFinished = onHighlightFinished
-            )
+                SettingsHomeCardSwitch(
+                    title = stringResource(homeRecommendedLabelRes),
+                    description = homeRecommendedSupportingRes?.let { stringResource(it) },
+                    icon = Icons.Outlined.Star,
+                    checked = showHomeRecommendedCard,
+                    onCheckedChange = onShowHomeRecommendedCardChange,
+                    targetId = "setting:home_card_recommended",
+                    highlightTargetId = highlightTargetId,
+                    highlightPulse = highlightPulse,
+                    onHighlightFinished = onHighlightFinished
+                )
+            }
 
             LazyAnimatedVisibility(visible = !homeStartAvailable) {
                 Text(
@@ -3366,7 +3399,7 @@ private fun SettingsPersonalizationPageContent(
             }
         }
 
-        if (shouldShowCard(2)) PersonalizationDetailCard {
+        if (shouldShowCard(2) && !ClassicalLowPower.legacyNowPlayingChromeDisabled) PersonalizationDetailCard {
             MiuixSettingsSectionIntro(
                 title = stringResource(R.string.settings_personalization_playback_info_section),
                 description = stringResource(R.string.settings_personalization_playback_info_section_desc)
@@ -3405,48 +3438,55 @@ private fun SettingsPersonalizationPageContent(
                 highlightPulse = highlightPulse,
                 onHighlightFinished = onHighlightFinished
             )
-            PersonalizationSwitchItem(
-                setting = AutoSettingsMetadata.requireSetting(AutoSettingsKeys.NOW_PLAYING_COVER_LYRICS_ENABLED),
-                checked = nowPlayingCoverLyricsEnabled,
-                onCheckedChange = { enabled ->
-                    scope.launch { autoSettingsRepository.setNowPlayingCoverLyricsEnabled(enabled) }
-                },
-                highlightTargetId = highlightTargetId,
-                highlightPulse = highlightPulse,
-                onHighlightFinished = onHighlightFinished
-            )
-            PersonalizationSwitchItem(
-                setting = AutoSettingsMetadata.requireSetting(
-                    AutoSettingsKeys.NOWPLAYING_PROGRESS_SHOW_QUALITY_SWITCH
-                ),
-                checked = nowPlayingProgressShowQualitySwitch,
-                onCheckedChange = { enabled ->
-                    scope.launch { autoSettingsRepository.setNowPlayingProgressShowQualitySwitch(enabled) }
-                },
-                highlightTargetId = highlightTargetId,
-                highlightPulse = highlightPulse,
-                onHighlightFinished = onHighlightFinished
-            )
-            PersonalizationSwitchItem(
-                setting = AutoSettingsMetadata.requireSetting(AutoSettingsKeys.NOWPLAYING_PROGRESS_SHOW_AUDIO_CODEC),
-                checked = nowPlayingProgressShowAudioCodec,
-                onCheckedChange = { enabled ->
-                    scope.launch { autoSettingsRepository.setNowPlayingProgressShowAudioCodec(enabled) }
-                },
-                highlightTargetId = highlightTargetId,
-                highlightPulse = highlightPulse,
-                onHighlightFinished = onHighlightFinished
-            )
-            PersonalizationSwitchItem(
-                setting = AutoSettingsMetadata.requireSetting(AutoSettingsKeys.NOWPLAYING_PROGRESS_SHOW_AUDIO_SPEC),
-                checked = nowPlayingProgressShowAudioSpec,
-                onCheckedChange = { enabled ->
-                    scope.launch { autoSettingsRepository.setNowPlayingProgressShowAudioSpec(enabled) }
-                },
-                highlightTargetId = highlightTargetId,
-                highlightPulse = highlightPulse,
-                onHighlightFinished = onHighlightFinished
-            )
+            if (!ClassicalLowPower.enabled) {
+                val nowPlayingCoverLyricsEnabled by autoSettingsRepository
+                    .nowPlayingCoverLyricsEnabledFlow
+                    .collectAsState(initial = true)
+                PersonalizationSwitchItem(
+                    setting = AutoSettingsMetadata.requireSetting(AutoSettingsKeys.NOW_PLAYING_COVER_LYRICS_ENABLED),
+                    checked = nowPlayingCoverLyricsEnabled,
+                    onCheckedChange = { enabled ->
+                        scope.launch { autoSettingsRepository.setNowPlayingCoverLyricsEnabled(enabled) }
+                    },
+                    highlightTargetId = highlightTargetId,
+                    highlightPulse = highlightPulse,
+                    onHighlightFinished = onHighlightFinished
+                )
+            }
+            if (!ClassicalLowPower.progressAudioInfoDisabled) {
+                PersonalizationSwitchItem(
+                    setting = AutoSettingsMetadata.requireSetting(
+                        AutoSettingsKeys.NOWPLAYING_PROGRESS_SHOW_QUALITY_SWITCH
+                    ),
+                    checked = nowPlayingProgressShowQualitySwitch,
+                    onCheckedChange = { enabled ->
+                        scope.launch { autoSettingsRepository.setNowPlayingProgressShowQualitySwitch(enabled) }
+                    },
+                    highlightTargetId = highlightTargetId,
+                    highlightPulse = highlightPulse,
+                    onHighlightFinished = onHighlightFinished
+                )
+                PersonalizationSwitchItem(
+                    setting = AutoSettingsMetadata.requireSetting(AutoSettingsKeys.NOWPLAYING_PROGRESS_SHOW_AUDIO_CODEC),
+                    checked = nowPlayingProgressShowAudioCodec,
+                    onCheckedChange = { enabled ->
+                        scope.launch { autoSettingsRepository.setNowPlayingProgressShowAudioCodec(enabled) }
+                    },
+                    highlightTargetId = highlightTargetId,
+                    highlightPulse = highlightPulse,
+                    onHighlightFinished = onHighlightFinished
+                )
+                PersonalizationSwitchItem(
+                    setting = AutoSettingsMetadata.requireSetting(AutoSettingsKeys.NOWPLAYING_PROGRESS_SHOW_AUDIO_SPEC),
+                    checked = nowPlayingProgressShowAudioSpec,
+                    onCheckedChange = { enabled ->
+                        scope.launch { autoSettingsRepository.setNowPlayingProgressShowAudioSpec(enabled) }
+                    },
+                    highlightTargetId = highlightTargetId,
+                    highlightPulse = highlightPulse,
+                    onHighlightFinished = onHighlightFinished
+                )
+            }
         }
 
         if (shouldShowCard(3)) PersonalizationDetailCard {
@@ -3474,41 +3514,43 @@ private fun SettingsPersonalizationPageContent(
                 highlightPulse = highlightPulse,
                 onHighlightFinished = onHighlightFinished
             )
-            val nowPlayingControlsAtBottom =
-                playbackControlLayoutPreferences.nowPlayingPlacement.placesControlsAtBottom
-            PersonalizationSwitchItem(
-                setting = AutoSettingsMetadata.requireSetting(AutoSettingsKeys.NOWPLAYING_TOOLBAR_DOCK_ENABLED),
-                checked = nowPlayingToolbarDockEnabled && !nowPlayingControlsAtBottom,
-                onCheckedChange = { enabled ->
-                    scope.launch { autoSettingsRepository.setNowPlayingToolbarDockEnabled(enabled) }
-                },
-                enabled = !nowPlayingControlsAtBottom,
-                supportingContent = if (nowPlayingControlsAtBottom) {
-                    {
-                        Text(
-                            stringResource(
-                                R.string.settings_nowplaying_toolbar_dock_disabled_by_control_position
+            if (!ClassicalLowPower.legacyNowPlayingChromeDisabled) {
+                val nowPlayingControlsAtBottom =
+                    playbackControlLayoutPreferences.nowPlayingPlacement.placesControlsAtBottom
+                PersonalizationSwitchItem(
+                    setting = AutoSettingsMetadata.requireSetting(AutoSettingsKeys.NOWPLAYING_TOOLBAR_DOCK_ENABLED),
+                    checked = nowPlayingToolbarDockEnabled && !nowPlayingControlsAtBottom,
+                    onCheckedChange = { enabled ->
+                        scope.launch { autoSettingsRepository.setNowPlayingToolbarDockEnabled(enabled) }
+                    },
+                    enabled = !nowPlayingControlsAtBottom,
+                    supportingContent = if (nowPlayingControlsAtBottom) {
+                        {
+                            Text(
+                                stringResource(
+                                    R.string.settings_nowplaying_toolbar_dock_disabled_by_control_position
+                                )
                             )
-                        )
-                    }
-                } else {
-                    null
-                },
-                highlightTargetId = highlightTargetId,
-                highlightPulse = highlightPulse,
-                onHighlightFinished = onHighlightFinished
-            )
-            PlaybackControlLayoutSettings(
-                preferences = playbackControlLayoutPreferences,
-                onPreferencesChange = { preferences ->
-                    scope.launch {
-                        AppContainer.settingsRepo.setPlaybackControlLayoutPreferences(preferences)
-                    }
-                },
-                highlightTargetId = highlightTargetId,
-                highlightPulse = highlightPulse,
-                onHighlightFinished = onHighlightFinished
-            )
+                        }
+                    } else {
+                        null
+                    },
+                    highlightTargetId = highlightTargetId,
+                    highlightPulse = highlightPulse,
+                    onHighlightFinished = onHighlightFinished
+                )
+                PlaybackControlLayoutSettings(
+                    preferences = playbackControlLayoutPreferences,
+                    onPreferencesChange = { preferences ->
+                        scope.launch {
+                            AppContainer.settingsRepo.setPlaybackControlLayoutPreferences(preferences)
+                        }
+                    },
+                    highlightTargetId = highlightTargetId,
+                    highlightPulse = highlightPulse,
+                    onHighlightFinished = onHighlightFinished
+                )
+            }
         }
 
         if (shouldShowCard(4)) PersonalizationDetailCard {
@@ -3740,19 +3782,21 @@ private fun PlaybackControlLayoutSettings(
         highlightPulse = highlightPulse,
         onHighlightFinished = onHighlightFinished
     )
-    PlaybackControlLayoutListItem(
-        targetId = "setting:lyrics_control_size",
-        icon = Icons.Outlined.TextFields,
-        title = stringResource(R.string.settings_lyrics_control_size),
-        description = stringResource(R.string.settings_lyrics_control_size_desc),
-        value = playbackControlSizeLabel(preferences.lyricsSize),
-        onClick = {
-            selectedSetting.value = PlaybackControlLayoutSetting.LYRICS_SIZE
-        },
-        highlightTargetId = highlightTargetId,
-        highlightPulse = highlightPulse,
-        onHighlightFinished = onHighlightFinished
-    )
+    if (!ClassicalLowPower.enabled) {
+        PlaybackControlLayoutListItem(
+            targetId = "setting:lyrics_control_size",
+            icon = Icons.Outlined.TextFields,
+            title = stringResource(R.string.settings_lyrics_control_size),
+            description = stringResource(R.string.settings_lyrics_control_size_desc),
+            value = playbackControlSizeLabel(preferences.lyricsSize),
+            onClick = {
+                selectedSetting.value = PlaybackControlLayoutSetting.LYRICS_SIZE
+            },
+            highlightTargetId = highlightTargetId,
+            highlightPulse = highlightPulse,
+            onHighlightFinished = onHighlightFinished
+        )
+    }
 
     val setting = selectedSetting.value ?: return
     val title = when (setting) {
@@ -3830,6 +3874,62 @@ private fun PlaybackControlLayoutSettings(
 }
 
 @Composable
+private fun ClassicalMetadataLanguageSetting(
+    onChange: (ClassicalMetadataLanguage) -> Unit,
+    highlightTargetId: String?,
+    highlightPulse: Int,
+    onHighlightFinished: (() -> Unit)?,
+) {
+    var showChoices by rememberSaveable { mutableStateOf(false) }
+    val language = AppContainer.settingsRepo.classicalMetadataLanguageFlow.collectAsStateWithLifecycle(initialValue = ClassicalMetadataLanguage.ENGLISH).value
+    val title = stringResource(R.string.settings_classical_metadata_language)
+    PlaybackControlLayoutListItem(
+        targetId = "manual:classical_metadata_language",
+        icon = Icons.Outlined.MusicNote,
+        title = title,
+        description = stringResource(R.string.settings_classical_metadata_language_desc),
+        value = classicalMetadataLanguageLabel(language),
+        showChevron = true,
+        onClick = { showChoices = true },
+        highlightTargetId = highlightTargetId,
+        highlightPulse = highlightPulse,
+        onHighlightFinished = onHighlightFinished,
+    )
+    if (!showChoices) return
+    MiuixSettingsDialog(
+        onDismissRequest = { showChoices = false },
+        title = { Text(title) },
+        text = {
+            Column {
+                ClassicalMetadataLanguage.entries.forEach { option ->
+                    MiuixSettingsChoiceRow(
+                        title = classicalMetadataLanguageLabel(option),
+                        selected = language == option,
+                        onClick = {
+                            showChoices = false
+                            if (language != option) onChange(option)
+                        },
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            MiuixSettingsTextButton(
+                onClick = { showChoices = false },
+                text = { Text(stringResource(R.string.action_close)) },
+            )
+        }
+    )
+}
+
+@Composable
+private fun classicalMetadataLanguageLabel(language: ClassicalMetadataLanguage): String =
+    stringResource(when (language) {
+        ClassicalMetadataLanguage.ENGLISH -> R.string.classical_metadata_english
+        ClassicalMetadataLanguage.CHINESE -> R.string.classical_metadata_chinese
+    })
+
+@Composable
 private fun PlaybackControlLayoutListItem(
     targetId: String,
     icon: ImageVector,
@@ -3839,7 +3939,8 @@ private fun PlaybackControlLayoutListItem(
     onClick: () -> Unit,
     highlightTargetId: String?,
     highlightPulse: Int,
-    onHighlightFinished: (() -> Unit)?
+    onHighlightFinished: (() -> Unit)?,
+    showChevron: Boolean = false,
 ) {
     ListItem(
         modifier = Modifier
@@ -3867,11 +3968,22 @@ private fun PlaybackControlLayoutListItem(
             )
         },
         trailingContent = {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (showChevron) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (showChevron) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                        contentDescription = null,
+                        modifier = Modifier.padding(start = 8.dp).size(18.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
         },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent)
     )
@@ -4334,21 +4446,6 @@ private fun SettingsLoginExpandedContent(
                     }
                 }
             ),
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-        )
-
-        ListItem(
-            leadingContent = {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_qq_music),
-                    contentDescription = stringResource(R.string.settings_qq_music),
-                    modifier = Modifier.size(24.dp),
-                    tint = MaterialTheme.colorScheme.onSurface
-                )
-            },
-            headlineContent = { Text(stringResource(R.string.settings_qq_music)) },
-            supportingContent = { Text(stringResource(R.string.common_coming_soon)) },
-            modifier = Modifier.settingsItemClickable { },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent)
         )
     }

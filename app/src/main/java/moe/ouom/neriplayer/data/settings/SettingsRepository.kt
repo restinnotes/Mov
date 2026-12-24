@@ -51,6 +51,7 @@ import moe.ouom.neriplayer.core.player.model.normalizePlaybackSpeed
 import moe.ouom.neriplayer.core.player.model.normalizePlaybackVolumeBalance
 import moe.ouom.neriplayer.data.settings.generated.AutoSettingsRepository
 import moe.ouom.neriplayer.core.classical.ClassicalLowPower
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalMetadataLanguage
 import moe.ouom.neriplayer.ksp.annotations.AutoSettingSpec
 import java.util.Locale
 
@@ -67,7 +68,16 @@ private val NETEASE_REAL_IP_MODE =
 private val NETEASE_CUSTOM_REAL_IP =
     stringPreferencesKey("netease_custom_real_ip")
 
+private val CLASSICAL_METADATA_LANGUAGE = stringPreferencesKey("classical_metadata_language")
+
 class SettingsRepository(private val context: Context) {
+    val classicalMetadataLanguageFlow: Flow<ClassicalMetadataLanguage> =
+        dataStoreSettingFlow { ClassicalMetadataLanguage.fromStorage(it[CLASSICAL_METADATA_LANGUAGE]) }
+
+    suspend fun setClassicalMetadataLanguage(value: ClassicalMetadataLanguage) {
+        context.dataStore.edit { it[CLASSICAL_METADATA_LANGUAGE] = value.storageValue }
+    }
+
     private val autoSettingsRepository = AutoSettingsRepository(context)
     private val autoSettingSpecRepository = AutoSettingSpecRepository(context)
     private val usbExclusiveSettingsStore = UsbExclusiveSettingsStore(context)
@@ -144,6 +154,10 @@ class SettingsRepository(private val context: Context) {
     val youtubePlaybackSourceFlow: Flow<YouTubePlaybackSourcePreference> =
         settingFlow(AutoSettingsSchema.playback.youtubePlaybackSource)
             .map(YouTubePlaybackSourcePreferencePolicy::fromStorage)
+
+    val biliExternalAppFlow: Flow<BiliExternalAppPreference> =
+        settingFlow(AutoSettingsSchema.general.biliExternalApp)
+            .map(BiliExternalAppPreferencePolicy::fromStorage)
 
     val biliAudioQualityFlow: Flow<String> =
         dataStoreSettingFlow { it[SettingsKeys.BILI_AUDIO_QUALITY] ?: "high" }
@@ -685,6 +699,13 @@ class SettingsRepository(private val context: Context) {
         setSetting(
             setting = AutoSettingsSchema.playback.youtubePlaybackSource,
             value = source.storageValue
+        )
+    }
+
+    suspend fun setBiliExternalApp(preference: BiliExternalAppPreference) {
+        setSetting(
+            setting = AutoSettingsSchema.general.biliExternalApp,
+            value = preference.storageValue
         )
     }
 

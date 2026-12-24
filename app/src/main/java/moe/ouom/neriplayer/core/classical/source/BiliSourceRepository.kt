@@ -3,6 +3,7 @@ package moe.ouom.neriplayer.core.classical.source
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import moe.ouom.neriplayer.core.api.bili.BiliClient
+import moe.ouom.neriplayer.core.di.AppContainer
 
 /**
  * Lightweight Bilibili Source data layer for the Classical negative-one page.
@@ -36,7 +37,7 @@ data class BiliSourceSnapshot(
 )
 
 open class BiliSourceRepository(
-    private val api: BiliSourceApi = BiliClient()
+    private val api: BiliSourceApi = if (AppContainer.isInitialized) AppContainer.biliClient else BiliClient()
 ) {
     companion object {
         const val MAX_CACHED_SOURCES = 5
@@ -81,9 +82,13 @@ open class BiliSourceRepository(
             pubdateSec = info.pubdateSec,
             desc = info.desc,
             sourceUrl = "https://www.bilibili.com/video/${info.bvid.ifBlank { bvid }}",
-            partsByCid = info.pages
-                .filter { it.cid > 0L && it.page > 0 && it.part.isNotBlank() }
-                .associate { it.cid to BiliSourcePartTitle(it.page, it.part) }
+            partsByCid = if (info.pages.size > 1) {
+                info.pages
+                    .filter { it.cid > 0L && it.page > 0 && it.part.isNotBlank() }
+                    .associate { it.cid to BiliSourcePartTitle(it.page, it.part) }
+            } else {
+                emptyMap()
+            }
         )
         val firstPage = if (aid > 0L) {
             runCatching {

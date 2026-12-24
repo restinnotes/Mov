@@ -89,6 +89,7 @@ class WebDavApiClient(
             val remoteUrl = buildRemoteFileUrl(serverUrl, basePath)
             val request = Request.Builder()
                 .url(remoteUrl)
+                .header("User-Agent", MOV_CLOUD_USER_AGENT)
                 .header("Authorization", authorizationHeader)
                 .get()
                 .build()
@@ -120,6 +121,7 @@ class WebDavApiClient(
         return runCatching {
             val request = Request.Builder()
                 .url(remoteUrl)
+                .header("User-Agent", MOV_CLOUD_USER_AGENT)
                 .header("Authorization", authorizationHeader)
                 .get()
                 .build()
@@ -181,6 +183,7 @@ class WebDavApiClient(
 
             val requestBuilder = Request.Builder()
                 .url(remoteUrl)
+                .header("User-Agent", MOV_CLOUD_USER_AGENT)
                 .header("Authorization", authorizationHeader)
 
             if (createOnly) {

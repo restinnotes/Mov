@@ -7,7 +7,7 @@ private val audioExtension = Regex(
     """(?i)\.(?:wav|m4a|flac|mp3|aac|ogg|opus|aiff?|ape|alac|wma)$""",
 )
 private val leadingCatalogueIndex = Regex(
-    """(?i)^\s*(?:P\s*\d{1,4}|[IVX]{1,6}|\d{1,3})\s*[.、．:：)]\s*""",
+    """(?i)^\s*(?:P\s*\d{1,4}|(?:no|nr)\.?\s*\d{1,3}|[IVX]{1,6}|\d{1,3})\s*[.,、．:：)–—-]\s*""",
 )
 
 internal fun classicalSearchDisplayText(raw: String): String =

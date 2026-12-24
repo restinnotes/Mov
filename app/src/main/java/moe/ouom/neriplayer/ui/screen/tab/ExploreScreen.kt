@@ -23,6 +23,8 @@ package moe.ouom.neriplayer.ui.screen.tab
  * Created: 2025/8/8
  */
 
+import moe.ouom.neriplayer.ui.component.classical.MovRecordingArtwork
+import moe.ouom.neriplayer.ui.component.classical.MovRecordingContent
 import android.app.Application
 import android.content.ClipData
 import androidx.activity.compose.BackHandler
@@ -82,6 +84,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
@@ -94,6 +97,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -211,13 +215,16 @@ import moe.ouom.neriplayer.data.model.stableKey
 import moe.ouom.neriplayer.data.model.NeteaseArtistSummary
 import moe.ouom.neriplayer.data.playlist.favorite.FavoritePlaylistRepository
 import moe.ouom.neriplayer.ui.LocalMiniPlayerHeight
-import moe.ouom.neriplayer.ui.component.classical.MovCoverSourceBadge
 import moe.ouom.neriplayer.ui.component.playlist.PlaylistExportSheet
 import moe.ouom.neriplayer.ui.component.playlist.showPlaylistBatchExportAddedResult
 import moe.ouom.neriplayer.ui.component.playlist.showPlaylistBatchExportCreatedResult
 import moe.ouom.neriplayer.ui.component.sheet.bottomSheetScrollGuard
 import moe.ouom.neriplayer.ui.feedback.NeriSnackbarHost
 import moe.ouom.neriplayer.ui.feedback.showNeriSnackbar
+import moe.ouom.neriplayer.util.platform.BiliExternalNavigator
+import moe.ouom.neriplayer.util.platform.BiliExternalTarget
+import moe.ouom.neriplayer.util.platform.biliOpenActionLabel
+import moe.ouom.neriplayer.util.platform.rememberBiliExternalAppPreference
 import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.ui.viewmodel.tab.ExploreSearchResult
 import moe.ouom.neriplayer.ui.viewmodel.tab.ExploreUiState
@@ -496,6 +503,52 @@ internal fun ExploreScreen(
 
     var showExportSheet by remember { mutableStateOf(false) }
 
+    var searchSelectionMode by remember { mutableStateOf(false) }
+    var selectedSearchSongKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showSearchExportSheet by remember { mutableStateOf(false) }
+
+    val selectableSearchSongs = remember(classical, activeQuery, classicalLinkMode, ui.aggregateEnabled, ui.aggregate, ui.searchItems) {
+        if (!classical || activeQuery.isBlank() || classicalLinkMode) {
+            emptyList()
+        } else if (ui.aggregateEnabled) {
+            ClassicalAggregateSource.entries.flatMap { source ->
+                ui.aggregate.providers[source]?.items.orEmpty()
+                    .mapNotNull { (it as? ExploreSearchResult.Song)?.song }
+            }.distinctBy { it.stableKey() }
+        } else {
+            ui.searchItems.mapNotNull { item ->
+                when (item) {
+                    is ExploreSearchResult.Song -> item.song
+                    is ExploreSearchResult.NeteaseEpisode -> item.episode.playableSong
+                    else -> null
+                }
+            }.distinctBy { it.stableKey() }
+        }
+    }
+    val selectedSearchSongs = remember(selectableSearchSongs, selectedSearchSongKeys) {
+        selectableSearchSongs.filter { it.stableKey() in selectedSearchSongKeys }
+    }
+    fun exitSearchSelection() {
+        searchSelectionMode = false
+        selectedSearchSongKeys = emptySet()
+    }
+    fun toggleSearchSong(song: SongItem) {
+        val key = song.stableKey()
+        selectedSearchSongKeys = if (key in selectedSearchSongKeys) {
+            selectedSearchSongKeys - key
+        } else {
+            selectedSearchSongKeys + key
+        }
+    }
+    fun startSearchSelection(song: SongItem) {
+        if (!searchSelectionMode) {
+            searchSelectionMode = true
+            selectedSearchSongKeys = setOf(song.stableKey())
+        } else {
+            toggleSearchSong(song)
+        }
+    }
+
     val isInternational by AppContainer.settingsRepo.internationalizationEnabledFlow
         .collectAsStateWithLifecycle(initialValue = false)
     val youtubeEnabled by AppContainer.settingsRepo.youtubeEnabledFlow
@@ -725,8 +778,11 @@ internal fun ExploreScreen(
         )
     }
 
-    LaunchedEffect(activeQuery, currentSearchScrollContextKey) {
-        if (classical) classicalPartLookup?.cancel()
+    LaunchedEffect(activeQuery, currentSearchScrollContextKey, classicalLinkMode) {
+        if (classical) {
+            classicalPartLookup?.cancel()
+            exitSearchSelection()
+        }
     }
 
     fun playSearchResultNow(song: SongItem) {
@@ -826,6 +882,10 @@ internal fun ExploreScreen(
         linkQuery = ""
     }
 
+    BackHandler(enabled = classical && searchSelectionMode && !showPartsSheet && !showExportSheet && !showSearchExportSheet) {
+        exitSearchSelection()
+    }
+
     BackHandler(enabled = classicalLinkMode && !showPartsSheet && !showExportSheet) {
         leaveClassicalLink()
     }
@@ -873,47 +933,145 @@ internal fun ExploreScreen(
         },
         topBar = {
             if (classical) {
-                TopAppBar(
-                    title = {
-                        Text(
-                            stringResource(
-                                if (classicalLinkMode) R.string.explore_tag_link_recognition
-                                else R.string.nav_explore
+                if (searchSelectionMode) {
+                    val allSelected = selectableSearchSongs.isNotEmpty() &&
+                        selectedSearchSongKeys.size == selectableSearchSongs.size
+                    TopAppBar(
+                        title = {
+                            Text(
+                                pluralStringResource(
+                                    R.plurals.common_selected_count,
+                                    selectedSearchSongKeys.size,
+                                    selectedSearchSongKeys.size
+                                )
                             )
-                        )
-                    },
-                    navigationIcon = {
-                        if (classicalLinkMode) {
-                            HapticIconButton(onClick = ::leaveClassicalLink) {
+                        },
+                        navigationIcon = {
+                            HapticIconButton(onClick = ::exitSearchSelection) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = stringResource(R.string.action_back)
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = stringResource(R.string.action_exit_multi_select)
                                 )
                             }
-                        }
-                    },
-                    actions = {
-                        if (!classicalLinkMode) {
+                        },
+                        actions = {
                             HapticIconButton(
                                 onClick = {
-                                    focusManager.clearFocus()
-                                    linkQuery = ""
-                                    vm.selectClassicalLinkRecognition()
+                                    selectedSearchSongKeys = if (allSelected) {
+                                        emptySet()
+                                    } else {
+                                        selectableSearchSongs.mapTo(linkedSetOf()) { it.stableKey() }
+                                    }
                                 },
-                                modifier = Modifier.testTag(CLASSICAL_SCOPE_LINK)
+                                enabled = selectableSearchSongs.isNotEmpty()
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Link,
-                                    contentDescription = stringResource(R.string.explore_classical_open_link)
+                                    imageVector = if (allSelected) Icons.Filled.CheckBox else Icons.Filled.CheckBoxOutlineBlank,
+                                    contentDescription = stringResource(
+                                        if (allSelected) R.string.action_deselect_all else R.string.action_select_all
+                                    )
                                 )
                             }
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color.Transparent,
-                        scrolledContainerColor = Color.Transparent
+                            HapticIconButton(
+                                onClick = {
+                                    selectedSearchSongs.forEach(onSongAddToQueueEnd)
+                                    exitSearchSelection()
+                                },
+                                enabled = selectedSearchSongs.isNotEmpty()
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.PlaylistPlay,
+                                    contentDescription = stringResource(R.string.search_result_add_to_current_queue)
+                                )
+                            }
+                            HapticIconButton(
+                                onClick = {
+                                    if (selectedSearchSongs.isNotEmpty()) showSearchExportSheet = true
+                                },
+                                enabled = selectedSearchSongs.isNotEmpty()
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.PlaylistAdd,
+                                    contentDescription = stringResource(R.string.explore_export_to_playlist)
+                                )
+                            }
+                            HapticIconButton(
+                                onClick = {
+                                    if (selectedSearchSongs.isNotEmpty()) {
+                                        GlobalDownloadManager.startBatchDownload(context, selectedSearchSongs)
+                                        exitSearchSelection()
+                                    }
+                                },
+                                enabled = selectedSearchSongs.isNotEmpty()
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Download,
+                                    contentDescription = stringResource(R.string.download_to_local)
+                                )
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = Color.Transparent,
+                            scrolledContainerColor = Color.Transparent
+                        )
                     )
-                )
+                } else {
+                    TopAppBar(
+                        title = {
+                            Text(
+                                stringResource(
+                                    if (classicalLinkMode) R.string.explore_tag_link_recognition
+                                    else R.string.nav_explore
+                                )
+                            )
+                        },
+                        navigationIcon = {
+                            if (classicalLinkMode) {
+                                HapticIconButton(onClick = ::leaveClassicalLink) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = stringResource(R.string.action_back)
+                                    )
+                                }
+                            }
+                        },
+                        actions = {
+                            if (!classicalLinkMode) {
+                                if (activeQuery.isNotBlank() && selectableSearchSongs.isNotEmpty()) {
+                                    HapticIconButton(
+                                        onClick = {
+                                            focusManager.clearFocus()
+                                            searchSelectionMode = true
+                                            selectedSearchSongKeys = emptySet()
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Checklist,
+                                            contentDescription = stringResource(R.string.action_multi_select)
+                                        )
+                                    }
+                                }
+                                HapticIconButton(
+                                    onClick = {
+                                        focusManager.clearFocus()
+                                        linkQuery = ""
+                                        vm.selectClassicalLinkRecognition()
+                                    },
+                                    modifier = Modifier.testTag(CLASSICAL_SCOPE_LINK)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Link,
+                                        contentDescription = stringResource(R.string.explore_classical_open_link)
+                                    )
+                                }
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = Color.Transparent,
+                            scrolledContainerColor = Color.Transparent
+                        )
+                    )
+                }
             } else {
                 LargeTopAppBar(
                     title = { Text(stringResource(R.string.nav_explore)) },
@@ -1152,34 +1310,37 @@ internal fun ExploreScreen(
                     }
                 }
 
-            if (classical && ui.aggregateEnabled) {
+            if (classical && activeQuery.isBlank() && !classicalLinkMode) {
                 val listModifier = Modifier.weight(1f).fillMaxWidth().then(classicalSwipeModifier)
-                if (activeQuery.isBlank()) {
-                    ClassicalExploreDiscoveryPanel(
-                        offline = offlineMode,
-                        contentPadding = PaddingValues(
-                            start = 16.dp,
-                            end = 16.dp,
-                            top = 6.dp,
-                            bottom = exploreSearchResultsBottomPadding(miniPlayerHeight)
-                        ),
-                        onSongClick = onSongClick,
-                        onOpenTopic = onOpenTopic,
-                        onSearchQuery = { q -> submitExploreSearch(q) },
-                        onMessage = { msg -> scope.launch { snackbarHostState.showNeriSnackbar(msg) } },
-                        modifier = listModifier
-                    )
-                } else {
-                    ClassicalAggregateSearchResults(
-                        aggregate = ui.aggregate,
-                        state = searchListState,
-                        onRequestPage = vm::requestNextAggregatePage,
-                        onSongTap = handleSearchSongClick,
-                        onPlaySong = ::playSearchResultNow,
-                        onYouTubeCreatorClick = onYouTubeCreatorClick,
-                        modifier = listModifier
-                    )
-                }
+                ClassicalExploreDiscoveryPanel(
+                    offline = offlineMode,
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 6.dp,
+                        bottom = exploreSearchResultsBottomPadding(miniPlayerHeight)
+                    ),
+                    onSongClick = onSongClick,
+                    onOpenTopic = onOpenTopic,
+                    onSearchQuery = { q -> submitExploreSearch(q) },
+                    onMessage = { msg -> scope.launch { snackbarHostState.showNeriSnackbar(msg) } },
+                    modifier = listModifier
+                )
+            } else if (classical && ui.aggregateEnabled) {
+                val listModifier = Modifier.weight(1f).fillMaxWidth().then(classicalSwipeModifier)
+                ClassicalAggregateSearchResults(
+                    aggregate = ui.aggregate,
+                    state = searchListState,
+                    onRequestPage = vm::requestNextAggregatePage,
+                    onSongTap = handleSearchSongClick,
+                    onPlaySong = ::playSearchResultNow,
+                    onYouTubeCreatorClick = onYouTubeCreatorClick,
+                    modifier = listModifier,
+                    selectionMode = searchSelectionMode,
+                    selectedKeys = selectedSearchSongKeys,
+                    onToggleSelect = ::toggleSearchSong,
+                    onLongPressSong = ::startSearchSelection,
+                )
             } else {
                 HorizontalPager(
                     state = pagerState,
@@ -1259,9 +1420,16 @@ internal fun ExploreScreen(
                                                 favoriteActionEnabled = localPlaylistsReady,
                                                 offlineMode = offlineMode,
                                                 classicalResult = classical,
+                                                selectionMode = classical && searchSelectionMode,
+                                                selected = classical && searchSelectionMode && song.stableKey() in selectedSearchSongKeys,
+                                                onLongPress = if (classical) ({ startSearchSelection(song) }) else null,
                                                 snackbarHostState = snackbarHostState,
                                                 onClick = {
-                                                    handleSearchSongClick(song, ui.searchResults, songListIndex)
+                                                    if (classical && searchSelectionMode) {
+                                                        toggleSearchSong(song)
+                                                    } else {
+                                                        handleSearchSongClick(song, ui.searchResults, songListIndex)
+                                                    }
                                                 },
                                                 onPlayNow = { playSearchResultNow(song) },
                                                 onPlayNext = { onSongPlayNext(song) },
@@ -1345,9 +1513,16 @@ internal fun ExploreScreen(
                                                     favoriteActionEnabled = localPlaylistsReady,
                                                     offlineMode = offlineMode,
                                                     classicalResult = classical,
+                                                    selectionMode = classical && searchSelectionMode,
+                                                    selected = classical && searchSelectionMode && playable.stableKey() in selectedSearchSongKeys,
+                                                    onLongPress = if (classical) ({ startSearchSelection(playable) }) else null,
                                                     snackbarHostState = snackbarHostState,
                                                     onClick = {
-                                                        handleSearchSongClick(playable, ui.searchResults, songListIndex)
+                                                        if (classical && searchSelectionMode) {
+                                                            toggleSearchSong(playable)
+                                                        } else {
+                                                            handleSearchSongClick(playable, ui.searchResults, songListIndex)
+                                                        }
                                                     },
                                                     onPlayNow = { onSongPlayPreservingQueue(playable) },
                                                     onPlayNext = { onSongPlayNext(playable) },
@@ -1588,14 +1763,34 @@ internal fun ExploreScreen(
                     )
                 }
 
-                AnimatedVisibility(visible = !classical && !partsSelectionMode) {
-                    Text(
-                        text = currentPartsInfo.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                AnimatedVisibility(visible = !partsSelectionMode) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (classical) stringResource(R.string.classical_all_parts) else currentPartsInfo.title,
+                            style = if (classical) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(vertical = 8.dp),
+                            maxLines = if (classical) 1 else 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        HapticIconButton(
+                            onClick = {
+                                partsSelectionMode = true
+                                selectedParts = emptySet()
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.PlaylistAdd,
+                                contentDescription = stringResource(R.string.explore_export_to_playlist)
+                            )
+                        }
+                    }
                 }
                 HorizontalDivider()
 
@@ -1809,6 +2004,58 @@ internal fun ExploreScreen(
         }
     }
 
+    if (showSearchExportSheet) {
+        val songsToExport = selectedSearchSongs
+        PlaylistExportSheet(
+            title = stringResource(R.string.playlist_export_to_local),
+            playlists = allLocalPlaylists.filterNot {
+                LocalFilesPlaylist.isSystemPlaylist(it, context)
+            },
+            selectedCount = songsToExport.size,
+            onDismissRequest = {
+                showSearchExportSheet = false
+            },
+            onCreateAndExport = { name ->
+                if (songsToExport.isEmpty()) return@PlaylistExportSheet
+                scope.launchLocalPlaylistMutation(
+                    operation = "createPlaylistFromExploreSearch",
+                    onResult = { result ->
+                        scope.showPlaylistBatchExportCreatedResult(
+                            context = context,
+                            snackbarHostState = snackbarHostState,
+                            repository = repo,
+                            result = result
+                        )
+                    }
+                ) {
+                    repo.createPlaylistWithSongs(name, songsToExport)
+                }
+                showSearchExportSheet = false
+                exitSearchSelection()
+            },
+            onExportToPlaylist = { playlist ->
+                if (songsToExport.isEmpty()) return@PlaylistExportSheet
+                scope.launchLocalPlaylistMutation(
+                    operation = "exportSongsFromExploreSearch",
+                    onResult = { result ->
+                        scope.showPlaylistBatchExportAddedResult(
+                            context = context,
+                            snackbarHostState = snackbarHostState,
+                            repository = repo,
+                            targetPlaylistId = playlist.id,
+                            targetPlaylistName = playlist.name,
+                            result = result
+                        )
+                    }
+                ) {
+                    repo.addSongsToPlaylistWithResult(playlist.id, songsToExport)
+                }
+                showSearchExportSheet = false
+                exitSearchSelection()
+            }
+        )
+    }
+
     if (showExportSheet) {
         PlaylistExportSheet(
             title = stringResource(R.string.playlist_export_to_local),
@@ -1816,7 +2063,10 @@ internal fun ExploreScreen(
                 LocalFilesPlaylist.isSystemPlaylist(it, context)
             },
             selectedCount = selectedParts.size,
-            onDismissRequest = { showExportSheet = false },
+            onDismissRequest = {
+                showExportSheet = false
+                exitPartsSelection()
+            },
             onCreateAndExport = { name ->
                 val songs = partsInfo!!.pages
                     .filter { selectedParts.contains(it.page) }
@@ -2746,6 +2996,7 @@ private fun LinkedCollectionRow(
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
+    val classical = ClassicalLowPower.enabled
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -2753,9 +3004,14 @@ private fun LinkedCollectionRow(
                 context.performHapticFeedback()
                 onClick()
             }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = if (classical) 10.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (classical) {
+            MovRecordingArtwork(coverUrl, offlineMode, source, fallbackIcon)
+            MovRecordingContent(title, subtitle)
+            return@Row
+        }
         Box(
             modifier = Modifier
                 .size(48.dp)
@@ -2778,9 +3034,6 @@ private fun LinkedCollectionRow(
                 )
             } else {
                 Box(Modifier.testTag("search-collection-fallback")) { fallbackIcon() }
-            }
-            if (ClassicalLowPower.enabled) {
-                MovCoverSourceBadge(source, Modifier.align(Alignment.BottomEnd))
             }
         }
         Spacer(Modifier.width(12.dp))
@@ -2881,7 +3134,10 @@ internal fun SongRow(
     onAddToQueueEnd: () -> Unit,
     onDownload: () -> Unit,
     onToggleFavorite: () -> Unit,
-    classicalResult: Boolean = false
+    classicalResult: Boolean = false,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    onLongPress: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val composeResources = LocalResources.current
@@ -2985,6 +3241,28 @@ internal fun SongRow(
                         showMoreMenu = false
                     }
                 )
+                val biliTarget = remember(song) { BiliExternalTarget.fromSong(song) }
+                if (biliTarget != null) {
+                    val biliExternalApp = rememberBiliExternalAppPreference()
+                    DropdownMenuItem(
+                        text = { Text(biliOpenActionLabel(biliExternalApp)) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                contentDescription = null
+                            )
+                        },
+                        onClick = {
+                            context.performHapticFeedback()
+                            showMoreMenu = false
+                            BiliExternalNavigator.open(
+                                context = context,
+                                target = biliTarget,
+                                preference = biliExternalApp
+                            )
+                        }
+                    )
+                }
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.action_copy_song_info)) },
                     leadingIcon = {
@@ -3020,12 +3298,14 @@ internal fun SongRow(
     }
 
     if (classicalResult) {
-        ClassicalSearchSongRow(song, offlineMode, onClick) {
-            if (hasDirectPlay) {
-                ClassicalSearchPlayButton(onClick = onPlayNow)
-            }
-            moreActions()
-        }
+        ClassicalSearchSongRow(
+            song = song,
+            offlineMode = offlineMode,
+            onClick = onClick,
+            selectionMode = selectionMode,
+            selected = selected,
+            onLongClick = onLongPress,
+        )
         return
     }
 

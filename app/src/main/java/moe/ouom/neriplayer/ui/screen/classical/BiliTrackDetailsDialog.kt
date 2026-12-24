@@ -7,7 +7,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -19,6 +19,10 @@ import moe.ouom.neriplayer.data.model.displayArtist
 import moe.ouom.neriplayer.data.model.displayName
 import moe.ouom.neriplayer.ui.viewmodel.source.ClassicalSourceViewModel
 import moe.ouom.neriplayer.util.format.formatDuration
+import moe.ouom.neriplayer.util.platform.BiliExternalNavigator
+import moe.ouom.neriplayer.util.platform.BiliExternalTarget
+import moe.ouom.neriplayer.util.platform.biliOpenActionLabel
+import moe.ouom.neriplayer.util.platform.rememberBiliExternalAppPreference
 
 @Composable
 internal fun BiliTrackDetailsDialog(song: SongItem, source: ClassicalSourceViewModel, onDismiss: () -> Unit) {
@@ -26,8 +30,10 @@ internal fun BiliTrackDetailsDialog(song: SongItem, source: ClassicalSourceViewM
     val bvid = song.biliBvidOrNull()
     val cid = song.biliCidOrNull()
     val intro = (state.intro as? ClassicalSourceViewModel.IntroState.Ready)?.intro?.takeIf { it.bvid == bvid }
-    val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
+    val biliExternalApp = rememberBiliExternalAppPreference()
     val storedTitle = song.album.split('|', limit = 4).getOrNull(3)?.takeIf { it.isNotBlank() }
+    val openLabel = biliOpenActionLabel(biliExternalApp)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.classical_song_details)) },
@@ -52,8 +58,19 @@ internal fun BiliTrackDetailsDialog(song: SongItem, source: ClassicalSourceViewM
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) } },
-        dismissButton = if (bvid == null) null else ({
-            TextButton(onClick = { uriHandler.openUri("https://www.bilibili.com/video/$bvid/") }) { Text("在 Bilibili 打开") }
+        dismissButton = if (bvid == null && song.id <= 0L) null else ({
+            TextButton(onClick = {
+                BiliExternalNavigator.open(
+                    context = context,
+                    target = BiliExternalTarget.Video(
+                        bvid = bvid,
+                        aid = intro?.aid?.takeIf { it > 0L } ?: song.id.takeIf { it > 0L },
+                        cid = cid,
+                        page = cid?.let { intro?.partsByCid?.get(it)?.page }
+                    ),
+                    preference = biliExternalApp
+                )
+            }) { Text(openLabel) }
         })
     )
 }

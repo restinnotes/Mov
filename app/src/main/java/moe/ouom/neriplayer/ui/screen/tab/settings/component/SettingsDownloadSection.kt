@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import moe.ouom.neriplayer.R
+import moe.ouom.neriplayer.core.classical.ClassicalLowPower
 import moe.ouom.neriplayer.core.download.GlobalDownloadManager
 import moe.ouom.neriplayer.core.player.download.AudioDownloadManager
 import moe.ouom.neriplayer.core.player.download.MAX_DOWNLOAD_PARALLELISM
@@ -135,14 +136,16 @@ private fun SettingsDownloadExpandedContent(
             onHighlightFinished = onHighlightFinished
         )
 
-        Spacer(modifier = Modifier.height(4.dp))
+        if (!ClassicalLowPower.enabled) {
+            Spacer(modifier = Modifier.height(4.dp))
 
-        AutoSettingSpecSwitchItem(
-            setting = AutoSettingsSchema.download.standardizedLyricEmbeddingEnabled,
-            highlightTargetId = highlightTargetId,
-            highlightPulse = highlightPulse,
-            onHighlightFinished = onHighlightFinished
-        )
+            AutoSettingSpecSwitchItem(
+                setting = AutoSettingsSchema.download.standardizedLyricEmbeddingEnabled,
+                highlightTargetId = highlightTargetId,
+                highlightPulse = highlightPulse,
+                onHighlightFinished = onHighlightFinished
+            )
+        }
 
         Spacer(modifier = Modifier.height(4.dp))
 

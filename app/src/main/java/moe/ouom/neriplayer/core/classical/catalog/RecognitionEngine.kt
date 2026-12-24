@@ -202,9 +202,20 @@ internal class RecognitionEngine(private val records: Dictionary) {
                     (t.any { it == '·' || it == '•' } && t.count { it.isLetter() } >= 4))
         }
         val hasNamedWork = all.any { m -> m.field < 2 && m.key !in genericGenres && m.refs.any { it.kind == "work" } }
+        val pureComposers = all.filter {
+            it.field < 2 &&
+                it !in arrangeHits &&
+                it.refs.any { r -> r.kind == "composer" } &&
+                it.refs.none { r -> r.kind == "performer" }
+        }
         val hasComposerAndPerformer =
-            all.any { it.field < 2 && it !in arrangeHits && it.refs.any { r -> r.kind == "composer" } && it.refs.none { r -> r.kind == "performer" } } &&
-                all.any { it.field < 2 && it !in arrangeHits && it.refs.any { r -> r.kind == "performer" } && it.refs.none { r -> r.kind == "composer" } }
+            pureComposers.isNotEmpty() &&
+                all.any {
+                    it.field < 2 &&
+                        it !in arrangeHits &&
+                        it !in pureComposers &&
+                        it.refs.any { r -> r.kind == "performer" }
+                }
         val eligible =
             basicCue || exactCast.isNotEmpty() || hasNamedWork || hasComposerAndPerformer ||
                 (arrangeHits.isNotEmpty() &&
@@ -228,6 +239,10 @@ internal class RecognitionEngine(private val records: Dictionary) {
                 candidates += fields[m.field].text.substring(m.start, m.end)
                 return false
             }
+            val beforeText = fields[m.field].text.substring(0, m.start)
+            if (themeReferencePrefix.containsMatchIn(beforeText)) return false
+            val afterText = fields[m.field].text.substring(m.end)
+            if (possessiveBiographicalAfter.containsMatchIn(afterText)) return false
             return true
         }
         val composerHits =
@@ -238,12 +253,21 @@ internal class RecognitionEngine(private val records: Dictionary) {
         val explicitDual =
             composerHits.filter { m -> m.refs.any { it.kind == "performer" } }.filter { m ->
                 val text = fields[m.field].text
-                val tail = text.substring(m.end).trimStart(' ', ':', '：', '·')
+                val rawTail = text.substring(m.end)
+                val sepMatch = composerSeparator.find(rawTail)
+                val tail = rawTail.trimStart(' ', ':', '：', '·', '｜', '|', '-', '–', '—')
                 val catalog = catalogNumber.find(tail)?.takeIf { it.range.first == 0 }
                 val sameFieldWork = byField[m.field].any { h -> h.start >= m.end && text.substring(m.end, h.start).none { it in "，,;；\n" } && h.refs.any { a ->
                     a.kind == "work" && records.work(a.id)?.composerId in m.refs.filter { it.kind == "composer" }.map { it.id }
                 } }
+                val leadingSeparatedWork =
+                    onlyComposer.isEmpty() &&
+                        sepMatch != null &&
+                        text.substring(0, m.start).trim().isEmpty() &&
+                        !performanceRole.containsMatchIn(tail.take(20)) &&
+                        (hasWorkMarker(tail) || sameFieldWork)
                 tail.startsWith("作曲") ||
+                    leadingSeparatedWork ||
                     (onlyComposer.isEmpty() && !performanceRole.containsMatchIn(tail.take(20)) && sameFieldWork) ||
                     explicitComposer.containsMatchIn(text.substring(0, m.start).takeLast(24)) ||
                     (catalog != null &&
@@ -268,6 +292,7 @@ internal class RecognitionEngine(private val records: Dictionary) {
             if (!unique) candidates += fields[h.field].text.substring(h.start,h.end)
             unique
         }
+        val selectedSet = selected.toSet()
         val resolved = TitleWorkResolver(records).resolve(fields.map { it.text }, all, selected,
             sharedParent && !partHasWork, candidates)
         val works = resolved.associateByTo(linkedMapOf()) { it.id }
@@ -282,8 +307,17 @@ internal class RecognitionEngine(private val records: Dictionary) {
                 .map { it.year }
                 .distinct()
                 .singleOrNull()
-        for (m in all.filterNot { it in arrangeHits }) {
+        for (m in all.filterNot { it in arrangeHits || it in selectedSet }) {
             val spoken = fields[m.field].text.substring(m.start, m.end)
+            if (m.key in genericOrchestraAliases) {
+                candidates += spoken
+                continue
+            }
+            val fieldText = fields[m.field].text
+            if (isSingleLatinWordInUnmatchedPersonName(fieldText, m.start, m.end, spoken, byField[m.field])) {
+                candidates += spoken
+                continue
+            }
             val possibles =
                 m.refs
                     .filter { it.kind == "performer" && it.id !in compIds && it.id !in arrange }
@@ -447,8 +481,65 @@ internal class RecognitionEngine(private val records: Dictionary) {
         )
     }
 
+    private fun isSingleLatinWordInUnmatchedPersonName(
+        text: String,
+        start: Int,
+        end: Int,
+        spoken: String,
+        fieldSpans: List<CatalogSpan>,
+    ): Boolean {
+        if (!singleLatinWord.matches(spoken)) return false
+        val after = text.substring(end)
+        val nextWord = adjacentFollowingWord.find(after)
+        if (nextWord != null) {
+            val word = nextWord.groupValues[1]
+            val wordStart = end + nextWord.range.first + nextWord.value.indexOf(word)
+            val wordEnd = wordStart + word.length
+            val alreadyMatched = fieldSpans.any { it.start < wordEnd && it.end > wordStart }
+            if (!alreadyMatched && word.lowercase() !in nonNameAdjacentWords) return true
+        }
+        val before = text.substring(0, start)
+        val prevWord = adjacentPrecedingWord.find(before)
+        if (prevWord != null) {
+            val word = prevWord.groupValues[1]
+            val wordStart = prevWord.range.first
+            val wordEnd = wordStart + word.length
+            val alreadyMatched = fieldSpans.any { it.start < wordEnd && it.end > wordStart }
+            if (!alreadyMatched && word.lowercase() !in nonNameAdjacentWords) return true
+        }
+        return false
+    }
+
     companion object {
+        private val genericOrchestraAliases = setOf("爱乐乐团", "爱乐管弦乐团", "交响乐团", "管弦乐团")
+        private val singleLatinWord = Regex("""^[\p{Lu}][\p{L}\p{M}'’\-]{2,}$""")
+        private val adjacentFollowingWord = Regex("""^[ \t]+([\p{Lu}][\p{L}\p{M}'’\-]{2,})(?!\s*\.)""")
+        private val adjacentPrecedingWord = Regex("""(?<![\p{L}\d.])([\p{Lu}][\p{L}\p{M}'’\-]{2,})[ \t]+$""")
+        private val nonNameAdjacentWords = setOf(
+            "plays", "play", "playing", "conducts", "conducted", "conducting", "conductor",
+            "live", "in", "at", "on", "with", "and", "the", "from", "for", "by", "of",
+            "piano", "pianist", "violin", "violinist", "cello", "cellist", "viola", "organ",
+            "harpsichord", "soprano", "alto", "contralto", "tenor", "baritone", "bass",
+            "orchestra", "orchester", "orchestre", "philharmonic", "philharmoniker", "symphony",
+            "symphonie", "quartet", "quartett", "trio", "quintet", "ensemble", "choir", "chorus",
+            "sonata", "sonatas", "sonate", "concerto", "concertos", "concert", "preludes", "prelude",
+            "mass", "requiem", "variations", "ballade", "ballades", "nocturne", "nocturnes",
+            "fantasia", "fantasias", "fantasy", "intermezzo", "rhapsody", "capriccio", "scherzo",
+            "suite", "suites", "partita", "partitas", "etude", "etudes", "études", "waltz",
+            "impromptu", "impromptus", "lieder", "songs", "works", "complete", "recordings",
+            "recording", "recital", "archive", "archival", "edition", "vol", "cd", "disc", "part",
+            "remastered", "reissue", "mono", "stereo", "broadcast", "studio", "sessions",
+            "festival", "hall", "radio", "records", "historic", "historical", "early", "late",
+            "book", "op", "opus", "bwv", "kv", "woo", "wab", "hob", "no", "nr",
+        )
         private val explicitComposer = Regex("(?i)(?:作曲(?:者)?|composed by|composer)\\s*(?::|：)?\\s*$")
+        private val themeReferencePrefix =
+            Regex("(?i)(?:(?:variations?\\s+)?on\\s+a\\s+theme\\s+(?:of|by)|theme\\s+(?:of|by)|hommage\\s+[àa]|homage\\s+to|in\\s+memoriam|über\\s+ein\\s+thema\\s+von)\\s+$")
+        private val possessiveBiographicalAfter = Regex(
+            """^(?:['’]s\s+(?:concertmaster|konzertmeister|violinist|pianist|cellist|violist|organist|soprano|alto|tenor|baritone|bass|singer|conductor|pupil|student|disciple|friend|assistant|successor|mentor|teacher|biographer|patron|wife|widow|husband|daughter|son|brother|sister|family|circle|era|world|vienna|protege|protégé|collaborator|colleague|interpreter|specialist|champion)\b|的(?:首席|小提琴手|钢琴家|大提琴家|指挥|弟子|学生|學生|挚友|摯友|好友|时代|時代|传人|傳人|妻子|遗孀|遺孀|女儿|女兒|儿子|兒子))""",
+            RegexOption.IGNORE_CASE,
+        )
+        private val composerSeparator = Regex("^\\s*[:：｜|‐–—-]\\s*")
         private val genericGenres =
             setOf(
                 "钢琴协奏曲",
@@ -462,7 +553,7 @@ internal class RecognitionEngine(private val records: Dictionary) {
                 "pianoconcerto",
                 "pianosonata",
             )
-        private val pieces = Regex("[\\p{IsHan}]|[\\p{L}\\p{M}\\p{N}&&[^\\p{IsHan}]]+")
+        private val pieces = Regex("[\\p{IsHan}]|[\\p{L}\\p{M}&&[^\\p{IsHan}]]+(?=(?:1[89]|20)\\d{2}(?!\\d))|[\\p{L}\\p{M}\\p{N}&&[^\\p{IsHan}]]+")
         private val nameGap = Regex("[\\s_.·•’‘'‐–—-]*")
         private val nonClassical =
             Regex("装机|裝機|读书会|讀書會|政剧|政劇|v圈|虚拟主播|虛擬主播|游戏实况|遊戲實況|开箱|開箱", RegexOption.IGNORE_CASE)
@@ -470,7 +561,7 @@ internal class RecognitionEngine(private val records: Dictionary) {
         private val performanceRole = Regex("^(?:指[挥揮]|[弹彈]奏|演[奏唱]|plays?\\b|conducts?\\b)", RegexOption.IGNORE_CASE)
         private val performanceCue =
             Regex(
-                "演奏|演出|指挥|指揮|[录錄]音|作品|[选選]集|全集|現場|现场|独[奏唱]|獨[奏唱]|[钢鋼]琴|[协協]奏|交[响響]|[乐樂]章|奏[鸣鳴]|主[题題][变變]奏|安魂曲|受[难難]曲|[组組]曲|夜曲|[叙敘]事曲|[间間]奏曲|弥撒|彌撒|弥散|赋格|賦格|幻想曲|前奏曲|帕[蒂提]塔|歌[剧劇]|[声聲][乐樂]|[艺藝][术術]歌曲|歌曲|套曲|小提琴|大提琴|管弦|[爱愛][乐樂]|重奏|[练練][习習]曲|[圆圓]舞曲|即[兴興]曲|狂想曲|[诙詼][谐諧]曲|恰空|序曲|康塔塔|平均律|清唱[剧劇]|之歌|首歌|[钢鋼][协協]|小[协協]|大[协協]|[钢鋼]奏|\\b(?:symphon\\w*|sym\\.?|concert\\w*|sonat\\w*|quartet|quintet|trio|piano|clavier|harpsichord|violin|cello|orchestr\\w*|philharmonic|recital|conduct\\w*|plays?|sings?|live|record\\w*|variations|chaconne|fugue|fantasi[ae]|prelud\\w*|partita|suite|mass|requiem|passion|lieder?|ges[äa]ng\\w*|cantata|overture|waltz|mazurka|polonaise|impromptu|rhapsody|scherzo|intermezzo|opera|arr\\.)\\b",
+                "演奏|演出|指挥|指揮|[录錄]音|作品|[选選]集|全集|現場|现场|音乐会|音樂會|独[奏唱]|獨[奏唱]|[钢鋼]琴|[协協]奏|交[响響]|[乐樂]章|奏[鸣鳴]|主[题題][变變]奏|安魂曲|受[难難]曲|[组組]曲|夜曲|[叙敘]事曲|[间間]奏曲|弥撒|彌撒|弥散|赋格|賦格|幻想曲|前奏曲|帕[蒂提]塔|歌[剧劇]|[声聲][乐樂]|[艺藝][术術]歌曲|歌曲|套曲|小提琴|大提琴|管弦|[爱愛][乐樂]|重奏|[练練][习習]曲|[圆圓]舞曲|即[兴興]曲|狂想曲|[诙詼][谐諧]曲|恰空|序曲|康塔塔|平均律|清唱[剧劇]|之歌|首歌|[钢鋼][协協]|小[协協]|大[协協]|[钢鋼]奏|\\b(?:symphon\\w*|sym\\.?|concert\\w*|sonat\\w*|quartet|quintet|trio|piano|clavier|harpsichord|violin|cello|orchestr\\w*|philharmonic|recital|conduct\\w*|plays?|sings?|live|record\\w*|variations|chaconne|fugue|fantasi[ae]|prelud\\w*|partita|suite|mass|requiem|passion|lieder?|ges[äa]ng\\w*|cantata|overture|waltz|mazurka|polonaise|impromptu|rhapsody|scherzo|intermezzo|opera|arr\\.)\\b",
                 RegexOption.IGNORE_CASE,
             )
         private val collection =
@@ -506,7 +597,7 @@ internal class RecognitionEngine(private val records: Dictionary) {
             Regex("改[编編]|編曲|编曲|\\b(?:arr\\.|arrang\\w*|transcri\\w*)", RegexOption.IGNORE_CASE)
         private val arrangerPrefix =
             Regex(
-                "(?:改[编編]|[编編]曲|arr(?:\\.|anged by)|transcribed by)\\s*(?::|：)?\\s*$",
+                "(?:改[编編]|[编編]曲|(?:arr(?:\\.|anged)|transcr(?:\\.|ibed))(?:\\s+for\\s+[\\p{L}\\s]{1,24})?(?:\\s+by)?)\\s*(?::|：)?\\s*$",
                 RegexOption.IGNORE_CASE,
             )
         private val arrangerSuffix = Regex("^\\s*(?:改[编編]|[编編]曲)")
@@ -528,18 +619,12 @@ internal class RecognitionEngine(private val records: Dictionary) {
             Regex("(?i)(?:再版|重制|重製|remaster(?:ed)?|reissue(?:d)?|published)\\s*(?::|：)?\\s*$")
         private val datedIssueAfter =
             Regex("(?i)^\\s*(?:再版|重制|重製|remaster(?:ed)?|reissue(?:d)?)")
-        private val yearRange =
-            Regex("[(（]\\s*(1[5-9]\\d{2}|20\\d{2})\\s*[-–—]\\s*(1[5-9]\\d{2}|20\\d{2})\\s*[）)]")
-
         internal fun years(raw: String, latestDeath: Int?): List<YearEvidence> {
-            val ranges =
-                yearRange
-                    .findAll(raw)
-                    .filter {
-                        catalogNumber.containsMatchIn(raw.substring(0, it.range.first).takeLast(20))
-                    }
-                    .map { it.range }
-                    .toList()
+            val compositionSpans = raw.lineSequence().runningFold(0 to emptyList<IntRange>()) { (offset, _), line ->
+                offset + line.length + 1 to ClassicalTitleText.compositionYearSpans(line).map {
+                    (it.first + offset)..(it.last + offset)
+                }
+            }.flatMap { it.second }.toList()
             return fourDigit
                 .findAll(raw)
                 .map { m ->
@@ -548,18 +633,15 @@ internal class RecognitionEngine(private val records: Dictionary) {
                     val after = raw.substring(m.range.last + 1).take(24)
                     val k =
                         when {
+                            datedComposition.containsMatchIn(before) ||
+                                compositionSpans.any { m.range.first in it } -> YearKind.COMPOSITION
                             datedIssue.containsMatchIn(before) ||
                                 datedIssueAfter.containsMatchIn(after) ||
                                 latestDeath != null && y > latestDeath -> YearKind.REISSUE
                             datedRecording.containsMatchIn(before) ||
-                                (y in 1898..2099 &&
-                                    !datedComposition.containsMatchIn(before) &&
-                                    ranges.none { m.range.first in it } &&
-                                    datedRecordingAfter.containsMatchIn(after)) ->
+                                (y in 1890..2099 && datedRecordingAfter.containsMatchIn(after)) ->
                                 if (latestDeath != null && y > latestDeath) YearKind.REISSUE
                                 else YearKind.RECORDING
-                            datedComposition.containsMatchIn(before) ||
-                                ranges.any { m.range.first in it } -> YearKind.COMPOSITION
                             else -> YearKind.UNRESOLVED
                         }
                     YearEvidence(y, k)

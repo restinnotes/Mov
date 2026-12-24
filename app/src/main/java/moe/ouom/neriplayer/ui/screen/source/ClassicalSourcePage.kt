@@ -33,6 +33,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Person
@@ -62,7 +63,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextLinkStyles
@@ -89,7 +89,12 @@ import moe.ouom.neriplayer.core.api.bili.BiliPartChapters
 import moe.ouom.neriplayer.ui.component.classical.biliChapterItems
 import moe.ouom.neriplayer.ui.component.classical.sourceTimestampLinkStyle
 import moe.ouom.neriplayer.core.classical.source.BiliSourceIntro
+import moe.ouom.neriplayer.core.player.PlayerManager
 import moe.ouom.neriplayer.ui.viewmodel.source.ClassicalSourceViewModel
+import moe.ouom.neriplayer.util.platform.BiliExternalNavigator
+import moe.ouom.neriplayer.util.platform.BiliExternalTarget
+import moe.ouom.neriplayer.util.platform.biliOpenActionLabel
+import moe.ouom.neriplayer.util.platform.rememberBiliExternalAppPreference
 
 /**
  * 1:1 BBPlayer 风格评论区页面。
@@ -318,7 +323,8 @@ internal fun SourceIntroContent(
         }
         is ClassicalSourceViewModel.IntroState.Ready -> {
             val intro = introState.intro
-            val uriHandler = LocalUriHandler.current
+            val context = LocalContext.current
+            val biliExternalApp = rememberBiliExternalAppPreference()
             LazyColumn(
                 modifier = modifier.fillMaxSize(),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
@@ -374,14 +380,32 @@ internal fun SourceIntroContent(
                     }
                 }
                 item(key = "intro-link") {
-                    Text(
-                        text = "在 Bilibili 打开",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary,
+                    Row(
                         modifier = Modifier.clickable {
-                            runCatching { uriHandler.openUri(intro.sourceUrl) }
-                        }
-                    )
+                            BiliExternalNavigator.open(
+                                context = context,
+                                target = BiliExternalTarget.Video(
+                                    bvid = intro.bvid,
+                                    aid = intro.aid.takeIf { it > 0L }
+                                ),
+                                preference = biliExternalApp
+                            )
+                        },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = biliOpenActionLabel(biliExternalApp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
         }
@@ -476,22 +500,62 @@ private fun SourceCommentsContent(
             if (introObj == null) {
                 Spacer(Modifier.height(4.dp))
             } else {
-                val part = sourcePartCid?.let { introObj.partsByCid[it] }
-                SelectionContainer {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                val context = LocalContext.current
+                val biliExternalApp = rememberBiliExternalAppPreference()
+                val part = sourcePartCid?.let { introObj.partsByCid[it] }?.takeIf { introObj.partsByCid.size > 1 }
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    SelectionContainer {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (introObj.title.isNotBlank()) {
+                                Text(introObj.title, style = MaterialTheme.typography.titleMedium)
+                            }
+                            if (part != null && part.title != introObj.title) {
+                                Text(
+                                    text = "P${part.page} · ${part.title}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .padding(top = 4.dp)
+                            .clickable {
+                                val progressMs = if (seekEnabled) {
+                                    PlayerManager.playbackPositionFlow.value
+                                } else {
+                                    null
+                                }
+                                BiliExternalNavigator.open(
+                                    context = context,
+                                    target = BiliExternalTarget.Video(
+                                        bvid = introObj.bvid,
+                                        aid = introObj.aid.takeIf { it > 0L },
+                                        cid = sourcePartCid,
+                                        page = part?.page,
+                                        progressMs = progressMs
+                                    ),
+                                    preference = biliExternalApp
+                                )
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        if (introObj.title.isNotBlank()) {
-                            Text(introObj.title, style = MaterialTheme.typography.titleMedium)
-                        }
-                        if (part != null && part.title != introObj.title) {
-                            Text(
-                                text = "P${part.page} · ${part.title}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = biliOpenActionLabel(biliExternalApp),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
             }

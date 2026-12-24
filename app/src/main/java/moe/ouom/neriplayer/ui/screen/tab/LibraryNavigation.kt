@@ -34,8 +34,7 @@ internal fun libraryTabDisplayOrder(
             LibraryTab.FAVORITE,
             LibraryTab.YTMUSIC,
             LibraryTab.NETEASE,
-            LibraryTab.BILI,
-            LibraryTab.QQMUSIC
+            LibraryTab.BILI
         )
     } else {
         listOf(
@@ -43,8 +42,7 @@ internal fun libraryTabDisplayOrder(
             LibraryTab.FAVORITE,
             LibraryTab.NETEASE,
             LibraryTab.YTMUSIC,
-            LibraryTab.BILI,
-            LibraryTab.QQMUSIC
+            LibraryTab.BILI
         )
     }
     return if (youtubeEnabled) orderedTabs else orderedTabs - LibraryTab.YTMUSIC
@@ -53,6 +51,7 @@ internal fun libraryTabDisplayOrder(
 /** Old saved tabs still open their corresponding shelf; no playlist IDs or contents change. */
 internal fun LibraryTab.asVisibleLibraryTab(classical: Boolean): LibraryTab = when {
     this == LibraryTab.NETEASEALBUM -> LibraryTab.NETEASE
+    this == LibraryTab.QQMUSIC -> if (classical) LibraryTab.COLLECTION else LibraryTab.LOCAL
     classical && (this == LibraryTab.FAVORITE || this == LibraryTab.YTMUSIC) -> LibraryTab.COLLECTION
     else -> this
 }

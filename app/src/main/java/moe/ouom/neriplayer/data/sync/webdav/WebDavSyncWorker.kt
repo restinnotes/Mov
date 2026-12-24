@@ -6,9 +6,11 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.core.app.NotificationCompat
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequest
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
@@ -75,12 +77,19 @@ class WebDavSyncWorker(
             }
         }
 
+        private fun networkConnectedConstraints(): Constraints {
+            return Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build()
+        }
+
         internal fun buildDelayedSyncRequest(
             triggerByUserAction: Boolean,
             initialDelayMs: Long
         ): OneTimeWorkRequest {
             return OneTimeWorkRequestBuilder<WebDavSyncWorker>()
                 .setInitialDelay(initialDelayMs.coerceAtLeast(0L), TimeUnit.MILLISECONDS)
+                .setConstraints(networkConnectedConstraints())
                 .addTag(WORK_NAME)
                 .setInputData(workDataOf("trigger_by_user_action" to triggerByUserAction))
                 .build()
@@ -90,12 +99,15 @@ class WebDavSyncWorker(
             val syncRequest = PeriodicWorkRequestBuilder<WebDavSyncWorker>(
                 1, TimeUnit.HOURS,
                 15, TimeUnit.MINUTES
-            ).addTag(PERIODIC_WORK_NAME).build()
+            )
+                .setConstraints(networkConnectedConstraints())
+                .addTag(PERIODIC_WORK_NAME)
+                .build()
 
             WorkManager.getInstance(context)
                 .enqueueUniquePeriodicWork(
                     PERIODIC_WORK_NAME,
-                    ExistingPeriodicWorkPolicy.KEEP,
+                    ExistingPeriodicWorkPolicy.UPDATE,
                     syncRequest
                 )
         }
