@@ -174,9 +174,10 @@ export function buildBiliPartTracks(
 ): TrackInfo[] {
   const videoTitle = extractVideoTitle(baseTrack)
   const avid = baseTrack.syncPayload?.avid ?? baseTrack.syncPayload?.aid
+  const isMultiPart = pages.length > 1
   return pages.map(page => ({
     id: `bilibili:${bvid}`,
-    title: page.part.trim() || `${videoTitle} - P${page.page}`,
+    title: isMultiPart ? (page.part.trim() || `${videoTitle} - P${page.page}`) : (videoTitle || baseTrack.title),
     artist: baseTrack.artist,
     album: `Bilibili|${page.cid}|${bvid}|${videoTitle}`,
     durationMs: (page.duration || 0) * 1000,

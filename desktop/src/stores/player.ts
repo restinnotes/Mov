@@ -1194,42 +1194,8 @@ export const usePlayerStore = defineStore('player', () => {
       `command=${commandSource}, startMs=${Math.max(0, Math.round(startPositionMs))}, force=${forceResolve}`,
       token,
     )
-    const claimStarted = performance.now()
-    void invoke<void>('begin_playback_request', {
-      requestGeneration: token,
-      trackId: track.id,
-      source: getPlaybackSourceKind(track) || track.source || 'local',
-      hasCover: !!getTrackCoverUrl(track),
-      hasAudioUrl: !!track.audioUrl,
-      hasSyncPayload: !!track.syncPayload,
-    }).then(() => {
-      if (token !== playbackRequestToken) return
-      tracePlaybackUi(
-        'backend_request_claimed',
-        track,
-        `invokeMs=${Math.round(performance.now() - claimStarted)}, elapsedMs=${Math.round(performance.now() - requestStarted)}`,
-        token,
-      )
-    }).catch((error) => {
-      if (token === playbackRequestToken) {
-        log.warn('playback request preclaim failed:', error)
-      }
-    })
-    replacePlaybackDemand(track)
-    playbackStartupWatchdog.cancel()
     const previousTrack = currentTrack.value
     const isSwitchingTrack = !!previousTrack && !isSameTrackIdentity(previousTrack, track)
-    if (isSwitchingTrack && previousTrack) {
-      persistTrackResumePosition(
-        previousTrack,
-        currentRenderedPosition(),
-        durationMs.value || previousTrack.durationMs || 0,
-      )
-    }
-    // 直链只在本次请求确认有效时共享，切歌或强制刷新先清掉旧 URL
-    currentStreamUrl.value = !forceResolve && isDirectStreamUrl(track.audioUrl)
-      ? track.audioUrl.trim()
-      : null
     const wasPlayingBeforeSwitch = isPlaying.value
     const hadPlaybackSessionBeforeRequest = hasPlaybackSession.value
     const settings = useSettingsStore()
@@ -1251,6 +1217,42 @@ export const usePlayerStore = defineStore('player', () => {
       && isSwitchingTrack
       && !useOverlapCrossfade
       && fadeInDurationMs > 0
+    const stopPrevious = !useOverlapCrossfade && isSwitchingTrack
+    const claimStarted = performance.now()
+    void invoke<void>('begin_playback_request', {
+      requestGeneration: token,
+      trackId: track.id,
+      source: getPlaybackSourceKind(track) || track.source || 'local',
+      hasCover: !!getTrackCoverUrl(track),
+      hasAudioUrl: !!track.audioUrl,
+      hasSyncPayload: !!track.syncPayload,
+      stopPrevious,
+    }).then(() => {
+      if (token !== playbackRequestToken) return
+      tracePlaybackUi(
+        'backend_request_claimed',
+        track,
+        `invokeMs=${Math.round(performance.now() - claimStarted)}, elapsedMs=${Math.round(performance.now() - requestStarted)}`,
+        token,
+      )
+    }).catch((error) => {
+      if (token === playbackRequestToken) {
+        log.warn('playback request preclaim failed:', error)
+      }
+    })
+    replacePlaybackDemand(track)
+    playbackStartupWatchdog.cancel()
+    if (isSwitchingTrack && previousTrack) {
+      persistTrackResumePosition(
+        previousTrack,
+        currentRenderedPosition(),
+        durationMs.value || previousTrack.durationMs || 0,
+      )
+    }
+    // 直链只在本次请求确认有效时共享，切歌或强制刷新先清掉旧 URL
+    currentStreamUrl.value = !forceResolve && isDirectStreamUrl(track.audioUrl)
+      ? track.audioUrl.trim()
+      : null
     let trackCommitted = false
     const effectiveStartPositionMs = startPositionMs > 1000
       ? startPositionMs

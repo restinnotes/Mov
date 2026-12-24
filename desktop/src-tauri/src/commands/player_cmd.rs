@@ -281,19 +281,31 @@ pub async fn begin_playback_request(
     has_cover: Option<bool>,
     has_audio_url: Option<bool>,
     has_sync_payload: Option<bool>,
+    stop_previous: Option<bool>,
     state: State<'_, AppState>,
 ) -> AppResult<()> {
     log::info!(
         target: "playback-request",
-        "begin generation={}, id={}, source={}, cover={}, direct_url={}, sync_payload={}",
+        "begin generation={}, id={}, source={}, cover={}, direct_url={}, sync_payload={}, stop_previous={}",
         request_generation,
         track_id.as_deref().unwrap_or("unknown"),
         source.as_deref().unwrap_or("unknown"),
         has_cover.unwrap_or(false),
         has_audio_url.unwrap_or(false),
-        has_sync_payload.unwrap_or(false)
+        has_sync_payload.unwrap_or(false),
+        stop_previous.unwrap_or(false),
     );
-    claim_playback_request(&state, request_generation)
+    claim_playback_request(&state, request_generation)?;
+    if stop_previous.unwrap_or(false) {
+        let mut player = state.player.lock();
+        if player
+            .loaded_generation()
+            .is_some_and(|loaded| loaded < request_generation)
+        {
+            player.stop();
+        }
+    }
+    Ok(())
 }
 
 #[derive(Serialize)]

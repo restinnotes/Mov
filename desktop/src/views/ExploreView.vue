@@ -519,11 +519,6 @@ function handleDialogAddToPlaylist(chosenPages: BiliVideoPageItem[]) {
           </button>
         </div>
       </section>
-
-      <section class="idle-hint">
-        <p>可按作品号（如 BWV 1007、Op. 27 No. 2）、指挥、演奏者或 B 站多 P 合集关键词检索。</p>
-        <p class="idle-sub">聚合模式下将按来源分别展示，点击多 P 视频可挑选单个乐章或整部加入队列。</p>
-      </section>
     </div>
 
     <!-- 聚合来源弹窗 -->
@@ -947,23 +942,6 @@ function handleDialogAddToPlaylist(chosenPages: BiliVideoPageItem[]) {
     border-color: color-mix(in srgb, var(--mov-gold) 42%, transparent);
     background: var(--mov-tint);
     color: var(--mov-gold);
-  }
-}
-
-.idle-hint {
-  padding: 20px 22px;
-  border-radius: 9px;
-  background: var(--mov-surface);
-  border: 1px solid var(--mov-line);
-  font-size: 13.5px;
-  color: var(--mov-low);
-  line-height: 1.6;
-
-  p { margin: 0; }
-  .idle-sub {
-    margin-top: 6px;
-    font-size: 12.5px;
-    color: var(--mov-sub);
   }
 }
 

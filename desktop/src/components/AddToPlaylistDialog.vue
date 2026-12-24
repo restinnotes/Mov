@@ -4,6 +4,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { useI18n } from 'vue-i18n'
 import type { TrackInfo } from '@/stores/player'
 import { useToastStore } from '@/stores/toast'
+import { useMovWorkspaceStore } from '@/stores/movWorkspace'
 import M3Input from '@/components/ui/M3Input.vue'
 import BilibiliCoverImage from '@/components/BilibiliCoverImage.vue'
 import { createLogger } from '@/utils/logger'
@@ -22,6 +23,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const toast = useToastStore()
+const ws = useMovWorkspaceStore()
 
 interface PlaylistInfo {
   id: number
@@ -99,6 +101,7 @@ async function addToPlaylist(playlistId: number) {
       await invoke('add_tracks_to_playlist', { playlistId, tracks: targets.map(toBackendTrack) })
     }
     toast.success(t('library.added_to_playlist'))
+    void ws.refreshRailPlaylists()
     emit('update:open', false)
   } catch (e) {
     log.error('Add to playlist failed:', e)
@@ -126,6 +129,7 @@ async function createAndAdd() {
       await invoke('add_tracks_to_playlist', { playlistId: pl.id, tracks: targets.map(toBackendTrack) })
     }
     toast.success(t('library.added_to_playlist'))
+    void ws.refreshRailPlaylists()
     emit('update:open', false)
   } catch (e) {
     log.error('Create & add failed:', e)

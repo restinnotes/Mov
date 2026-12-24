@@ -23,7 +23,7 @@ const musicNav = [
   { name: 'playback-stats', icon: 'stats', label: '播放统计' },
 ]
 
-const visiblePlaylists = computed(() => ws.railPlaylists.slice(0, 6))
+const visiblePlaylists = computed(() => ws.railPlaylists)
 
 function isActiveNav(name: string): boolean {
   if (name === 'home') return route.name === 'home' || route.name === 'music-feed'

@@ -34,7 +34,6 @@ const classical = useClassicalCatalogStore()
 const { t } = useI18n()
 
 const showClearConfirm = ref(false)
-const TOP_CHART_SIZE = 5
 const activeDimension = ref<ListeningDimension>('RECORDING')
 
 const DIMENSION_TABS: Array<{ key: ListeningDimension; label: string }> = [
@@ -113,17 +112,8 @@ function statDisplay(item: TrackStat) {
   }
 }
 
-const topTracks = computed(() => sortedItems.value.slice(0, TOP_CHART_SIZE))
-const topDimensionRows = computed(() => dimensionRows.value.slice(0, TOP_CHART_SIZE))
 const trendPoints = computed(() => summary.value.trend ?? [])
 const trendMax = computed(() => Math.max(1, ...trendPoints.value.map(p => stats.sortMode === 'playCount' ? p.playCount : p.listenMs)))
-// 条形图按当前排序指标归一
-const chartMax = computed(() => {
-  if (activeDimension.value !== 'RECORDING') {
-    return Math.max(1, ...topDimensionRows.value.map(r => stats.sortMode === 'playCount' ? r.plays : r.ms))
-  }
-  return Math.max(1, ...topTracks.value.map(item => stats.sortMode === 'playCount' ? item.playCount : item.totalListenMs))
-})
 
 const ROLLING_PERIOD_LABELS: Record<StatsPeriod, string> = {
   day: '今天',
@@ -145,16 +135,6 @@ function formatListenTime(ms: number): string {
   if (hours > 0) return `${hours}h ${minutes}m`
   if (totalMinutes > 0) return `${totalMinutes}m`
   return `${totalSec}s`
-}
-
-function barScale(item: TrackStat): number {
-  const v = stats.sortMode === 'playCount' ? item.playCount : item.totalListenMs
-  return Math.max(0.04, v / chartMax.value)
-}
-
-function dimensionBarScale(row: ListeningRow): number {
-  const v = stats.sortMode === 'playCount' ? row.plays : row.ms
-  return Math.max(0.04, v / chartMax.value)
 }
 
 function trendHeightPct(listenMs: number, playCount: number): number {
@@ -292,24 +272,6 @@ onUnmounted(() => {
       </div>
 
       <div class="section-title">{{ stats.sortMode === 'listenTime' ? '收听时长排行' : t('stats.most_played') }}</div>
-      <div v-if="activeDimension === 'RECORDING'" class="chart">
-        <div v-for="item in topTracks" :key="item.identityKey" class="chart-row">
-          <div class="chart-name" :title="item.name">{{ statDisplay(item).title }}</div>
-          <div class="chart-track">
-            <div class="chart-bar" :style="{ transform: `scaleX(${barScale(item)})` }" />
-          </div>
-          <div class="chart-value">{{ stats.sortMode === 'playCount' ? item.playCount : formatListenTime(item.totalListenMs) }}</div>
-        </div>
-      </div>
-      <div v-else class="chart">
-        <div v-for="row in topDimensionRows" :key="row.key" class="chart-row">
-          <div class="chart-name" :title="dimensionRowLabel(row)">{{ dimensionRowLabel(row) }}</div>
-          <div class="chart-track">
-            <div class="chart-bar" :style="{ transform: `scaleX(${dimensionBarScale(row)})` }" />
-          </div>
-          <div class="chart-value">{{ stats.sortMode === 'playCount' ? row.plays : formatListenTime(row.ms) }}</div>
-        </div>
-      </div>
 
       <div v-if="activeDimension === 'RECORDING'" class="track-list">
         <div
@@ -545,55 +507,6 @@ onUnmounted(() => {
   margin-bottom: 12px;
 }
 
-.chart {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-bottom: 28px;
-}
-
-.chart-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.chart-name {
-  flex: 0 0 120px;
-  font-size: 13px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--md-on-surface-variant);
-}
-
-.chart-track {
-  flex: 1;
-  height: 22px;
-  border-radius: var(--radius-full);
-  background: var(--md-surface-container-high);
-  overflow: hidden;
-}
-
-.chart-bar {
-  height: 100%;
-  width: 100%;
-  transform-origin: left center;
-  border-radius: var(--radius-full);
-  background: var(--md-primary);
-  // 切换区间时条形平滑重排，而不是瞬间跳变
-  transition: transform 420ms var(--easing-emphasized, cubic-bezier(0.2, 0, 0, 1));
-  will-change: transform;
-}
-
-.chart-value {
-  flex: 0 0 44px;
-  text-align: right;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-  color: var(--md-on-surface-variant);
-}
-
 .index-num.top {
   color: var(--md-primary);
   font-weight: 600;
@@ -637,7 +550,6 @@ onUnmounted(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .chart-bar { transition: none; }
   .spinning { animation: none; }
 }
 

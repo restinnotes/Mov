@@ -502,7 +502,7 @@ private fun SourceCommentsContent(
             } else {
                 val context = LocalContext.current
                 val biliExternalApp = rememberBiliExternalAppPreference()
-                val part = sourcePartCid?.let { introObj.partsByCid[it] }
+                val part = sourcePartCid?.let { introObj.partsByCid[it] }?.takeIf { introObj.partsByCid.size > 1 }
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)

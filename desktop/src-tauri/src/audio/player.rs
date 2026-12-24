@@ -1362,6 +1362,10 @@ fn audio_control_loop(
                     }
                     let output = ensure_output_profile(&mut output_profile)?;
                     last_device_check = Instant::now();
+                    let play_operation_guard = GenerationToken {
+                        generation: Arc::clone(&playback_generation),
+                        expected,
+                    };
                     prepare_session(
                         source,
                         start_position_ms,
@@ -1371,7 +1375,7 @@ fn audio_control_loop(
                         Arc::clone(&effects_params),
                         Arc::clone(&playback_generation),
                         expected,
-                        None,
+                        Some(play_operation_guard),
                         None,
                         output,
                         Arc::clone(&prepare_cancel),

@@ -4425,21 +4425,6 @@ private fun SettingsLoginExpandedContent(
             ),
             colors = ListItemDefaults.colors(containerColor = Color.Transparent)
         )
-
-        ListItem(
-            leadingContent = {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_qq_music),
-                    contentDescription = stringResource(R.string.settings_qq_music),
-                    modifier = Modifier.size(24.dp),
-                    tint = MaterialTheme.colorScheme.onSurface
-                )
-            },
-            headlineContent = { Text(stringResource(R.string.settings_qq_music)) },
-            supportingContent = { Text(stringResource(R.string.common_coming_soon)) },
-            modifier = Modifier.settingsItemClickable { },
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-        )
     }
 }
 

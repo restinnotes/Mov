@@ -199,14 +199,18 @@ pub async fn get_bili_audio_url(
     let best = select_bili_audio_stream(streams, quality.as_deref())
         .ok_or_else(|| AppError::Api("No audio stream found".into()))?;
 
-    // 仅在未提供精确 cid 时同步拉取分 P 标题与时长；已有 cid 时由前端 autoExpandBiliParts 异步补全，
-    // 将单次点播的 B 站 WBI 接口请求数从 3-4 次降为 1 次
+    // 仅在未提供精确 cid 时同步拉取分 P 信息；单 P 视频不使用 pagelist 的 part 覆盖稿件标题
+    // 已有 cid 时由前端 autoExpandBiliParts 异步补全，将单次点播的 B 站 WBI 接口请求数降到最低
     let (part_title, duration_ms) = if cid_known.is_none() {
         match client.get_parsed_video_pages(&real_bvid).await {
             Ok(pages) => {
+                let is_multi_part = pages.len() > 1;
                 let matched = pages.iter().find(|p| p.cid == real_cid).or_else(|| pages.first());
                 (
-                    matched.and_then(|p| (!p.part.is_empty()).then_some(p.part.clone())),
+                    is_multi_part
+                        .then_some(matched)
+                        .flatten()
+                        .and_then(|p| (!p.part.is_empty()).then_some(p.part.clone())),
                     matched.and_then(|p| (p.duration > 0).then_some(p.duration.saturating_mul(1000))),
                 )
             }

@@ -183,14 +183,17 @@ const detailTracks = computed<ListeningTrackItem[]>(() => {
   })
 })
 
-const existingPlaylistNames = computed(() =>
-  new Set(ws.railPlaylists.map(p => p.name.trim().toLowerCase())),
-)
-
-function isTopicSaved(topic: SmartPlaylistTopic): boolean {
+function findSavedPlaylist(topic: SmartPlaylistTopic) {
   const title = formatTopicPlaylistTitle(topic).trim().toLowerCase()
   const rawName = topic.name.trim().toLowerCase()
-  return existingPlaylistNames.value.has(title) || existingPlaylistNames.value.has(rawName)
+  return ws.railPlaylists.find((p) => {
+    const name = p.name.trim().toLowerCase()
+    return name === title || name === rawName
+  }) ?? null
+}
+
+function isTopicSaved(topic: SmartPlaylistTopic): boolean {
+  return findSavedPlaylist(topic) !== null
 }
 
 function formatListenDuration(ms: number): string {
@@ -284,8 +287,22 @@ function searchTopicInExplore(topic: SmartPlaylistTopic) {
 
 async function saveTopicAsPlaylist(topic: SmartPlaylistTopic) {
   if (savingKeys.value.has(topic.key)) return
-  if (isTopicSaved(topic)) {
-    toast.show(`「${formatTopicPlaylistTitle(topic)}」已在本地歌单中`)
+  const existing = findSavedPlaylist(topic)
+  if (existing) {
+    const nextSet = new Set(savingKeys.value)
+    nextSet.add(topic.key)
+    savingKeys.value = nextSet
+    try {
+      await invoke('delete_playlist', { id: existing.id })
+      await ws.refreshRailPlaylists()
+      toast.show(`已取消收藏歌单「${existing.name}」`)
+    } catch (e: any) {
+      toast.error(e?.toString() || '取消收藏失败')
+    } finally {
+      const cleaned = new Set(savingKeys.value)
+      cleaned.delete(topic.key)
+      savingKeys.value = cleaned
+    }
     return
   }
   const tracks = topic.tracks.map(i => i.track)
@@ -359,11 +376,12 @@ const isBusy = computed(() => (stats.loading || catalogLoading.value) && allTopi
             <button
               class="ghost-btn"
               :class="{ saved: isTopicSaved(selectedTopic) }"
+              :title="isTopicSaved(selectedTopic) ? '点击取消收藏并移除该本地歌单' : '保存为本地歌单'"
               :disabled="savingKeys.has(selectedTopic.key)"
               @click="saveTopicAsPlaylist(selectedTopic)"
             >
               <MovIcon name="bookmark" :filled="isTopicSaved(selectedTopic)" :size="15" />
-              <span>{{ isTopicSaved(selectedTopic) ? '已保存到歌单' : '保存为歌单' }}</span>
+              <span>{{ isTopicSaved(selectedTopic) ? '已收藏到歌单' : '保存为歌单' }}</span>
             </button>
             <button class="ghost-btn" @click="searchTopicInExplore(selectedTopic)">
               <MovIcon name="search" :size="15" />
@@ -533,7 +551,7 @@ const isBusy = computed(() => (stats.loading || catalogLoading.value) && allTopi
             <button
               class="op-btn"
               :class="{ on: isTopicSaved(topic) }"
-              :title="isTopicSaved(topic) ? '已保存到本地歌单' : '保存为本地歌单'"
+              :title="isTopicSaved(topic) ? '取消收藏歌单' : '保存为本地歌单'"
               :disabled="savingKeys.has(topic.key)"
               @click.stop="saveTopicAsPlaylist(topic)"
             >

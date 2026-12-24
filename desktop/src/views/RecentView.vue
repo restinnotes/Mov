@@ -498,6 +498,10 @@ function handleTrackMenuClick(item: ContextMenuActionItem) {
 <style scoped lang="scss">
 @use '@/styles/detail-view.scss' as *;
 
+.detail-view {
+  padding: 16px var(--mov-side-pad) 24px;
+}
+
 .header-title {
   font-size: 18px;
   font-weight: 600;
@@ -509,6 +513,11 @@ function handleTrackMenuClick(item: ContextMenuActionItem) {
   align-items: center;
   gap: 8px;
   margin-bottom: 16px;
+
+  .play-all-btn {
+    margin-top: 0;
+    height: 40px;
+  }
 }
 
 .action-btn {

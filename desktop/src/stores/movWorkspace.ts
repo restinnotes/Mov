@@ -155,6 +155,7 @@ export const useMovWorkspaceStore = defineStore('movWorkspace', () => {
         else if (LOCAL_NAMES.includes(pl.name)) localFiles.push(pl)
         else normal.push(pl)
       }
+      normal.sort((a, b) => (b.modified_at || 0) - (a.modified_at || 0))
       railPlaylists.value = [...liked, ...normal, ...localFiles]
     } catch { /* ignore */ }
   }

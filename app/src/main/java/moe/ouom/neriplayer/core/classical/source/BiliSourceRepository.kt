@@ -81,9 +81,13 @@ open class BiliSourceRepository(
             pubdateSec = info.pubdateSec,
             desc = info.desc,
             sourceUrl = "https://www.bilibili.com/video/${info.bvid.ifBlank { bvid }}",
-            partsByCid = info.pages
-                .filter { it.cid > 0L && it.page > 0 && it.part.isNotBlank() }
-                .associate { it.cid to BiliSourcePartTitle(it.page, it.part) }
+            partsByCid = if (info.pages.size > 1) {
+                info.pages
+                    .filter { it.cid > 0L && it.page > 0 && it.part.isNotBlank() }
+                    .associate { it.cid to BiliSourcePartTitle(it.page, it.part) }
+            } else {
+                emptyMap()
+            }
         )
         val firstPage = if (aid > 0L) {
             runCatching {
