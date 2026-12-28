@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Bilibili Playlists -->
+    <string name="bili_web_login">Bilibili Web Login</string>
+    <string name="bili_qr_login">Bilibili QR Login</string>
+    <string name="bili_qr_login_title">Connect your Bilibili account</string>
+    <string name="bili_qr_login_subtitle">Scan and confirm with the Bilibili app on your phone, then return to Mov. immediately.</string>
+    <string name="bili_qr_login_loading">Creating QR code…</string>
+    <string name="bili_qr_login_waiting">Scan with the Bilibili app</string>
+    <string name="bili_qr_login_scanned">Scanned. Confirm sign-in on your phone</string>
+    <string name="bili_qr_login_expired">QR code expired. Refresh it</string>
+    <string name="bili_qr_login_failed">Bilibili QR login failed: %1$s</string>
+    <string name="bili_qr_login_retry">Refresh QR code</string>
+    <string name="bili_qr_login_web_fallback">Use web login fallback</string>
+    <string name="bili_qr_login_cookie_incomplete">Sign-in was confirmed, but the Cookie was incomplete. Try again</string>
+    <string name="bili_qr_login_hint">The QR code is created by the Bilibili API. The app watches its status and saves cookies after confirmation.</string>
+    <string name="bili_loading_favorites">Loading favorites…</string>
+    <string name="bili_load_failed">Load failed: %s</string>
+    <string name="bili_get_parts_failed">Failed to get parts</string>
+    <string name="bili_download_progress_format" formatted="false">Download progress: %d/%d</string>
+    <string name="bili_downloading_current">Downloading: %s</string>
+    <string name="bili_overall_progress">Overall progress: %d%%</string>
+    <string name="bili_current_file_progress" formatted="false">Current file: %d%% (%d KB/s)</string>
+
+    <!-- External Bilibili / PiliPlus Jump -->
+    <string name="settings_bili_external_app">Open Bilibili Links With</string>
+    <string name="settings_bili_external_app_desc">Choose which app opens Bilibili videos, posts, playlists, and creator pages</string>
+    <string name="settings_bili_external_app_bilibili">Bilibili (Official)</string>
+    <string name="settings_bili_external_app_bilibili_desc">Open in the official Bilibili app when installed</string>
+    <string name="settings_bili_external_app_piliplus">PiliPlus</string>
+    <string name="settings_bili_external_app_piliplus_desc">Open in the third-party PiliPlus client when installed</string>
+    <string name="settings_bili_external_app_browser">Browser / System default</string>
+    <string name="settings_bili_external_app_browser_desc">Open the web URL with the system default handler</string>
+    <string name="settings_bili_external_app_installed">Installed</string>
+    <string name="settings_bili_external_app_not_installed">Not installed · falls back to system default</string>
+    <string name="bili_open_in_bilibili">Open in Bilibili</string>
+    <string name="bili_open_in_piliplus">Open in PiliPlus</string>
+    <string name="bili_open_in_browser">Open on Bilibili (Web)</string>
+    <string name="bili_external_fallback_toast">%1$s not detected; opened with default handler</string>
+    <string name="bili_external_open_failed">No app available to open this Bilibili link</string>
+</resources>

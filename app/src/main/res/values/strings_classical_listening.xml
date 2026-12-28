@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="classical_stat_recording">录音</string>
+    <string name="classical_stat_composer">作曲家</string>
+    <string name="classical_stat_performer">演奏者</string>
+    <string name="classical_stat_work">作品</string>
+    <string name="classical_stat_unknown_composer">未识别作曲家</string>
+    <string name="classical_stat_unknown_performer">未识别演奏者</string>
+    <string name="classical_stat_unknown_work">未识别作品</string>
+    <string name="classical_stat_unknown_recording">未识别录音</string>
+    <string name="classical_stat_other">非演出内容</string>
+    <string name="classical_stat_multiple">多首作品，无法拆分时长</string>
+    <string name="classical_stat_hide">收起（%1$d 项）</string>
+    <string name="classical_stat_sources">展开（%1$d 项）</string>
+    <string name="classical_stat_plays">%1$d 次</string>
+    <string name="classical_stat_shared_credit">合演时，每位演奏者都计这段实听时长。</string>
+    <string name="classical_stat_backfill_action">补全 B 站简介与分 P（%1$d）</string>
+    <string name="classical_stat_backfill_running">正在补全 B 站简介（%1$d/%2$d）…</string>
+    <string name="smart_pl_saved_toast">已保存到媒体库歌单「%1$s」（%2$d 首）</string>
+    <string name="smart_pl_already_in_library_toast">媒体库中已有歌单「%1$s」</string>
+    <string name="smart_pl_save_failed_toast">保存歌单失败，请重试</string>
+    <string name="smart_pl_other_group">其他作品</string>
+    <string name="smart_pl_remove_title">从媒体库移除？</string>
+    <string name="smart_pl_remove_message">「%1$s」将从媒体库中删除，收听记录会保留。</string>
+    <string name="smart_pl_remove_confirm">移除</string>
+    <string name="smart_pl_removed_toast">已从媒体库移除「%1$s」</string>
+    <string name="smart_pl_remove_failed_toast">移除歌单失败，请重试</string>
+    <string name="library_bili_hidden_non_classical">已隐藏 %1$d 个非古典收藏夹</string>
+    <string name="library_bili_show_hidden">展开</string>
+    <string name="library_bili_hide_hidden">收起</string>
+</resources>

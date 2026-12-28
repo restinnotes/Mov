@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="classical_parts_original_title">分 P 原题</string>
+    <string name="classical_parts_original_title_toggle">原始标题</string>
+    <string name="classical_parts_original_title_inline">原题：%1$s</string>
+    <string name="classical_parts_count">共 %1$d 个分 P</string>
+    <string name="classical_parts_loading">正在读取分 P…</string>
+    <string name="classical_parts_clear_search">清除搜索</string>
+    <string name="classical_parts_add_count">加入歌单 · %1$d</string>
+    <string name="classical_parts_select_matched">选中匹配的 %1$d 项</string>
+</resources>

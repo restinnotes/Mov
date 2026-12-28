@@ -1,0 +1,6 @@
+[submodule "np-submodule/NeriPlayer-LTW"]
+	path = np-submodule/NeriPlayer-LTW
+	url = https://github.com/TheSmallHanCat/NeriPlayer-LTW
+[submodule "desktop/vendor/applemusic-like-lyrics"]
+	path = desktop/vendor/applemusic-like-lyrics
+	url = https://github.com/cwuom/applemusic-like-lyrics.git

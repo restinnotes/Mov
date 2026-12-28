@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="classical_search_expanded">扩展搜索</string>
+    <string name="mov_group_accounts">账号</string>
+    <string name="mov_group_listen">听歌与界面</string>
+    <string name="mov_group_data">数据与联机</string>
+    <string name="mov_group_system">系统与进阶</string>
+    <string name="mov_home_accounts">账号与音源</string>
+    <string name="mov_home_playback">播放与音质</string>
+    <string name="mov_home_appearance">外观与显示</string>
+    <string name="mov_home_downloads">下载与存储</string>
+    <string name="mov_home_backup">备份与同步</string>
+    <string name="mov_home_advanced">高级与实验性</string>
+    <string name="mov_home_general">通用</string>
+    <string name="mov_home_accounts_desc">平台登录与音源管理</string>
+    <string name="mov_home_playback_desc">播放、音质与音源切换</string>
+    <string name="mov_home_appearance_desc">主题、背景与个性化</string>
+    <string name="mov_home_downloads_desc">下载、缓存与流量管理</string>
+    <string name="mov_home_advanced_desc">网络与动效设置</string>
+</resources>

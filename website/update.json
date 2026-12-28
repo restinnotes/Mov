@@ -1,0 +1,16 @@
+{
+  "android": {
+    "version": "8dd82882f.12271403",
+    "build": 202612271403,
+    "sha256": "9f90e4c4959344125d534df7f9b1cc2847137d36aac1836207c35bd33a5a2c97",
+    "notes": "迁移官方同步地址，新增可选加密、跨设备续听开关和内置帮助。",
+    "url": "https://mov-download.pages.dev/"
+  },
+  "windows": {
+    "version": "8dd8288.12271411",
+    "build": 202612271411,
+    "sha256": "ff4f0034f3a920c17f66f9c4462de1a6ca3e5e39c266c257c2172ca913940025",
+    "notes": "迁移官方同步地址，新增可选加密、跨设备续听开关和内置帮助。补齐下载入口，精简播放队列。",
+    "url": "https://mov-download.pages.dev/"
+  }
+}

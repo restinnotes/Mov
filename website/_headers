@@ -1,0 +1,25 @@
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  X-Frame-Options: DENY
+  Content-Security-Policy: default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' blob: data: https://*.hdslb.com https://*.music.126.net https://y.gtimg.cn https://*.gtimg.cn; font-src 'self'; media-src 'self' blob: https:; worker-src 'self'; manifest-src 'self'; connect-src 'self' https:; frame-src https://music.163.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+/Mov.apk
+  Content-Type: application/vnd.android.package-archive
+  Content-Disposition: attachment; filename="Mov.apk"
+  Cache-Control: public, max-age=0, must-revalidate
+/Mov-Setup.exe
+  Content-Type: application/octet-stream
+  Content-Disposition: attachment; filename="Mov-Setup.exe"
+  Cache-Control: public, max-age=0, must-revalidate
+/assets/mov-overview.mp4
+  Content-Type: video/mp4
+  Cache-Control: public, max-age=604800
+/open-source/clients-20261226.patch
+  Content-Type: text/plain; charset=utf-8
+  Content-Disposition: attachment; filename="clients-20261226.patch"
+
+/update.json
+  Cache-Control: no-cache
+/open-source/clients-20261227.patch
+  Content-Type: application/octet-stream
+  Content-Disposition: attachment; filename="clients-20261227.patch"

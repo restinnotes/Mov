@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mov_sound_title">音效</string>
+    <string name="mov_sound_original">原音</string>
+    <string name="mov_sound_soft_treble">高音柔和</string>
+    <string name="mov_sound_less_bass">低频减量</string>
+    <string name="mov_sound_legacy_active">正在使用原有均衡设置</string>
+    <string name="mov_sound_custom_active">正在使用自定义均衡</string>
+    <string name="mov_sound_custom">自定义</string>
+    <string name="mov_sound_hide_custom">收起自定义</string>
+    <string name="mov_sound_restore_custom">恢复自定义</string>
+    <string name="mov_sound_restore_previous">恢复上次均衡</string>
+    <string name="mov_sound_advanced">高级设置（倍速、音调）</string>
+    <string name="mov_sound_hide_advanced">收起高级设置</string>
+    <string name="mov_bili_save_collection">保存到媒体库</string>
+    <string name="mov_bili_unsave_collection">取消保存</string>
+    <string name="mov_bili_copy_playlist">复制到 Mov 歌单</string>
+    <string name="mov_bili_copy_loaded_playlist">复制已加载曲目到 Mov 歌单</string>
+</resources>

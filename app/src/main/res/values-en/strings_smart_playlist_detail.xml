@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="smart_detail_facts">%1$s · %2$d tracks · %3$s</string>
+    <string name="smart_detail_search">Find more</string>
+    <string name="smart_detail_saving">Saving</string>
+    <string name="smart_detail_empty">No playable tracks yet.</string>
+    <string name="smart_detail_offline">Offline: only recordings available on this device are shown.</string>
+</resources>

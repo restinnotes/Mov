@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f2e4">
+  <title>Mov.｜给古典乐迷的音乐播放器</title>
+  <meta name="description" content="把 B 站、网易云和本地录音放进同一张歌单。按乐章收藏，按作品回听，在 Android 和 Windows 之间接着听。">
+  <meta property="og:title" content="Mov.｜给古典乐迷的音乐播放器">
+  <meta property="og:image" content="https://mov-download.pages.dev/assets/cover.webp">
+  <link rel="icon" href="/assets/icon.png">
+  <link rel="preload" href="/assets/serif.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/site.css">
+  <script defer src="/assets/tour.js"></script>
+</head>
+<body id="top">
+  <header class="wrap">
+    <a href="#top" class="mark"><img src="/assets/icon.png" alt="" width="42" height="42">Mov.</a>
+    <nav aria-label="主导航">
+      <a href="#film">介绍影片</a>
+      <a href="/help/features.html">功能一览</a>
+      <a href="/help/guide.html">使用指南</a>
+      <a href="/help/privacy.html">隐私与联网</a>
+      <a href="#download">下载<span aria-hidden="true"> ↓</span></a>
+    </nav>
+  </header>
+  <main>
+    <section class="hero" aria-labelledby="heading">
+      <svg class="grooves" viewBox="0 0 1600 310" preserveAspectRatio="none" fill="none" aria-hidden="true">
+        <path d="M-5 175 C430 395 996 -79 1610 42"/>
+        <path d="M-5 181 C430 391 996 -67 1610 49"/>
+        <path d="M-5 187 C430 387 996 -55 1610 56"/>
+        <path d="M-5 193 C430 383 996 -43 1610 63"/>
+        <path d="M-5 199 C430 379 996 -31 1610 70"/>
+        <path d="M-5 205 C430 375 996 -19 1610 77"/>
+        <path d="M-5 211 C430 371 996 -7 1610 84"/>
+        <path d="M-5 217 C430 367 996 5 1610 91"/>
+        <path d="M-5 223 C430 363 996 17 1610 98"/>
+        <path d="M-5 229 C430 359 996 29 1610 105"/>
+        <path d="M-5 235 C430 355 996 41 1610 112"/>
+        <path d="M-5 241 C430 351 996 53 1610 119"/>
+        <path d="M-5 247 C430 347 996 65 1610 126"/>
+        <path d="M-5 253 C430 343 996 77 1610 133"/>
+        <path d="M-5 259 C430 339 996 89 1610 140"/>
+        <path d="M-5 265 C430 335 996 101 1610 147"/>
+        <path d="M-5 271 C430 331 996 113 1610 154"/>
+      </svg>
+      <div class="wrap spread">
+        <div class="intro">
+          <h1 id="heading">给古典乐迷的<br><em>音乐播放器</em></h1>
+          <p>把 B 站的现场、网易云的专辑和硬盘里的历史录音，放进同一张歌单，接着听。</p>
+          <div class="buttons">
+            <a class="button" href="/Mov.apk" download>
+              <svg viewBox="0 0 80 80" aria-hidden="true"><path d="M1 62Q3 40 20 30L13 17Q12 14 15 14L23 28Q39 21 57 28L65 14Q68 14 67 17L60 30Q77 40 79 62Z M17 46a4 4 0 1 0 8 0a4 4 0 1 0 -8 0 M55 46a4 4 0 1 0 8 0a4 4 0 1 0 -8 0" fill-rule="evenodd"/></svg>
+              下载安卓版
+            </a>
+            <a class="button win" href="/Mov-Setup.exe" download>
+              <svg viewBox="0 0 100 100" aria-hidden="true"><path d="M7 7h40v40H7ZM53 7h40v40H53ZM7 53h40v40H7ZM53 53h40v40H53Z"/></svg>
+              下载 Windows 版
+            </a>
+          </div>
+          <a class="watch" href="#film"><span aria-hidden="true">▶</span> 观看介绍影片 <time>02:00</time></a>
+        </div>
+        <div class="devices">
+          <img class="pc" fetchpriority="high" src="/assets/windows.webp" alt="Mov. 电脑版播放施纳贝尔的贝多芬第三十钢琴奏鸣曲，右侧队列接着排入费舍尔的巴赫录音">
+          <div class="phone"><img src="/assets/android.webp" alt="安卓版正在播放同一首贝多芬钢琴奏鸣曲"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="film" aria-labelledby="film-title">
+      <div class="wrap film-grid">
+        <div class="guide">
+          <div class="kicker">介绍影片 <span> / </span> 02:00</div>
+          <h2 id="film-title">两分钟认识 Mov.</h2>
+          <ol class="chapters" aria-label="跳到影片章节">
+            <li><button data-start="0"><time>00:00</time>跨平台歌单</button></li>
+            <li><button data-start="19"><time>00:19</time>选收乐章与合集连播</button></li>
+            <li><button data-start="38"><time>00:38</time>聚合搜索与插播</button></li>
+            <li><button data-start="57"><time>00:57</time>智能歌单</button></li>
+            <li><button data-start="84"><time>01:24</time>实听统计</button></li>
+            <li><button data-start="97"><time>01:37</time>手机与电脑同步</button></li>
+            <li><button data-start="105"><time>01:45</time>安卓性能实测</button></li>
+          </ol>
+        </div>
+        <figure>
+          <div class="screen">
+            <video controls playsinline preload="none" poster="/assets/cover.webp" width="1920" height="1080" aria-label="Mov. 给古典乐迷的音乐播放器，两分钟功能实录" src="/tour.mp4"></video>
+            <button class="play" aria-label="从头播放介绍影片" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5v17L21 12z"/></svg></button>
+          </div>
+          <figcaption><span>贝多芬 Op. 109 第一乐章 · 钢琴／施纳贝尔</span><a href="https://www.bilibili.com/video/BV1biSLzqEdi/">在 B 站观看 ↗</a></figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section id="listening" class="wrap stories" aria-labelledby="listen-title">
+      <div class="story-heading">
+        <div class="kicker">听一张歌单</div>
+        <h2 id="listen-title">从施纳贝尔，<br>听到费舍尔。</h2>
+        <p>先听硬盘里的贝多芬，接着听 B 站上的巴赫。想在中间插一首网易云的拉赫玛尼诺夫？选「下一首播放」，后面的曲目照旧。</p>
+      </div>
+      <div class="sleeve">
+        <div class="edition">历史录音选集 <small>混播示例</small></div>
+        <ol>
+          <li><i>01</i><div>贝多芬 · 第三十钢琴奏鸣曲<small>阿图尔·施纳贝尔</small></div><b>本地</b></li>
+          <li><i>02</i><div>拉赫玛尼诺夫 · Victor 录音选<small>谢尔盖·拉赫玛尼诺夫</small></div><b>网易云</b></li>
+          <li><i>03</i><div>巴赫 · 平均律键盘曲集<small>埃德温·费舍尔</small></div><b>B 站</b></li>
+        </ol>
+      </div>
+      <div class="notes">
+        <article><span>Ⅰ</span><h3>只收想听的乐章</h3>
+          <p>一条投稿里有好几部作品？勾选格里格第三小提琴奏鸣曲的三个分 P，就能按顺序一起收藏。网易云专辑也可以多选曲目，或整张加入歌单。</p></article>
+        <article><span>Ⅱ</span><h3>忘了标题，按作品找</h3>
+          <p>听过的勃拉姆斯《第二交响曲》，有的整部上传，有的分成四个乐章。在智能歌单里按作品回听，没来得及收藏的录音也能找回来。</p></article>
+        <article><span>Ⅲ</span><h3>算算真正听了多久</h3>
+          <p>一首小品和一部交响曲各听一遍，次数相同，时间却相差很远。选一段日期，看看自己花了多少时间听某位作曲家、演奏者或某部作品。</p></article>
+      </div>
+    </section>
+
+    <section id="download" aria-labelledby="download-title">
+      <div class="wrap downloads">
+        <div>
+          <div class="kicker">下载 Mov. <span> / </span> 2026.12.27</div>
+          <h2 id="download-title">换台设备，接着听。</h2>
+          <p>不注册也能听歌。开启 Mov. 云同步后可同步歌单、最近播放和收听统计。在线录音需要两端都有播放权限，本地音乐文件需自行拷贝。</p>
+          <a class="verify" href="/help/privacy.html">登录后会同步哪些数据？ →</a>
+        </div>
+        <div>
+          <a class="file" href="/Mov.apk" download><div>Android<small>Android 9+ · arm64 · APK · 20.2 MB</small></div><span>下载 ↓</span></a>
+          <a class="file" href="/Mov-Setup.exe" download><div>Windows<small>Windows 10 / 11 · x64 · EXE · 12.4 MB</small></div><span>下载 ↓</span></a>
+          <a class="verify" href="/license">版本信息、文件校验与源代码 ↗</a>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap"><a class="mark" href="#top">Mov.</a><a href="/help/guide.html">使用指南</a><a href="/help/privacy.html">隐私与联网</a><a href="/license">源代码与许可</a><a href="#top">回到顶部 ↑</a></footer>
+</body>
+</html>

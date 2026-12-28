@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mov_sound_title">Sound</string>
+    <string name="mov_sound_original">Original</string>
+    <string name="mov_sound_soft_treble">Softer treble</string>
+    <string name="mov_sound_less_bass">Less bass</string>
+    <string name="mov_sound_legacy_active">Using your previous EQ</string>
+    <string name="mov_sound_custom_active">Using custom EQ</string>
+    <string name="mov_sound_custom">Custom</string>
+    <string name="mov_sound_hide_custom">Hide custom EQ</string>
+    <string name="mov_sound_restore_custom">Restore custom EQ</string>
+    <string name="mov_sound_restore_previous">Restore previous EQ</string>
+    <string name="mov_sound_advanced">Advanced (speed and pitch)</string>
+    <string name="mov_sound_hide_advanced">Hide advanced settings</string>
+    <string name="mov_bili_save_collection">Save to library</string>
+    <string name="mov_bili_unsave_collection">Remove from library</string>
+    <string name="mov_bili_copy_playlist">Copy to a Mov playlist</string>
+    <string name="mov_bili_copy_loaded_playlist">Copy loaded tracks to a Mov playlist</string>
+</resources>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_classical_metadata_language">Classical track metadata language</string>
+    <string name="settings_classical_metadata_language_desc">Works, composers and performers</string>
+    <string name="classical_metadata_english">English</string>
+    <string name="classical_metadata_chinese">中文</string>
+</resources>

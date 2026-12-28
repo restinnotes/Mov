@@ -1,0 +1,16 @@
+{
+  "name": "mov-cloud-sync",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "wrangler dev",
+    "test": "node --test test/playback.mjs test/credentials.mjs",
+    "deploy": "wrangler deploy",
+    "db:migrate": "wrangler d1 migrations apply mov-sync-db --remote"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250415.0",
+    "typescript": "^5.8.0",
+    "wrangler": "^4.0.0"
+  }
+}

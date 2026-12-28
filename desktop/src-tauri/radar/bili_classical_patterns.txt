@@ -1,0 +1,45 @@
+古典音[乐樂]|古典吉他|巴洛克音[乐樂]|古典[钢鋼]琴|古典[乐樂]曲
+交[响響][曲樂乐团團]|(?:^|[^a-z])(?:symphon(?:y|ie)|sinfonia)(?:[^a-z]|$)
+[協协]奏曲|(?:^|[^a-z])concerto(?:[^a-z]|$)
+奏[鸣鳴]曲|(?:^|[^a-z])sonat[ae](?:[^a-z]|$)
+[絃弦][乐樂]四重奏|室[内內][乐樂]|(?:^|[^a-z])quartet(?:[^a-z]|$)
+[愛爱][樂乐](?:[团團]|[樂乐][团團])|管弦[乐樂]|弦[乐樂][团團]|(?:^|[^a-z])(?:classical music|philharmonic|orchestra)(?:[^a-z]|$)
+[独獨]奏[会會]|[赋賦]格|[变變]奏曲|前奏曲|小夜曲|[圓圆]舞曲|狂想曲|安魂曲|[咏詠][叹嘆][调調]|歌[剧劇][选選]|芭蕾舞[剧劇]|管[风風]琴
+(?:^|[^a-z])(?:recital|étude|etude|nocturne|prelude|bwv\.?\s*[0-9]+|(?:kv|hwv|rv|op)\.?\s*[0-9]+)(?:[^a-z]|$)
+[貝贝]多芬|(?:^|[^a-z])beethoven(?:[^a-z]|$)
+莫[扎札]特|(?:^|[^a-z])mozart(?:[^a-z]|$)
+(?:^|[^迈邁])巴赫|(?:^|[^a-z])bach(?:[^a-z]|$)
+[肖蕭萧]邦|(?:^|[^a-z])chopin(?:[^a-z]|$)
+李斯特|(?:^|[^a-z])liszt(?:[^a-z]|$)
+柴可夫斯基|tchaikovsky
+拉赫[玛瑪]尼|rachmanin(?:ov|off)
+[勃布]拉姆斯|brahms
+布[鲁魯]克[纳納]|bruckner
+舒伯特|schubert
+舒曼|schumann
+德彪西|debussy
+[马馬]勒|mahler
+[维維]瓦[尔爾]第|vivaldi
+海[顿頓]|haydn
+[萧肖蕭]斯塔科[维維]奇|shostakovich
+普[罗羅]科菲耶夫|prokofiev
+拉威[尔爾]|(?:^|[^a-z])ravel(?:[^a-z]|$)
+德沃夏克|dvo[rř][aá]k
+瓦格[纳納]|(?:^|[^a-z])wagner(?:[^a-z]|$)
+卡拉[扬揚]|karajan
+阿格[里丽麗]奇|argerich
+霍洛[维維]茨|horowitz
+富特文格勒|福特文格勒|furtw[aä]ngler
+托斯卡尼尼|toscanini
+克[伦倫]佩[勒雷]|klemperer
+切利比[达達]克|celibidache
+伯恩斯坦|bernstein
+[库庫]贝利克|kubel[ií]k
+[里李]赫特|sviatoslav richter
+吉列[尔爾]斯|gilels
+[鲁魯][宾賓]斯坦|rubinstein
+海菲茨|heifetz
+奥伊斯特拉赫|oistrakh
+梅[纽紐]因|menuhin
+格[伦倫].?古[尔爾]德|glenn gould
+[历歷]史[录錄]音|珍[贵貴][录錄]音|老唱片|historic(?:al)? recordings?

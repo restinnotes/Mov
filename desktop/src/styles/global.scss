@@ -1,0 +1,310 @@
+/* Material You 动态主题系统 */
+:root {
+  --md-seed: 103, 80, 164;
+  --md-primary: rgb(208, 188, 255);
+  --md-on-primary: rgb(56, 30, 114);
+  --md-primary-container: rgb(79, 55, 139);
+  --md-on-primary-container: rgb(234, 221, 255);
+  --md-secondary: rgb(204, 194, 220);
+  --md-on-secondary: rgb(51, 45, 65);
+  --md-secondary-container: rgb(74, 68, 88);
+  --md-on-secondary-container: rgb(232, 222, 248);
+  --md-tertiary: rgb(239, 184, 200);
+  --md-on-tertiary: rgb(73, 37, 50);
+  --md-tertiary-container: rgb(99, 59, 72);
+  --md-on-tertiary-container: rgb(255, 217, 227);
+  --md-surface: rgb(20, 18, 24);
+  --md-on-surface: rgb(230, 225, 229);
+  --md-surface-dim: rgb(20, 18, 24);
+  --md-surface-bright: rgb(59, 56, 62);
+  --md-surface-variant: rgb(73, 69, 79);
+  --md-on-surface-variant: rgb(202, 196, 208);
+  --md-surface-container-lowest: rgb(15, 13, 19);
+  --md-surface-container-low: rgb(29, 27, 32);
+  --md-surface-container: rgb(33, 31, 38);
+  --md-surface-container-high: rgb(43, 41, 48);
+  --md-surface-container-highest: rgb(54, 52, 59);
+  --md-outline: rgb(147, 143, 153);
+  --md-outline-variant: rgb(73, 69, 79);
+  --md-error: rgb(242, 184, 181);
+  --md-on-error: rgb(96, 20, 16);
+  --md-background: rgb(20, 18, 24);
+  --md-inverse-surface: rgb(230, 225, 229);
+  --md-inverse-on-surface: rgb(49, 47, 51);
+  --md-inverse-primary: rgb(103, 80, 164);
+
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 28px;
+  --radius-full: 9999px;
+
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-decelerate: cubic-bezier(0, 0, 0, 1);
+  --ease-accelerate: cubic-bezier(0.3, 0, 1, 1);
+  --ease-emphasized: cubic-bezier(0.2, 0, 0, 1);
+  --ease-emphasized-decel: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --ease-emphasized-accel: cubic-bezier(0.3, 0, 0.8, 0.15);
+
+  --duration-short: 150ms;
+  --duration-medium: 300ms;
+  --duration-long: 500ms;
+  --duration-extra-long: 700ms;
+
+  /* 迷你播放器高度：MiniPlayer 与内容区 padding 共用，改动只需一处 */
+  --mini-player-height: 76px;
+
+  /* 顶栏高度：TitleBar / 内容区 / NowPlaying 顶部安全区共用
+     Windows/Linux 默认 36px；macOS 由 .platform-mac 提升为 52px（IDEA 风格） */
+  --titlebar-height: 36px;
+
+  --font-family: 'MiSans', 'Inter', -apple-system, BlinkMacSystemFont,
+    'Segoe UI Variable', 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei UI', 'Noto Sans CJK SC', 'Noto Sans', system-ui, sans-serif;
+}
+
+/* macOS：更高的标题栏承载垂直居中的红绿灯（trafficLightPosition 20/20） */
+html.platform-mac {
+  --titlebar-height: 52px;
+}
+
+*, *::before, *::after {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html, body, #app {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  font-family: var(--font-family);
+  background: var(--md-background);
+  color: var(--md-on-surface);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+  line-height: 1.4;
+}
+
+img,
+svg {
+  -webkit-user-drag: none;
+}
+
+input,
+textarea,
+select,
+[contenteditable="true"] {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* Material Symbols */
+.material-symbols-rounded {
+  font-family: 'Material Symbols Rounded';
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+  font-feature-settings: 'liga';
+  font-size: 24px;
+  line-height: 1;
+  vertical-align: middle;
+  font-display: block;
+  -webkit-font-smoothing: antialiased;
+}
+.material-symbols-rounded.filled {
+  font-variation-settings: 'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+}
+
+/* 滚动条 */
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: var(--md-outline-variant);
+  border-radius: var(--radius-full);
+}
+::-webkit-scrollbar-thumb:hover { background: var(--md-outline); }
+
+/* 路由页面过渡：M3 Emphasized */
+.fade-enter-active {
+  transition: opacity var(--duration-medium) var(--ease-decelerate),
+              transform var(--duration-medium) var(--ease-decelerate);
+}
+.fade-leave-active {
+  transition: opacity 100ms var(--ease-accelerate),
+              transform 100ms var(--ease-accelerate);
+}
+.fade-enter-from { opacity: 0; transform: translateY(8px) scale(0.98); }
+.fade-leave-to { opacity: 0; transform: scale(0.99); }
+
+/* NowPlaying 覆盖层过渡：仅向上位移，禁止缩放 */
+.slide-up-enter-active {
+  transition: transform 460ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.slide-up-leave-active {
+  transition: transform 400ms var(--ease-emphasized-accel);
+}
+.slide-up-enter-from { transform: translateY(100%); }
+.slide-up-leave-to { transform: translateY(100%); }
+.slide-up-enter-to,
+.slide-up-leave-from { transform: translateY(0); }
+
+/* 按钮重置 */
+button {
+  font-family: inherit;
+  border: none;
+  background: none;
+  cursor: pointer;
+  color: inherit;
+  outline: none;
+  /* 兜底圆角：任何按钮在 hover/active 上色时都不会出现直角色块，
+     组件自己声明 border-radius 时会自然覆盖这里 */
+  border-radius: var(--radius-sm, 8px);
+}
+button:focus-visible {
+  outline: 2px solid var(--md-primary);
+  outline-offset: 2px;
+  /* 描边跟随元素自身圆角，避免圆角按钮套一个直角焦点框 */
+  border-radius: inherit;
+}
+
+a { color: inherit; text-decoration: none; }
+
+/* 键盘导航可见焦点环兜底：:where() 归零优先级，组件自有 focus 样式可直接覆盖 */
+:where(:focus-visible) {
+  outline: 2px solid var(--md-primary);
+  outline-offset: 2px;
+}
+
+/* 输入类控件已有自己的 focus 边框高亮，避免双重描边 */
+:where(input, textarea, select):focus-visible {
+  outline: none;
+}
+
+/* 浅色主题变量（中性灰白底，色彩由 themeColor.ts 动态注入） */
+.light-theme {
+  --md-primary: rgb(101, 78, 163);
+  --md-on-primary: rgb(255, 255, 255);
+  --md-primary-container: rgb(233, 221, 255);
+  --md-on-primary-container: rgb(34, 0, 94);
+  --md-secondary: rgb(96, 90, 113);
+  --md-on-secondary: rgb(255, 255, 255);
+  --md-secondary-container: rgb(231, 222, 248);
+  --md-on-secondary-container: rgb(30, 25, 43);
+  --md-tertiary: rgb(124, 82, 96);
+  --md-on-tertiary: rgb(255, 255, 255);
+  --md-tertiary-container: rgb(255, 217, 227);
+  --md-on-tertiary-container: rgb(49, 17, 29);
+  --md-surface: rgb(252, 248, 253);
+  --md-on-surface: rgb(28, 27, 31);
+  --md-surface-dim: rgb(221, 217, 224);
+  --md-surface-bright: rgb(252, 248, 253);
+  --md-surface-variant: rgb(231, 225, 235);
+  --md-on-surface-variant: rgb(73, 69, 79);
+  --md-surface-container-lowest: rgb(255, 255, 255);
+  --md-surface-container-low: rgb(247, 243, 248);
+  --md-surface-container: rgb(241, 237, 243);
+  --md-surface-container-high: rgb(235, 231, 238);
+  --md-surface-container-highest: rgb(230, 226, 232);
+  --md-outline: rgb(121, 116, 126);
+  --md-outline-variant: rgb(202, 196, 207);
+  --md-error: rgb(179, 38, 30);
+  --md-on-error: rgb(255, 255, 255);
+  --md-background: rgb(252, 248, 253);
+  --md-inverse-surface: rgb(49, 48, 51);
+  --md-inverse-on-surface: rgb(244, 239, 244);
+  --md-inverse-primary: rgb(208, 188, 255);
+}
+
+/* View Transition 圆形扩散动画 */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
+  /* CSS 变量驱动圆形遮罩，确保圆外仍显示旧视图 */
+  clip-path: circle(var(--theme-ripple-r, 0px) at var(--theme-ripple-x, 50%) var(--theme-ripple-y, 50%));
+  transition: clip-path 500ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* 扩散过程中禁用 color/background 过渡，但保留深浅色拇指滑动 */
+html.theme-ripple-active,
+html.theme-ripple-active *:not(.pill-thumb):not(.dark-mode-pills):not(.pill) {
+  transition: none !important;
+}
+
+html.theme-ripple-active .pill-thumb {
+  transition: transform 650ms cubic-bezier(0.2, 0, 0, 1) !important;
+}
+
+html.theme-ripple-active .pill {
+  transition: color 650ms cubic-bezier(0.2, 0, 0, 1) !important;
+}
+
+html.theme-ripple-active::view-transition-new(root) {
+  transition: clip-path 500ms cubic-bezier(0.2, 0, 0, 1) !important;
+}
+
+/* 全局降级动效
+   仅 3/29 个含动画的样式文件单独处理过 prefers-reduced-motion，
+   逐个补容易漏；这里做统一兜底，组件里的针对性规则仍然可以更精细。
+   保留极短时长而非 0s，避免依赖 transitionend/animationend 的逻辑收不到事件。 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* 主题切换平滑过渡（非 ripple 路径）
+   CSS 变量本身无法 transition，改为让消费变量的属性过渡：
+   theme.ts / themeColor.ts 在改 --md-* 变量或深浅色类之前给 html 加
+   .theme-switching，350ms 后移除（JS 侧共享计时器防连点叠加）。
+   取舍：!important 会在 350ms 窗口内覆盖元素既有的 transition 声明，
+   属性列表只含颜色类属性、不含 transform/opacity——已在跑的位移/淡入
+   动画（CSS animation、View Transition）不受影响；窗口内新触发的
+   transform/opacity transition 会瞬时完成，主题切换瞬间几乎不会与
+   路由/列表动画并发，可接受。
+   :not(.theme-ripple-active) 保证与 ripple 的 transition:none 互斥，
+   圆形扩散期间圆外区域不会提前变色。 */
+@media (prefers-reduced-motion: no-preference) {
+  html.theme-switching:not(.theme-ripple-active),
+  html.theme-switching:not(.theme-ripple-active) *,
+  html.theme-switching:not(.theme-ripple-active) *::before,
+  html.theme-switching:not(.theme-ripple-active) *::after {
+    transition: background-color .3s ease, color .3s ease,
+                border-color .3s ease, fill .3s ease, stroke .3s ease,
+                box-shadow .3s ease !important;
+  }
+}
+
+/* ===== 定位到当前播放：目标行高亮脉冲（useLocateCurrentTrack 添加/移除类） ===== */
+@keyframes np-locate-pulse {
+  0%, 100% { background-color: transparent; }
+  35% { background-color: color-mix(in srgb, var(--md-primary) 10%, transparent); }
+}
+
+.np-locate-pulse {
+  animation: np-locate-pulse 600ms var(--ease-standard) 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .np-locate-pulse { animation: none; }
+}

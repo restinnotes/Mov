@@ -1,0 +1,85 @@
+﻿/* Offline help. Shared by Android WebView, Windows Shadow DOM and web. */
+.manual-page {margin:0;background:#faf5e8}
+.mov-manual {
+ --ink:#173b39;--text:#354e4a;--accent:#914227;--rule:#214b432e;
+ --wash:#eee9dc;--paper:#faf5e8;
+ background:var(--paper);color:var(--text);font:15px/1.65 system-ui,"Microsoft YaHei",sans-serif;
+ text-align:left;overflow-wrap:anywhere;user-select:text;min-height:100%;-webkit-text-size-adjust:100%
+}
+.mov-manual * {box-sizing:border-box}
+.mov-manual :is(nav,.manual-layout) {width:min(91%,760px);margin:auto}
+.mov-manual nav {display:flex;align-items:center;gap:clamp(12px,3vw,32px);border-bottom:1px solid var(--rule);font-size:14px}
+.mov-manual a {color:var(--accent);text-underline-offset:4px}
+.mov-manual nav a {color:var(--text);display:block;text-decoration:none;padding:16px 0;white-space:nowrap}
+.mov-manual nav .manual-brand {font:bold 28px/1 Georgia,serif;letter-spacing:-2px;margin-right:auto;color:var(--ink)}
+.mov-manual nav [aria-current] {color:var(--accent);box-shadow:inset 0 -3px}
+.mov-manual .manual-layout {padding:20px 0 46px}
+.mov-manual :is(h1,h2,strong,th,summary) {color:var(--ink)}
+.mov-manual h1 {font:700 clamp(24px,4vw,32px)/1.3 system-ui,sans-serif;margin:0 0 16px}
+.mov-manual h2 {font-size:17px;margin:24px 0 6px}
+.mov-manual p {margin:8px 0 13px}
+.mov-manual summary {cursor:pointer;list-style:none;display:flex;justify-content:space-between;gap:12px;align-items:center;min-height:52px;padding:13px 0;font-weight:550}
+.mov-manual summary::-webkit-details-marker {display:none}
+.mov-manual summary::after {content:"+";color:var(--accent);font:22px/1 system-ui}
+.mov-manual details[open]>summary::after {content:"−"}
+.mov-manual details[open]>summary {color:var(--accent)}
+.mov-manual details {border-bottom:1px solid var(--rule)}
+.mov-manual .answer {border:0;border-top:1px solid var(--rule);padding:0 8px}
+.mov-manual .answer summary {font-size:14px;min-height:46px}
+.mov-manual .body {padding-bottom:12px}
+.mov-manual :is(a,summary):focus-visible {outline:2px solid var(--accent);outline-offset:3px}
+.mov-manual header {display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.mov-manual .photo-hint {font-size:13px}
+.mov-manual :is(ol,ul) {padding-left:1.45em;margin:12px 0}
+.mov-manual li {list-style:inherit;margin:9px 0}
+.mov-manual ul {list-style:disc}
+.mov-manual ol {list-style:decimal}
+.mov-manual li::marker {color:var(--accent)}
+.mov-manual blockquote {padding:10px 14px;margin:14px 0;background:var(--wash);border-left:3px solid var(--accent)}
+.mov-manual blockquote p {margin:0}
+.mov-manual code {font:.9em/1.6 Consolas,monospace;background:var(--wash);border-radius:4px;padding:2px 4px}
+.mov-manual pre {padding:14px;background:var(--wash);overflow-x:auto;white-space:pre-wrap}
+.mov-manual pre code {padding:0}
+.mov-manual table {width:100%;border-collapse:collapse;font-size:.93em;line-height:1.65;margin:16px 0}
+.mov-manual :is(th,td) {border-bottom:1px solid var(--rule);text-align:left;vertical-align:top;padding:10px}
+.mov-manual th {background:var(--wash)}
+.mov-manual td:first-child {min-width:7em}
+.mov-manual .manual-shots {display:flex;gap:18px;margin:14px 0 18px;justify-content:center}
+.mov-manual figure {margin:0;min-width:0;flex:1}
+.mov-manual figure a {display:block;position:relative;overflow:hidden;border-radius:12px;cursor:zoom-in}
+.mov-manual img {display:block;width:100%;height:auto}
+.mov-manual figcaption {font-size:14px;color:var(--ink);margin-top:7px}
+/* Show the relevant area of each 640px phone capture. Zoom always opens the full image. */
+.mov-manual .phone {max-width:420px}
+.mov-manual .phone a {aspect-ratio:640 / var(--view,356)}
+.mov-manual .phone img {position:absolute;top:calc(-100% * var(--offset) / var(--view,356))}
+.mov-manual .shot-parts {--offset:606;--box:19% 2.8% 58% 84%}
+.mov-manual .shot-selected {--offset:910;--box:67% 2.5% 8% 55%}
+.mov-manual .shot-player {--offset:910;--box:72% 34% 7% 55%}
+.mov-manual .shot-timer {--offset:536;--box:58% 14% 18% 14%}
+.mov-manual .shot-tracks {--offset:315;--view:458;--box:44% 8% 38% 80%}
+.mov-manual .shot-albums {--offset:85;--view:452;--box:51% 62% 34% 20%}
+.mov-manual .shot-selection {--box:85.5% 26.6% 8% 62.5%}
+.mov-manual .phone a::after,.mov-manual .shot-selection a::after {
+ content:"";position:absolute;inset:var(--box);border:2px solid #ffb052;border-radius:12px;
+ box-shadow:0 0 0 1px #351e0988;pointer-events:none
+}
+.mov-manual footer {margin-top:24px;font-size:14px}
+@media(max-width:620px) {
+ .mov-manual .manual-shots {flex-direction:column;align-items:center}
+ .mov-manual figure {width:100%;flex:none}
+ .mov-manual .body :is(table,tbody,tr,td) {display:block}
+ .mov-manual thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .mov-manual tr {margin:12px 0;border-bottom:1px solid var(--rule);padding-bottom:10px}
+ .mov-manual td {border:0;padding:6px 8px}
+ .mov-manual td:first-child {font-weight:650;background:var(--wash)}
+ .mov-manual td:not(:first-child)::before {content:attr(data-label);display:block;color:var(--accent);font-size:13px}
+}
+@media(max-width:375px) {
+ .mov-manual nav {gap:8px;font-size:12px}
+ .mov-manual nav .manual-brand {font-size:23px}
+}
+@media(prefers-color-scheme:dark) {
+ .manual-page {background:#182222}
+ .mov-manual {--paper:#182222;--ink:#faf1df;--text:#dadfd7;--rule:#fff2;--accent:#f3bc90;--wash:#31403e}
+}

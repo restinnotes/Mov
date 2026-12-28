@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>孩子睡着以后 · Mov. 静音分镜</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.65 var(--font-sans,"Microsoft YaHei UI",sans-serif);color:var(--foreground,CanvasText)}
+main{max-width:1050px;margin:auto;--serif:Georgia,"Songti SC","Noto Serif CJK SC","SimSun",serif;--line:var(--border,#8886)}
+.stage{container-type:inline-size;overflow:hidden;border-radius:var(--radius,12px);color:#f6eedc;background:#152a29;position:relative;isolation:isolate}
+.frame{height:56.25cqw;position:relative;overflow:hidden;background:radial-gradient(ellipse at 20% 100%,#33504b,transparent 66%),linear-gradient(128deg,#1c3534,#101d20);font-size:2cqw}
+.slug,.credit{position:absolute;left:5%;right:5%;display:flex;align-items:center;justify-content:space-between;z-index:3;font:1.65cqw/1.4 Georgia,"Microsoft YaHei",sans-serif;letter-spacing:.1em;color:#e9dbbf}
+.slug{top:7%}.credit{bottom:6%}.slug b{font:bold 3.3cqw/1 Georgia;letter-spacing:-.07em;color:#fbf1db}
+.caption{position:absolute;left:6%;width:40%;top:48%;transform:translateY(-50%)}
+.caption strong{display:block;font:normal 4.12cqw/1.55 var(--serif);letter-spacing:.03em;text-wrap:balance}
+.caption small{font:italic 2.1cqw Georgia;color:#efcf97;display:block;margin-bottom:2.3cqw}
+.caption p{font:2cqw/1.7 var(--serif);margin:2.5cqw 0 0;color:#e5dcca}
+.record{width:70cqw;aspect-ratio:1;position:absolute;right:-19%;top:-10%;border-radius:50%;background:repeating-radial-gradient(circle,#121717 0 .19cqw,#252d2b .21cqw .29cqw,#12181a .31cqw .57cqw);box-shadow:-1.5cqw 2cqw 5cqw #0008,inset 0 0 0 .8cqw #101918,inset 0 0 0 1cqw #736c55;transform:rotate(-12deg)}
+.record:before{content:"";position:absolute;inset:1.5%;border-radius:50%;background:conic-gradient(transparent,#fff2 48deg,transparent 79deg,transparent 170deg,#e6d4b82b 215deg,transparent 260deg,transparent)}
+.label{position:absolute;inset:29%;border-radius:50%;background:#cfa069;color:#262820;border:.5cqw double;display:flex;flex-direction:column;align-items:center;justify-content:center;box-shadow:0 0 0 1.5cqw #121918;font:1.62cqw/1.5 Georgia;text-align:center}
+.label strong{font:3.05cqw Georgia}.label i{display:block;width:1.3cqw;height:1.3cqw;border-radius:50%;background:#081719;margin:1.3cqw auto}
+.panel{position:absolute;right:5.5%;top:50%;transform:translateY(-50%);width:47%;padding:2.7cqw 2.9cqw;border-radius:2.4cqw;background:#f4efdf;color:#212e2b;box-shadow:0 2cqw 6cqw #0003;font-size:2.05cqw}
+.panel header{font-weight:600;font-size:2.22cqw;margin-bottom:1.5cqw}
+.panel small{font:1.68cqw/1.5 Georgia,"Microsoft YaHei",sans-serif;color:#56635e;display:block}
+.row{display:flex;align-items:center;gap:1.6cqw;padding:1.23cqw 0;border-top:1px solid #827c652e;line-height:1.35}
+.row b{font:2cqw Georgia;color:#56635e;min-width:4.4cqw}
+.row em{font-style:normal;margin-left:auto;font-size:1.75cqw;color:#54635e}
+.focus{background:#ded4b9;border-radius:1.2cqw;padding-inline:1.2cqw;margin:0 -1.2cqw}
+.tile{display:inline-grid;place-items:center;background:#314c46;color:#f6eacd;font:2.2cqw Georgia;width:6.8cqw;aspect-ratio:1;border-radius:.55cqw}
+.cover{display:flex;flex-direction:column;justify-content:space-between;position:relative;overflow:hidden;padding:1.7cqw;color:#f4e9d0;background:#873f31;aspect-ratio:1;width:18.5cqw;margin:.5cqw auto 2cqw;font:1.55cqw/1.2 Georgia}
+.cover:before{content:"";position:absolute;width:22cqw;height:22cqw;bottom:-10cqw;right:-10cqw;border-radius:50%;background:repeating-radial-gradient(#f4e4c800 0 .8cqw,#f4e4c866 .85cqw .93cqw)}
+.cover b{font:5cqw Georgia}.title{display:flex;justify-content:space-between;align-items:center;font-size:2.4cqw}
+.heart{font:3.7cqw/1 Georgia;padding:.6cqw}.press{border-radius:50%;box-shadow:0 0 0 .3cqw #986141,0 0 0 .9cqw #bc8f5d66}
+.rule{height:.34cqw;background:#b7beae;margin:2cqw 0 .4cqw}.rule div{height:100%;background:#29453e}
+.end{display:grid;place-content:center;text-align:center;height:100%;font:2.1cqw/1.6 var(--serif);letter-spacing:.15em}.end strong{font:bold 10cqw Georgia;letter-spacing:-.07em}
+.bar,nav{display:flex;align-items:center;gap:8px}.bar{margin:14px 0}button{color:inherit;background:transparent;border:1px solid var(--line);border-radius:var(--radius,8px);padding:7px 10px;cursor:pointer;font:inherit}
+button:hover{background:var(--secondary,#8882)}button[aria-current=true]{border-color:currentColor;background:var(--secondary,#8882);font-weight:600}
+input{min-width:40px;flex:1;accent-color:var(--primary,#987449);cursor:pointer}
+output{font:12px var(--font-mono,monospace);white-space:nowrap}
+nav button{flex:1;white-space:nowrap;padding:7px 0;font-size:13px}
+nav span{display:block;opacity:.7;font:11px/1.6 var(--font-mono,monospace)}
+aside{padding:12px 0 6px;min-height:6em}aside b{font-weight:600}aside p{opacity:.85;margin:3px 0}
+@media(max-width:525px){nav{gap:3px}nav button{font-size:12px}nav span{font-size:10px}.bar{gap:4px}output{font-size:11px}button{padding:6px}aside{font-size:13px}.slug,.credit{font-size:2.1cqw}}
+</style>
+<main>
+  <div class="stage"><div class="frame" id="frame"></div></div>
+  <div class="bar">
+    <button id="play" type="button">播放分镜</button>
+    <input type="range" id="time" min="0" step="0.1" value="0" aria-label="分镜时间">
+    <output id="counter"></output>
+  </div>
+  <nav id="chapters" aria-label="跳到分镜"></nav>
+  <aside aria-live="polite"><b id="shot"></b><p id="note"></p></aside>
+</main>
+<script id="data" type="application/json">
+{
+  "label": "模拟界面 · 演示数据",
+  "composer": "Robert Schumann",
+  "work": "童年情景",
+  "opus": "Op. 15",
+  "pianist": "Alfred Cortot",
+  "matrix": "2EA 2142",
+  "parts": [
+    {
+      "p": 1,
+      "title": "异国和异国的人们",
+      "original": "Von fremden Ländern und Menschen"
+    },
+    {
+      "p": 2,
+      "title": "奇异的故事",
+      "original": "Kuriose Geschichte"
+    },
+    {
+      "p": 3,
+      "title": "捉迷藏",
+      "original": "Hasche-Mann"
+    },
+    {
+      "p": 4,
+      "title": "孩子的请求",
+      "original": "Bittendes Kind"
+    },
+    {
+      "p": 5,
+      "title": "无比的幸福",
+      "original": "Glückes genug"
+    },
+    {
+      "p": 6,
+      "title": "重大事件",
+      "original": "Wichtige Begebenheiten"
+    },
+    {
+      "p": 7,
+      "title": "梦幻曲",
+      "original": "Träumerei"
+    },
+    {
+      "p": 8,
+      "title": "在壁炉旁",
+      "original": "Am Kamin"
+    },
+    {
+      "p": 9,
+      "title": "木马骑士",
+      "original": "Ritter vom Steckenpferd"
+    },
+    {
+      "p": 10,
+      "title": "过分认真",
+      "original": "Fast zu ernst"
+    },
+    {
+      "p": 11,
+      "title": "惊吓",
+      "original": "Fürchtenmachen"
+    },
+    {
+      "p": 12,
+      "title": "孩子入睡",
+      "original": "Kind im Einschlummern"
+    },
+    {
+      "p": 13,
+      "title": "诗人说话",
+      "original": "Der Dichter spricht"
+    }
+  ],
+  "mock": {
+    "collection": "舒曼《童年情景》全曲 · 柯尔托 1935",
+    "playlist": "孩子睡着以后",
+    "recordings": [
+      {
+        "id": "demo-53",
+        "year": 1953,
+        "part": 13,
+        "source": "本地"
+      },
+      {
+        "id": "demo-47",
+        "year": 1947,
+        "part": 13,
+        "source": "网易云"
+      },
+      {
+        "id": "demo-35",
+        "year": 1935,
+        "part": 13,
+        "source": "B 站"
+      }
+    ],
+    "before": [
+      "demo-53",
+      "demo-47"
+    ],
+    "add": "demo-35"
+  }
+}
+</script>
+<script>
+const $ = id => document.getElementById(id)
+const d = JSON.parse($('data').textContent), m = d.mock
+const track = id => m.recordings.find(r => r.id === id)
+const now = track(m.add), last = d.parts[now.part - 1], prior = d.parts[now.part - 2]
+const shots = [
+  [0, '唱片', '从一面唱片开始', '从唱片近景开始。标签是新绘的示意图，保留真实矩阵号。先让观众读完第一句。'],
+  [4, '曲目', '从第 12 首往下看一行', '切到手机的分 P 列表，先停在《孩子入睡》，再点 P13。画面切到播放页时，1935 年版的第一声钢琴才响。'],
+  [8, '播放', '给钢琴留一段独处的时间', '停在曲名和年份上。最后两秒，长按心形按钮。手势只做一次，保留空心状态。'],
+  [25, '收藏', '只把当前这一首收进去', '选择已有两首的「孩子睡着以后」。确认后切到歌单详情，省去中间的页面导航。'],
+  [32, '三版', '同一首，同一个人，三个年份', '让观众先看清 1953 和 1947，再落到刚加入的 1935。三条来源仅供演示。此处一直听 1935 年版。'],
+  [46, '留白', '让最后一句弹完', '撤去操作和字幕，回到同一面唱片。这段按最终选定的音源伸缩，留到尾音消失。'],
+  [64, '落款', '尾音之后才出片名', '留五秒给 Mov. 和网址。全片无旁白。此处是静音分镜，时间为剪辑占位，未嵌入录音。']
+]
+const total = 69
+const clock = t => [Math.floor(t/60),Math.floor(t%60)].map(v => String(v).padStart(2,'0')).join(':')
+const record = '<div class="record"><div class="label"><strong>SCHUMANN</strong>Kinderszenen · Op. 15<i></i>ALFRED CORTOT<br>'+d.matrix+'</div></div>'
+const caption = (tag,line,sub='') => '<div class="caption"><small>'+tag+'</small><strong>'+line+'</strong><p>'+sub+'</p></div>'
+const panel = body => '<div class="panel">'+body+'</div>'
+const tile = year => '<span class="tile" style="background:'+({1953:'#4e5355',1947:'#34574f',1935:'#873f31'})[year]+'">'+year+'</span>'
+function view(i) {
+  switch(i) {
+    case 0: return record + caption('Kinderszenen, Op. 15','孩子睡着了。<br>唱片还没放完。','舒曼《童年情景》')
+    case 1: return caption('XII  —  XIII','后面还有一首。') + panel('<header>'+m.collection+'<small>共 '+d.parts.length+' 个分 P</small></header>'+d.parts.slice(-3).map(p =>
+      '<div class="row" id="p'+p.p+'"><b>P'+p.p+'</b><div>'+p.title+'<small>'+p.original+'</small></div></div>').join(''))
+    case 2: return caption(last.original,'《'+last.title+'》','阿尔弗雷德·柯尔托<br>'+now.year+' 年录音') + panel('<div class="cover"><span>R. SCHUMANN<br>Kinderszenen</span><b>'+now.year+'</b></div><div class="title">'+last.title+'<span class="heart" id="heart">♡</span></div><small>'+d.pianist+' · '+now.year+'</small><div class="rule"><div id="progress"></div></div><small id="position"></small>')
+    case 3: return caption('Op. 15, No. 13','这一首，<br>我想单独留下。') + panel('<header>收藏到歌单</header><div class="row focus">'+tile(track(m.before[0]).year)+'<div>'+m.playlist+'<small>'+m.before.length+' 首</small></div></div><div class="row">＋　新建并收藏</div>')
+    case 4: return caption('1953  ·  1947  ·  1935','十八年。<br>三次《诗人说话》。') + panel('<header>'+m.playlist+'</header>'+m.before.concat(m.add).map(id => {
+      const r = track(id)
+      return '<div class="row" id="'+id+'">'+tile(r.year)+'<div>'+last.title+'<small>'+d.pianist+' · '+r.year+'</small></div><em>'+r.source+'</em></div>'
+    }).join(''))
+    case 5: return record
+    case 6: return '<div class="end"><strong>Mov.</strong>mov.restinnotes.me</div>'
+  }
+}
+let seconds = 0, current = -1, playing = false, start = 0, request
+$('time').max = total
+shots.forEach(([at,name]) => {
+  const b = document.createElement('button')
+  b.innerHTML = '<span>'+clock(at)+'</span>'+name
+  b.onclick = () => {pause(); draw(at)}
+  $('chapters').append(b)
+})
+function draw(t) {
+  seconds = Math.min(t,total)
+  const i = shots.findLastIndex(s => s[0] <= seconds)
+  if(i !== current) {
+    current = i
+    const [at,name,heading,note] = shots[i]
+    $('frame').innerHTML = '<div class="slug"><b>'+(i<5?'Mov.':'')+'</b><span>'+d.label+'</span></div>'+view(i)+
+      (i<5?'<div class="credit"><span>R. SCHUMANN　/　OP. 15</span><span>ALFRED CORTOT　·　1935</span></div>':'')
+    $('shot').textContent = clock(at)+' – '+clock(shots[i+1]?.[0] ?? total)+'　'+heading
+    $('note').textContent = note
+    Array.from($('chapters').children).forEach((b,j)=>b.setAttribute('aria-current',String(j===i)))
+  }
+  if(i === 1) {
+    $('p'+prior.p).classList.toggle('focus',seconds<6)
+    $('p'+last.p).classList.toggle('focus',seconds>=6)
+  }
+  if(i === 4) $(m.add).classList.toggle('focus',seconds>=35)
+  if(i === 2) {
+    $('heart').classList.toggle('press',seconds>=23)
+    $('position').textContent = clock(seconds-shots[i][0])
+    $('progress').style.width = (seconds-shots[2][0])/(shots[5][0]-shots[2][0])*100+'%'
+  }
+  $('time').value = seconds
+  $('counter').textContent = clock(seconds)+' / '+clock(total)
+}
+function pause(){
+  playing = false
+  cancelAnimationFrame(request)
+  $('play').textContent = seconds>=total?'重新播放':'播放分镜'
+}
+function tick(){
+  draw((performance.now()-start)/1000)
+  if(seconds>=total) pause()
+  else request=requestAnimationFrame(tick)
+}
+$('time').oninput = e => {draw(Number(e.target.value));pause()}
+$('play').onclick = () => {
+  if(playing) return pause()
+  if(seconds>=total) draw(0)
+  start=performance.now()-seconds*1000
+  playing=true
+  $('play').textContent='暂停分镜'
+  tick()
+}
+draw(0)
+</script>
+</html>

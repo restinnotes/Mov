@@ -1,0 +1,6 @@
+<resources>
+    <string name="handoff_desktop">Computer</string>
+    <string name="handoff_mobile">Phone</string>
+    <string name="handoff_live">%1$s playing · ~%2$s · Continue here</string>
+    <string name="handoff_last">%1$s last played · %2$s · Continue here</string>
+</resources>

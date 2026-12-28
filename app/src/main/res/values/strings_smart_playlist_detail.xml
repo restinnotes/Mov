@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="smart_detail_facts">%1$s · %2$d 首 · %3$s</string>
+    <string name="smart_detail_search">搜索更多</string>
+    <string name="smart_detail_saving">保存中</string>
+    <string name="smart_detail_empty">暂无可播放曲目。</string>
+    <string name="smart_detail_offline">离线模式：仅显示设备上可播放的录音。</string>
+</resources>

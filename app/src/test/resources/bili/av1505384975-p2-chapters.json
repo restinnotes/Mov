@@ -1,0 +1,67 @@
+{
+  "aid": 1505384975,
+  "cid": 1569848939,
+  "page_no": 2,
+  "view_points": [
+    {
+      "type": 2,
+      "from": 0,
+      "to": 415,
+      "content": "No. 1 I."
+    },
+    {
+      "type": 2,
+      "from": 415,
+      "to": 928,
+      "content": "No. 1 II."
+    },
+    {
+      "type": 2,
+      "from": 928,
+      "to": 1087,
+      "content": "No. 1 III."
+    },
+    {
+      "type": 2,
+      "from": 1087,
+      "to": 1425,
+      "content": "No. 1 IV."
+    },
+    {
+      "type": 2,
+      "from": 1425,
+      "to": 1901,
+      "content": "No. 14 I."
+    },
+    {
+      "type": 2,
+      "from": 1901,
+      "to": 2094,
+      "content": "No. 14 II."
+    },
+    {
+      "type": 2,
+      "from": 2094,
+      "to": 2147,
+      "content": "No. 14 III."
+    },
+    {
+      "type": 2,
+      "from": 2147,
+      "to": 3054,
+      "content": "No. 14 IV."
+    },
+    {
+      "type": 2,
+      "from": 3054,
+      "to": 3365,
+      "content": "No. 14 V."
+    },
+    {
+      "type": 2,
+      "from": 3365,
+      "to": 3883,
+      "content": "No. 14 VI. & VII."
+    }
+  ]
+}

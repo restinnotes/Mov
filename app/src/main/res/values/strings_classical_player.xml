@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="classical_queue_group_contains_current">Contains the current track</string>
+</resources>
