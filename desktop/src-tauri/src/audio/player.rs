@@ -2288,7 +2288,17 @@ fn audio_control_loop(
                 // 可能还会补发一条陈旧的 DeviceLost
                 let matches_current = current
                     .as_ref()
-                    .is_some_and(|session| session.playback_generation == lost_generation);
+                    .is_some_and(|session| {
+                        if session.playback_generation != lost_generation {
+                            return false;
+                        }
+                        // An in-place rebuild keeps the same track generation.
+                        // Ignore a late CoreAudio error from the *previous* unit.
+                        #[cfg(target_os = "macos")]
+                        { session.shared.device_lost.load(Ordering::Acquire) }
+                        #[cfg(not(target_os = "macos"))]
+                        { true }
+                    });
                 if !matches_current {
                     log::info!(
                         target: "cpal-output",
@@ -2300,8 +2310,20 @@ fn audio_control_loop(
                     target: "cpal-output",
                     "output device lost generation={lost_generation}, rebuilding on default device",
                 );
-                // 丢弃缓存的设备档案，强制按当前系统默认设备重开
-                output_profile = None;
+                // CoreAudio can briefly have no default route after wake or
+                // unplug. Keep the decoder/position instead of reporting EOF.
+                #[cfg(target_os = "macos")]
+                {
+                    match OutputDeviceProfile::open_default() {
+                        Ok(profile) => output_profile = Some(profile),
+                        Err(error) => {
+                            log::info!(target: "cpal-output", "no usable CoreAudio output yet; retaining session: {error}");
+                            continue;
+                        }
+                    }
+                }
+                #[cfg(not(target_os = "macos"))]
+                { output_profile = None; }
                 rebuild_session_in_place(
                     &mut current,
                     volume,
@@ -2425,6 +2447,12 @@ fn sync_output_device_if_changed(
     let changed = output_profile
         .as_ref()
         .is_some_and(|profile| !profile.matches_current_default());
+    #[cfg(target_os = "macos")]
+    let lost = current.as_ref().is_some_and(|s| s.shared.device_lost.load(Ordering::Acquire));
+    // A failed route may return with exactly the same ID and format. Retry
+    // the expired unit even then, including on user-initiated resume.
+    #[cfg(target_os = "macos")]
+    let changed = changed || lost;
     if !changed {
         return false;
     }
@@ -2435,6 +2463,8 @@ fn sync_output_device_if_changed(
     let next_profile = match OutputDeviceProfile::open_default() {
         Ok(profile) => profile,
         Err(error) => {
+            #[cfg(target_os = "macos")]
+            if lost { return false; } // the initial error already logged this route
             log::warn!(
                 target: "cpal-output",
                 "default output device probe failed during hot-switch: {error}"
