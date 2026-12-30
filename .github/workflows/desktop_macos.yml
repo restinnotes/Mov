@@ -161,22 +161,22 @@ jobs:
           set -euo pipefail
           short_sha="${GITHUB_SHA::7}"
           tag="${REQUESTED_TAG:-macos-preview-$short_sha}"
-          cat > release-notes.md <<'EOF'
-          > **⚠️ 实验性预览版（完全未经真机测试）**
-          >
-          > 开发者目前**没有 Mac 设备和测试条件**。以下安装包仅通过 GitHub Actions 原生编译、单元测试及签名/架构校验，**完全未在 macOS 真机上运行或试听过**，可能存在未知问题。非常欢迎有 Mac 的朋友帮忙试跑 [macOS 验收清单](https://github.com/restinnotes/Mov/blob/main/docs/MACOS-SMOKE.md)，遇到问题欢迎提 [Issue](https://github.com/restinnotes/Mov/issues) 或直接提 PR 一起完善！
-
-          ### 下载选择（最低要求 macOS 13.3）
-          - **Apple 芯片（M 系列）**：`Mov-macOS-arm64-adhoc.dmg`
-          - **Intel Mac**：`Mov-macOS-x86_64-adhoc.dmg`
-          - **校验文件**：`SHA256SUMS.txt`（运行 `shasum -a 256 -c SHA256SUMS.txt` 校验完整性）
-
-          ### 签名与打开提示
-          安装包采用 **ad-hoc 签名、未经 Apple 公证**，首次打开可能会触发 Gatekeeper 提示。确认文件来源和校验和无误后，参考 [Apple 官方说明](https://support.apple.com/zh-cn/102445)（系统设置 → 隐私与安全性 → 仍要打开）决定是否运行。若系统提示已损坏或校验失败，请勿关闭系统安全保护。
-
-          ### English summary
-          Experimental, **completely untested** macOS preview builds (Apple silicon `arm64` and Intel `x86_64`, macOS 13.3+). The maintainer has no Mac hardware for real-device testing. Builds are **ad-hoc signed and not notarized**. Feedback, bug reports, and PRs are very welcome!
-          EOF
+          {
+            echo '> **⚠️ 实验性预览版（完全未经真机测试）**'
+            echo '>'
+            echo '> 开发者目前**没有 Mac 设备和测试条件**。以下安装包仅通过 GitHub Actions 原生编译、单元测试及签名/架构校验，**完全未在 macOS 真机上运行或试听过**，可能存在未知问题。非常欢迎有 Mac 的朋友帮忙试跑 [macOS 验收清单](https://github.com/restinnotes/Mov/blob/main/docs/MACOS-SMOKE.md)，遇到问题欢迎提 [Issue](https://github.com/restinnotes/Mov/issues) 或直接提 PR 一起完善！'
+            echo ''
+            echo '### 下载选择（最低要求 macOS 13.3）'
+            echo '- **Apple 芯片（M 系列）**：`Mov-macOS-arm64-adhoc.dmg`'
+            echo '- **Intel Mac**：`Mov-macOS-x86_64-adhoc.dmg`'
+            echo '- **校验文件**：`SHA256SUMS.txt`（运行 `shasum -a 256 -c SHA256SUMS.txt` 校验完整性）'
+            echo ''
+            echo '### 签名与打开提示'
+            echo '安装包采用 **ad-hoc 签名、未经 Apple 公证**，首次打开可能会触发 Gatekeeper 提示。确认文件来源和校验和无误后，参考 [Apple 官方说明](https://support.apple.com/zh-cn/102445)（系统设置 → 隐私与安全性 → 仍要打开）决定是否运行。若系统提示已损坏或校验失败，请勿关闭系统安全保护。'
+            echo ''
+            echo '### English summary'
+            echo 'Experimental, **completely untested** macOS preview builds (Apple silicon `arm64` and Intel `x86_64`, macOS 13.3+). The maintainer has no Mac hardware for real-device testing. Builds are **ad-hoc signed and not notarized**. Feedback, bug reports, and PRs are very welcome!'
+          } > release-notes.md
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$tag" staged/* --repo "$GITHUB_REPOSITORY" --clobber
             gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --prerelease --latest=false --notes-file release-notes.md
