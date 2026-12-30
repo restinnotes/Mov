@@ -62,8 +62,16 @@ pub fn delete_secret(key: &str) -> bool {
     {
         let removed = encrypted_secret_storage::delete(key);
         // 旧 Keychain 里可能还留着迁移前的副本，一并清理
-        let _ = delete_keyring_secret(key);
-        removed
+        let legacy_removed = delete_keyring_secret(key);
+        #[cfg(target_os = "macos")]
+        {
+            removed && legacy_removed
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = legacy_removed;
+            removed
+        }
     }
 }
 
@@ -581,11 +589,23 @@ fn delete_keyring_secret(key: &str) -> bool {
     let Ok(entry) = keyring::Entry::new(SERVICE_NAME, key) else {
         return false;
     };
-    if entry.delete_credential().is_ok() {
-        return true;
+    #[cfg(target_os = "macos")]
+    {
+        // Native Keychain supports delete. Missing is already success; never
+        // create an empty legacy item (or try a write after a user denial).
+        matches!(
+            entry.delete_credential(),
+            Ok(()) | Err(keyring::Error::NoEntry)
+        )
     }
-    // 某些后端只支持覆盖值，清空后也不会再携带可用凭据
-    entry.set_password("").is_ok()
+    #[cfg(not(target_os = "macos"))]
+    {
+        if entry.delete_credential().is_ok() {
+            return true;
+        }
+        // 某些后端只支持覆盖值，清空后也不会再携带可用凭据
+        entry.set_password("").is_ok()
+    }
 }
 
 #[cfg(debug_assertions)]

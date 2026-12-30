@@ -1,13 +1,23 @@
 // 系统媒体会话集成：Windows SMTC / Linux MPRIS
 // 通过 souvlaki 库实现跨平台媒体键控制和系统通知中心展示
 
+#[cfg(target_os = "macos")]
+#[path = "media_session_mac.rs"]
+mod macos;
+#[cfg(target_os = "macos")]
+pub use macos::MediaSessionController;
+
+#[cfg(not(target_os = "macos"))]
 use souvlaki::{
     MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig,
 };
+#[cfg(not(target_os = "macos"))]
 use std::sync::mpsc;
+#[cfg(not(target_os = "macos"))]
 use std::time::Duration;
 
 /// 媒体会话控制器，管理 SMTC/MPRIS 状态
+#[cfg(not(target_os = "macos"))]
 pub struct MediaSessionController {
     cmd_tx: mpsc::Sender<MediaSessionCmd>,
 }
@@ -26,6 +36,7 @@ fn normalize_cover_uri(raw: String) -> Option<String> {
     url::Url::from_file_path(&raw).ok().map(|uri| uri.to_string())
 }
 
+#[cfg(not(target_os = "macos"))]
 enum MediaSessionCmd {
     UpdateMetadata {
         title: String,
@@ -52,6 +63,7 @@ pub enum MediaAction {
     SeekTo(u64), // position_ms
 }
 
+#[cfg(not(target_os = "macos"))]
 impl MediaSessionController {
     /// 创建媒体会话控制器
     /// - `hwnd`: Windows 窗口句柄（Windows 必需）

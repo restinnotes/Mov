@@ -1,3 +1,7 @@
+#[cfg(any(test, target_os = "macos"))]
+#[path = "macos_output.rs"]
+mod macos_output;
+
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{
     BufferSize, Device, FromSample, SampleFormat, SizedSample, Stream, StreamConfig,
@@ -496,11 +500,25 @@ impl OutputDeviceProfile {
         let Some(device) = host.default_output_device() else {
             return true;
         };
-        let name = device
-            .name()
-            .unwrap_or_else(|_| "default output".to_string());
-        if name != self.name {
-            return false;
+        // A display name and stream format are not unique (e.g. two matching
+        // USB DACs). CPAL's macOS backend compares the actual AudioDeviceID.
+        #[cfg(target_os = "macos")]
+        {
+            use cpal::platform::DeviceInner::CoreAudio;
+            let (CoreAudio(previous), CoreAudio(current)) =
+                (self.device.as_inner(), device.as_inner());
+            if previous != current {
+                return false;
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let name = device
+                .name()
+                .unwrap_or_else(|_| "default output".to_string());
+            if name != self.name {
+                return false;
+            }
         }
         let Ok(supported) = device.default_output_config() else {
             return true;
@@ -1708,11 +1726,17 @@ fn audio_control_loop(
     };
 
     let mut last_device_check = Instant::now();
+    #[cfg(target_os = "macos")]
+    let mut render_watch = macos_output::RenderWatch::default();
 
     loop {
         let is_actively_playing = current
             .as_ref()
             .is_some_and(|session| !session.shared.paused.load(Ordering::Acquire));
+        #[cfg(target_os = "macos")]
+        if !is_actively_playing {
+            render_watch = Default::default();
+        }
         if is_actively_playing && last_device_check.elapsed() >= DEFAULT_DEVICE_CHECK_INTERVAL {
             last_device_check = Instant::now();
             sync_output_device_if_changed(
@@ -1725,6 +1749,23 @@ fn audio_control_loop(
                 &mut output_profile,
                 &loopback_tx,
             );
+            #[cfg(target_os = "macos")]
+            if let Some(session) = &current {
+                let count = session.shared.diagnostics.callback_count.load(Ordering::Relaxed);
+                if render_watch.stalled(session.playback_generation, count, last_device_check) {
+                    // Probe first: no route while a Mac wakes is not the end of
+                    // a track. Keep the old session and position until one exists.
+                    if let Ok(profile) = OutputDeviceProfile::open_default() {
+                        render_watch.mark_attempted();
+                        output_profile = Some(profile);
+                        log::warn!(target: "cpal-output", "CoreAudio render callbacks stopped; reopening output at current position");
+                        rebuild_session_in_place(
+                            &mut current, volume, speed, &shared_level, &effects_params,
+                            &playback_generation, &mut output_profile, &loopback_tx,
+                        );
+                    }
+                }
+            }
         }
 
         let command = match deferred.pop_front() {
