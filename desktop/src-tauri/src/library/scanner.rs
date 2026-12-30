@@ -10,6 +10,11 @@ use walkdir::WalkDir;
 const AUDIO_EXTENSIONS: &[&str] = &[
     "mp3", "flac", "ogg", "wav", "m4a", "aac", "opus", "wma", "webm", "eac3",
 ];
+// Conservative Finder associations: the app both reads tags and decodes these formats.
+// Keep this list in sync with the macOS-only bundle fileAssociations.
+#[cfg(any(target_os = "macos", test))]
+pub const OPEN_AUDIO_EXTENSIONS: &[&str] = &["mp3", "flac", "wav", "ogg", "m4a"];
+
 // 含 gif：下载封面 sidecar 可能按 content-type 落成 .gif（ext_from_image_content_type），
 // 否则重扫时封面索引不认 gif 导致封面丢失（SC-10）
 const IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "webp", "gif"];
@@ -172,7 +177,7 @@ pub fn scan_directory(dir: &str, name_template: Option<&str>) -> AppResult<ScanR
             break;
         }
 
-        match read_track_info(&path, name_template, &mut cover_cache) {
+        match read_track_info(&path, name_template, Some(&mut cover_cache)) {
             Ok(item) => scanned.push(item),
             Err(e) => {
                 // 解析失败不再仅后端 warn 静默丢弃, 回传给前端展示失败计数（SC-9）
@@ -230,10 +235,46 @@ fn persist_embedded_cover(picture: &lofty::picture::Picture) -> Option<String> {
     Some(dest.to_string_lossy().to_string())
 }
 
+// Finder, the Dock and the menu supply individual files, never a request to replace
+// the local library. Don't traverse siblings or look for sidecar covers in this path.
+#[cfg(any(target_os = "macos", test))]
+pub fn read_opened_audio_files(paths: Vec<PathBuf>) -> ScanResult {
+    let mut result = ScanResult { tracks: Vec::new(), skipped: Vec::new() };
+    let mut seen = HashSet::new();
+    let supported = |path: &Path| {
+        path.extension().and_then(|ext| ext.to_str())
+            .is_some_and(|ext| OPEN_AUDIO_EXTENSIONS.iter().any(|allowed| ext.eq_ignore_ascii_case(allowed)))
+    };
+    for input in paths {
+        let mut read = || -> AppResult<Option<TrackInfo>> {
+            if !input.is_absolute() || !supported(&input) {
+                return Err(crate::error::AppError::Other("请选择受支持的本地音频文件".into()));
+            }
+            let path = std::fs::canonicalize(&input)?;
+            if !std::fs::metadata(&path)?.is_file() || path.to_str().is_none() || !supported(&path) {
+                return Err(crate::error::AppError::Other("不是受支持的本地音频文件".into()));
+            }
+            if !seen.insert(path.clone()) {
+                return Ok(None);
+            }
+            read_track_info(&path, None, None).map(|item| Some(item.track))
+        };
+        match read() {
+            Ok(Some(track)) => result.tracks.push(track),
+            Ok(None) => {}
+            Err(e) => result.skipped.push(ScanSkipped {
+                path: input.to_string_lossy().into_owned(),
+                reason: e.to_string(),
+            }),
+        }
+    }
+    result
+}
+
 fn read_track_info(
     path: &Path,
     name_template: Option<&str>,
-    cover_cache: &mut CoverLookupCache,
+    cover_cache: Option<&mut CoverLookupCache>,
 ) -> AppResult<ScannedTrack> {
     use lofty::prelude::*;
     use lofty::probe::Probe;
@@ -296,7 +337,8 @@ fn read_track_info(
     } else {
         raw_album
     };
-    let cover_url = find_nearby_cover(path, cover_cache)
+    let cover_url = cover_cache
+        .and_then(|cache| find_nearby_cover(path, cache))
         .map(|p| p.to_string_lossy().to_string())
         .or_else(|| {
             tag.and_then(|t| t.pictures().first())
@@ -643,7 +685,7 @@ fn normalize_metadata_value(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{find_nearby_cover, scan_directory, CoverLookupCache};
+    use super::{find_nearby_cover, read_opened_audio_files, scan_directory, CoverLookupCache, TrackSource};
     use std::path::PathBuf;
 
     fn temp_scan_dir(tag: &str) -> PathBuf {
@@ -727,6 +769,33 @@ mod tests {
         assert_eq!(find_nearby_cover(&audio, &mut cache), Some(dir.join("cover.png")));
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn opened_audio_is_ordered_deduped_and_never_scans_the_parent_or_replaces_a_library() {
+        let dir = tempfile::tempdir().unwrap();
+        // Tiny silent 8 kHz 16-bit PCM WAV, no external media fixture.
+        let wav = b"RIFF\x28\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x40\x1f\x00\x00\x80\x3e\x00\x00\x02\x00\x10\x00data\x04\x00\x00\x00\x00\x00\x00\x00";
+        let first = dir.path().join("二.WAV");
+        let second = dir.path().join("one.wav");
+        std::fs::write(&first, wav).unwrap();
+        std::fs::write(&second, wav).unwrap();
+        std::fs::write(dir.path().join("unselected.wav"), wav).unwrap();
+        std::fs::write(dir.path().join("cover.jpg"), b"unselected").unwrap();
+        std::fs::write(dir.path().join("broken.mp3"), b"not a track").unwrap();
+        let missing = dir.path().join("missing.wav");
+        let result = read_opened_audio_files(vec![
+            first.clone(), missing.clone(), first.clone(), second.clone(),
+            dir.path().to_owned(), dir.path().join("broken.mp3"),
+        ]);
+        let urls = result.tracks.iter().map(|t| t.url.as_str()).collect::<Vec<_>>();
+        assert_eq!(urls, [
+            first.canonicalize().unwrap().to_str().unwrap(),
+            second.canonicalize().unwrap().to_str().unwrap(),
+        ]);
+        assert!(result.tracks.iter().all(|t| t.source == TrackSource::Local && t.cover_url.is_none()));
+        assert_eq!(result.skipped.len(), 3);
+        assert_eq!(result.skipped[0].path, missing.to_str().unwrap());
     }
 
     #[test]

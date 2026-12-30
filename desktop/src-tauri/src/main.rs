@@ -14,6 +14,10 @@ use tauri::{Emitter, Manager};
 
 #[cfg(windows)]
 mod taskbar_icon;
+#[cfg(target_os = "macos")]
+mod macos_native;
+#[cfg(any(target_os = "macos", test))]
+mod open_inbox;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PlaybackFinishState {
@@ -65,11 +69,21 @@ fn main() {
     // 是否写文件与日志级别（此时尚无 app handle）
     let log_cfg = mov_desktop::logging::load_bootstrap_config();
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .manage(macos_native::NativeState::default())
+        .menu(macos_native::menu)
+        .on_menu_event(macos_native::on_menu_event);
+
+    builder
         // 单实例保护必须最先注册：双实例会共享 deviceId 与 causal counter，
         // 重复发号 token 造成跨设备同步静默数据损坏，playlists/stats 等
         // 落盘文件也会互相覆盖。二次启动改为聚焦已有窗口
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            #[cfg(target_os = "macos")]
+            macos_native::second_instance(app, _args, &_cwd);
+            #[cfg(not(target_os = "macos"))]
             if let Some(win) = app.get_webview_window("main") {
                 let _ = win.unminimize();
                 let _ = win.show();
@@ -132,6 +146,10 @@ fn main() {
             if let Ok(loaded) = mov_desktop::settings::store::load_settings(&handle) {
                 settings_cmd::apply_runtime_settings(&loaded.settings);
             }
+
+            // LaunchServices sends Opened events; a direct launch of the binary uses argv.
+            #[cfg(target_os = "macos")]
+            macos_native::initial_arguments(&handle);
 
             // 恢复持久化的登录 Cookie
             {
@@ -505,6 +523,10 @@ fn main() {
             player_cmd::set_queue,
             player_cmd::toggle_shuffle,
             player_cmd::cycle_repeat,
+            #[cfg(target_os = "macos")]
+            macos_native::macos_take_open_files,
+            #[cfg(target_os = "macos")]
+            macos_native::macos_complete_quit,
             library_cmd::scan_music_directory,
             library_cmd::list_playlists,
             library_cmd::create_playlist,
@@ -701,6 +723,9 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app_handle, event| {
+            #[cfg(target_os = "macos")]
+            macos_native::on_run_event(app_handle, &event);
+
             #[cfg(windows)]
             if let tauri::RunEvent::WindowEvent {
                 label,
@@ -717,7 +742,12 @@ fn main() {
 
             // 退出前 flush 一次轮转 Cookie：60s 定时器之外，退出前最后一窗口的
             // Set-Cookie 轮换令牌若不落盘，下次启动会重放旧令牌导致偶发掉登录（AU-05）
-            if let tauri::RunEvent::ExitRequested { .. } = event {
+            // AppKit's Dock/system Quit can deliver only Exit. The state is still live here.
+            #[cfg(target_os = "macos")]
+            let should_flush = matches!(event, tauri::RunEvent::Exit);
+            #[cfg(not(target_os = "macos"))]
+            let should_flush = matches!(event, tauri::RunEvent::ExitRequested { .. });
+            if should_flush {
                 let state = app_handle.state::<AppState>();
                 auth_cmd::persist_rotated_cookies(app_handle, state.inner());
             }

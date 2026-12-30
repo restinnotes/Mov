@@ -46,11 +46,20 @@ pub async fn mov_check_update(state: State<'_, AppState>) -> AppResult<Value> {
                 crate::i18n::msg("无法读取本地构建日期", "Unable to read local build date.").into(),
             )
         })? + chrono::Duration::hours(8);
-    Ok(json!({
-        "current": built.format("%Y%m%d%H%M").to_string(),
-        "latest": manifest["windows"],
-        "siteUrl": site_url,
-    }))
+    let mut res = platform_update(
+        &manifest,
+        std::env::consts::OS,
+        built.format("%Y%m%d%H%M").to_string(),
+    );
+    if let Some(obj) = res.as_object_mut() {
+        obj.insert("siteUrl".to_string(), json!(site_url));
+    }
+    Ok(res)
+}
+
+// An unpublished platform is not up to date and must never inherit an unrelated installer.
+fn platform_update(manifest: &Value, platform: &str, current: String) -> Value {
+    json!({"current": current, "platform": platform, "latest": manifest.get(platform)})
 }
 
 // Collect ONLY this device's daily counters so cloud-synced devices never double-count.
@@ -320,6 +329,21 @@ pub async fn mov_withdraw_contribution(state: State<'_, AppState>, year: i32) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn updates_are_selected_only_for_the_running_platform() {
+        let mut manifest = json!({"windows": {"build": 202612271411_u64}, "android": {"build": 202612271403_u64}});
+        let current = "202612251000";
+        assert!(platform_update(&manifest, "macos", current.into())["latest"].is_null());
+        assert!(platform_update(&manifest, "linux", current.into())["latest"].is_null());
+        manifest["macos"] = json!({"build": 202612281200_u64});
+        let mac = platform_update(&manifest, "macos", current.into());
+        assert_eq!(mac["latest"], manifest["macos"]);
+        assert_eq!(mac["platform"], "macos");
+        assert_eq!(mac["current"], current);
+        assert_eq!(platform_update(&manifest, "windows", current.into())["latest"], manifest["windows"]);
+    }
+
     #[test]
     fn update_origins_prefer_custom_domain_before_pages_fallback() {
         assert_eq!(UPDATE_ORIGINS[0], "https://mov.restinnotes.me/");
