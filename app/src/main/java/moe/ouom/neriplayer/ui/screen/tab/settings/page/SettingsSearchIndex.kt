@@ -294,6 +294,15 @@ private fun storageCardIndex(targetId: String): Int {
 }
 
 private fun backupCardIndex(targetId: String): Int {
+    if (ClassicalLowPower.enabled) {
+        return when (targetId) {
+            "manual:webdav_sync",
+            "manual:webdav_auto_sync",
+            "manual:backup_history",
+            "manual:backup_messages" -> 0
+            else -> 1
+        }
+    }
     return when (targetId) {
         "manual:playlist_export",
         "manual:playlist_import",
@@ -473,6 +482,45 @@ internal fun manualSettingsSearchEntries(context: Context): List<SettingsSearchE
                 "chinese"
             ),
             order = 4
+        ),
+        entry(
+            page = SettingsPage.General,
+            titleRes = R.string.settings_bili_translate,
+            descriptionRes = R.string.settings_bili_translate_desc,
+            id = "bili_translate_enabled",
+            aliases = listOf(
+                "bilibili",
+                "bili",
+                "translate",
+                "translation",
+                "original",
+                "b站",
+                "哔哩哔哩",
+                "翻译",
+                "原文",
+                "fanyi",
+                "yuanwen"
+            ),
+            order = 5
+        ),
+        entry(
+            page = SettingsPage.General,
+            titleRes = R.string.settings_classical_metadata_language,
+            descriptionRes = R.string.settings_classical_metadata_language_desc,
+            id = "classical_metadata_language",
+            aliases = listOf(
+                "classical",
+                "metadata",
+                "composer",
+                "work",
+                "language",
+                "古典",
+                "曲目信息",
+                "作曲家",
+                "作品",
+                "yuyan"
+            ),
+            order = 6
         ),
         entry(
             page = SettingsPage.General,

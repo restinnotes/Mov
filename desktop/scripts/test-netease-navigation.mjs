@@ -149,7 +149,7 @@ assert.equal(parseNeteaseSongFee({ id: 1003, fee: 8 }), 8)
 assert.equal(resolveNeteaseAccessTag(1)?.kind, 'vip')
 assert.equal(resolveNeteaseAccessTag(1)?.badge, 'VIP')
 assert.equal(resolveNeteaseAccessTag(4)?.kind, 'paid')
-assert.equal(resolveNeteaseAccessTag(4)?.badge, '付费')
+assert.ok(['付费', 'Paid'].includes(resolveNeteaseAccessTag(4)?.badge ?? ''))
 assert.equal(resolveNeteaseAccessTag(0), null)
 assert.equal(resolveNeteaseAccessTag(8), null)
 

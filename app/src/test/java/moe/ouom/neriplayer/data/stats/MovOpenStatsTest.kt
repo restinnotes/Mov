@@ -28,7 +28,7 @@ class MovOpenStatsTest {
             id = 1L,
             name = "Private Title",
             artist = "Private Uploader",
-            album = "Bilibili|456|BV123",
+            album = "Bilibili|456|BV1xx411c7mD",
             albumId = 0L,
             coverUrl = null,
             durationMs = 300_000L,
@@ -90,6 +90,7 @@ class MovOpenStatsTest {
         assertEquals(1, days.size)
         val entry = days[0].entries.single()
         assertEquals("bilibili", entry.source)
+        assertEquals("BV1xx411c7mD:456", entry.itemId)
         assertEquals("wd:Q255", entry.composerId)
         assertEquals(listOf("oo:work-03f56b84116d7c127fb63640bf8c0376~2"), entry.workIds)
         assertEquals(listOf("local:abbado"), entry.performerIds)

@@ -9,7 +9,11 @@ import {
   UNKNOWN_ENTITLEMENTS,
   type SearchEntitlements,
 } from '@/modules/search/entitlement'
-import { rankAggregateResults } from '@/modules/search/aggregateRanking'
+import {
+  mergePlatformVariantResults,
+  rankAggregateResults,
+  sortItemsByPlayability,
+} from '@/modules/search/aggregateRanking'
 import {
   createInitialAvailability,
   isSourceInCooldown,
@@ -20,13 +24,6 @@ import {
 } from '@/modules/search/sourceAvailability'
 
 const log = createLogger('search')
-
-export interface LocalPartMeta {
-  bvid: string
-  cid: number
-  page: number
-  parentTitle: string
-}
 
 export interface SearchResult {
   id: string
@@ -47,10 +44,10 @@ export interface SearchResult {
   synced_lyrics?: string | null
   plain_lyrics?: string | null
   translated_lyrics?: string | null
-  localPart?: LocalPartMeta
   reviewText?: string
   platformRank?: number
   variantHits?: number
+  fromOriginalQuery?: boolean
 }
 
 interface NeteaseAlbumResult {
@@ -98,69 +95,6 @@ function dedupeKey(item: SearchResult): string {
   const source = (item.source || '').toLowerCase()
   // BV 号区分大小写。
   return `${source}:${source === 'bilibili' ? item.id : (item.id || '').toLowerCase()}`
-}
-
-function relevanceAdjustment(item: SearchResult, plan: ExploreClassicalSearchPlan, _variantIdx: number): number {
-  if (!plan.isClassical || plan.relevanceKeys.length === 0) return 0
-  const haystack = normalizeCatalogKey(`${item.title} ${item.artist} ${item.album}`)
-  if (!haystack) return 0
-
-  let bonus = 0
-  const hasComposer = plan.composerKeys.length > 0 && plan.composerKeys.some(k => haystack.includes(k))
-  const hasWork = plan.workKeys.length > 0 && plan.workKeys.some(k => haystack.includes(k))
-  const hasPerformer = plan.performerKeys.length > 0 && plan.performerKeys.some(k => haystack.includes(k))
-  const origKey = normalizeCatalogKey(plan.original || '')
-  const hasOriginal = origKey.length >= 2 && haystack.includes(origKey)
-
-  if (hasComposer) bonus += 24
-  if (hasWork) bonus += 28
-  if (hasPerformer) bonus += 24
-  // Demote zero-relevance fuzzy recall noise from BOTH primary and expanded queries
-  // so genuine classical recordings in expanded variants always outrank unrelated videos.
-  if (!hasComposer && !hasWork && !hasPerformer && !hasOriginal) {
-    bonus -= 110
-  }
-  return bonus
-}
-
-/**
- * 合并同一平台下多个扩展检索词的结果：
- * - 按 source:id 去重
- * - 多组扩展词同时命中的相关条目优先（跨语言共识加分，通常是最精准版本）
- * - 结合古典实体相关性微调，彻底压低 B 站等平台模糊召回的无关噪音
- */
-function mergePlatformVariantResults(
-  variantLists: SearchResult[][],
-  plan: ExploreClassicalSearchPlan,
-): SearchResult[] {
-  const map = new Map<string, { item: SearchResult; score: number; bestRank: number; hits: number }>()
-  variantLists.forEach((list, variantIdx) => {
-    const baseBonus = variantIdx === 0 ? 120 : 88
-    list.forEach((item, rank) => {
-      const key = dedupeKey(item)
-      const relAdj = relevanceAdjustment(item, plan, variantIdx)
-      const rankScore = Math.max(1, baseBonus - rank * 3) + relAdj
-      const existing = map.get(key)
-      if (existing) {
-        existing.hits += 1
-        if (relAdj >= 0) {
-          existing.score += Math.max(10, rankScore) + 45 // 多语言扩展词交叉命中加分
-        } else {
-          existing.score = Math.max(existing.score, rankScore)
-        }
-        existing.bestRank = Math.min(existing.bestRank, rank)
-      } else {
-        map.set(key, { item, score: rankScore, bestRank: rank, hits: 1 })
-      }
-    })
-  })
-  return Array.from(map.values())
-    .sort((a, b) => b.score - a.score || a.bestRank - b.bestRank)
-    .map((entry, idx) => ({
-      ...entry.item,
-      platformRank: idx,
-      variantHits: entry.hits,
-    }))
 }
 
 export const useSearchStore = defineStore('search', () => {
@@ -385,11 +319,12 @@ export const useSearchStore = defineStore('search', () => {
           break // 触发风控即停止后续扩展请求
         }
       }
+      const origIdx = biliQueries.findIndex(q => normalizeCatalogKey(q) === normalizeCatalogKey(plan.original))
       return {
         ok: true,
         items: collected.length === 1
-          ? collected[0].map((item, idx) => ({ ...item, platformRank: idx, variantHits: 1 }))
-          : mergePlatformVariantResults(collected, plan),
+          ? collected[0].map((item, idx) => ({ ...item, platformRank: idx, variantHits: 1, fromOriginalQuery: origIdx === 0 }))
+          : mergePlatformVariantResults(collected, plan, origIdx),
       }
     }
 
@@ -400,25 +335,28 @@ export const useSearchStore = defineStore('search', () => {
     if (gen !== generation) return { ok: true, items: [] }
 
     const lists: SearchResult[][] = []
+    const succeededQueries: string[] = []
     let anySucceeded = false
     let firstError: unknown
-    for (const res of settled) {
+    settled.forEach((res, idx) => {
       if (res.status === 'fulfilled' && Array.isArray(res.value)) {
         anySucceeded = true
         lists.push(res.value)
+        succeededQueries.push(queries[idx])
       } else if (res.status === 'rejected' && firstError === undefined) {
         firstError = res.reason
       }
-    }
+    })
     if (!anySucceeded) {
       log.error('search failed:', targetPlatform, firstError)
       return { ok: false, items: [], error: firstError }
     }
+    const origIdx = succeededQueries.findIndex(q => normalizeCatalogKey(q) === normalizeCatalogKey(plan.original))
     return {
       ok: true,
       items: lists.length === 1
-        ? lists[0].map((item, idx) => ({ ...item, platformRank: idx, variantHits: 1 }))
-        : mergePlatformVariantResults(lists, plan),
+        ? lists[0].map((item, idx) => ({ ...item, platformRank: idx, variantHits: 1, fromOriginalQuery: origIdx === 0 }))
+        : mergePlatformVariantResults(lists, plan, origIdx),
     }
   }
 
@@ -472,34 +410,14 @@ export const useSearchStore = defineStore('search', () => {
     pendingSources.value = [...toFetch]
     completedSources.value = []
 
-    const localPartItems: SearchResult[] = platform.value === 'aggregate' && requested.includes('bilibili')
-      ? classical.searchObservedBiliParts(trimmed, 12).map((hit, idx) => ({
-          id: `bilibili:${hit.bvid}`,
-          title: hit.partTitle,
-          artist: hit.uploader,
-          album: hit.parentTitle,
-          duration_ms: hit.durationMs,
-          source: 'bilibili',
-          cover_url: null,
-          localPart: {
-            bvid: hit.bvid,
-            cid: hit.cid,
-            page: hit.page,
-            parentTitle: hit.parentTitle,
-          },
-          reviewText: hit.reviewText,
-          platformRank: idx,
-          variantHits: 1,
-        }))
-      : []
-
-    // Start entitlement refresh in parallel (cached 5 min; unknown on failure never hides tracks)
-    const entPromise = platform.value === 'aggregate' ? refreshEntitlements(false, toFetch) : Promise.resolve(entitlements.value)
+    // Start entitlement refresh in parallel for QQ/NetEase (both aggregate and single-platform).
+    const needsEntitlements = toFetch.some(s => s === 'qq' || s === 'netease')
+    const entPromise = needsEntitlements ? refreshEntitlements(false, toFetch) : Promise.resolve(entitlements.value)
 
     const bySource = new Map<string, SearchResult[]>()
     const publishAvailableResults = () => {
       if (platform.value === 'aggregate') {
-        const merged = [...localPartItems]
+        const merged: SearchResult[] = []
         for (const src of requested) {
           const list = bySource.get(src)
           if (list) merged.push(...list)
@@ -516,18 +434,14 @@ export const useSearchStore = defineStore('search', () => {
             if (group[i]) next.push(group[i])
           }
         }
-        results.value = next
+        results.value = needsEntitlements ? sortItemsByPlayability(next, entitlements.value) : next
         restrictedResults.value = []
       }
     }
 
-    if (localPartItems.length > 0) {
-      publishAvailableResults()
-    }
-
     await Promise.allSettled([
       entPromise.then(() => {
-        if (g === generation && platform.value === 'aggregate' && (results.value.length || restrictedResults.value.length)) {
+        if (g === generation && (results.value.length || restrictedResults.value.length)) {
           publishAvailableResults()
         }
       }),

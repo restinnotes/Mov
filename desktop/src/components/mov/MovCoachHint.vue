@@ -61,7 +61,7 @@ function onAction() {
   gap: 8px;
   padding: 8px 12px;
   margin: 0 0 12px;
-  border-radius: 10px;
+  border-radius: var(--mov-radius-card, 12px);
   background: color-mix(in srgb, var(--mov-gold) 14%, var(--mov-surface));
   border: 1px solid color-mix(in srgb, var(--mov-gold) 32%, transparent);
   color: var(--mov-text);
@@ -85,7 +85,7 @@ function onAction() {
 .coach-action {
   flex: none;
   padding: 2px 8px;
-  border-radius: 6px;
+  border-radius: var(--mov-radius-control, 8px);
   font-size: 12px;
   font-weight: 600;
   color: var(--mov-gold);

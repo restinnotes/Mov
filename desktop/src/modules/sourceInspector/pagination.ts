@@ -14,10 +14,12 @@ export interface CommentListState {
   hasMore: boolean
   /** 传给后端的下一页 cursor；0 = 第一页 / 到末尾 */
   nextCursor: number
+  /** 网易云 / QQ 字符串游标 */
+  cursor?: string
 }
 
 export function initialCommentListState(): CommentListState {
-  return { status: 'IDLE', items: [], page: 0, pageSize: 20, total: 0, hasMore: false, nextCursor: 0 }
+  return { status: 'IDLE', items: [], page: 0, pageSize: 20, total: 0, hasMore: false, nextCursor: 0, cursor: '' }
 }
 
 export function startInitialLoad(pageSize = 20): CommentListState {
@@ -44,6 +46,7 @@ export function applyCommentPageSuccess(
     total: page.total,
     hasMore: page.hasMore,
     nextCursor: page.nextCursor,
+    cursor: page.cursor ?? '',
   }
 }
 

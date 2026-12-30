@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { usePlayerStore } from '@/stores/player'
 import { useMovWorkspaceStore } from '@/stores/movWorkspace'
 import { useToastStore } from '@/stores/toast'
 import MovIcon from './MovIcon.vue'
 
+const { t } = useI18n()
 const player = usePlayerStore()
 const ws = useMovWorkspaceStore()
 const toast = useToastStore()
@@ -43,13 +45,13 @@ function formatCountdown(seconds: number): string {
 const activeModeLabel = computed(() => {
   switch (player.sleepTimerMode) {
     case 'countdown':
-      return '倒计时结束后暂停播放'
+      return t('sleep.mode_countdown')
     case 'countdown_finish_current':
-      return '倒计时结束后播完当前曲目再暂停'
+      return t('sleep.mode_countdown_finish')
     case 'end_of_track':
-      return '播完当前曲目后暂停'
+      return t('sleep.mode_end_of_track')
     case 'end_of_queue':
-      return '播完当前播放队列后暂停'
+      return t('sleep.mode_end_of_queue')
     default:
       return ''
   }
@@ -57,9 +59,10 @@ const activeModeLabel = computed(() => {
 
 const activeEtaText = computed(() => {
   if (!isCountdownMode.value || player.sleepTimerEndMs <= 1) return ''
-  return `预计 ${formatClock(player.sleepTimerEndMs)} ${
-    player.sleepTimerMode === 'countdown_finish_current' ? '后待曲终暂停' : '暂停'
-  }`
+  const time = formatClock(player.sleepTimerEndMs)
+  return player.sleepTimerMode === 'countdown_finish_current'
+    ? t('sleep.eta_finish', { time })
+    : t('sleep.eta_pause', { time })
 })
 
 const selectedEtaText = computed(() =>
@@ -72,32 +75,32 @@ function startCountdown() {
   player.startSleepTimer(mins, finishCurrent)
   toast.show(
     finishCurrent
-      ? `已定时 ${mins} 分钟，结束后播完当前曲目暂停`
-      : `已设置 ${mins} 分钟后暂停播放`,
+      ? t('sleep.toast_countdown_finish', { mins })
+      : t('sleep.toast_countdown', { mins }),
   )
   ws.showSleepModal = false
 }
 
 function startFinishCurrent() {
   player.startSleepTimerEndOfTrack()
-  toast.show('已设置播完当前曲目后暂停')
+  toast.show(t('sleep.toast_end_of_track'))
   ws.showSleepModal = false
 }
 
 function startFinishQueue() {
   player.startSleepTimerEndOfQueue()
-  toast.show('已设置播完当前播放队列后暂停')
+  toast.show(t('sleep.toast_end_of_queue'))
   ws.showSleepModal = false
 }
 
 function extendMinutes(delta: number) {
   player.extendSleepTimer(delta)
-  toast.show(`睡眠定时已延长 ${delta} 分钟`)
+  toast.show(t('sleep.toast_extended', { mins: delta }))
 }
 
 function cancelTimer() {
   player.cancelSleepTimer()
-  toast.show('已取消睡眠定时')
+  toast.show(t('sleep.toast_cancelled'))
 }
 </script>
 
@@ -108,13 +111,13 @@ function cancelTimer() {
       class="mov-modal-backdrop"
       @click.self="ws.showSleepModal = false"
     >
-      <div class="sleep-card" role="dialog" aria-modal="true" aria-label="睡眠定时器">
+      <div class="sleep-card" role="dialog" aria-modal="true" :aria-label="t('mov.sleep_timer')">
         <div class="sleep-head">
           <div class="sleep-head-title">
             <MovIcon name="clock" :size="18" />
-            <h3>睡眠定时器</h3>
+            <h3>{{ t('mov.sleep_timer') }}</h3>
           </div>
-          <button class="mov-modal-close" title="关闭 (Esc)" @click="ws.showSleepModal = false">
+          <button class="mov-modal-close" :title="t('original_title.close_esc')" @click="ws.showSleepModal = false">
             <MovIcon name="close" :size="18" />
           </button>
         </div>
@@ -137,10 +140,10 @@ function cancelTimer() {
 
           <div class="status-actions">
             <button v-if="isCountdownMode" class="status-btn" @click="extendMinutes(10)">
-              +10 分钟
+              {{ t('sleep.extend_10') }}
             </button>
             <button class="status-btn danger" @click="cancelTimer">
-              取消定时
+              {{ t('sleep.cancel_timer') }}
             </button>
           </div>
         </div>
@@ -148,8 +151,8 @@ function cancelTimer() {
         <!-- 倒计时设定区（对齐手机端 5~120 分钟滑块 + 预设） -->
         <section class="sleep-section">
           <div class="section-head">
-            <span class="section-title">倒计时暂停</span>
-            <span class="section-eta">预计 {{ selectedEtaText }}</span>
+            <span class="section-title">{{ t('sleep.section_countdown') }}</span>
+            <span class="section-eta">{{ t('sleep.eta_simple', { time: selectedEtaText }) }}</span>
           </div>
 
           <div class="preset-grid">
@@ -160,31 +163,31 @@ function cancelTimer() {
               :class="{ active: sliderMinutes === m }"
               @click="sliderMinutes = m"
             >
-              {{ m >= 60 && m % 60 === 0 ? `${m / 60} 小时` : `${m} 分` }}
+              {{ m >= 60 && m % 60 === 0 ? t('sleep.preset_hours', { n: m / 60 }) : t('sleep.preset_mins', { n: m }) }}
             </button>
           </div>
 
           <div class="slider-box">
             <div class="slider-value-row">
               <strong>{{ sliderMinutes }}</strong>
-              <span>分钟</span>
+              <span>{{ t('sleep.minutes_unit') }}</span>
             </div>
             <input
               v-model.number="sliderMinutes"
               type="range"
               class="mov-range sleep-range"
-              aria-label="倒计时分钟数"
+              :aria-label="t('sleep.slider_aria')"
               min="5"
               max="120"
               step="5"
               :style="{ '--p': `${sliderPct}%` }"
             />
             <div class="slider-ticks">
-              <span>5 分</span>
-              <span>30 分</span>
-              <span>60 分</span>
-              <span>90 分</span>
-              <span>120 分</span>
+              <span>{{ t('sleep.preset_mins', { n: 5 }) }}</span>
+              <span>{{ t('sleep.preset_mins', { n: 30 }) }}</span>
+              <span>{{ t('sleep.preset_mins', { n: 60 }) }}</span>
+              <span>{{ t('sleep.preset_mins', { n: 90 }) }}</span>
+              <span>{{ t('sleep.preset_mins', { n: 120 }) }}</span>
             </div>
           </div>
 
@@ -194,19 +197,19 @@ function cancelTimer() {
               :checked="player.sleepTimerFinishCurrentOnExpiry"
               @change="player.setSleepTimerFinishCurrentOnExpiry(($event.target as HTMLInputElement).checked)"
             />
-            <span>倒计时结束后播完当前曲目再暂停</span>
+            <span>{{ t('sleep.mode_countdown_finish') }}</span>
           </label>
 
           <button class="start-btn" @click="startCountdown">
             <MovIcon name="clock" :size="15" />
-            <span>开始倒计时（{{ sliderMinutes }} 分钟）</span>
+            <span>{{ t('sleep.start_countdown', { mins: sliderMinutes }) }}</span>
           </button>
         </section>
 
         <!-- 其他模式 -->
         <section class="sleep-section">
           <div class="section-head">
-            <span class="section-title">按曲目 / 队列结束</span>
+            <span class="section-title">{{ t('sleep.section_by_playback') }}</span>
           </div>
           <div class="mode-list">
             <button
@@ -216,8 +219,8 @@ function cancelTimer() {
             >
               <MovIcon name="next" :size="15" />
               <div class="mode-copy">
-                <strong>播完当前曲目后暂停</strong>
-                <small>适合听完当前乐章或单曲后自动停止</small>
+                <strong>{{ t('sleep.mode_end_of_track') }}</strong>
+                <small>{{ t('sleep.end_of_track_desc') }}</small>
               </div>
               <MovIcon v-if="player.sleepTimerMode === 'end_of_track'" name="check" :size="16" class="mode-check" />
             </button>
@@ -229,8 +232,8 @@ function cancelTimer() {
             >
               <MovIcon name="queue" :size="15" />
               <div class="mode-copy">
-                <strong>播完当前播放队列后暂停</strong>
-                <small>整部作品或队列末尾结束后停止播放</small>
+                <strong>{{ t('sleep.mode_end_of_queue') }}</strong>
+                <small>{{ t('sleep.end_of_queue_desc') }}</small>
               </div>
               <MovIcon v-if="player.sleepTimerMode === 'end_of_queue'" name="check" :size="16" class="mode-check" />
             </button>
@@ -278,7 +281,7 @@ function cancelTimer() {
 
 .sleep-status {
   padding: 13px 14px;
-  border-radius: 10px;
+  border-radius: var(--mov-radius-card);
   background: color-mix(in srgb, var(--mov-gold) 10%, var(--mov-base));
   border: 1px solid color-mix(in srgb, var(--mov-gold) 32%, transparent);
   display: flex;
@@ -349,7 +352,7 @@ function cancelTimer() {
 .status-btn {
   height: 30px;
   padding: 0 12px;
-  border-radius: 6px;
+  border-radius: var(--mov-radius-control);
   border: 1px solid var(--mov-line);
   background: var(--mov-surface);
   color: var(--mov-low);
@@ -406,7 +409,7 @@ function cancelTimer() {
 
 .preset-chip {
   height: 34px;
-  border-radius: 7px;
+  border-radius: var(--mov-radius-control);
   border: 1px solid var(--mov-line);
   background: var(--mov-base);
   color: var(--mov-low);

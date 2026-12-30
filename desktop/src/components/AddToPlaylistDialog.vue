@@ -8,8 +8,16 @@ import { useMovWorkspaceStore } from '@/stores/movWorkspace'
 import M3Input from '@/components/ui/M3Input.vue'
 import BilibiliCoverImage from '@/components/BilibiliCoverImage.vue'
 import { toBackendTrack } from '@/modules/lyrics/syncTrackPayload'
-import { LOCAL_NAMES } from '@/modules/library/shelves'
+import { LOCAL_NAMES, displayPlaylistName } from '@/modules/library/shelves'
 import { isNeteaseTrack, loadNeteaseTrackAlbum } from '@/modules/netease/navigation'
+import {
+  buildBiliPartTracks,
+  extractTrackBvid,
+  extractTrackCid,
+  fetchBiliVideoPagesDetailed,
+  type BiliVideoPageItem,
+} from '@/modules/playback/biliParts'
+import BiliPartsDialog from '@/components/BiliPartsDialog.vue'
 import { createLogger } from '@/utils/logger'
 
 const log = createLogger('add-to-playlist')
@@ -18,6 +26,7 @@ const props = defineProps<{
   open: boolean
   track?: TrackInfo | null
   tracks?: TrackInfo[]
+  defaultBiliScope?: 'whole' | 'part'
 }>()
 
 const emit = defineEmits<{
@@ -90,23 +99,104 @@ async function loadPlaylists() {
 
 const originalTracks = computed(() => props.tracks?.length ? props.tracks : props.track ? [props.track] : [])
 const singleNetease = computed(() => originalTracks.value.length === 1 && isNeteaseTrack(originalTracks.value[0]))
+const singleBiliTrack = computed(() => {
+  if (originalTracks.value.length !== 1) return null
+  const track = originalTracks.value[0]
+  return extractTrackBvid(track) ? track : null
+})
+const singleBiliBvid = computed(() => (singleBiliTrack.value ? extractTrackBvid(singleBiliTrack.value) : null) || '')
+const singleBiliHasCid = computed(() => !!singleBiliTrack.value && !!extractTrackCid(singleBiliTrack.value))
+
+const biliPages = ref<BiliVideoPageItem[]>([])
+const biliLoadingPages = ref(false)
+const biliError = ref('')
+const biliScope = ref<'part' | 'whole' | 'picked'>('whole')
+const biliPickedParts = ref<TrackInfo[]>([])
+const showPartsPicker = ref(false)
+let biliRequest = 0
+let biliPagesPromise: Promise<void> | null = null
+
 const albumTracks = ref<TrackInfo[]>([])
 const selectedIds = ref(new Set<string>())
 const loadingAlbum = ref(false)
 const albumMode = ref(false)
-const targets = computed(() => albumMode.value
-  ? albumTracks.value.filter(track => selectedIds.value.has(track.id))
-  : originalTracks.value)
-const disabled = computed(() => isSubmitting.value || loadingAlbum.value || !targets.value.length)
+
+const targets = computed(() => {
+  if (albumMode.value) {
+    return albumTracks.value.filter(track => selectedIds.value.has(track.id))
+  }
+  if (singleBiliTrack.value && biliPages.value.length > 1) {
+    if (biliScope.value === 'picked') return biliPickedParts.value
+    if (biliScope.value === 'whole') return buildBiliPartTracks(singleBiliBvid.value, singleBiliTrack.value, biliPages.value)
+  }
+  return originalTracks.value
+})
+const disabled = computed(() => {
+  if (isSubmitting.value || loadingAlbum.value) return true
+  if (singleBiliTrack.value && biliScope.value === 'whole' && biliLoadingPages.value) return false
+  return !targets.value.length
+})
 let albumRequest = 0
 
-watch([() => props.open, originalTracks], () => {
+function loadBiliPages() {
+  const bvid = singleBiliBvid.value
+  if (!bvid) return
+  const request = ++biliRequest
+  biliLoadingPages.value = true
+  biliError.value = ''
+  biliPagesPromise = fetchBiliVideoPagesDetailed(bvid)
+    .then(result => {
+      if (request !== biliRequest) return
+      if (result.status === 'error') {
+        biliPages.value = []
+        biliError.value = result.error || t('atp.bili_parts_load_failed')
+        return
+      }
+      biliPages.value = result.pages
+    })
+    .finally(() => {
+      if (request === biliRequest) {
+        biliLoadingPages.value = false
+        biliPagesPromise = null
+      }
+    })
+}
+
+watch([() => props.open, originalTracks], ([isOpen]) => {
   albumRequest++
   albumMode.value = false
   loadingAlbum.value = false
   albumTracks.value = []
   selectedIds.value.clear()
-})
+
+  biliRequest++
+  biliPages.value = []
+  biliLoadingPages.value = false
+  biliError.value = ''
+  biliPickedParts.value = []
+  biliPagesPromise = null
+  showPartsPicker.value = false
+  biliScope.value = props.defaultBiliScope ?? (singleBiliHasCid.value ? 'part' : 'whole')
+  if (isOpen && singleBiliTrack.value) {
+    loadBiliPages()
+  }
+}, { immediate: true })
+
+function openPartsPicker() {
+  if (isSubmitting.value || !singleBiliTrack.value || biliPages.value.length <= 1) return
+  showPartsPicker.value = true
+}
+
+function handlePartsPicked(pages: BiliVideoPageItem[]) {
+  if (!singleBiliTrack.value || !pages.length) return
+  biliPickedParts.value = buildBiliPartTracks(singleBiliBvid.value, singleBiliTrack.value, pages)
+  biliScope.value = 'picked'
+  showPartsPicker.value = false
+}
+
+function handlePartsPickerOpenChange(open: boolean) {
+  if (!open) showPartsPicker.value = false
+}
 
 async function selectAlbum() {
   if (isSubmitting.value || loadingAlbum.value) return
@@ -116,14 +206,14 @@ async function selectAlbum() {
     const songs = albumTracks.value.length ? albumTracks.value : await loadNeteaseTrackAlbum(originalTracks.value[0])
     if (request !== albumRequest) return
     if (!songs.length) {
-      toast.error('未找到这首歌所在的专辑，可以单曲收藏')
+      toast.error(t('atp.album_not_found_single'))
       return
     }
     albumTracks.value = songs
     selectedIds.value = new Set(songs.map(track => track.id))
     albumMode.value = true
   } catch {
-    if (request === albumRequest) toast.error('专辑读取失败，可以重试或单曲收藏')
+    if (request === albumRequest) toast.error(t('atp.album_failed_single'))
   } finally {
     if (request === albumRequest) loadingAlbum.value = false
   }
@@ -137,28 +227,53 @@ function selectSingle() {
 
 async function addToPlaylist(playlistId?: number) {
   if (disabled.value || (playlistId === undefined && !newName.value.trim())) return
-  const tracks = targets.value
   isSubmitting.value = true
   try {
+    if (singleBiliTrack.value && biliLoadingPages.value && biliPagesPromise) {
+      await biliPagesPromise
+    }
+    if (singleBiliTrack.value && biliScope.value === 'whole' && biliPages.value.length === 0 && biliError.value) {
+      toast.error(t('atp.bili_parts_retry'))
+      return
+    }
+    let tracks = targets.value
+    if (singleBiliTrack.value && biliPages.value.length === 1) {
+      const part = buildBiliPartTracks(singleBiliBvid.value, singleBiliTrack.value, biliPages.value)[0]
+      tracks = [{
+        ...singleBiliTrack.value,
+        album: part.album,
+        durationMs: singleBiliTrack.value.durationMs || part.durationMs,
+        syncPayload: { ...singleBiliTrack.value.syncPayload, ...part.syncPayload },
+      }]
+    }
+    if (!tracks.length) return
     if (playlistId === undefined) {
       if (LOCAL_NAMES.includes(newName.value.trim())) {
-        toast.error('这个名称用于离线文件，请换一个歌单名')
+        toast.error(t('library.reserved_offline_name'))
         return
       }
       const pl = await invoke<PlaylistInfo>('create_playlist', { name: newName.value.trim() })
       playlistId = pl.id
     }
-    if (tracks.length === 1) {
-      await invoke('add_to_playlist', { playlistId, track: toBackendTrack(tracks[0]) })
+    const added = await invoke<number>('add_tracks_to_playlist', {
+      playlistId,
+      tracks: tracks.map(toBackendTrack),
+    })
+    const skipped = tracks.length - added
+    if (added === 0) {
+      toast.show(tracks.length === 1 ? t('atp.already_single') : t('atp.already_multi', { count: tracks.length }))
+    } else if (skipped > 0) {
+      toast.success(t('atp.added_with_skipped', { added, skipped }))
+    } else if (tracks.length > 1) {
+      toast.success(t('atp.added_to_playlist', { added }))
     } else {
-      await invoke('add_tracks_to_playlist', { playlistId, tracks: tracks.map(toBackendTrack) })
+      toast.success(t('library.added_to_playlist'))
     }
-    toast.success(t('library.added_to_playlist'))
     ws.refreshAfterWrite()
     emit('update:open', false)
   } catch (e) {
     log.error('Add to playlist failed:', e)
-    toast.error('收藏失败，请重试')
+    toast.error(t('atp.save_failed_retry'))
     void loadPlaylists()
   } finally {
     isSubmitting.value = false
@@ -178,6 +293,11 @@ function close() {
 
 function handleKeydown(event: KeyboardEvent) {
   if (!props.open || event.key !== 'Escape' || event.defaultPrevented) return
+  if (showPartsPicker.value) {
+    event.preventDefault()
+    showPartsPicker.value = false
+    return
+  }
   // 消费掉 ESC, 阻止全局快捷键继续关闭下层 (对齐 Android 返回语义)
   event.preventDefault()
   close()
@@ -196,7 +316,7 @@ onBeforeUnmount(() => {
 <template>
   <Teleport to="body">
     <Transition name="dialog">
-      <div v-if="open" class="atp-overlay" @click="close">
+      <div v-if="open && !showPartsPicker" class="atp-overlay" @click="close">
         <div
           class="atp-dialog"
           role="dialog"
@@ -213,12 +333,35 @@ onBeforeUnmount(() => {
           </div>
 
           <div v-if="singleNetease" class="atp-scope">
-            <button :aria-pressed="!albumMode && !loadingAlbum" :disabled="isSubmitting" @click="selectSingle">仅这首</button>
+            <button :aria-pressed="!albumMode && !loadingAlbum" :disabled="isSubmitting" @click="selectSingle">{{ t('atp.only_this_track') }}</button>
             <button :aria-pressed="albumMode" :disabled="loadingAlbum || isSubmitting" @click="selectAlbum">
-              {{ loadingAlbum ? '读取专辑中…' : '整张专辑' }}
+              {{ loadingAlbum ? t('atp.loading_album') : t('atp.whole_album') }}
             </button>
-            <button v-if="albumMode" :disabled="isSubmitting" @click="selectedIds.clear()">清空选择</button>
-            <span v-if="albumMode">已选 {{ targets.length }} / {{ albumTracks.length }}</span>
+            <button v-if="albumMode" :disabled="isSubmitting" @click="selectedIds.clear()">{{ t('atp.clear_selection') }}</button>
+            <span v-if="albumMode">{{ t('atp.selected_of_total', { selected: targets.length, total: albumTracks.length }) }}</span>
+          </div>
+          <div v-else-if="singleBiliTrack && (biliLoadingPages || biliError || biliPages.length > 1)" class="atp-scope atp-scope--bili">
+            <template v-if="biliLoadingPages">
+              <span>{{ t('atp.reading_parts') }}</span>
+            </template>
+            <template v-else-if="biliError">
+              <span class="atp-scope-error">{{ t('atp.parts_failed') }}</span>
+              <button :disabled="isSubmitting" @click="loadBiliPages">{{ t('settings.retry') }}</button>
+            </template>
+            <template v-else-if="biliScope === 'picked'">
+              <span class="atp-scope-summary">{{ t('atp.picked_parts_summary', { selected: biliPickedParts.length, total: biliPages.length }) }}</span>
+              <button :disabled="isSubmitting" @click="biliScope = 'whole'">{{ t('home.view_all') }}</button>
+              <button :disabled="isSubmitting" @click="openPartsPicker">{{ t('atp.repick_parts') }}</button>
+            </template>
+            <template v-else-if="singleBiliHasCid">
+              <button :aria-pressed="biliScope === 'part'" :disabled="isSubmitting" @click="biliScope = 'part'">{{ t('atp.current_part') }}</button>
+              <button :aria-pressed="biliScope === 'whole'" :disabled="isSubmitting" @click="biliScope = 'whole'">{{ t('atp.whole_video_parts', { count: biliPages.length }) }}</button>
+              <button class="atp-scope-link" :disabled="isSubmitting" @click="openPartsPicker">{{ t('atp.choose_parts_chevron') }}</button>
+            </template>
+            <template v-else>
+              <span class="atp-scope-summary">{{ t('atp.all_parts_summary', { count: biliPages.length }) }}</span>
+              <button class="atp-scope-link" :disabled="isSubmitting" @click="openPartsPicker">{{ t('atp.choose_parts_chevron') }}</button>
+            </template>
           </div>
           <div v-if="albumMode" class="atp-album">
             <label v-for="(song, index) in albumTracks" :key="song.id" :title="song.title">
@@ -226,7 +369,7 @@ onBeforeUnmount(() => {
               <span>{{ index + 1 }}. {{ song.title }}</span>
             </label>
           </div>
-          <p v-else-if="targets.length > 1" class="atp-scope">已选 {{ targets.length }} 首</p>
+          <p v-else-if="!singleBiliTrack && targets.length > 1" class="atp-scope">{{ t('atp.selected_tracks_count', { count: targets.length }) }}</p>
 
           <!-- 快速新建 -->
           <div class="atp-create" @click="toggleCreateInput">
@@ -284,7 +427,7 @@ onBeforeUnmount(() => {
                 <span v-else class="material-symbols-rounded filled" style="font-size: 20px">queue_music</span>
               </div>
               <div class="atp-item-info">
-                <div class="atp-item-name">{{ pl.name }}</div>
+                <div class="atp-item-name">{{ displayPlaylistName(pl.name, t) }}</div>
                 <div class="atp-item-count">{{ t('library.track_count', { count: pl.track_count }) }}</div>
               </div>
             </div>
@@ -300,6 +443,14 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </Transition>
+    <BiliPartsDialog
+      v-if="open && showPartsPicker && singleBiliTrack"
+      :open="true"
+      :video="singleBiliTrack"
+      initial-selection-mode
+      @update:open="handlePartsPickerOpenChange"
+      @add-to-playlist="handlePartsPicked"
+    />
   </Teleport>
 </template>
 
@@ -363,13 +514,30 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
   font-size: 12px;
   color: var(--md-on-surface-variant);
-  button { padding: 6px 9px; border-radius: 16px; color: inherit; }
-  button:hover { background: var(--md-surface-container); }
+  button { padding: 6px 9px; border-radius: 16px; color: inherit; cursor: pointer; }
+  button:hover:not(:disabled) { background: var(--md-surface-container); }
   button[aria-pressed="true"] { background: var(--md-primary-container); color: var(--md-on-primary-container); }
   span { margin-left: auto; }
+}
+
+.atp-scope--bili {
+  flex-wrap: wrap;
+  .atp-scope-summary,
+  .atp-scope-error {
+    margin-left: 0;
+    margin-right: auto;
+  }
+  .atp-scope-error {
+    color: var(--md-error, #f2b8b5);
+  }
+  .atp-scope-link {
+    margin-left: auto;
+    color: var(--md-primary);
+    font-weight: 500;
+  }
 }
 
 .atp-album {

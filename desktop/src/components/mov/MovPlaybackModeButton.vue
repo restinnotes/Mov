@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { usePlayerStore } from '@/stores/player'
 import MovIcon from './MovIcon.vue'
 
 defineProps<{ mode: 'shuffle' | 'repeat'; size: number }>()
+const { t } = useI18n()
 const player = usePlayerStore()
 const repeat = computed(() => ({
-  off: { label: '循环已关闭', action: '开启列表循环' },
-  all: { label: '列表循环', action: '切换到单曲循环' },
-  one: { label: '单曲循环', action: '关闭循环' },
+  off: { label: t('mov.repeat_off'), action: t('mov.repeat_off_action') },
+  all: { label: t('mov.repeat_all'), action: t('mov.repeat_all_action') },
+  one: { label: t('mov.repeat_one'), action: t('mov.repeat_one_action') },
 })[player.repeatMode])
 </script>
 
@@ -17,9 +19,9 @@ const repeat = computed(() => ({
     v-if="mode === 'shuffle'"
     type="button"
     class="icon-btn mov-mode mov-shuffle"
-    aria-label="随机播放"
+    :aria-label="t('mov.shuffle')"
     :aria-pressed="player.shuffleEnabled"
-    :title="player.shuffleEnabled ? '随机播放已开启，点击关闭' : '随机播放已关闭，点击开启'"
+    :title="player.shuffleEnabled ? t('mov.shuffle_on_title') : t('mov.shuffle_off_title')"
     @click="player.toggleShuffle()"
   >
     <MovIcon name="shuffle" :size="size" />
@@ -30,7 +32,7 @@ const repeat = computed(() => ({
     class="icon-btn mov-mode mov-repeat"
     :aria-label="repeat.label"
     :aria-pressed="player.repeatMode !== 'off'"
-    :title="`${repeat.label}，点击${repeat.action}`"
+    :title="t('mov.repeat_tooltip', { label: repeat.label, action: repeat.action })"
     @click="player.toggleRepeatMode()"
   >
     <MovIcon :name="player.repeatMode === 'one' ? 'loopOne' : 'loop'" :size="size + 2" />

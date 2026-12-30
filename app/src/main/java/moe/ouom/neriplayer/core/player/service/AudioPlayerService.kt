@@ -86,14 +86,11 @@ import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.core.download.GlobalDownloadManager
 import moe.ouom.neriplayer.core.logging.NPLogger
 import moe.ouom.neriplayer.core.player.PlayerManager
-import moe.ouom.neriplayer.core.player.PlayerManager.externalBluetoothLyricLineFlow
 import moe.ouom.neriplayer.core.player.lifecycle.preloadMediaCacheOnIo
 import moe.ouom.neriplayer.core.player.audio.focus.StartupAudioFocusController
 import moe.ouom.neriplayer.core.player.lifecycle.recoverUsbExclusivePlaybackIfUnhealthy
 import moe.ouom.neriplayer.core.player.lifecycle.scheduleUsbExclusivePlaybackResumeAfterDeviceAttach
 import moe.ouom.neriplayer.core.player.lifecycle.stopPlaybackAfterUsbExclusiveNativeFailure
-import moe.ouom.neriplayer.core.player.metadata.resolveExternalBluetoothMetadataText
-import moe.ouom.neriplayer.core.player.metadata.shouldUseExternalBluetoothLyrics
 import moe.ouom.neriplayer.core.player.persistence.persistStateNow
 import moe.ouom.neriplayer.core.player.persistence.preloadRestoredStateSnapshot
 import moe.ouom.neriplayer.core.player.persistence.scheduleStatePersist
@@ -184,8 +181,6 @@ internal data class PlaybackNotificationSnapshot(
     val requiresInteractiveFavoriteConfirmation: Boolean,
     val largeIconReady: Boolean,
     val coverSource: String?,
-    val statusBarLyricState: StatusBarLyricNotificationState,
-    val floatingLyricsEnabled: Boolean,
 )
 
 private data class PlaybackMetadataSnapshot(
@@ -741,13 +736,41 @@ class AudioPlayerService : Service() {
     private var hasReceivedStartCommand = false
     private var isForegroundStarted = false
     private var lastNotificationSnapshot: PlaybackNotificationSnapshot? = null
+    private val notificationCoalesceHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var notificationUpdatePending = false
+    private val pendingNotificationUpdateRunnable = Runnable {
+        notificationUpdatePending = false
+        dispatchNotificationUpdateNow(force = false)
+    }
+    private var metadataUpdatePending = false
+    private val pendingMetadataUpdateRunnable = Runnable {
+        metadataUpdatePending = false
+        dispatchMetadataUpdateNow()
+    }
+    private var playbackStateUpdatePending = false
+    private var playbackStateForcePending = false
+    private val pendingPlaybackStateUpdateRunnable = Runnable {
+        val force = playbackStateForcePending
+        playbackStateUpdatePending = false
+        playbackStateForcePending = false
+        dispatchPlaybackStateUpdateNow(force = force)
+    }
+    private val cachedContentIntent: PendingIntent by lazy {
+        PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+    private val cachedPrevIntent: PendingIntent by lazy { servicePendingIntent(ACTION_PREV, 1) }
+    private val cachedPlayIntent: PendingIntent by lazy { servicePendingIntent(ACTION_PLAY, 2) }
+    private val cachedPauseIntent: PendingIntent by lazy { servicePendingIntent(ACTION_PAUSE, 3) }
+    private val cachedNextIntent: PendingIntent by lazy { servicePendingIntent(ACTION_NEXT, 4) }
+    private val cachedToggleFavIntent: PendingIntent by lazy { servicePendingIntent(ACTION_TOGGLE_FAV, 6) }
+    private val cachedRestoreVolumeIntent: PendingIntent by lazy { servicePendingIntent(ACTION_RESTORE_VOLUME, 8) }
     private var lastMetadataSnapshot: PlaybackMetadataSnapshot? = null
     private var lastPlaybackWidgetState: PlaybackWidgetState? = null
-    private var statusBarLyricState = resolveStatusBarLyricNotificationState(
-        enabled = false,
-        line = null,
-    )
-    private var floatingLyricsEnabledForNotification = false
     private var usbDeviceAttachHandlingEnabled = false
     private var usbExclusiveKeepAliveJob: Job? = null
     private var usbExclusiveKeepAliveTick: Long = 0L
@@ -1162,18 +1185,6 @@ class AudioPlayerService : Service() {
                         updateAll()
                     }
                 }
-                ACTION_TOGGLE_FLOATING_LYRICS -> {
-                    runWhenPlayerRuntimeReady("media_session_toggle_floating_lyrics") {
-                        applyFloatingLyricsExternalAction(legacyHideAction = false)
-                        updateAll()
-                    }
-                }
-                LEGACY_ACTION_HIDE_FLOATING_LYRICS -> {
-                    runWhenPlayerRuntimeReady("media_session_legacy_hide_floating_lyrics") {
-                        applyFloatingLyricsExternalAction(legacyHideAction = true)
-                        updateAll()
-                    }
-                }
             }
         }
     }
@@ -1301,30 +1312,6 @@ class AudioPlayerService : Service() {
             allowServiceRestart = false
             stopForegroundIfStarted("external_pause_command:$source")
             stopSelf()
-        }
-    }
-
-    private fun isFloatingLyricsCurrentlyEnabled(): Boolean {
-        return isFloatingLyricsEffectivelyEnabled(
-            enabled = floatingLyricsEnabledForNotification,
-        )
-    }
-
-    private fun applyFloatingLyricsExternalAction(legacyHideAction: Boolean) {
-        val targetEnabled = resolveFloatingLyricsExternalTargetEnabled(
-            currentEnabled = isFloatingLyricsCurrentlyEnabled(),
-            legacyHideAction = legacyHideAction,
-        )
-        serviceScope.launch {
-            runCatching {
-                AppContainer.settingsRepo.setFloatingLyricsEnabled(targetEnabled)
-            }.onFailure { error ->
-                NPLogger.e(
-                    "NERI-APS",
-                    "Failed to persist floating lyrics toggle from external surface",
-                    error
-                )
-            }
         }
     }
 
@@ -1478,13 +1465,6 @@ class AudioPlayerService : Service() {
                 }
         }
         serviceScope.launch {
-            PlayerManager.externalBluetoothLyricPayloadFlow.collectSafely(
-                "externalBluetoothLyricPayloadFlow"
-            ) {
-                updateMetadata()
-            }
-        }
-        serviceScope.launch {
             PlayerManager.currentAudioDeviceFlow.collectSafely("currentAudioDeviceFlow") {
                 updateMetadata()
             }
@@ -1594,32 +1574,6 @@ class AudioPlayerService : Service() {
             }
         }
 
-        if (!moe.ouom.neriplayer.core.classical.ClassicalLowPower.externalLyricsDisabled) {
-            serviceScope.launch {
-                statusBarLyricNotificationStateFlow(
-                    enabledFlow = AppContainer.settingsRepo.statusBarLyricsEnabledFlow,
-                    lineFlow = externalBluetoothLyricLineFlow,
-                ).collectSafely("statusBarLyricNotificationStateFlow") { state ->
-                    if (statusBarLyricState != state) {
-                        statusBarLyricState = state
-                        updateNotification()
-                    }
-                }
-            }
-            serviceScope.launch {
-                AppContainer.settingsRepo.floatingLyricsPreferencesFlow
-                    .map { it.enabled }
-                    .distinctUntilChanged()
-                    .collectSafely("floatingLyricsEnabledFlow") { enabled ->
-                        if (floatingLyricsEnabledForNotification != enabled) {
-                            floatingLyricsEnabledForNotification = enabled
-                            updatePlaybackState(force = true)
-                            updateNotification()
-                            updatePlaybackWidget(force = true)
-                        }
-                    }
-            }
-        }
         becomingNoisyReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 when (intent.action) {
@@ -1874,20 +1828,6 @@ class AudioPlayerService : Service() {
                 updateNotification()
                 updatePlaybackWidget(force = true)
             }
-
-            ACTION_TOGGLE_FLOATING_LYRICS -> {
-                applyFloatingLyricsExternalAction(legacyHideAction = false)
-                updatePlaybackState(force = true)
-                updateNotification(force = true)
-                updatePlaybackWidget(force = true)
-            }
-
-            LEGACY_ACTION_HIDE_FLOATING_LYRICS -> {
-                applyFloatingLyricsExternalAction(legacyHideAction = true)
-                updatePlaybackState(force = true)
-                updateNotification(force = true)
-                updatePlaybackWidget(force = true)
-            }
         }
 
         if (PlayerManager.hasItems()) {
@@ -1938,20 +1878,13 @@ class AudioPlayerService : Service() {
         val isAudioRouteMuted = PlayerManager.audioRouteMuteSuppressedFlow.value
         val song = playbackSurfaceSong()
 
-        val contentIntent = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val prevIntent  = servicePendingIntent(ACTION_PREV, 1)
-        val playIntent  = servicePendingIntent(ACTION_PLAY, 2)
-        val pauseIntent = servicePendingIntent(ACTION_PAUSE, 3)
-        val restoreVolumeIntent = servicePendingIntent(ACTION_RESTORE_VOLUME, 8)
-        val nextIntent  = servicePendingIntent(ACTION_NEXT, 4)
-        val toggleFavIntent = servicePendingIntent(ACTION_TOGGLE_FAV, 6)
-        val toggleFloatingLyricsIntent = servicePendingIntent(ACTION_TOGGLE_FLOATING_LYRICS, 7)
+        val contentIntent = cachedContentIntent
+        val prevIntent = cachedPrevIntent
+        val playIntent = cachedPlayIntent
+        val pauseIntent = cachedPauseIntent
+        val restoreVolumeIntent = cachedRestoreVolumeIntent
+        val nextIntent = cachedNextIntent
+        val toggleFavIntent = cachedToggleFavIntent
         val favoriteActionIntent = if (requiresInteractiveFavoriteConfirmation(song)) {
             contentIntent
         } else {
@@ -2017,30 +1950,8 @@ class AudioPlayerService : Service() {
                 pendingIntent = nextIntent
             )
         )
-        if (!moe.ouom.neriplayer.core.classical.ClassicalLowPower.externalLyricsDisabled) {
-            val floatingLyricsEnabled = isFloatingLyricsCurrentlyEnabled()
-            builder.addAction(
-                mediaNotificationAction(
-                    iconRes = if (floatingLyricsEnabled) {
-                        R.drawable.ic_lyrics_off_24
-                    } else {
-                        R.drawable.ic_lyrics_24
-                    },
-                    title = getString(
-                        if (floatingLyricsEnabled) {
-                            R.string.notification_hide_floating_lyrics
-                        } else {
-                            R.string.notification_show_floating_lyrics
-                        }
-                    ),
-                    pendingIntent = toggleFloatingLyricsIntent
-                )
-            )
-        }
 
         builder.setContentTitle(song?.displayName() ?: getString(R.string.app_name))
-        val currentStatusBarLyricState = statusBarLyricState
-        currentStatusBarLyricState.line?.let(builder::setTicker)
 
         val timerState = PlayerManager.sleepTimerManager.timerState.value
         val contentText = if (timerState.isActive) {
@@ -2071,18 +1982,6 @@ class AudioPlayerService : Service() {
 
         return builder.build().apply {
             attachXiaomiMusicIslandShareExtras(song)
-
-            if (currentStatusBarLyricState.hasTicker) {
-                val FLAG_ALWAYS_SHOW_TICKER = 0x01000000
-                val FLAG_ONLY_UPDATE_TICKER = 0x02000000
-                // 魅族状态栏歌词依赖这两个私有通知标记
-                flags = flags.or(FLAG_ALWAYS_SHOW_TICKER)
-                flags = flags.or(FLAG_ONLY_UPDATE_TICKER)
-                // ticker_icon: 状态栏歌词前的小图标 (16x16dp)
-                extras.putInt("ticker_icon", R.drawable.ic_statusbar_lyric)
-                // false 表示沿用缓存图标, 图标资源变化时才需要切换
-                extras.putBoolean("ticker_icon_switch", false)
-            }
         }
 
     }
@@ -2232,6 +2131,25 @@ class AudioPlayerService : Service() {
         if (!isForegroundStarted) {
             return
         }
+        if (force) {
+            if (notificationUpdatePending) {
+                notificationCoalesceHandler.removeCallbacks(pendingNotificationUpdateRunnable)
+                notificationUpdatePending = false
+            }
+            dispatchNotificationUpdateNow(force = true)
+            return
+        }
+        // 切歌瞬间多个 StateFlow 会连续触发，合并到同一主线程帧末尾统一派发，避免连发多次 nm.notify Binder IPC
+        if (!notificationUpdatePending) {
+            notificationUpdatePending = true
+            notificationCoalesceHandler.post(pendingNotificationUpdateRunnable)
+        }
+    }
+
+    private fun dispatchNotificationUpdateNow(force: Boolean) {
+        if (!isForegroundStarted) {
+            return
+        }
         val snapshot = buildNotificationSnapshot()
         if (!force && snapshot == lastNotificationSnapshot) {
             return
@@ -2267,7 +2185,6 @@ class AudioPlayerService : Service() {
         } else {
             song?.displayArtist() ?: ""
         }
-        val currentStatusBarLyricState = statusBarLyricState
         return PlaybackNotificationSnapshot(
             songKey = song?.stableKey(),
             title = song?.displayName() ?: getString(R.string.app_name),
@@ -2279,8 +2196,6 @@ class AudioPlayerService : Service() {
             requiresInteractiveFavoriteConfirmation = requiresInteractiveFavoriteConfirmation(song),
             largeIconReady = currentNotificationLargeIcon != null,
             coverSource = currentCoverSource,
-            statusBarLyricState = currentStatusBarLyricState,
-            floatingLyricsEnabled = isFloatingLyricsCurrentlyEnabled(),
         )
     }
 
@@ -2347,7 +2262,7 @@ class AudioPlayerService : Service() {
             isPlaying = isPlaying,
             isFavorite = isFavoriteSong(song),
             canToggleFavorite = canToggleFavoriteFromExternalSurface(song),
-            isFloatingLyricsEnabled = isFloatingLyricsCurrentlyEnabled(),
+            isFloatingLyricsEnabled = false,
             artworkReady = currentNotificationLargeIcon != null,
             contentId = song?.stableKey().orEmpty(),
             coverId = currentCoverSource.orEmpty(),
@@ -2359,6 +2274,14 @@ class AudioPlayerService : Service() {
     }
 
     private fun updateMetadata() {
+        // 切歌同帧会连续触发多个流事件，合并到主线程下一消息统一派发，避免阻塞切歌点击首帧 Vsync
+        if (!metadataUpdatePending) {
+            metadataUpdatePending = true
+            notificationCoalesceHandler.post(pendingMetadataUpdateRunnable)
+        }
+    }
+
+    private fun dispatchMetadataUpdateNow() {
         val song = playbackSurfaceSong()
         val songKey = song?.stableKey()
         val duration = song?.durationMs ?: 0L
@@ -2395,26 +2318,14 @@ class AudioPlayerService : Service() {
 
         val normalTitle = song?.displayName() ?: getString(R.string.app_name)
         val normalArtist = song?.displayArtist().orEmpty()
-        val lyricPayload = PlayerManager.externalBluetoothLyricPayloadFlow.value
-        val useBluetoothLyrics = shouldUseExternalBluetoothLyrics(
-            audioDeviceType = PlayerManager.currentAudioDeviceFlow.value?.type,
-            payload = lyricPayload,
-            forceSendLyrics = PlayerManager.dynamicIslandLyricsEnabled
-        )
-        val metadataText = resolveExternalBluetoothMetadataText(
-            normalTitle = normalTitle,
-            normalArtist = normalArtist,
-            payload = lyricPayload,
-            useBluetoothLyrics = useBluetoothLyrics
-        )
         val snapshot = PlaybackMetadataSnapshot(
             songKey = songKey,
-            title = metadataText.title,
-            artist = metadataText.artist,
-            album = metadataText.album,
-            displayTitle = metadataText.displayTitle,
-            displaySubtitle = metadataText.displaySubtitle,
-            displayDescription = metadataText.displayDescription,
+            title = normalTitle,
+            artist = normalArtist,
+            album = null,
+            displayTitle = normalTitle,
+            displaySubtitle = normalArtist,
+            displayDescription = null,
             durationMs = duration,
             coverSource = currentCoverSource,
             largeIconReady = currentMediaArtwork != null,
@@ -2425,25 +2336,15 @@ class AudioPlayerService : Service() {
         lastMetadataSnapshot = snapshot
 
         val metadataBuilder = MediaMetadata.Builder()
-            .putString(MediaMetadata.METADATA_KEY_TITLE, metadataText.title)
-            .putString(MediaMetadata.METADATA_KEY_ARTIST, metadataText.artist)
-            .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, metadataText.displayTitle)
+            .putString(MediaMetadata.METADATA_KEY_TITLE, normalTitle)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, normalArtist)
+            .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, normalTitle)
             .putString(
                 MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE,
-                metadataText.displaySubtitle
+                normalArtist
             )
             .putLong(MediaMetadata.METADATA_KEY_DURATION, duration)
             .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, currentMediaArtwork)
-
-        metadataText.album?.let { album ->
-            metadataBuilder.putString(MediaMetadata.METADATA_KEY_ALBUM, album)
-        }
-        metadataText.displayDescription?.let { description ->
-            metadataBuilder.putString(
-                MediaMetadata.METADATA_KEY_DISPLAY_DESCRIPTION,
-                description
-            )
-        }
 
         resolveRemoteMetadataArtworkUri(currentCoverSource)?.let { artworkUri ->
             metadataBuilder.putString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI, artworkUri)
@@ -2510,6 +2411,16 @@ class AudioPlayerService : Service() {
     }
 
     private fun updatePlaybackState(force: Boolean = false) {
+        if (force) {
+            playbackStateForcePending = true
+        }
+        if (!playbackStateUpdatePending) {
+            playbackStateUpdatePending = true
+            notificationCoalesceHandler.post(pendingPlaybackStateUpdateRunnable)
+        }
+    }
+
+    private fun dispatchPlaybackStateUpdateNow(force: Boolean = false) {
         val isTransportActive = PlayerManager.isTransportActive()
         val isBuffering = PlayerManager.isTransportBuffering()
         val fallbackSongActive = PlayerManager.currentSongFlow.value == null && playbackSurfaceSong() != null
@@ -2528,18 +2439,6 @@ class AudioPlayerService : Service() {
 
         val favCustom = PlaybackState.CustomAction.Builder(
             ACTION_TOGGLE_FAV, favText, favIconRes
-        ).build()
-        val floatingLyricsEnabled = isFloatingLyricsCurrentlyEnabled()
-        val floatingLyricsCustom = PlaybackState.CustomAction.Builder(
-            ACTION_TOGGLE_FLOATING_LYRICS,
-            getString(
-                if (floatingLyricsEnabled) {
-                    R.string.notification_hide_floating_lyrics
-                } else {
-                    R.string.notification_show_floating_lyrics
-                }
-            ),
-            if (floatingLyricsEnabled) R.drawable.ic_lyrics_off_24 else R.drawable.ic_lyrics_24
         ).build()
 
         val actions = mediaSessionPlaybackActions()
@@ -2562,7 +2461,7 @@ class AudioPlayerService : Service() {
         }
         val controlFingerprint = buildMediaSessionControlFingerprint(
             favoriteControlFingerprint = favoriteControlFingerprint,
-            floatingLyricsEnabled = floatingLyricsEnabled,
+            floatingLyricsEnabled = false,
         )
         val nowElapsedRealtimeMs = SystemClock.elapsedRealtime()
 
@@ -2588,9 +2487,6 @@ class AudioPlayerService : Service() {
 
         if (canToggleFavoriteFromExternalSurface(song)) {
             stateBuilder.addCustomAction(favCustom)
-        }
-        if (!moe.ouom.neriplayer.core.classical.ClassicalLowPower.externalLyricsDisabled) {
-            stateBuilder.addCustomAction(floatingLyricsCustom)
         }
 
         mediaSession.setPlaybackState(stateBuilder.build())
@@ -2822,6 +2718,13 @@ class AudioPlayerService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        notificationCoalesceHandler.removeCallbacks(pendingNotificationUpdateRunnable)
+        notificationUpdatePending = false
+        notificationCoalesceHandler.removeCallbacks(pendingMetadataUpdateRunnable)
+        metadataUpdatePending = false
+        notificationCoalesceHandler.removeCallbacks(pendingPlaybackStateUpdateRunnable)
+        playbackStateUpdatePending = false
+        playbackStateForcePending = false
         NPLogger.w(
             "NERI-APS",
             "onDestroy ${buildStateSummary()}"

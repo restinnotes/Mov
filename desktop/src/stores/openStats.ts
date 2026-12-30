@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
+import { t } from '@/i18n'
 import { useClassicalCatalogStore } from '@/stores/classicalCatalog'
 import { usePlaybackStatsStore, type TrackStat } from '@/stores/playbackStats'
 import { statToTrackInfo } from '@/modules/classical/smartPlaylists'
@@ -42,6 +43,14 @@ export interface OpenStatsSummaryRow {
   listeners: number
 }
 
+export interface OpenStatsSummaryItemRow {
+  source: string
+  itemId: string
+  listenMs: number
+  plays: number
+  listeners: number
+}
+
 export interface OpenStatsCommunitySummary {
   available: boolean
   threshold: number
@@ -55,6 +64,7 @@ export interface OpenStatsCommunitySummary {
   works?: OpenStatsSummaryRow[]
   recordings?: OpenStatsSummaryRow[]
   performers?: OpenStatsSummaryRow[]
+  items?: OpenStatsSummaryItemRow[]
   sources?: Record<string, { listenMs: number; plays: number; listeners: number }>
 }
 
@@ -100,7 +110,7 @@ export const useOpenStatsStore = defineStore('openStats', () => {
       // ignore storage failure
     }
     if (next) {
-      status.value = '已开启，正在准备上传…'
+      status.value = t('open_stats.preparing')
       void uploadNow(30, false)
     } else {
       status.value = ''
@@ -145,7 +155,7 @@ export const useOpenStatsStore = defineStore('openStats', () => {
     try {
       const preview = await buildPreview(days)
       if (preview.days.length === 0) {
-        status.value = '已开启，最近 30 天暂无可上传的收听记录。'
+        status.value = t('open_stats.no_recent_records')
         return false
       }
       const res = await invoke<{ ok: boolean; acceptedDays: number; updatedAt?: number }>(
@@ -160,10 +170,13 @@ export const useOpenStatsStore = defineStore('openStats', () => {
       } catch {
         // ignore
       }
-      status.value = `已上传 ${res.acceptedDays} 天的收听统计（${Math.floor(preview.totalListenMs / 60000)} 分钟）。`
+      status.value = t('open_stats.uploaded_summary', {
+        days: res.acceptedDays,
+        minutes: Math.floor(preview.totalListenMs / 60000),
+      })
       return true
     } catch (e) {
-      error.value = `上传未完成：${String(e)}`
+      error.value = t('open_stats.upload_failed', { error: String(e) })
       return false
     } finally {
       busy.value = false
@@ -193,11 +206,11 @@ export const useOpenStatsStore = defineStore('openStats', () => {
         // ignore
       }
       status.value = res.deletedDays > 0
-        ? `已关闭上传，并撤回 ${res.deletedDays} 天的云端统计。`
-        : '已关闭上传，云端无保留记录。'
+        ? t('open_stats.withdrawn_days', { days: res.deletedDays })
+        : t('open_stats.withdrawn_empty')
       return res.deletedDays || 0
     } catch (e) {
-      error.value = `撤回失败：${String(e)}`
+      error.value = t('open_stats.withdraw_failed_detail', { error: String(e) })
       throw e
     } finally {
       busy.value = false

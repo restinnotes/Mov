@@ -37,12 +37,12 @@ const { t } = useI18n()
 const showClearConfirm = ref(false)
 const activeDimension = ref<ListeningDimension>('RECORDING')
 
-const DIMENSION_TABS: Array<{ key: ListeningDimension; label: string }> = [
-  { key: 'RECORDING', label: '录音' },
-  { key: 'COMPOSER', label: '作曲家' },
-  { key: 'PERFORMER', label: '演奏者' },
-  { key: 'WORK', label: '作品' },
-]
+const DIMENSION_TABS = computed<Array<{ key: ListeningDimension; label: string }>>(() => [
+  { key: 'RECORDING', label: t('stats.dim_recording') },
+  { key: 'COMPOSER', label: t('home.dim_composer') },
+  { key: 'PERFORMER', label: t('home.dim_performer') },
+  { key: 'WORK', label: t('home.dim_work') },
+])
 
 const summary = computed(() => stats.current)
 const sortedItems = computed(() => {
@@ -86,10 +86,30 @@ const dimensionRows = computed<ListeningRow[]>(() => {
   return classicalListeningRows(sources, evidence, activeDimension.value, stats.sortMode === 'playCount')
 })
 
+const rankedDimensionRows = computed<ListeningRow[]>(() =>
+  dimensionRows.value.filter(r => r.unlabelled === 'NONE'),
+)
+const unlabelledDimensionRows = computed<ListeningRow[]>(() =>
+  dimensionRows.value.filter(r => r.unlabelled !== 'NONE'),
+)
+const unlabelledExpanded = ref(false)
+const unlabelledTotals = computed(() => {
+  const rows = unlabelledDimensionRows.value
+  return {
+    sources: rows.reduce((acc, r) => acc + r.sources.length, 0),
+    ms: rows.reduce((acc, r) => acc + r.ms, 0),
+    plays: rows.reduce((acc, r) => acc + r.plays, 0),
+  }
+})
+function selectDimension(dim: ListeningDimension) {
+  activeDimension.value = dim
+  unlabelledExpanded.value = false
+}
+
 function dimensionRowLabel(row: ListeningRow): string {
-  if (row.unlabelled === 'MULTIPLE_WORKS') return '多作品合集'
-  if (row.unlabelled === 'NON_PERFORMANCE') return '讲座 / 非演出'
-  if (row.unlabelled === 'UNKNOWN') return '未识别'
+  if (row.unlabelled === 'MULTIPLE_WORKS') return t('stats.unlabelled_multi')
+  if (row.unlabelled === 'NON_PERFORMANCE') return t('stats.unlabelled_non_perf')
+  if (row.unlabelled === 'UNKNOWN') return t('stats.unlabelled_unknown')
   const raw = row.label || t('stats.unknown_track')
   if (activeDimension.value === 'COMPOSER' || activeDimension.value === 'PERFORMER') {
     return raw
@@ -121,16 +141,14 @@ function statDisplay(item: TrackStat) {
 const trendPoints = computed(() => summary.value.trend ?? [])
 const trendMax = computed(() => Math.max(1, ...trendPoints.value.map(p => stats.sortMode === 'playCount' ? p.playCount : p.listenMs)))
 
-const ROLLING_PERIOD_LABELS: Record<StatsPeriod, string> = {
-  day: '今天',
-  week: '近7天',
-  month: '近30天',
-  year: '近一年',
-  all: '全部',
-}
-
 function periodLabel(period: StatsPeriod): string {
-  return ROLLING_PERIOD_LABELS[period] || t(`stats.period_${period}`)
+  switch (period) {
+    case 'day': return t('stats.range_day')
+    case 'week': return t('stats.range_week')
+    case 'month': return t('stats.range_month')
+    case 'year': return t('stats.range_year')
+    case 'all': return t('home.view_all')
+  }
 }
 
 function formatListenTime(ms: number): string {
@@ -189,7 +207,7 @@ onUnmounted(() => {
     </header>
 
     <MovCoachHint hint-key="stats_listening_v1" :active="summary.trackCount > 0"
-      text="时长只算实际听过的部分。合演时，每位演奏者都计入这段时间。" />
+      :text="t('stats.coach_duration_hint')" />
     <div class="period-bar">
       <button
         v-for="period in STATS_PERIODS"
@@ -201,17 +219,17 @@ onUnmounted(() => {
         {{ periodLabel(period) }}
       </button>
       <div class="period-spacer" />
-      <div class="sort-toggle" role="group" aria-label="排序方式">
+      <div class="sort-toggle" role="group" :aria-label="t('smart.sort_aria')">
         <button
           class="sort-chip"
           :class="{ active: stats.sortMode === 'listenTime' }"
           @click="stats.sortMode = 'listenTime'"
-        >按时长</button>
+        >{{ t('stats.by_duration_short') }}</button>
         <button
           class="sort-chip"
           :class="{ active: stats.sortMode === 'playCount' }"
           @click="stats.sortMode = 'playCount'"
-        >按次数</button>
+        >{{ t('stats.by_count_short') }}</button>
       </div>
     </div>
 
@@ -244,13 +262,13 @@ onUnmounted(() => {
 
     <template v-else>
       <template v-if="trendPoints.length > 1">
-        <div class="section-title">收听趋势（{{ stats.sortMode === 'listenTime' ? '按时长' : '按次数' }}）</div>
+        <div class="section-title">{{ t('stats.trend_heading', { mode: stats.sortMode === 'listenTime' ? t('stats.by_duration_short') : t('stats.by_count_short') }) }}</div>
         <div class="trend-chart">
           <div
             v-for="(pt, idx) in trendPoints"
             :key="`${pt.label}-${idx}`"
             class="trend-col"
-            :title="`${pt.label} · ${formatListenTime(pt.listenMs)} · ${pt.playCount} 次`"
+            :title="t('stats.trend_tooltip', { label: pt.label, duration: formatListenTime(pt.listenMs), plays: pt.playCount })"
           >
             <div class="trend-bar-wrap">
               <div
@@ -270,13 +288,13 @@ onUnmounted(() => {
           :key="tab.key"
           class="period-chip"
           :class="{ active: activeDimension === tab.key }"
-          @click="activeDimension = tab.key"
+          @click="selectDimension(tab.key)"
         >
           {{ tab.label }}
         </button>
       </div>
 
-      <div class="section-title">{{ stats.sortMode === 'listenTime' ? '收听时长排行' : t('stats.most_played') }}</div>
+      <div class="section-title">{{ stats.sortMode === 'listenTime' ? t('stats.duration_ranking') : t('stats.most_played') }}</div>
 
       <div v-if="activeDimension === 'RECORDING'" class="track-list">
         <div
@@ -307,7 +325,7 @@ onUnmounted(() => {
 
       <div v-else class="track-list">
         <div
-          v-for="(row, index) in dimensionRows"
+          v-for="(row, index) in rankedDimensionRows"
           :key="row.key"
           class="track-item"
         >
@@ -316,13 +334,51 @@ onUnmounted(() => {
           </div>
           <div class="track-info">
             <div class="track-title">{{ dimensionRowLabel(row) }}</div>
-            <div class="track-meta">{{ row.sources.length }} 条录音</div>
+            <div class="track-meta">{{ t('stats.recordings_count', { count: row.sources.length }) }}</div>
           </div>
           <div class="track-stat">
             <div class="stat-primary">{{ stats.sortMode === 'listenTime' ? formatListenTime(row.ms) : t('stats.times', { count: row.plays }) }}</div>
             <div class="stat-secondary">{{ stats.sortMode === 'listenTime' ? t('stats.times', { count: row.plays }) : formatListenTime(row.ms) }}</div>
           </div>
         </div>
+
+        <template v-if="unlabelledDimensionRows.length">
+          <button
+            type="button"
+            class="track-item unlabelled-toggle"
+            :aria-expanded="unlabelledExpanded"
+            @click="unlabelledExpanded = !unlabelledExpanded"
+          >
+            <div class="track-index">
+              <span class="material-symbols-rounded unlabelled-chevron">{{ unlabelledExpanded ? 'expand_less' : 'expand_more' }}</span>
+            </div>
+            <div class="track-info">
+              <div class="track-title unlabelled-title">{{ t('stats.unranked_recordings', { count: unlabelledTotals.sources }) }}</div>
+              <div class="track-meta">{{ unlabelledDimensionRows.map(dimensionRowLabel).join(' · ') }}</div>
+            </div>
+            <div class="track-stat">
+              <div class="stat-primary unlabelled-metric">{{ stats.sortMode === 'listenTime' ? formatListenTime(unlabelledTotals.ms) : t('stats.times', { count: unlabelledTotals.plays }) }}</div>
+              <div class="stat-secondary">{{ stats.sortMode === 'listenTime' ? t('stats.times', { count: unlabelledTotals.plays }) : formatListenTime(unlabelledTotals.ms) }}</div>
+            </div>
+          </button>
+          <template v-if="unlabelledExpanded">
+            <div
+              v-for="row in unlabelledDimensionRows"
+              :key="row.key"
+              class="track-item unlabelled-child"
+            >
+              <div class="track-index" />
+              <div class="track-info">
+                <div class="track-title unlabelled-title">{{ dimensionRowLabel(row) }}</div>
+                <div class="track-meta">{{ t('stats.recordings_count', { count: row.sources.length }) }}</div>
+              </div>
+              <div class="track-stat">
+                <div class="stat-primary unlabelled-metric">{{ stats.sortMode === 'listenTime' ? formatListenTime(row.ms) : t('stats.times', { count: row.plays }) }}</div>
+                <div class="stat-secondary">{{ stats.sortMode === 'listenTime' ? t('stats.times', { count: row.plays }) : formatListenTime(row.ms) }}</div>
+              </div>
+            </div>
+          </template>
+        </template>
       </div>
     </template>
 
@@ -349,6 +405,32 @@ onUnmounted(() => {
 @use '@/styles/detail-view.scss' as *;
 
 .mov-page-title { margin-right: auto; }
+
+.unlabelled-toggle {
+  width: 100%;
+  border: none;
+  border-top: 1px solid var(--mov-line, rgba(255, 255, 255, 0.08));
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  margin-top: 6px;
+}
+
+.unlabelled-chevron {
+  font-size: 18px;
+  color: var(--md-on-surface-variant);
+}
+
+.unlabelled-title,
+.unlabelled-metric {
+  color: var(--md-on-surface-variant);
+}
+
+.unlabelled-child {
+  opacity: 0.85;
+}
 
 .action-btn {
   width: 40px;
@@ -378,7 +460,7 @@ onUnmounted(() => {
 .sort-toggle {
   display: inline-flex;
   padding: 3px;
-  border-radius: 9px;
+  border-radius: var(--mov-radius-control);
   background: var(--md-surface-container);
   border: 1px solid var(--md-outline-variant);
 }
@@ -445,7 +527,7 @@ onUnmounted(() => {
 
 .period-chip {
   padding: 7px 14px;
-  border-radius: 8px;
+  border-radius: var(--mov-radius-control);
   font-size: 13px;
   font-weight: 500;
   color: var(--md-on-surface-variant);
@@ -470,7 +552,7 @@ onUnmounted(() => {
   gap: 8px;
   padding: 20px 12px;
   margin-bottom: 24px;
-  border-radius: 10px;
+  border-radius: var(--mov-radius-card);
   background: var(--md-surface-container);
 }
 

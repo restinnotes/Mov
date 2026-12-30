@@ -5,6 +5,25 @@ import type { DownloadedTrack } from '@/stores/download'
 export const LOCAL_NAMES = ['本地文件', '本地音乐', '本機音樂', '本機檔案', 'ローカル音楽', 'ローカルファイル', 'Local Files', 'Local Music']
 export const LIKED_NAMES = ['我喜欢的音乐', '我喜歡的音樂', 'お気に入りの曲', 'Liked Songs', 'My Favorite Music']
 
+export function isLikedPlaylistName(name: string | null | undefined): boolean {
+  const trimmed = (name || '').trim().toLowerCase()
+  return Boolean(trimmed) && LIKED_NAMES.some(n => n.toLowerCase() === trimmed)
+}
+
+export function isLocalPlaylistName(name: string | null | undefined): boolean {
+  const trimmed = (name || '').trim().toLowerCase()
+  return Boolean(trimmed) && LOCAL_NAMES.some(n => n.toLowerCase() === trimmed)
+}
+
+export function displayPlaylistName(
+  name: string | null | undefined,
+  t: (key: string) => string,
+): string {
+  if (isLikedPlaylistName(name)) return t('library.liked_songs')
+  if (isLocalPlaylistName(name)) return t('library.local_files')
+  return name || ''
+}
+
 export type LibraryScope = 'all' | 'mov' | 'bilibili' | 'netease' | 'youtube' | 'offline'
 
 export function libraryScope(tab: unknown): LibraryScope {

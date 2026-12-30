@@ -53,8 +53,8 @@ class NowPlayingDialogsTest {
                     FillOptionsDialog(
                         songResult = demoSearchSong(),
                         onDismiss = { },
-                        onConfirm = { fillCover, fillTitle, fillArtist, fillLyrics ->
-                            confirmArgs = listOf(fillCover, fillTitle, fillArtist, fillLyrics)
+                        onConfirm = { fillCover, fillTitle, fillArtist ->
+                            confirmArgs = listOf(fillCover, fillTitle, fillArtist)
                         }
                     )
                 }
@@ -66,7 +66,7 @@ class NowPlayingDialogsTest {
         composeRule.onNodeWithText(context.getString(R.string.action_confirm)).performClick()
 
         composeRule.runOnIdle {
-            assertEquals(listOf(true, true, true, true), confirmArgs)
+            assertEquals(listOf(true, true, true), confirmArgs)
         }
     }
 
@@ -81,8 +81,8 @@ class NowPlayingDialogsTest {
                     FillOptionsDialog(
                         songResult = demoSearchSong(),
                         onDismiss = { },
-                        onConfirm = { fillCover, fillTitle, fillArtist, fillLyrics ->
-                            confirmArgs = listOf(fillCover, fillTitle, fillArtist, fillLyrics)
+                        onConfirm = { fillCover, fillTitle, fillArtist ->
+                            confirmArgs = listOf(fillCover, fillTitle, fillArtist)
                         }
                     )
                 }
@@ -91,140 +91,11 @@ class NowPlayingDialogsTest {
 
         waitForText(context.getString(R.string.music_auto_fill_cover))
         composeRule.onNodeWithText(context.getString(R.string.music_auto_fill_cover)).performClick()
-        composeRule.onNodeWithText(context.getString(R.string.music_auto_fill_lyrics)).performClick()
+        composeRule.onNodeWithText(context.getString(R.string.music_auto_fill_artist)).performClick()
         composeRule.onNodeWithText(context.getString(R.string.action_confirm)).performClick()
 
         composeRule.runOnIdle {
-            assertEquals(listOf(false, true, true, false), confirmArgs)
-        }
-    }
-
-    @Test
-    fun lyricsEditorSheet_switchesTabsAndClearOnlyAffectsCurrentTab() {
-        val context = targetContext
-
-        composeRule.setContent {
-            MaterialTheme {
-                Box {
-                    LyricsEditorSheet(
-                        originalSong = demoSongItem(),
-                        initialLyrics = "原文A",
-                        initialTranslatedLyrics = "译文B",
-                        onDismiss = { }
-                    )
-                }
-            }
-        }
-
-        waitForText("原文A")
-        composeRule.onNodeWithText(context.getString(R.string.action_clear)).performClick()
-
-        composeRule.waitUntil(timeoutMillis = 3_000) {
-            composeRule.onAllNodesWithText("原文A").fetchSemanticsNodes().isEmpty()
-        }
-
-        composeRule.onNodeWithText(context.getString(R.string.lyrics_translation)).performClick()
-        waitForText("译文B")
-        composeRule.onNodeWithText(context.getString(R.string.action_clear)).performClick()
-
-        composeRule.waitUntil(timeoutMillis = 3_000) {
-            composeRule.onAllNodesWithText("译文B").fetchSemanticsNodes().isEmpty()
-        }
-    }
-
-    @Test
-    fun lyricsEditorSheet_systemBackReturnsToSongInfoBeforeOuterMenu() {
-        var lyricsEditorDismissed = false
-        var outerMenuBackHandled = false
-
-        composeRule.setContent {
-            val lyricsEditorShown = remember { mutableStateOf(true) }
-            MaterialTheme {
-                Box {
-                    BackHandler {
-                        outerMenuBackHandled = true
-                    }
-                    if (lyricsEditorShown.value) {
-                        LyricsEditorSheet(
-                            originalSong = demoSongItem(),
-                            initialLyrics = "原文A",
-                            initialTranslatedLyrics = "译文B",
-                            onDismiss = {
-                                lyricsEditorDismissed = true
-                                lyricsEditorShown.value = false
-                            }
-                        )
-                    } else {
-                        Text("编辑歌曲信息仍在")
-                    }
-                }
-            }
-        }
-
-        waitForText("原文A")
-        composeRule.runOnIdle {
-            composeRule.activity.onBackPressedDispatcher.onBackPressed()
-        }
-        waitForText("编辑歌曲信息仍在")
-
-        composeRule.runOnIdle {
-            assertTrue(lyricsEditorDismissed)
-            assertTrue(!outerMenuBackHandled)
-        }
-    }
-
-    @Test
-    fun lyricFontSizeSheet_doneCommitsScaleAndDismisses() {
-        val context = targetContext
-        val committedLyricScales = mutableListOf<Float>()
-        val committedTranslationScales = mutableListOf<Float>()
-        var dismissed = false
-
-        composeRule.setContent {
-            MaterialTheme {
-                Box {
-                    LyricFontSizeSheet(
-                        currentLyricScale = 1.25f,
-                        currentTranslationScale = 1.25f,
-                        onLyricScaleCommit = { committedLyricScales += it },
-                        onTranslationScaleCommit = { committedTranslationScales += it },
-                        onDismiss = { dismissed = true }
-                    )
-                }
-            }
-        }
-
-        waitForText(context.getString(R.string.nowplaying_lyrics_sample))
-        composeRule.onNodeWithText(context.getString(R.string.action_done)).performClick()
-
-        composeRule.runOnIdle {
-            assertEquals(listOf(1.25f), committedLyricScales)
-            assertEquals(listOf(1.25f), committedTranslationScales)
-            assertTrue(dismissed)
-        }
-    }
-
-    @Test
-    fun lyricOffsetSheet_showsCurrentOffsetAndDismisses() {
-        val context = targetContext
-        var dismissed = false
-
-        composeRule.setContent {
-            MaterialTheme {
-                Box {
-                    LyricOffsetSheet(
-                        song = demoSongItem().copy(userLyricOffsetMs = 150L),
-                        onDismiss = { dismissed = true }
-                    )
-                }
-            }
-        }
-
-        waitForText(context.getString(R.string.lyrics_adjust_offset))
-        composeRule.onNodeWithText(context.getString(R.string.action_done)).performClick()
-
-        composeRule.runOnIdle {
-            assertTrue(dismissed)
+            assertEquals(listOf(false, true, false), confirmArgs)
         }
     }
 

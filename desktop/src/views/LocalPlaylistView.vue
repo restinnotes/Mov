@@ -5,6 +5,7 @@ import { useBiliPartsActivation } from '@/composables/useBiliPartsActivation'
 import { trackRowBindings } from '@/modules/playback/trackRow'
 import { downloadKey } from '@/modules/download/identity'
 import { useLikedSongsStore } from '@/stores/likedSongs'
+import { displayPlaylistName } from '@/modules/library/shelves'
 import { externalVideoLabel, hasExternalVideo, openExternalVideo } from '@/modules/sourceInspector/openOriginal'
 import {
   isNeteaseTrack,
@@ -33,6 +34,9 @@ import {
   extractTrackCid,
   extractVideoTitle,
   buildBiliPartTracks,
+  groupConsecutiveBiliRuns,
+  type BiliQueueRow,
+  type BiliQueueRowGroupHeader,
   type BiliVideoPageItem,
 } from '@/modules/playback/biliParts'
 import BilibiliCoverImage from '@/components/BilibiliCoverImage.vue'
@@ -217,6 +221,93 @@ const renderCount = ref(RENDER_CHUNK)
 const visibleTracks = computed(() => filteredTracks.value.slice(0, renderCount.value))
 const hasMoreTracks = computed(() => renderCount.value < filteredTracks.value.length)
 
+// B 站连续多 P 分组（默认展开，仅在原始顺序、未搜索、非多选态下启用）
+const collapsedGroups = ref<Set<string>>(new Set())
+const shouldGroupBili = computed(() =>
+  trackSort.value === 'original' && !searchQuery.value.trim() && !selectionMode.value
+)
+const allGroupedRows = computed<BiliQueueRow[]>(() =>
+  shouldGroupBili.value ? groupConsecutiveBiliRuns(filteredTracks.value) : []
+)
+const hasBiliGroups = computed(() => allGroupedRows.value.some(row => row.type === 'group'))
+const visibleGroupedRows = computed<BiliQueueRow[]>(() => {
+  if (!shouldGroupBili.value) return []
+  const result: BiliQueueRow[] = []
+  let seenSongs = 0
+  for (const row of allGroupedRows.value) {
+    if (row.type === 'group') {
+      if (seenSongs >= renderCount.value) break
+      result.push(row)
+    } else {
+      if (seenSongs >= renderCount.value) break
+      seenSongs += 1
+      if (!row.groupKey || !collapsedGroups.value.has(row.groupKey)) {
+        result.push(row)
+      }
+    }
+  }
+  return result
+})
+const groupFirstIndexMap = computed(() => {
+  const map = new Map<string, number>()
+  for (const row of allGroupedRows.value) {
+    if (row.type === 'group') map.set(row.groupKey, row.firstQueueIndex)
+  }
+  return map
+})
+
+function toggleGroup(groupKey: string) {
+  const next = new Set(collapsedGroups.value)
+  if (next.has(groupKey)) next.delete(groupKey)
+  else next.add(groupKey)
+  collapsedGroups.value = next
+}
+
+function groupTracksFor(header: BiliQueueRowGroupHeader): TrackInfo[] {
+  return filteredTracks.value.slice(header.firstQueueIndex, header.firstQueueIndex + header.count)
+}
+
+function isGroupActive(header: BiliQueueRowGroupHeader): boolean {
+  const key = currentRowKey.value
+  if (!key) return false
+  for (let i = header.firstQueueIndex; i < header.firstQueueIndex + header.count; i += 1) {
+    const t = filteredTracks.value[i]
+    if (t && trackSelectionKey(t) === key) return true
+  }
+  return false
+}
+
+function groupedPartLabel(row: { track: TrackInfo; queueIndex: number; groupKey: string | null }): string {
+  const rawPage = Number(row.track.syncPayload?.page ?? row.track.syncPayload?.partNumber)
+  if (Number.isSafeInteger(rawPage) && rawPage > 0) return `P${rawPage}`
+  const firstIndex = row.groupKey ? (groupFirstIndexMap.value.get(row.groupKey) ?? row.queueIndex) : row.queueIndex
+  return `P${row.queueIndex - firstIndex + 1}`
+}
+
+function playGroup(header: BiliQueueRowGroupHeader) {
+  const groupTracks = groupTracksFor(header)
+  if (groupTracks.length > 0) {
+    player.playListRow(sortedTracks.value, groupTracks[0], route.path)
+  }
+}
+
+function selectGroup(header: BiliQueueRowGroupHeader) {
+  const groupTracks = groupTracksFor(header)
+  if (!groupTracks.length) return
+  trackSort.value = 'original'
+  selectionMode.value = true
+  selectedIds.value = new Set(groupTracks.map(trackSelectionKey))
+}
+
+function requestRemoveGroup(header: BiliQueueRowGroupHeader) {
+  const groupTracks = groupTracksFor(header)
+  if (!groupTracks.length) return
+  selectedIds.value = new Set(groupTracks.map(trackSelectionKey))
+  removeMode.value = 'batch'
+  removeTarget.value = null
+  showRemoveDialog.value = true
+}
+
 watch(filteredTracks, (list) => {
   renderCount.value = Math.min(RENDER_CHUNK, list.length)
 })
@@ -250,6 +341,10 @@ const { fabVisible: locateFabVisible, locate: locateCurrentTrack } = useLocateCu
   ensureRendered: key => {
     const index = filteredTracks.value.findIndex(track => trackSelectionKey(track) === key)
     if (index < 0) return false
+    const groupedRow = allGroupedRows.value.find(row => row.type === 'song' && row.queueIndex === index)
+    if (groupedRow?.type === 'song' && groupedRow.groupKey && collapsedGroups.value.has(groupedRow.groupKey)) {
+      toggleGroup(groupedRow.groupKey)
+    }
     if (index >= renderCount.value) {
       // 多带一段缓冲，居中后目标行下方仍有内容
       renderCount.value = Math.min(filteredTracks.value.length, index + 20)
@@ -321,9 +416,9 @@ async function loadDetail(options: { silent?: boolean } = {}) {
       if (playlistName.value) {
         ws.recordBrowsed({
           key: `local:${id}`,
-          title: playlistName.value,
-          coverUrl: tracks.value[0]?.coverUrl || '',
-          subtitle: `${tracks.value.length} 首`,
+          title: displayPlaylistName(playlistName.value, t),
+          coverUrl: playlistCover.value,
+          subtitle: t('mov.track_count_short', { count: tracks.value.length }),
           route: { name: 'local-playlist', params: { id } },
         })
       }
@@ -439,7 +534,7 @@ async function confirmRemove() {
       const ids = [...selectedIds.value]
       await invoke('remove_tracks_from_playlist', { playlistId: id, trackIds: ids })
       tracks.value = tracks.value.filter(t => !selectedIds.value.has(trackSelectionKey(t)))
-      toast.success(`已移除 ${ids.length} 首歌曲`)
+      toast.success(t('playlist.removed_count_toast', { count: ids.length }))
       leaveSelectionMode()
     } else if (removeTarget.value) {
       const trackKey = trackSelectionKey(removeTarget.value)
@@ -471,8 +566,8 @@ const trackMenuItems = computed<ContextMenuItem[]>(() => {
     createContextMenuItem(t('common.multi_select'), { id: 'select', icon: 'checklist' }),
     ...(isNeteaseTrack(track)
       ? [
-          createContextMenuItem('查看专辑', { id: 'view-album', icon: 'album' }),
-          createContextMenuItem('查看歌手', { id: 'view-artist', icon: 'person' }),
+          createContextMenuItem(t('source.viewAlbum'), { id: 'view-album', icon: 'album' }),
+          createContextMenuItem(t('source.viewArtist'), { id: 'view-artist', icon: 'person' }),
         ]
       : []),
     ...(hasExternalVideo(track) ? [createContextMenuItem(externalVideoLabel(track), {id:'original',icon:'open_in_new'})] : []),
@@ -836,7 +931,7 @@ function playSelected() {
 
 function addSelectedToQueueEnd() {
   const count = player.addTracksToQueueEnd(selectedTracks.value)
-  toast.show(count ? `已添加 ${count} 首到队列` : '曲目已在队列中')
+  toast.show(count ? t('playlist.added_to_queue_count', { count }) : t('playlist.already_in_queue'))
 }
 
 function downloadSelected() {
@@ -904,31 +999,16 @@ function handleDialogPlayAll(allPages: BiliVideoPageItem[]) {
   }
 }
 
-async function handleDialogAddToPlaylist(chosenPages: BiliVideoPageItem[]) {
+function handleDialogAddToPlaylist(chosenPages: BiliVideoPageItem[]) {
   if (!dialogVideo.value) return
   const track = dialogVideo.value
   const bvid = extractTrackBvid(track)
   if (!bvid) return
   const parts = buildBiliPartTracks(bvid, track, chosenPages)
   if (parts.length > 0) {
-    await invoke('add_tracks_to_playlist', {
-      playlistId: Number(route.params.id),
-      tracks: parts.map(p => ({
-        id: p.id,
-        title: p.title,
-        artist: p.artist,
-        album: p.album || '',
-        duration_ms: p.durationMs || 0,
-        source: 'bilibili',
-        url: '',
-        cover_url: p.coverUrl || null,
-        added_at: Date.now(),
-        sync_payload: p.syncPayload ?? null,
-        playlist_key: null,
-      })),
-    })
-    toast.show(t('common.success'))
-    await loadDetail()
+    addToPlaylistTarget.value = null
+    addToPlaylistTargets.value = parts
+    showAddToPlaylist.value = true
   }
 }
 
@@ -948,9 +1028,10 @@ async function resetCustomCover() {
   try {
     await invoke<boolean>('update_playlist_cover', { id, customCoverUrl: null })
     currentCustomCover.value = ''
-    toast.success('已恢复默认封面')
+    ws.refreshAfterWrite()
+    toast.success(t('playlist.cover_reset_toast'))
   } catch (err) {
-    toast.error(`恢复默认封面失败：${String(err)}`)
+    toast.error(t('playlist.cover_reset_failed', { error: String(err) }))
   }
 }
 function handleCustomCoverFile(ev: Event) {
@@ -978,9 +1059,10 @@ function handleCustomCoverFile(ev: Event) {
       try {
         await invoke<boolean>('update_playlist_cover', { id, customCoverUrl: dataUrl })
         currentCustomCover.value = dataUrl
-        toast.success('歌单封面已更新并将在同步时上传')
+        ws.refreshAfterWrite()
+        toast.success(t('playlist.cover_updated_toast'))
       } catch (err) {
-        toast.error(`更新封面失败：${String(err)}`)
+        toast.error(t('playlist.cover_update_failed', { error: String(err) }))
       }
     }
     img.src = String(reader.result || '')
@@ -1054,8 +1136,8 @@ onUnmounted(() => {
         <span class="material-symbols-rounded search-icon">search</span>
         <input data-shortcut-local type="search" v-model="searchQuery" :placeholder="t('player.search_tracks')" class="search-input" />
       </div>
-      <select v-if="tracks.length" v-model="trackSort" aria-label="曲目排序" class="mov-sort">
-        <option value="original">原始顺序</option><option value="title">曲名</option><option value="artist">署名</option><option value="duration">时长</option>
+      <select v-if="tracks.length" v-model="trackSort" :aria-label="t('playlist.sort_aria')" class="mov-sort">
+        <option value="original">{{ t('playlist.sort_original') }}</option><option value="title">{{ t('playlist.sort_title') }}</option><option value="artist">{{ t('playlist.sort_artist') }}</option><option value="duration">{{ t('playlist.sort_duration') }}</option>
       </select>
     </header>
 
@@ -1080,7 +1162,7 @@ onUnmounted(() => {
           <span v-else class="material-symbols-rounded filled" style="font-size: 48px; opacity: 0.3">queue_music</span>
         </div>
         <div class="hero-info">
-          <h1 class="hero-title">{{ playlistName }}</h1>
+          <h1 class="hero-title">{{ displayPlaylistName(playlistName, t) }}</h1>
           <p class="hero-meta">
             {{ t('player.track_count', { count: tracks.length }) }} · {{ totalDuration }}
           </p>
@@ -1095,10 +1177,10 @@ onUnmounted(() => {
             <button v-if="tracks.length > 0" class="hero-icon-btn" :title="t('common.multi_select')" @click="cancelActivation(); enterSelectionMode()">
               <span class="material-symbols-rounded">checklist</span>
             </button>
-            <button class="hero-icon-btn" title="更换歌单封面" @click="pickCustomCover">
+            <button class="hero-icon-btn" :title="t('playlist.change_cover')" @click="pickCustomCover">
               <span class="material-symbols-rounded">image</span>
             </button>
-            <button v-if="currentCustomCover" class="hero-icon-btn" title="恢复默认封面" @click="resetCustomCover">
+            <button v-if="currentCustomCover" class="hero-icon-btn" :title="t('playlist.reset_cover')" @click="resetCustomCover">
               <span class="material-symbols-rounded">restart_alt</span>
             </button>
             <input ref="coverFileInputRef" type="file" accept="image/*" hidden @change="handleCustomCoverFile" />
@@ -1114,7 +1196,7 @@ onUnmounted(() => {
           <div class="selection-count">{{ t('common.selected_count', { count: selectedCount }) }}</div>
           <button class="selection-btn" @click="toggleSelectAllVisible">
             <span class="material-symbols-rounded">{{ allVisibleSelected ? 'deselect' : 'select_all' }}</span>
-            {{ allVisibleSelected ? '取消全选' : '全选当前' }}
+            {{ allVisibleSelected ? t('playlist.deselect_all') : t('playlist.select_visible') }}
           </button>
           <button class="selection-btn" @click="invertSelectionVisible">
             <span class="material-symbols-rounded">flip</span>
@@ -1122,29 +1204,29 @@ onUnmounted(() => {
           </button>
           <button class="selection-btn" :disabled="selectedCount === 0" @click="playSelected">
             <span class="material-symbols-rounded filled">play_arrow</span>
-            播放
+            {{ t('mov.play') }}
           </button>
           <button class="selection-btn" :disabled="selectedCount === 0" @click="player.addTracksToQueueNext(selectedTracks)">
             <span class="material-symbols-rounded">queue_play_next</span>
-            下一首播放
+            {{ t('mov.action_play_next') }}
           </button>
           <button class="selection-btn" :disabled="selectedCount === 0" @click="addSelectedToQueueEnd">
             <span class="material-symbols-rounded">add_to_queue</span>
-            加到队尾
+            {{ t('playlist.add_queue_end_short') }}
           </button>
           <button class="selection-btn" :disabled="selectedCount === 0" @click="openBatchAddToPlaylist">
             <span class="material-symbols-rounded">playlist_add</span>
-            加到歌单
+            {{ t('playlist.add_to_playlist_short') }}
           </button>
           <button class="selection-btn" :disabled="selectedCount === 0" @click="downloadSelected">
             <span class="material-symbols-rounded">download</span>
-            下载
+            {{ t('playlist.download_short') }}
           </button>
           <button class="selection-btn danger" :disabled="selectedCount === 0" @click="requestBatchRemove">
             <span class="material-symbols-rounded">delete</span>
-            移除
+            {{ t('playlist.remove_short') }}
           </button>
-          <button class="selection-btn ghost" @click="leaveSelectionMode">取消</button>
+          <button class="selection-btn ghost" @click="leaveSelectionMode">{{ t('settings.cancel') }}</button>
         </div>
         <div ref="trackListRef" class="track-list">
         <div
@@ -1153,8 +1235,90 @@ onUnmounted(() => {
           :style="{ transform: `translate3d(0, ${dropIndicatorY}px, 0)` }"
           aria-hidden="true"
         />
+        <!-- 连续多 P 稿件分组视图（默认展开，可手动折叠） -->
+        <template v-if="shouldGroupBili && hasBiliGroups">
+          <template v-for="row in visibleGroupedRows" :key="row.type === 'group' ? `g:${row.groupKey}` : trackSelectionKey(row.track)">
+            <div
+              v-if="row.type === 'group'"
+              class="bili-group-header"
+              :class="{ active: isGroupActive(row), collapsed: collapsedGroups.has(row.groupKey) }"
+              @click="toggleGroup(row.groupKey)"
+            >
+              <div class="bili-group-cover">
+                <BilibiliCoverImage v-if="row.coverUrl" :src="row.coverUrl" loading="lazy">
+                  <span class="material-symbols-rounded filled">music_note</span>
+                </BilibiliCoverImage>
+                <span v-else class="material-symbols-rounded filled">music_note</span>
+                <MovSourceMark source="bilibili" badge />
+              </div>
+              <div class="bili-group-copy">
+                <div class="bili-group-title-row">
+                  <span v-if="isGroupActive(row)" class="bili-group-dot" aria-hidden="true" />
+                  <span class="bili-group-title" :title="row.title">{{ row.title }}</span>
+                </div>
+                <span class="bili-group-sub">
+                  {{ row.count }} P<template v-if="row.totalDurationMs > 0"> · {{ formatDuration(row.totalDurationMs) }}</template>
+                </span>
+              </div>
+              <div class="bili-group-actions" @click.stop>
+                <button type="button" class="bili-group-btn" :title="t('playlist.play_from_p1')" @click="playGroup(row)">
+                  <span class="material-symbols-rounded filled">play_arrow</span>
+                </button>
+                <button type="button" class="bili-group-btn" :title="t('playlist.select_group')" @click="selectGroup(row)">
+                  <span class="material-symbols-rounded">checklist</span>
+                </button>
+                <button type="button" class="bili-group-btn danger" :title="t('playlist.remove_group')" @click="requestRemoveGroup(row)">
+                  <span class="material-symbols-rounded">delete</span>
+                </button>
+              </div>
+              <span class="material-symbols-rounded bili-group-arrow">
+                {{ collapsedGroups.has(row.groupKey) ? 'chevron_right' : 'expand_more' }}
+              </span>
+            </div>
+
+            <div
+              v-else
+              class="track-item"
+              :class="{
+                active: player.currentTrack && trackSelectionKey(player.currentTrack) === trackSelectionKey(row.track),
+                'track-item--grouped': Boolean(row.groupKey),
+              }"
+              :data-track-key="trackSelectionKey(row.track)"
+              v-bind="trackRowBindings(() => playTrack(row.track), false)"
+              @pointerenter="prefetchTrack(row.track)"
+              @focusin="prefetchTrack(row.track)"
+              @pointerdown.left="prepare(extractTrackCid(row.track) ? null : extractTrackBvid(row.track))"
+              @contextmenu.prevent.stop="openTrackContextMenu($event, row.track, row.queueIndex)"
+            >
+              <span v-if="row.groupKey" class="track-part-num">{{ groupedPartLabel(row) }}</span>
+              <div v-else class="track-cover">
+                <BilibiliCoverImage v-if="row.track.coverUrl" :src="row.track.coverUrl" loading="lazy">
+                  <span class="material-symbols-rounded filled">music_note</span>
+                </BilibiliCoverImage>
+                <span v-else class="material-symbols-rounded filled">music_note</span>
+                <MovSourceMark :source="resolveTrackSource(row.track)" badge />
+              </div>
+              <div class="track-info">
+                <div class="track-title-row">
+                  <span class="track-title" :title="row.track.title">{{ localTrackDisplay(row.track).title }}</span>
+                  <NeteaseVipBadge :track="row.track" />
+                </div>
+                <div v-if="!row.groupKey" class="track-meta">{{ localTrackDisplay(row.track).meta }}</div>
+              </div>
+              <span
+                v-if="downloadStore.isDownloaded(downloadKey(row.track))"
+                class="track-download-badge material-symbols-rounded filled"
+                :title="t('download.downloaded')"
+              >download_done</span>
+              <div class="track-duration">{{ formatDuration(row.track.durationMs) }}</div>
+              <button class="track-more" :title="t('playlist.favorite_track')" :aria-pressed="likes.isTrackLiked(row.track)" @click.stop="likes.toggleTrack(row.track)"><span class="material-symbols-rounded" :class="{filled:likes.isTrackLiked(row.track)}">favorite</span></button>
+              <MovRowMenu :busy="!!pending && pending === extractTrackBvid(row.track)"
+                @open="openTrackMenu($event, row.track, row.queueIndex)" />
+            </div>
+          </template>
+        </template>
         <!-- 拖拽中切到无动画 name，释放后行归位走 move 过渡，避免与指针跟随打架 -->
-        <TransitionGroup :name="dragTrackKey ? 'track-static' : 'track-move'">
+        <TransitionGroup v-else :name="dragTrackKey ? 'track-static' : 'track-move'">
         <div
           v-for="(track, index) in visibleTracks"
           :key="trackSelectionKey(track)"
@@ -1211,7 +1375,7 @@ onUnmounted(() => {
             @click.stop
           >drag_handle</button>
           <div v-else class="track-duration">{{ formatDuration(track.durationMs) }}</div>
-          <button v-if="!selectionMode" class="track-more" title="收藏曲目" :aria-pressed="likes.isTrackLiked(track)" @click.stop="likes.toggleTrack(track)"><span class="material-symbols-rounded" :class="{filled:likes.isTrackLiked(track)}">favorite</span></button>
+          <button v-if="!selectionMode" class="track-more" :title="t('playlist.favorite_track')" :aria-pressed="likes.isTrackLiked(track)" @click.stop="likes.toggleTrack(track)"><span class="material-symbols-rounded" :class="{filled:likes.isTrackLiked(track)}">favorite</span></button>
           <MovRowMenu v-if="!selectionMode" :busy="!!pending && pending === extractTrackBvid(track)"
             @open="openTrackMenu($event, track, index)" />
         </div>
@@ -1238,14 +1402,14 @@ onUnmounted(() => {
     <!-- 删除确认对话框 -->
     <M3Dialog
       v-model:open="showRemoveDialog"
-      :title="removeMode === 'batch' ? '批量移除歌曲' : t('library.remove_from_playlist')"
+      :title="removeMode === 'batch' ? t('playlist.batch_remove_title') : t('library.remove_from_playlist')"
       icon="delete"
-      :confirm-text="removeMode === 'batch' ? '移除选中' : t('library.remove_from_playlist')"
+      :confirm-text="removeMode === 'batch' ? t('playlist.remove_selected') : t('library.remove_from_playlist')"
       :confirm-disabled="isBatchRemoving"
       confirm-danger
       @confirm="confirmRemove"
     >
-      <p class="dialog-msg">{{ removeMode === 'batch' ? `确定要从当前歌单移除选中的 ${selectedCount} 首歌曲吗？` : t('library.remove_confirm_msg', { name: removeTarget?.title || '' }) }}</p>
+      <p class="dialog-msg">{{ removeMode === 'batch' ? t('playlist.batch_remove_confirm', { count: selectedCount }) : t('library.remove_confirm_msg', { name: removeTarget?.title || '' }) }}</p>
     </M3Dialog>
 
     <AddToPlaylistDialog v-model:open="showAddToPlaylist" :track="addToPlaylistTarget" :tracks="addToPlaylistTargets" />
@@ -1572,4 +1736,126 @@ onUnmounted(() => {
   line-height: 1.5;
 }
 .mov-sort { margin-left:auto; padding:6px; color:var(--md-on-surface-variant); background:var(--md-surface-container); border:1px solid var(--md-outline-variant); border-radius:6px; }
+
+.bili-group-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  margin-top: 8px;
+  border-radius: 12px;
+  cursor: pointer;
+  background: color-mix(in srgb, var(--md-surface-container) 78%, transparent);
+  border: 1px solid color-mix(in srgb, var(--md-outline-variant) 55%, transparent);
+  user-select: none;
+  transition: background var(--duration-short);
+
+  &:first-child { margin-top: 0; }
+  &:hover { background: var(--md-surface-container-high); }
+  &.active .bili-group-title { color: var(--md-primary); }
+}
+
+.bili-group-cover {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--mov-radius-artwork, 8px);
+  overflow: hidden;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--md-surface-container-high);
+}
+
+.bili-group-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bili-group-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.bili-group-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--md-primary);
+  flex-shrink: 0;
+}
+
+.bili-group-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--md-on-surface);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bili-group-sub {
+  font-size: 12px;
+  color: var(--md-on-surface-variant);
+  font-variant-numeric: tabular-nums;
+}
+
+.bili-group-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity var(--duration-short);
+
+  .bili-group-header:hover &,
+  .bili-group-header:focus-within & { opacity: 1; }
+}
+
+.bili-group-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-full);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--md-on-surface-variant);
+  cursor: pointer;
+  transition: background var(--duration-short), color var(--duration-short);
+
+  &:hover {
+    background: color-mix(in srgb, var(--md-on-surface) 10%, transparent);
+    color: var(--md-on-surface);
+  }
+  &.danger:hover { color: var(--md-error, #f2b8b5); }
+  .material-symbols-rounded { font-size: 18px; }
+}
+
+.bili-group-arrow {
+  font-size: 20px;
+  color: var(--md-on-surface-variant);
+  flex-shrink: 0;
+}
+
+.track-item--grouped {
+  margin-left: 16px;
+  padding-left: 12px;
+  border-left: 2px solid color-mix(in srgb, var(--md-outline-variant) 75%, transparent);
+  border-radius: 0 10px 10px 0;
+  width: calc(100% - 16px);
+}
+
+.track-part-num {
+  width: 36px;
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--md-on-surface-variant);
+  font-variant-numeric: tabular-nums;
+}
 </style>

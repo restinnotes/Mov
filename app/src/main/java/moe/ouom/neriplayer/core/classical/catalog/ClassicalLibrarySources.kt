@@ -128,7 +128,7 @@ internal suspend fun verifyClassicalLibrarySource(
     val bv = song.biliBvidOrNull()?.takeIf(BV_ID::matches) ?: return@withContext null
     try {
         val client = AppContainer.biliClient
-        val info = client.getVideoBasicInfoByBvid(bv)
+        val info = client.getOriginalVideoBasicInfoByBvid(bv)
         if (info.bvid != bv || info.aid != song.id || info.title.isBlank()) return@withContext null
         val cid = song.biliPlaybackCidOrNull()
         val page = if (cid != null) info.pages.singleOrNull { it.cid == cid } else info.pages.singleOrNull()

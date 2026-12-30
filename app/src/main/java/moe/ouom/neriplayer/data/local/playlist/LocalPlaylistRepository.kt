@@ -63,6 +63,7 @@ import moe.ouom.neriplayer.data.local.playlist.system.LocalFilesPlaylist
 import moe.ouom.neriplayer.data.local.playlist.system.SystemLocalPlaylists
 import moe.ouom.neriplayer.data.model.SongIdentity
 import moe.ouom.neriplayer.data.model.identity
+import moe.ouom.neriplayer.data.model.stableKey
 import moe.ouom.neriplayer.data.model.isSyncableRemoteSong
 import moe.ouom.neriplayer.data.model.sameIdentityAs
 import moe.ouom.neriplayer.data.model.toSyncableRemoteSongOrNull
@@ -226,10 +227,62 @@ class LocalPlaylistRepository private constructor(
             loadFromDisk()
             _initializationReadyFlow.value = true
             initialLoad.complete(Unit)
+            if (!loadSynchronously) {
+                initializationScope.launch {
+                    ensureInitialLocalFilesClassicalOrderOnce()
+                }
+            }
         } catch (error: Exception) {
             NPLogger.e("LocalPlaylistRepo", "Failed to load playlists", error)
             initialLoadFailure = error
             initialLoad.complete(Unit)
+        }
+    }
+
+    private suspend fun organizeLocalBatchInBackground(songs: List<SongItem>): List<SongItem> {
+        if (songs.size <= 1) return songs
+        return runCatching {
+            if (moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog.enabled) {
+                val recognitions = LinkedHashMap<String, moe.ouom.neriplayer.core.classical.catalog.RecordingRecognition>(songs.size)
+                for (song in songs) {
+                    recognitions[song.stableKey()] = moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog.recognize(
+                        context = context,
+                        song = song,
+                        allowNetwork = false
+                    )
+                }
+                moe.ouom.neriplayer.core.classical.local.LocalTrackOrganizer.sortByClassical(songs, recognitions)
+            } else {
+                moe.ouom.neriplayer.core.classical.local.LocalTrackOrganizer.sortByAlbumAndTrack(songs)
+            }
+        }.getOrElse {
+            moe.ouom.neriplayer.core.classical.local.LocalTrackOrganizer.sortByAlbumAndTrack(songs)
+        }
+    }
+
+    private suspend fun ensureInitialLocalFilesClassicalOrderOnce() {
+        val prefs = context.getSharedPreferences("mov_local_files_order", Context.MODE_PRIVATE)
+            ?: return
+        if (prefs.getBoolean("classical_order_migrated_v1", false)) return
+        val existingLocal = LocalFilesPlaylist.firstOrNull(_playlists.value, context)?.songs.orEmpty()
+        prefs.edit().putBoolean("classical_order_migrated_v1", true).apply()
+        if (existingLocal.size <= 1) return
+        val organized = organizeLocalBatchInBackground(existingLocal)
+        if (organized.map { it.stableKey() } == existingLocal.map { it.stableKey() }) return
+        val now = System.currentTimeMillis()
+        commitPlaylistMutation {
+            val updated = _playlists.value.map { playlist ->
+                if (!isLocalFilesPlaylist(playlist.id, playlist.name)) return@map playlist
+                if (playlist.songs.map { it.stableKey() } != existingLocal.map { it.stableKey() }) {
+                    return@map playlist
+                }
+                playlist.copy(
+                    songs = stampSongsForDisplayOrder(organized, now),
+                    modifiedAt = now,
+                    songOrderVersion = DISPLAY_ORDER_SONG_ORDER_VERSION
+                )
+            }
+            publishLocked(updated)
         }
     }
 
@@ -1787,6 +1840,14 @@ class LocalPlaylistRepository private constructor(
             if (songs.isEmpty()) return@withContext 0
             val now = System.currentTimeMillis()
             val hydratedSongs = hydrateLocalSongsForPersistence(songs, hydrateLocalMetadata)
+            val existingLocalSongs = LocalFilesPlaylist.firstOrNull(_playlists.value, context)?.songs.orEmpty()
+            val organizedCandidates = organizeLocalBatchInBackground(
+                filterNewSongs(
+                    existingSongs = existingLocalSongs,
+                    candidates = hydratedSongs,
+                    includeLocalMetadataFallback = true
+                )
+            )
             commitPlaylistMutation {
                 var addedCount = 0
                 val updated = _playlists.value.map { playlist ->
@@ -1796,7 +1857,7 @@ class LocalPlaylistRepository private constructor(
 
                     val newSongs = filterNewSongs(
                         existingSongs = playlist.songs,
-                        candidates = hydratedSongs,
+                        candidates = organizedCandidates,
                         includeLocalMetadataFallback = true
                     )
                     if (newSongs.isEmpty()) {
@@ -3120,8 +3181,11 @@ class LocalPlaylistRepository private constructor(
         private const val NETEASE_PLAYLIST_ADD_BATCH_SIZE = 50
         private const val NETEASE_SONG_DETAIL_BATCH_SIZE = 300
         private const val NETEASE_ALBUM_PREFIX = "Netease"
-        private const val NETEASE_COMPARE_FAILED_MESSAGE =
-            "网易云云端比对失败，已停止同步以避免误同步"
+        private val NETEASE_COMPARE_FAILED_MESSAGE: String
+            get() = moe.ouom.neriplayer.data.sync.webdav.movLocaleText(
+                "网易云云端比对失败，已停止同步以避免误同步",
+                "Failed to compare with NetEase cloud playlist; sync stopped to prevent unintended changes"
+            )
 
         @SuppressLint("StaticFieldLeak")
         @Volatile

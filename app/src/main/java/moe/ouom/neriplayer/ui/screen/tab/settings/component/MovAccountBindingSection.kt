@@ -40,10 +40,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.data.sync.webdav.MovBoundProvider
 import moe.ouom.neriplayer.data.sync.webdav.MovEnvelope
 import moe.ouom.neriplayer.ui.screen.tab.settings.miuix.MiuixSettingsButton
@@ -75,8 +77,8 @@ internal fun MovAccountBindingOverviewCard(
             .padding(horizontal = 4.dp, vertical = 4.dp)
     ) {
         MiuixSettingsSectionIntro(
-            title = "Mov. 账号",
-            description = "使用 Mov. 总恢复码端到端加密同步 4 平台登录态，换设备输入总恢复码即可自动恢复"
+            title = stringResource(R.string.mov_onboard_account_title),
+            description = stringResource(R.string.mov_bind_section_desc)
         )
 
         state.errorMessage?.let { error ->
@@ -99,10 +101,10 @@ internal fun MovAccountBindingOverviewCard(
                 leadingContent = {
                     Icon(Icons.Outlined.Cloud, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 },
-                headlineContent = { Text("登录或注册 Mov. 账号") },
-                supportingContent = { Text("登录后可将已连接的平台授权加密同步到其他设备") },
+                headlineContent = { Text(stringResource(R.string.mov_bind_login_or_register)) },
+                supportingContent = { Text(stringResource(R.string.mov_bind_login_desc)) },
                 trailingContent = {
-                    MiuixSettingsTextButton(onClick = onOpenMovLogin) { Text("登录") }
+                    MiuixSettingsTextButton(onClick = onOpenMovLogin) { Text(stringResource(R.string.mov_bind_login_btn)) }
                 },
                 modifier = Modifier.settingsItemClickable(onClick = onOpenMovLogin),
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent)
@@ -112,14 +114,14 @@ internal fun MovAccountBindingOverviewCard(
                 leadingContent = {
                     Icon(Icons.Outlined.Cloud, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 },
-                headlineContent = { Text("已登录 · ${state.account}") },
+                headlineContent = { Text(stringResource(R.string.mov_onboard_signed_in_as, state.account)) },
                 supportingContent = {
                     val syncedCount = state.cloudProviders.size
                     Text(
                         when {
-                            state.needsUnlock -> "云端已保存 $syncedCount 个平台授权，等待此设备解锁"
-                            state.cloudKeyId != null -> "已加密关联 $syncedCount 个平台授权"
-                            else -> "尚未开启平台授权加密同步"
+                            state.needsUnlock -> stringResource(R.string.mov_bind_cloud_needs_unlock, syncedCount)
+                            state.cloudKeyId != null -> stringResource(R.string.mov_bind_cloud_linked, syncedCount)
+                            else -> stringResource(R.string.mov_bind_cloud_disabled)
                         }
                     )
                 },
@@ -127,7 +129,7 @@ internal fun MovAccountBindingOverviewCard(
                     if (state.isLoading || state.isSyncing) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                     } else {
-                        MiuixSettingsTextButton(onClick = { vm.refresh(context) }) { Text("刷新") }
+                        MiuixSettingsTextButton(onClick = { vm.refresh(context) }) { Text(stringResource(R.string.mov_bind_refresh)) }
                     }
                 },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent)
@@ -137,13 +139,13 @@ internal fun MovAccountBindingOverviewCard(
                 leadingContent = {
                     Icon(Icons.Outlined.Devices, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 },
-                headlineContent = { Text("已登录设备") },
+                headlineContent = { Text(stringResource(R.string.mov_bind_devices_title)) },
                 supportingContent = {
-                    Text("共 ${state.deviceCount} 台设备登录了此 Mov. 账号，可随时撤销旧设备")
+                    Text(stringResource(R.string.mov_bind_devices_count, state.deviceCount))
                 },
                 trailingContent = {
                     MiuixSettingsTextButton(onClick = onOpenDevicesDialog) {
-                        Text("管理")
+                        Text(stringResource(R.string.mov_onboard_action_manage))
                     }
                 },
                 modifier = Modifier.settingsItemClickable(onClick = onOpenDevicesDialog),
@@ -153,6 +155,7 @@ internal fun MovAccountBindingOverviewCard(
     }
 }
 
+@Composable
 internal fun providerSyncBadge(
     state: MovAccountBindingUiState,
     provider: MovBoundProvider,
@@ -162,10 +165,10 @@ internal fun providerSyncBadge(
     val inCloud = state.cloudProviders.containsKey(provider)
     val enabled = state.providerSyncEnabled[provider] != false
     return when {
-        loggedInLocally && inCloud && enabled -> "已登录 · 已加密同步"
-        loggedInLocally -> "已登录 · 仅此设备"
-        inCloud && state.needsUnlock -> "云端已同步 · 需解锁恢复"
-        inCloud -> "云端已同步 · 可恢复"
+        loggedInLocally && inCloud && enabled -> stringResource(R.string.mov_bind_badge_synced)
+        loggedInLocally -> stringResource(R.string.mov_bind_badge_local_only)
+        inCloud && state.needsUnlock -> stringResource(R.string.mov_bind_badge_cloud_locked)
+        inCloud -> stringResource(R.string.mov_bind_badge_cloud_ready)
         else -> null
     }
 }
@@ -174,7 +177,10 @@ internal fun providerSyncBadge(
 internal fun MovAccountBindingSyncAndSecurityCards(
     vm: MovAccountBindingViewModel,
     showDevicesDialog: Boolean,
-    onShowDevicesDialogChange: (Boolean) -> Unit
+    onShowDevicesDialogChange: (Boolean) -> Unit,
+    encryptionTagRes: Int? = null,
+    encryptionActionLabelRes: Int? = null,
+    onRequestEnableEncryption: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val state by vm.uiState.collectAsStateWithLifecycleCompat()
@@ -183,41 +189,44 @@ internal fun MovAccountBindingSyncAndSecurityCards(
     var showSetupVaultDialog by remember { mutableStateOf(false) }
     var showRecoveryDialog by remember { mutableStateOf(false) }
     var showDeleteCloudDialog by remember { mutableStateOf(false) }
+    val isSyncedAndActive = state.syncEnabled && state.hasLocalRecoveryCode && state.currentDeviceTrusted
 
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 4.dp)
+        modifier = Modifier.fillMaxWidth()
     ) {
-        MiuixSettingsSectionIntro(
-            title = "账号同步",
-            description = "共用 Mov. 总恢复码在本机端到端加密后上传，换设备输一次总恢复码自动同步全部"
-        )
-
         ListItem(
             leadingContent = {
                 Icon(Icons.Outlined.CloudSync, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             },
-            headlineContent = { Text("加密同步平台授权") },
+            headlineContent = { Text(stringResource(R.string.mov_bind_sync_toggle_title)) },
             supportingContent = {
                 Text(
                     when {
-                        state.legacyKeyMismatch -> "云端检测到旧版独立凭据库，可输入旧凭据恢复码解锁，或清空后改用总恢复码"
-                        !state.hasMasterRecoveryCode && !state.hasLocalRecoveryCode -> "平台登录态不支持未加密上传。请先在「云同步 → 加密与恢复」开启端到端加密并保存 64 位恢复码"
-                        state.syncEnabled && state.hasLocalRecoveryCode && state.currentDeviceTrusted -> "已开启 · 与总恢复码共用端到端加密"
-                        else -> "开启后将已登录平台加密保存到 Mov. 账号，换设备自动恢复"
+                        state.legacyKeyMismatch -> stringResource(R.string.mov_bind_sync_desc_legacy)
+                        !state.hasMasterRecoveryCode && !state.hasLocalRecoveryCode ->
+                            stringResource(R.string.mov_bind_sync_desc_need_e2ee)
+                        isSyncedAndActive -> {
+                            val syncedCount = state.cloudProviders.size
+                            if (syncedCount > 0) {
+                                stringResource(R.string.mov_bind_cloud_linked, syncedCount)
+                            } else {
+                                stringResource(R.string.mov_bind_sync_desc_active)
+                            }
+                        }
+                        else -> stringResource(R.string.mov_bind_sync_desc_off)
                     }
                 )
             },
             trailingContent = {
                 MiuixSettingsSwitch(
-                    checked = state.syncEnabled && state.hasLocalRecoveryCode && state.currentDeviceTrusted,
+                    checked = isSyncedAndActive,
                     onCheckedChange = { checked ->
                         if (checked) {
-                            if (state.legacyKeyMismatch) {
-                                showRecoveryDialog = true
-                            } else {
-                                vm.enableWithMasterKey(context)
+                            when {
+                                state.legacyKeyMismatch -> showRecoveryDialog = true
+                                !state.hasMasterRecoveryCode && !state.hasLocalRecoveryCode && onRequestEnableEncryption != null ->
+                                    onRequestEnableEncryption()
+                                else -> vm.enableWithMasterKey(context)
                             }
                         } else {
                             vm.toggleSyncEnabled(context, false)
@@ -228,7 +237,7 @@ internal fun MovAccountBindingSyncAndSecurityCards(
             colors = ListItemDefaults.colors(containerColor = Color.Transparent)
         )
 
-        if (state.hasLocalRecoveryCode && state.currentDeviceTrusted && state.syncEnabled) {
+        if (isSyncedAndActive) {
             val enabledSources by moe.ouom.neriplayer.core.di.AppContainer.settingsRepo.enabledSourcesFlow
                 .collectAsStateWithLifecycle(initialValue = moe.ouom.neriplayer.data.settings.EnabledSourcesGate.get())
             MovBoundProvider.entries.filter { provider ->
@@ -242,9 +251,9 @@ internal fun MovAccountBindingSyncAndSecurityCards(
                 val enabled = state.providerSyncEnabled[provider] != false
                 val inCloud = state.cloudProviders.containsKey(provider)
                 ListItem(
-                    headlineContent = { Text("同步 ${provider.label}") },
+                    headlineContent = { Text(stringResource(R.string.mov_bind_sync_provider_title, provider.displayLabel(context))) },
                     supportingContent = {
-                        Text(if (inCloud) "云端已保存加密授权" else "开启后随同步加密上传")
+                        Text(stringResource(if (inCloud) R.string.mov_bind_sync_provider_in_cloud else R.string.mov_bind_sync_provider_pending))
                     },
                     trailingContent = {
                         MiuixSettingsSwitch(
@@ -255,13 +264,10 @@ internal fun MovAccountBindingSyncAndSecurityCards(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent)
                 )
             }
-        }
-
-        if (state.hasLocalRecoveryCode && state.currentDeviceTrusted) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 MiuixSettingsButton(
@@ -269,64 +275,87 @@ internal fun MovAccountBindingSyncAndSecurityCards(
                     onClick = { vm.syncNow(context) },
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("立即加密同步")
+                    Text(stringResource(R.string.mov_bind_sync_now))
                 }
                 OutlinedButton(
                     enabled = !state.isSyncing && state.cloudProviders.isNotEmpty(),
                     onClick = { vm.restoreAll(context, overwrite = true) },
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("从云端恢复")
+                    Text(stringResource(R.string.mov_bind_restore_cloud))
                 }
             }
-        } else if (state.legacyKeyMismatch) {
+            if (state.cloudProviders.isNotEmpty()) {
+                TextButton(
+                    enabled = !state.isSyncing,
+                    onClick = { showDeleteCloudDialog = true },
+                    modifier = Modifier.padding(horizontal = 12.dp)
+                ) {
+                    Text(
+                        stringResource(R.string.mov_bind_clear_cloud_short),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        } else if (state.legacyKeyMismatch || state.cloudProviders.isNotEmpty()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                MiuixSettingsButton(
-                    enabled = !state.isSyncing,
-                    onClick = { showRecoveryDialog = true },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("输入旧凭据恢复码")
+                if (state.legacyKeyMismatch) {
+                    MiuixSettingsButton(
+                        enabled = !state.isSyncing,
+                        onClick = { showRecoveryDialog = true },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(stringResource(R.string.mov_bind_enter_legacy_code))
+                    }
                 }
                 OutlinedButton(
                     enabled = !state.isSyncing,
                     onClick = { showDeleteCloudDialog = true },
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("清空改用总恢复码")
+                    Text(
+                        stringResource(
+                            if (state.legacyKeyMismatch) R.string.mov_bind_clear_use_master
+                            else R.string.mov_bind_clear_cloud_short
+                        ),
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
             }
         }
-
-        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-        MiuixSettingsSectionIntro(
-            title = "安全",
-            description = "管理已登录设备与云端平台授权"
-        )
 
         ListItem(
             leadingContent = {
                 Icon(Icons.Outlined.Devices, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             },
-            headlineContent = { Text("管理已登录设备") },
-            supportingContent = { Text("查看所有登录此 Mov. 账号的设备，或随时撤销旧设备") },
-            modifier = Modifier.settingsItemClickable { onShowDevicesDialogChange(true) },
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-        )
-
-        ListItem(
-            leadingContent = {
-                Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+            headlineContent = { Text(stringResource(R.string.mov_bind_devices_title)) },
+            supportingContent = {
+                val baseText = if (state.deviceCount > 0) {
+                    stringResource(R.string.mov_bind_devices_count_short, state.deviceCount)
+                } else {
+                    stringResource(R.string.mov_bind_manage_devices)
+                }
+                val suffix = encryptionTagRes?.let { " · ${stringResource(it)}" }.orEmpty()
+                Text(baseText + suffix)
             },
-            headlineContent = { Text("删除云端平台授权", color = MaterialTheme.colorScheme.error) },
-            supportingContent = { Text("清空云端加密凭据库，不会退出当前设备上的平台登录") },
-            modifier = Modifier.settingsItemClickable { showDeleteCloudDialog = true },
+            trailingContent = {
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (encryptionActionLabelRes != null && onRequestEnableEncryption != null) {
+                        MiuixSettingsTextButton(onClick = onRequestEnableEncryption) {
+                            Text(stringResource(encryptionActionLabelRes))
+                        }
+                    }
+                    MiuixSettingsTextButton(onClick = { onShowDevicesDialogChange(true) }) {
+                        Text(stringResource(R.string.mov_onboard_action_manage))
+                    }
+                }
+            },
+            modifier = Modifier.settingsItemClickable { onShowDevicesDialogChange(true) },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent)
         )
     }
@@ -336,13 +365,13 @@ internal fun MovAccountBindingSyncAndSecurityCards(
         var confirmedSaved by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { showSetupVaultDialog = false },
-            title = { Text("开启平台授权加密同步") },
+            title = { Text(stringResource(R.string.mov_bind_setup_dialog_title)) },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text("将生成一组专用于平台凭据的 64 位独立恢复码（与音乐库恢复码隔离）。请复制并妥善保存，服务器无法解密你的平台凭据。")
+                    Text(stringResource(R.string.mov_bind_setup_dialog_desc))
                     SelectionContainer {
                         Text(
                             text = generatedCode.chunked(8).joinToString("-"),
@@ -354,11 +383,11 @@ internal fun MovAccountBindingSyncAndSecurityCards(
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         cm.setPrimaryClip(ClipData.newPlainText("Mov Credential Recovery Code", generatedCode.chunked(8).joinToString("-")))
                     }) {
-                        Text("复制凭据恢复码")
+                        Text(stringResource(R.string.mov_bind_copy_cred_code))
                     }
                     Row {
                         Checkbox(checked = confirmedSaved, onCheckedChange = { confirmedSaved = it })
-                        TextButton(onClick = { confirmedSaved = !confirmedSaved }) { Text("我已妥善保存凭据恢复码") }
+                        TextButton(onClick = { confirmedSaved = !confirmedSaved }) { Text(stringResource(R.string.mov_bind_saved_cred_code)) }
                     }
                 }
             },
@@ -371,11 +400,11 @@ internal fun MovAccountBindingSyncAndSecurityCards(
                         }
                     }
                 ) {
-                    Text("开启并同步")
+                    Text(stringResource(R.string.mov_e2ee_enable_and_sync))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showSetupVaultDialog = false }) { Text("取消") }
+                TextButton(onClick = { showSetupVaultDialog = false }) { Text(stringResource(R.string.mov_common_cancel)) }
             }
         )
     }
@@ -385,14 +414,14 @@ internal fun MovAccountBindingSyncAndSecurityCards(
         var codeInput by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showRecoveryDialog = false },
-            title = { Text("凭据恢复码与加密") },
+            title = { Text(stringResource(R.string.mov_bind_recovery_dialog_title)) },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     if (existingCode != null && state.currentDeviceTrusted) {
-                        Text("这是你的独立平台凭据恢复码。其他设备登录同一 Mov. 账号后，可输入此码或由本设备确认完成解锁。")
+                        Text(stringResource(R.string.mov_bind_recovery_existing_hint))
                         SelectionContainer {
                             Text(
                                 text = existingCode.chunked(8).joinToString("-"),
@@ -404,14 +433,14 @@ internal fun MovAccountBindingSyncAndSecurityCards(
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             cm.setPrimaryClip(ClipData.newPlainText("Mov Credential Recovery Code", existingCode.chunked(8).joinToString("-")))
                         }) {
-                            Text("复制凭据恢复码")
+                            Text(stringResource(R.string.mov_bind_copy_cred_code))
                         }
                     } else {
-                        Text("输入在其他设备上保存的 64 位独立凭据恢复码，或点击「原设备确认解锁」通过端到端加密授权此设备。")
+                        Text(stringResource(R.string.mov_bind_recovery_input_hint))
                         OutlinedTextField(
                             value = codeInput,
                             onValueChange = { codeInput = it },
-                            label = { Text("64 位凭据恢复码") },
+                            label = { Text(stringResource(R.string.mov_bind_recovery_input_label)) },
                             visualTransformation = PasswordVisualTransformation(),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
@@ -426,11 +455,11 @@ internal fun MovAccountBindingSyncAndSecurityCards(
                         onClick = {
                             vm.unlockWithCode(context, codeInput) { showRecoveryDialog = false }
                         }
-                    ) { Text("解锁并恢复") }
+                    ) { Text(stringResource(R.string.mov_bind_unlock_and_restore)) }
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showRecoveryDialog = false }) { Text("关闭") }
+                TextButton(onClick = { showRecoveryDialog = false }) { Text(stringResource(R.string.mov_common_close)) }
             }
         )
     }
@@ -439,14 +468,14 @@ internal fun MovAccountBindingSyncAndSecurityCards(
         LaunchedEffect(Unit) { vm.refresh(context) }
         AlertDialog(
             onDismissRequest = { onShowDevicesDialogChange(false) },
-            title = { Text("已登录设备") },
+            title = { Text(stringResource(R.string.mov_bind_devices_title)) },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     if (state.devices.isEmpty()) {
-                        Text("暂无设备记录")
+                        Text(stringResource(R.string.mov_bind_no_devices))
                     } else {
                         state.devices.forEach { device ->
                             Column(
@@ -454,23 +483,25 @@ internal fun MovAccountBindingSyncAndSecurityCards(
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
-                                    text = device.deviceName + if (device.isCurrent) "（当前设备）" else "",
+                                    text = device.deviceName + if (device.isCurrent) stringResource(R.string.mov_bind_current_device_suffix) else "",
                                     style = MaterialTheme.typography.titleSmall
                                 )
+                                val statusPrefix = stringResource(
+                                    if (device.credTrusted) R.string.mov_bind_device_trusted else R.string.mov_bind_device_signed_in
+                                )
+                                val lastActive = if (device.lastUsedAt > 0L) {
+                                    stringResource(R.string.mov_bind_device_last_active, formatSyncTime(device.lastUsedAt))
+                                } else {
+                                    ""
+                                }
                                 Text(
-                                    text = buildString {
-                                        append(if (device.credTrusted) "已同步加密凭据" else "已登录 Mov. 账号")
-                                        if (device.lastUsedAt > 0L) {
-                                            append(" · 最近活跃 ")
-                                            append(formatSyncTime(device.lastUsedAt))
-                                        }
-                                    },
+                                    text = statusPrefix + lastActive,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 device.pendingApproval?.let { pending ->
                                     Text(
-                                        text = "请求解锁凭据库 · 验证码 ${pending.verifyCode}",
+                                        text = stringResource(R.string.mov_bind_device_pending_code, pending.verifyCode),
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontFamily = FontFamily.Monospace,
                                         color = MaterialTheme.colorScheme.primary
@@ -480,11 +511,11 @@ internal fun MovAccountBindingSyncAndSecurityCards(
                                             MiuixSettingsButton(
                                                 enabled = !state.isSyncing,
                                                 onClick = { vm.approveDevice(context, device) }
-                                            ) { Text("确认授权") }
+                                            ) { Text(stringResource(R.string.mov_bind_approve_btn)) }
                                             OutlinedButton(
                                                 enabled = !state.isSyncing,
                                                 onClick = { vm.rejectDevice(context, device) }
-                                            ) { Text("拒绝") }
+                                            ) { Text(stringResource(R.string.mov_bind_reject_btn)) }
                                         }
                                     }
                                 }
@@ -493,7 +524,7 @@ internal fun MovAccountBindingSyncAndSecurityCards(
                                         enabled = !state.isSyncing,
                                         onClick = { vm.revokeDevice(context, device) }
                                     ) {
-                                        Text("撤销该设备登录", color = MaterialTheme.colorScheme.error)
+                                        Text(stringResource(R.string.mov_bind_revoke_btn), color = MaterialTheme.colorScheme.error)
                                     }
                                 }
                                 HorizontalDivider()
@@ -503,10 +534,10 @@ internal fun MovAccountBindingSyncAndSecurityCards(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { vm.refresh(context) }) { Text("刷新") }
+                TextButton(onClick = { vm.refresh(context) }) { Text(stringResource(R.string.mov_bind_refresh)) }
             },
             dismissButton = {
-                TextButton(onClick = { onShowDevicesDialogChange(false) }) { Text("关闭") }
+                TextButton(onClick = { onShowDevicesDialogChange(false) }) { Text(stringResource(R.string.mov_common_close)) }
             }
         )
     }
@@ -514,8 +545,8 @@ internal fun MovAccountBindingSyncAndSecurityCards(
     if (showDeleteCloudDialog) {
         AlertDialog(
             onDismissRequest = { showDeleteCloudDialog = false },
-            title = { Text("删除云端平台授权") },
-            text = { Text("确定删除保存在 Mov. 云端的所有加密平台凭据吗？其他设备将无法恢复，但当前设备本机的登录状态不会被清除。") },
+            title = { Text(stringResource(R.string.mov_bind_delete_cloud)) },
+            text = { Text(stringResource(R.string.mov_bind_delete_cloud_confirm_desc)) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -523,11 +554,11 @@ internal fun MovAccountBindingSyncAndSecurityCards(
                         showDeleteCloudDialog = false
                     }
                 ) {
-                    Text("确认删除", color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.mov_bind_confirm_delete), color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteCloudDialog = false }) { Text("取消") }
+                TextButton(onClick = { showDeleteCloudDialog = false }) { Text(stringResource(R.string.mov_common_cancel)) }
             }
         )
     }

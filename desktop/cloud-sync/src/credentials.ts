@@ -420,6 +420,13 @@ export async function handleCredentials(
       .bind(session.userId)
       .first<{ key_id: string }>()
 
+    const ownerKey = await db.prepare('SELECT auth_mode, dek_key_id FROM users WHERE id = ?')
+      .bind(session.userId)
+      .first<{ auth_mode: string | null; dek_key_id: string | null }>()
+
+    if (ownerKey?.auth_mode === 'e2ee-v2' && ownerKey.dek_key_id && keyId !== ownerKey.dek_key_id) {
+      return reply(409, { error: '凭据恢复码与账号数据密钥不匹配' })
+    }
     if (vault && vault.key_id !== keyId) {
       return reply(409, { error: '凭据恢复码与云端不匹配' })
     }
@@ -476,6 +483,13 @@ export async function handleCredentials(
     const vault = await db.prepare('SELECT key_id FROM credential_vault WHERE user_id = ?')
       .bind(session.userId)
       .first<{ key_id: string }>()
+
+    const ownerKey = await db.prepare('SELECT auth_mode, dek_key_id FROM users WHERE id = ?')
+      .bind(session.userId)
+      .first<{ auth_mode: string | null; dek_key_id: string | null }>()
+    if (ownerKey?.auth_mode === 'e2ee-v2' && ownerKey.dek_key_id && keyId !== ownerKey.dek_key_id) {
+      return reply(409, { error: '凭据加密密钥与账号数据密钥不一致' })
+    }
 
     if (vault) {
       if (!session.credTrusted) {

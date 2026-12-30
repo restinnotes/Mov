@@ -221,7 +221,7 @@ function openTrackContextMenu(e: MouseEvent, track: TrackInfo) {
 }
 
 const trackMenuItems = computed<ContextMenuItem[]>(() => [
-  createContextMenuItem('查看专辑', { id: 'view-album', icon: 'album' }),
+  createContextMenuItem(t('source.viewAlbum'), { id: 'view-album', icon: 'album' }),
   createContextMenuItem(t('player.play_next'), { id: 'play-next', icon: 'queue_play_next' }),
   createContextMenuItem(t('player.add_to_queue'), { id: 'add-to-queue', icon: 'add_to_queue' }),
   createContextMenuItem(t('player.add_to_playlist'), { id: 'add-to-playlist', icon: 'playlist_add' }),
@@ -241,11 +241,11 @@ function handleTrackMenuClick(item: ContextMenuActionItem) {
       break
     case 'play-next':
       player.addToQueueNext(track)
-      toast.show('已加入下一首播放')
+      toast.show(t('mov.toast_added_play_next'))
       break
     case 'add-to-queue':
       player.addToQueueEnd(track)
-      toast.show('已加入播放队列')
+      toast.show(t('recent.added_to_queue'))
       break
     case 'add-to-playlist':
       ws.openSaveDialog(track)
@@ -638,7 +638,7 @@ onMounted(load)
   align-items: center;
   gap: 14px;
   padding: 10px 12px;
-  border-radius: 16px;
+  border-radius: var(--mov-radius-card, var(--radius-md));
   cursor: pointer;
   transition: background var(--duration-short, 150ms);
 
@@ -648,7 +648,7 @@ onMounted(load)
 .artist-album-cover {
   width: 56px;
   height: 56px;
-  border-radius: 12px;
+  border-radius: var(--mov-radius-artwork, var(--radius-sm));
   overflow: hidden;
   flex-shrink: 0;
   background: var(--md-surface-variant);

@@ -135,12 +135,27 @@ impl WebDavApiClient {
             )));
         }
         if mov::official(&self.server_url) && etag.is_none() {
-            return Err(AppError::Api("云端缺少版本号，已暂停同步".into()));
+            return Err(AppError::Api(
+                crate::i18n::msg(
+                    "云端缺少版本号，已暂停同步",
+                    "Cloud response is missing a version tag (ETag). Sync paused.",
+                )
+                .into(),
+            ));
         }
         let content = if content.starts_with(b"MOV1") {
-            self.vault.as_ref().ok_or_else(|| AppError::Crypto(mov::LOCKED.into()))?.open("sync", content)?
+            self.vault
+                .as_ref()
+                .ok_or_else(mov::locked_error)?
+                .open("sync", content)?
         } else if self.require_encrypted {
-            return Err(AppError::Crypto("已加密账号意外收到未加密数据".into()));
+            return Err(AppError::Crypto(
+                crate::i18n::msg(
+                    "已加密账号意外收到未加密数据",
+                    "Encrypted account unexpectedly received unencrypted data.",
+                )
+                .into(),
+            ));
         } else { content };
         let fingerprint = Self::sha256_fingerprint(&content);
         Ok(Some((content, fingerprint, etag)))

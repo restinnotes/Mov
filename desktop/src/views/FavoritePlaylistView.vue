@@ -119,8 +119,8 @@ const trackMenuItems = computed<ContextMenuItem[]>(() => {
   return [
     ...(isNeteaseTrack(track)
       ? [
-          createContextMenuItem('查看专辑', { id: 'view-album', icon: 'album' }),
-          createContextMenuItem('查看歌手', { id: 'view-artist', icon: 'person' }),
+          createContextMenuItem(t('source.viewAlbum'), { id: 'view-album', icon: 'album' }),
+          createContextMenuItem(t('source.viewArtist'), { id: 'view-artist', icon: 'person' }),
         ]
       : []),
     ...(hasExternalVideo(track)

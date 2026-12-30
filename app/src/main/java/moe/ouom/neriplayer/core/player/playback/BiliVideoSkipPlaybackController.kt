@@ -166,6 +166,9 @@ internal object BiliVideoSkipPlaybackController {
     }
 
     private fun loadTargetForActiveTrack(scope: CoroutineScope) {
+        if (!AppContainer.biliVideoSkipRepository.hasAnyActiveRules()) {
+            return
+        }
         synchronized(lock) {
             val track = activeTrack
             if (track == null || track.target != null || targetLoadJob?.isActive == true) {

@@ -66,15 +66,25 @@ pub fn scan_directory(dir: &str, name_template: Option<&str>) -> AppResult<ScanR
     // macOS TCC 拒绝、网络卷断开、EPERM 等会让 WalkDir 首个 entry 为 Err 被吞掉，
     // 上层据此把"本地音乐"歌单全量清空并落盘，用户无从区分"目录空"与"读取失败"
     let root = std::fs::canonicalize(Path::new(dir)).map_err(|e| {
-        crate::error::AppError::Other(format!("扫描目录不可访问: {dir}: {e}"))
+        crate::error::AppError::Other(if crate::i18n::is_zh() {
+            format!("扫描目录不可访问: {dir}: {e}")
+        } else {
+            format!("Scan directory is not accessible: {dir}: {e}")
+        })
     })?;
     if !root.is_dir() {
-        return Err(crate::error::AppError::Other(format!(
-            "扫描目录不可访问: {dir}"
-        )));
+        return Err(crate::error::AppError::Other(if crate::i18n::is_zh() {
+            format!("扫描目录不可访问: {dir}")
+        } else {
+            format!("Scan directory is not accessible: {dir}")
+        }));
     }
     std::fs::read_dir(&root).map_err(|e| {
-        crate::error::AppError::Other(format!("扫描目录读取失败: {dir}: {e}"))
+        crate::error::AppError::Other(if crate::i18n::is_zh() {
+            format!("扫描目录读取失败: {dir}: {e}")
+        } else {
+            format!("Failed to read scan directory: {dir}: {e}")
+        })
     })?;
 
     // 默认不跟随符号链接，避免扫描逃逸到根目录或网络挂载点。
@@ -90,7 +100,11 @@ pub fn scan_directory(dir: &str, name_template: Option<&str>) -> AppResult<ScanR
         if visited_entries > MAX_SCAN_ENTRIES {
             skipped.push(ScanSkipped {
                 path: root.display().to_string(),
-                reason: format!("扫描条目超过上限 {}", MAX_SCAN_ENTRIES),
+                reason: if crate::i18n::is_zh() {
+                    format!("扫描条目超过上限 {}", MAX_SCAN_ENTRIES)
+                } else {
+                    format!("Scanned entries exceeded limit ({})", MAX_SCAN_ENTRIES)
+                },
             });
             break;
         }
@@ -115,14 +129,22 @@ pub fn scan_directory(dir: &str, name_template: Option<&str>) -> AppResult<ScanR
             Ok(path) => {
                 skipped.push(ScanSkipped {
                     path: entry.path().display().to_string(),
-                    reason: format!("跳过扫描根目录外的链接目标: {}", path.display()),
+                    reason: if crate::i18n::is_zh() {
+                        format!("跳过扫描根目录外的链接目标: {}", path.display())
+                    } else {
+                        format!("Skipped symlink outside scan root: {}", path.display())
+                    },
                 });
                 continue;
             }
             Err(error) => {
                 skipped.push(ScanSkipped {
                     path: entry.path().display().to_string(),
-                    reason: format!("无法规范化文件路径: {error}"),
+                    reason: if crate::i18n::is_zh() {
+                        format!("无法规范化文件路径: {error}")
+                    } else {
+                        format!("Unable to canonicalize file path: {error}")
+                    },
                 });
                 continue;
             }
@@ -141,7 +163,11 @@ pub fn scan_directory(dir: &str, name_template: Option<&str>) -> AppResult<ScanR
         if scanned.len() >= MAX_SCAN_TRACKS {
             skipped.push(ScanSkipped {
                 path: path.display().to_string(),
-                reason: format!("扫描曲目超过上限 {}", MAX_SCAN_TRACKS),
+                reason: if crate::i18n::is_zh() {
+                    format!("扫描曲目超过上限 {}", MAX_SCAN_TRACKS)
+                } else {
+                    format!("Scanned tracks exceeded limit ({})", MAX_SCAN_TRACKS)
+                },
             });
             break;
         }

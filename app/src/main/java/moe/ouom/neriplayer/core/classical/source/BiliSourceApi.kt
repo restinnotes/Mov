@@ -12,6 +12,9 @@ import moe.ouom.neriplayer.core.api.bili.BiliClient
 interface BiliSourceApi {
     suspend fun getVideoBasicInfoByBvid(bvid: String): BiliClient.VideoBasicInfo
 
+    suspend fun getOriginalVideoBasicInfoByBvid(bvid: String): BiliClient.VideoBasicInfo =
+        getVideoBasicInfoByBvid(bvid)
+
     suspend fun getCommentPageByAvid(
         avid: Long,
         sort: Int,

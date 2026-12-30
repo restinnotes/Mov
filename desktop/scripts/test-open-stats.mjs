@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   buildOpenStatsDays,
   recognitionToCanonicalIds,
+  resolveOpenStatsItemId,
   resolveOpenStatsSourceFromItem,
   summarizeOpenStatsDays,
 } from '../src/modules/classical/openStats.ts'
@@ -10,10 +11,10 @@ import {
 function baseItem(overrides = {}) {
   return {
     identityKey: 'k1',
-    id: 'bilibili:BV123:456',
+    id: 'bilibili:BV1xx411c7mD:456',
     name: 'Private raw title',
     artist: 'Private uploader',
-    album: 'Bilibili|456|BV123|Parent',
+    album: 'Bilibili|456|BV1xx411c7mD|Parent',
     albumId: '',
     coverUrl: null,
     mediaUri: null,
@@ -112,6 +113,7 @@ test('builds merged daily payloads without private metadata and caps totals', ()
   assert.equal(days[0].entries.length, 2)
   assert.deepEqual(days[0].entries[0], {
     source: 'bilibili',
+    itemId: 'BV1xx411c7mD:456',
     composerId: 'local:bach',
     workIds: ['local:bach-bwv988'],
     clusterId: 'take:' + 'a'.repeat(64),
@@ -121,6 +123,7 @@ test('builds merged daily payloads without private metadata and caps totals', ()
   })
   assert.deepEqual(days[0].entries[1], {
     source: 'netease',
+    itemId: '1',
     listenMs: 90_000,
     plays: 1,
   })
@@ -128,7 +131,7 @@ test('builds merged daily payloads without private metadata and caps totals', ()
   const serialized = JSON.stringify(days)
   assert.equal(serialized.includes('Private raw title'), false)
   assert.equal(serialized.includes('Private uploader'), false)
-  assert.equal(serialized.includes('BV123'), false)
+  assert.equal(serialized.includes('Parent'), false)
 
   const summary = summarizeOpenStatsDays(days)
   assert.equal(summary.dayCount, 1)
@@ -146,4 +149,35 @@ test('source resolver maps platform prefixes and uris', () => {
   assert.equal(resolveOpenStatsSourceFromItem({ id: '123', album: '', mediaUri: 'ytmusic://video/abc' }), 'youtube')
   assert.equal(resolveOpenStatsSourceFromItem({ id: '123', album: '', mediaUri: 'content://media/1' }), 'local')
   assert.equal(resolveOpenStatsSourceFromItem({ id: '123', album: '', mediaUri: null }), 'other')
+})
+
+test('itemId resolver keeps only safe online platform IDs and drops local', () => {
+  assert.equal(
+    resolveOpenStatsItemId({ id: 'bilibili:BV1xx411c7mD:456', album: 'Bilibili|456|BV1xx411c7mD', mediaUri: null }, 'bilibili'),
+    'BV1xx411c7mD:456',
+  )
+  assert.equal(
+    resolveOpenStatsItemId({ id: 'bilibili:BV1xx411c7mD', album: 'Bilibili||BV1xx411c7mD', mediaUri: null }, 'bilibili'),
+    'BV1xx411c7mD',
+  )
+  assert.equal(
+    resolveOpenStatsItemId({ id: 'youtube:dQw4w9WgXcQ', album: '', mediaUri: 'ytmusic://video/dQw4w9WgXcQ' }, 'youtube'),
+    'dQw4w9WgXcQ',
+  )
+  assert.equal(
+    resolveOpenStatsItemId({ id: 'netease:186016', album: '', mediaUri: null }, 'netease'),
+    '186016',
+  )
+  assert.equal(
+    resolveOpenStatsItemId({ id: 'qq:0039MnYb0qxYhV', album: '', mediaUri: null }, 'qq'),
+    '0039MnYb0qxYhV',
+  )
+  assert.equal(
+    resolveOpenStatsItemId({ id: 'local:/secret/path.flac', album: '', mediaUri: 'file:///secret/path.flac' }, 'local'),
+    undefined,
+  )
+  assert.equal(
+    resolveOpenStatsItemId({ id: 'other:foo', album: '', mediaUri: null }, 'other'),
+    undefined,
+  )
 })

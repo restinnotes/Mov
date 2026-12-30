@@ -32,7 +32,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import moe.ouom.neriplayer.BuildConfig
 import moe.ouom.neriplayer.core.api.netease.NeteaseClient
-import moe.ouom.neriplayer.core.player.metadata.normalizeLegacyLrcTimestamps
 import moe.ouom.neriplayer.core.logging.NPLogger
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.util.network.awaitResponse
@@ -134,18 +133,7 @@ class CloudMusicSearchApi(private val neteaseClient: NeteaseClient) : SearchApi 
         }
     }
 
-    private suspend fun fetchLyrics(id: String): Pair<String?, String?> {
-        val lyricUrl =
-            "https://music.163.com/api/song/lyric?id=${id}&lv=-1&tv=-1&rv=-1&yv=-1&ytv=-1&yrv=-1"
-        val lyricJson = executeRequest(lyricUrl) as String
-        val lyricResponse = json.decodeFromString<CloudMusicLyricResponse>(lyricJson)
-        return Pair(
-            lyricResponse.yrc?.lyric?.takeIf { !it.isNullOrBlank() }
-                ?: lyricResponse.lrc?.lyric?.let(::normalizeLegacyLrcTimestamps),
-            lyricResponse.ytlrc?.lyric?.takeIf { !it.isNullOrBlank() }
-                ?: lyricResponse.tlyric?.lyric?.let(::normalizeLegacyLrcTimestamps)
-        )
-    }
+    private suspend fun fetchLyrics(id: String): Pair<String?, String?> = null to null
 
     @Throws(IOException::class)
     private suspend fun executeRequest(url: String, asBytes: Boolean = false): Any {

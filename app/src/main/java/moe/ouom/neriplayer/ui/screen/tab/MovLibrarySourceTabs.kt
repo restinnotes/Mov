@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import moe.ouom.neriplayer.ui.theme.MovShapes
 import moe.ouom.neriplayer.R
 
 /** Source scopes only. The selected tab follows the pager (including swipes and restored state). */
@@ -53,7 +54,7 @@ internal fun MovLibrarySourceTabs(
         val row = Modifier
             .widthIn(max = 64.dp * tabs.size)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(MovShapes.TabContainer)
         val container = MaterialTheme.colorScheme.surfaceContainer
         val buttons: @Composable () -> Unit = {
             tabs.forEachIndexed { index, tab ->

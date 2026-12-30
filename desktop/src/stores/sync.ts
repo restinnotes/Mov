@@ -68,6 +68,7 @@ export interface WebDavSyncConfig extends SyncConfig {
   username: string
   basePath: string
   handoff?: boolean
+  authMode?: 'legacy' | 'e2ee-v2'
   vault?: 'off' | 'pending' | 'locked' | 'on'
 }
 
@@ -128,6 +129,7 @@ export const useSyncStore = defineStore('sync', () => {
       webdav.value = {
         configured: wd.configured ?? false,
         serverUrl: wd.serverUrl ?? '',
+        authMode: wd.authMode === 'e2ee-v2' ? 'e2ee-v2' : 'legacy',
         vault: wd.vault ?? 'off',
         handoff: wd.handoff === true,
         username: wd.username ?? '',
@@ -335,9 +337,9 @@ export const useSyncStore = defineStore('sync', () => {
     const issue = failure.value
     if (!isMovCloudConnected.value || !issue || issue.account !== webdav.value.username ||
       issue.time < webdav.value.lastSyncTime) return null
-    const hint = issue.reason === 'auth' ? '请重新登录'
-      : issue.reason === 'key' ? '请检查加密与恢复设置'
-      : issue.reason === 'network' ? '无法连接，请检查网络或代理' : '未能完成同步'
+    const hint = issue.reason === 'auth' ? t('sync.hint_auth')
+      : issue.reason === 'key' ? t('sync.hint_key')
+      : issue.reason === 'network' ? t('sync.hint_network') : t('sync.hint_generic')
     return { time: issue.time, hint }
   })
 
@@ -392,19 +394,48 @@ export const useSyncStore = defineStore('sync', () => {
     return true
   }
 
+  async function exportRecoveryCode(): Promise<string | null> {
+    try {
+      return await invoke<string | null>('mov_cloud_export_recovery_code')
+    } catch (e) {
+      useToastStore().error(e?.toString() || t('sync.read_recovery_failed'))
+      return null
+    }
+  }
+
+  async function upgradeE2ee(currentPassword: string): Promise<boolean> {
+    if (isSyncing.value) return false
+    const toast = useToastStore()
+    isSyncing.value = true
+    try {
+      await invoke('mov_cloud_upgrade_e2ee', { currentPassword })
+      await loadConfigs()
+      toast.success(t('sync.e2ee_v2_enabled'))
+      void syncWebDav(false)
+      void useAccountBindingStore().autoSyncWithMasterKey(true)
+      return true
+    } catch (e: any) {
+      toast.error(e?.toString() || t('sync.e2ee_upgrade_failed'))
+      return false
+    } finally {
+      isSyncing.value = false
+    }
+  }
+
   async function movCloudAuth(
     mode: 'login' | 'register',
     username: string,
     password: string,
     handoff: boolean,
     recoveryCode?: string,
-    options?: { autoSync?: boolean; syncPlatformCreds?: boolean },
+    options?: { autoSync?: boolean; syncPlatformCreds?: boolean; encrypt?: boolean },
   ) {
     dialogError.value = null
     const toast = useToastStore()
     const autoSync = options?.autoSync ?? true
+    const encrypt = options?.encrypt ?? true
     const effectiveHandoff = handoff && autoSync
-    const effectiveSyncCreds = (options?.syncPlatformCreds ?? true) && (mode !== 'register' || Boolean(recoveryCode))
+    const effectiveSyncCreds = (options?.syncPlatformCreds ?? true) && (mode !== 'register' || encrypt)
     try {
       await invoke('mov_cloud_auth', {
         mode,
@@ -413,6 +444,7 @@ export const useSyncStore = defineStore('sync', () => {
         handoff: effectiveHandoff,
         recoveryCode,
         autoSync,
+        encrypt,
       })
       setFailure(null)
       await loadConfigs()
@@ -421,24 +453,24 @@ export const useSyncStore = defineStore('sync', () => {
       if (webdav.value.vault === 'locked') {
         toast.show(
           effectiveSyncCreds
-            ? '已登录，请在端到端加密设置中输入恢复码以解锁歌单与平台登录态'
-            : '已登录，请在端到端加密设置中输入恢复码以解锁歌单同步',
+            ? t('sync.legacy_unlock_both')
+            : t('sync.legacy_unlock_library'),
           'info',
         )
         return true
       }
       if (!autoSync && !effectiveSyncCreds) {
-        toast.success(mode === 'register' ? '注册成功，可随时在设置中开启同步' : '登录成功，可随时在设置中开启同步')
+        toast.success(mode === 'register' ? t('sync.register_manual_ok') : t('sync.login_manual_ok'))
       } else {
-        toast.success(mode === 'register' ? '注册成功，正在同步云端数据…' : '登录成功，正在同步云端数据…')
+        toast.success(mode === 'register' ? t('sync.register_syncing_ok') : t('sync.login_syncing_ok'))
       }
       if (autoSync) void syncWebDav(false)
       if (effectiveSyncCreds) void binding.autoSyncWithMasterKey(mode === 'register')
       return true
     } catch (e: any) {
-      const raw = e?.toString() || '登录失败'
+      const raw = e?.toString() || t('sync.login_failed')
       const isNet = /network|timeout|timed out|dns|connect|socket|send request|error sending/i.test(raw)
-      dialogError.value = isNet ? '无法连接云同步服务，请检查网络或代理设置' : raw
+      dialogError.value = isNet ? t('sync.network_unreachable') : raw
       return false
     }
   }
@@ -450,9 +482,9 @@ export const useSyncStore = defineStore('sync', () => {
       await invoke('mov_cloud_logout')
       setFailure(null)
       webdav.value = { configured: false, serverUrl: '', username: '', basePath: '', autoSync: false, lastSyncTime: 0 }
-      toast.success('已退出 Mov. 云同步账号')
+      toast.success(t('sync.cloud_logged_out'))
     } catch (e: any) {
-      toast.error(e?.toString() || '退出失败')
+      toast.error(e?.toString() || t('sync.logout_failed'))
     }
   }
 
@@ -477,7 +509,7 @@ export const useSyncStore = defineStore('sync', () => {
   async function syncWebDav(silent = false) {
     if (isSyncing.value || (silent && retryAt > Date.now())) return
     if (cloudLocked.value) {
-      if (!silent) useToastStore().error('请先在设置中输入云同步恢复码')
+      if (!silent) useToastStore().error(t('sync.enter_recovery_in_settings'))
       return
     }
     const toast = useToastStore()
@@ -644,7 +676,7 @@ export const useSyncStore = defineStore('sync', () => {
     loadConfigs,
     validateGitHubToken, createGitHubRepo, useExistingGitHubRepo,
     configureGitHub, syncGitHub, syncAuto, disconnectGitHub,
-    movCloudAuth, movCloudLogout, setHandoff, setKey, pending, reconnect, cloudSyncing, cloudFailure,
+    movCloudAuth, movCloudLogout, setHandoff, setKey, exportRecoveryCode, upgradeE2ee, pending, reconnect, cloudSyncing, cloudFailure,
     configureWebDav, syncWebDav, disconnectWebDav,
     clearCache, exportPlaylists, importPlaylists, exportConfig, importConfig,
   }

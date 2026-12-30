@@ -34,11 +34,11 @@ import moe.ouom.neriplayer.ui.screen.tab.settings.miuix.MiuixSettingsInlineMessa
 import moe.ouom.neriplayer.ui.screen.tab.settings.miuix.MiuixSettingsTextButton
 import moe.ouom.neriplayer.ui.screen.tab.settings.miuix.MiuixSettingsTextField
 import moe.ouom.neriplayer.ui.screen.tab.settings.state.collectAsStateWithLifecycleCompat
+import moe.ouom.neriplayer.ui.theme.MovShapes
 import moe.ouom.neriplayer.ui.viewmodel.WebDavSyncViewModel
 import androidx.compose.ui.platform.LocalContext
 import moe.ouom.neriplayer.data.sync.webdav.MOV_CLOUD_SERVER_URL
 import moe.ouom.neriplayer.data.sync.webdav.MovEnvelope
-import moe.ouom.neriplayer.ui.screen.tab.settings.component.RecoveryConfirmation
 import androidx.compose.ui.res.stringResource
 
 @Composable
@@ -73,12 +73,11 @@ internal fun SettingsWebDavDialogs(
         }
         var syncLibrary by remember(showWebDavConfigDialog) { mutableStateOf(true) }
         var syncPlatforms by remember(showWebDavConfigDialog) { mutableStateOf(true) }
-        var encrypt by remember(showWebDavConfigDialog) { mutableStateOf(true) }
-        val recovery = remember(showWebDavConfigDialog) { MovEnvelope.generate() }
-        var saved by remember(showWebDavConfigDialog) { mutableStateOf(false) }
         var cloudUsername by remember(showWebDavConfigDialog) { mutableStateOf("") }
         var cloudPassword by remember(showWebDavConfigDialog) { mutableStateOf("") }
         var cloudPasswordConfirm by remember(showWebDavConfigDialog) { mutableStateOf("") }
+        var legacyUnlockCode by remember(showWebDavConfigDialog) { mutableStateOf("") }
+        var legacyUnlockError by remember(showWebDavConfigDialog) { mutableStateOf(false) }
         var localFormError by remember(showWebDavConfigDialog) { mutableStateOf<String?>(null) }
         val wasConfiguredOnOpen = remember(showWebDavConfigDialog) { storage.isConfigured() }
 
@@ -110,7 +109,7 @@ internal fun SettingsWebDavDialogs(
 
         MiuixSettingsDialog(
             onDismissRequest = dismissConfigDialog,
-            title = { Text(if (useCustomWebDav) stringResource(R.string.webdav_sync_title) else "Mov. 云同步账号") },
+            title = { Text(stringResource(if (useCustomWebDav) R.string.webdav_sync_title else R.string.mov_cloud_title)) },
             text = {
                 Column(
                     modifier = Modifier
@@ -130,7 +129,8 @@ internal fun SettingsWebDavDialogs(
                                     localFormError = null
                                     webDavVm.clearMessages()
                                 },
-                                label = { Text("Mov. 云账号") }
+                                label = { Text(stringResource(R.string.mov_cloud_chip_mov)) },
+                                shape = MovShapes.Pill
                             )
                             FilterChip(
                                 selected = useCustomWebDav,
@@ -139,7 +139,8 @@ internal fun SettingsWebDavDialogs(
                                     localFormError = null
                                     webDavVm.clearMessages()
                                 },
-                                label = { Text("自定义 WebDAV") }
+                                label = { Text(stringResource(R.string.mov_cloud_chip_custom_webdav)) },
+                                shape = MovShapes.Pill
                             )
                         }
                     }
@@ -162,7 +163,31 @@ internal fun SettingsWebDavDialogs(
                         )
                     }
 
-                    if (!useCustomWebDav) {
+                    if (!useCustomWebDav && !wasConfiguredOnOpen && webDavState.isConfigured && webDavState.requiresRecovery) {
+                        Text(
+                            text = stringResource(R.string.mov_cloud_legacy_unlock_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        MiuixSettingsTextField(
+                            value = legacyUnlockCode,
+                            onValueChange = {
+                                legacyUnlockCode = it
+                                legacyUnlockError = false
+                            },
+                            label = { Text(stringResource(R.string.mov_cloud_recovery_64_label)) },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (legacyUnlockError) {
+                            Text(
+                                text = stringResource(R.string.mov_e2ee_recovery_mismatch),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    } else if (!useCustomWebDav) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -174,7 +199,8 @@ internal fun SettingsWebDavDialogs(
                                     localFormError = null
                                     webDavVm.clearMessages()
                                 },
-                                label = { Text("登录已有账号") }
+                                label = { Text(stringResource(R.string.mov_onboard_login)) },
+                                shape = MovShapes.Pill
                             )
                             FilterChip(
                                 selected = isRegisterMode,
@@ -183,14 +209,12 @@ internal fun SettingsWebDavDialogs(
                                     localFormError = null
                                     webDavVm.clearMessages()
                                 },
-                                label = { Text("注册新账号") }
+                                label = { Text(stringResource(R.string.mov_cloud_register_new)) },
+                                shape = MovShapes.Pill
                             )
                         }
                         Text(
-                            text = when {
-                                isRegisterMode -> "可分别勾选要开启的同步项（开启端到端加密后均受总恢复码保护，后续也可在设置随时开关）。"
-                                else -> "可分别勾选登录后要启用的同步项；已加密账号需输入恢复码解锁。"
-                            },
+                            text = stringResource(if (isRegisterMode) R.string.mov_cloud_register_hint else R.string.mov_cloud_login_hint),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -204,11 +228,7 @@ internal fun SettingsWebDavDialogs(
                                 onCheckedChange = { syncLibrary = it }
                             )
                             Text(
-                                text = if (isRegisterMode && encrypt) {
-                                    "同步歌单、听歌记录与跨设备续听（端到端加密）"
-                                } else {
-                                    "同步歌单、听歌记录与跨设备续听"
-                                },
+                                text = stringResource(R.string.mov_cloud_sync_library_e2ee),
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
@@ -216,39 +236,37 @@ internal fun SettingsWebDavDialogs(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            val platformToggleEnabled = !webDavState.isValidating && (!isRegisterMode || encrypt)
                             Checkbox(
-                                checked = syncPlatforms && (!isRegisterMode || encrypt),
-                                enabled = platformToggleEnabled,
+                                checked = syncPlatforms,
+                                enabled = !webDavState.isValidating,
                                 onCheckedChange = { syncPlatforms = it }
                             )
                             Text(
-                                text = if (isRegisterMode && !encrypt) {
-                                    "同步平台登录态（需先开启端到端加密）"
-                                } else {
-                                    "同步平台登录态（端到端加密）"
-                                },
+                                text = stringResource(R.string.mov_cloud_sync_platforms_e2ee),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (platformToggleEnabled) {
-                                    MaterialTheme.colorScheme.onSurface
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                }
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                         }
                         MiuixSettingsTextField(
                             value = cloudUsername,
                             onValueChange = { cloudUsername = it },
-                            label = { Text("用户名或邮箱") },
-                            placeholder = { Text("3–48 位字母、数字或邮箱") },
+                            label = { Text(stringResource(R.string.mov_cloud_username_label)) },
+                            placeholder = { Text(stringResource(R.string.mov_cloud_username_placeholder)) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
                         MiuixSettingsTextField(
                             value = cloudPassword,
                             onValueChange = { cloudPassword = it },
-                            label = { Text("密码") },
-                            placeholder = { Text("至少 6 位密码") },
+                            label = { Text(stringResource(R.string.mov_cloud_password_label)) },
+                            placeholder = {
+                                Text(
+                                    stringResource(
+                                        if (isRegisterMode) R.string.mov_cloud_password_placeholder_register
+                                        else R.string.mov_cloud_password_placeholder_login
+                                    )
+                                )
+                            },
                             singleLine = true,
                             visualTransformation = PasswordVisualTransformation(),
                             modifier = Modifier.fillMaxWidth()
@@ -257,21 +275,16 @@ internal fun SettingsWebDavDialogs(
                             MiuixSettingsTextField(
                                 value = cloudPasswordConfirm,
                                 onValueChange = { cloudPasswordConfirm = it },
-                                label = { Text("确认密码") },
+                                label = { Text(stringResource(R.string.mov_cloud_confirm_password_label)) },
                                 singleLine = true,
                                 visualTransformation = PasswordVisualTransformation(),
                                 modifier = Modifier.fillMaxWidth()
                             )
-                            FilterChip(
-                                selected = encrypt,
-                                onClick = {
-                                    val next = !encrypt
-                                    encrypt = next
-                                    if (!next) syncPlatforms = false
-                                },
-                                label = { Text(if (encrypt) "端到端加密（推荐，同时加密歌单与登录态）" else "开启端到端加密") }
+                            Text(
+                                text = stringResource(R.string.mov_cloud_remember_password_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            if (encrypt) RecoveryConfirmation(recovery, saved) { saved = it }
                         }
                         var showPrivacy by remember { mutableStateOf(false) }
                         Row(
@@ -280,7 +293,7 @@ internal fun SettingsWebDavDialogs(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "云同步走海外节点，直连失败请开代理",
+                                text = stringResource(R.string.mov_cloud_proxy_short),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f)
@@ -289,7 +302,7 @@ internal fun SettingsWebDavDialogs(
                                 onClick = { showPrivacy = true },
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                             ) {
-                                Text("隐私说明", style = MaterialTheme.typography.labelSmall)
+                                Text(stringResource(R.string.mov_cloud_privacy_link), style = MaterialTheme.typography.labelSmall)
                             }
                         }
                         if (showPrivacy) MovManualDialog("privacy") { showPrivacy = false }
@@ -340,6 +353,21 @@ internal fun SettingsWebDavDialogs(
             },
             confirmButton = {
                 when {
+                    !useCustomWebDav && !wasConfiguredOnOpen && webDavState.isConfigured && webDavState.requiresRecovery -> {
+                        MiuixSettingsButton(
+                            onClick = {
+                                if (webDavVm.setRecovery(context, legacyUnlockCode)) {
+                                    legacyUnlockCode = ""
+                                    dismissConfigDialog()
+                                } else {
+                                    legacyUnlockError = true
+                                }
+                            },
+                            enabled = legacyUnlockCode.isNotBlank() && !webDavState.isSyncing
+                        ) {
+                            Text(stringResource(R.string.mov_e2ee_unlock_and_sync))
+                        }
+                    }
                     webDavState.isConfigured -> {
                         MiuixSettingsButton(onClick = dismissConfigDialog) {
                             Text(stringResource(R.string.action_close))
@@ -349,7 +377,7 @@ internal fun SettingsWebDavDialogs(
                         MiuixSettingsButton(
                             onClick = {
                                 if (isRegisterMode && cloudPassword != cloudPasswordConfirm) {
-                                    localFormError = "两次输入的密码不一致"
+                                    localFormError = context.getString(R.string.mov_cloud_password_mismatch)
                                     return@MiuixSettingsButton
                                 }
                                 localFormError = null
@@ -359,12 +387,13 @@ internal fun SettingsWebDavDialogs(
                                     username = cloudUsername,
                                     handoff = syncLibrary,
                                     autoSync = syncLibrary,
-                                    newRecovery = if (isRegisterMode && encrypt) recovery else null,
+                                    newRecovery = null,
                                     password = cloudPassword,
-                                    syncPlatformCredentials = syncPlatforms && (!isRegisterMode || encrypt)
+                                    syncPlatformCredentials = syncPlatforms,
+                                    encrypt = true
                                 )
                             },
-                            enabled = !webDavState.isValidating && (useCustomWebDav || !isRegisterMode || !encrypt || saved)
+                            enabled = !webDavState.isValidating
                         ) {
                             if (webDavState.isValidating) {
                                 CircularProgressIndicator(
@@ -373,12 +402,14 @@ internal fun SettingsWebDavDialogs(
                                 )
                             }
                             Text(
-                                when {
-                                    isRegisterMode && (syncLibrary || (syncPlatforms && encrypt)) -> "注册并同步"
-                                    isRegisterMode -> "注册"
-                                    syncLibrary || syncPlatforms -> "登录并同步"
-                                    else -> "登录"
-                                }
+                                stringResource(
+                                    when {
+                                        isRegisterMode && (syncLibrary || syncPlatforms) -> R.string.mov_cloud_register_and_sync
+                                        isRegisterMode -> R.string.mov_cloud_register_btn
+                                        syncLibrary || syncPlatforms -> R.string.mov_cloud_login_and_sync
+                                        else -> R.string.mov_bind_login_btn
+                                    }
+                                )
                             )
                         }
                     }
@@ -393,7 +424,7 @@ internal fun SettingsWebDavDialogs(
                                     basePath = basePath
                                 )
                             },
-                            enabled = !webDavState.isValidating && (useCustomWebDav || !isRegisterMode || !encrypt || saved)
+                            enabled = !webDavState.isValidating
                         ) {
                             if (webDavState.isValidating) {
                                 CircularProgressIndicator(
@@ -419,15 +450,18 @@ internal fun SettingsWebDavDialogs(
         MiuixSettingsDialog(
             onDismissRequest = { onShowClearWebDavConfigDialogChange(false) },
             title = {
-                Text(if (isMovCloud) "退出 Mov. 云账号" else stringResource(R.string.sync_clear_config))
+                Text(stringResource(if (isMovCloud) R.string.mov_cloud_logout_title else R.string.sync_clear_config))
             },
             text = {
                 Text(
-                    if (isMovCloud) {
-                        "退出后将清除本机登录态并停止自动同步，不会删除云端数据。如已开启端到端加密，请确保已保存好恢复码。"
-                    } else {
-                        stringResource(R.string.webdav_clear_config_desc)
-                    }
+                    stringResource(
+                        if (isMovCloud) {
+                            if (webDavState.authMode == "e2ee-v2") R.string.mov_cloud_logout_desc_v2
+                            else R.string.mov_cloud_logout_desc_legacy
+                        } else {
+                            R.string.webdav_clear_config_desc
+                        }
+                    )
                 )
             },
             confirmButton = {
@@ -438,7 +472,7 @@ internal fun SettingsWebDavDialogs(
                     }
                 ) {
                     Text(
-                        if (isMovCloud) "退出登录" else stringResource(R.string.action_confirm_clear),
+                        stringResource(if (isMovCloud) R.string.mov_cloud_logout_btn else R.string.action_confirm_clear),
                         color = MaterialTheme.colorScheme.error
                     )
                 }

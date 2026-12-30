@@ -3,7 +3,6 @@ package moe.ouom.neriplayer.core.api.search
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import moe.ouom.neriplayer.core.api.lyrics.isExternalLyricDurationCompatible
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.core.logging.NPLogger
 import kotlin.math.abs
@@ -124,7 +123,7 @@ object SearchManager {
                 candidateSongName != normalizedSongName ||
                 candidateArtist.isBlank() ||
                 candidateArtists != normalizedArtists ||
-                !isExternalLyricDurationCompatible(songDurationMs, candidateDurationMs)
+                (songDurationMs > 0L && abs(songDurationMs - candidateDurationMs) > 8_000L)
             ) {
                 return@mapNotNull null
             }

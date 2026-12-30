@@ -22,6 +22,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -55,6 +58,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -75,6 +79,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import moe.ouom.neriplayer.R
+import kotlinx.coroutines.launch
+import moe.ouom.neriplayer.ui.screen.classical.CLASSICAL_PAGER_SNAP_POSITIONAL_THRESHOLD
 import moe.ouom.neriplayer.core.api.bili.BiliClient.UploaderVideo
 import moe.ouom.neriplayer.core.api.bili.BiliFollow
 import moe.ouom.neriplayer.core.api.bili.BiliForwardedOrigin
@@ -105,6 +111,7 @@ import moe.ouom.neriplayer.ui.viewmodel.artist.toBiliVideoItem
 import moe.ouom.neriplayer.ui.viewmodel.auth.BiliAuthEvent
 import moe.ouom.neriplayer.ui.viewmodel.auth.BiliAuthViewModel
 import moe.ouom.neriplayer.ui.viewmodel.tab.MusicUpdates
+import moe.ouom.neriplayer.ui.theme.MovShapes
 import moe.ouom.neriplayer.ui.viewmodel.tab.MusicUpdatesViewModel
 import moe.ouom.neriplayer.util.platform.BiliExternalNavigator
 import moe.ouom.neriplayer.util.platform.BiliExternalTarget
@@ -325,13 +332,14 @@ internal fun MusicUpdatesShelf(
                     val chipText = if (state.focusedUps.size == 1) {
                         state.focusedUps.first().name
                     } else {
-                        "已选 ${state.focusedUps.size} 位 UP 主"
+                        stringResource(R.string.mov_updates_selected_ups, state.focusedUps.size)
                     }
                     Row(Modifier.padding(horizontal = 8.dp)) {
                         InputChip(
                             selected = true,
                             onClick = { vm.focusUploaders(emptyList()) },
                             label = { Text(chipText, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            shape = MovShapes.Pill,
                             trailingIcon = {
                                 Icon(
                                     Icons.Default.Close,
@@ -606,21 +614,21 @@ private fun UpFilterSheet(state: MusicUpdates, onApply: (List<BiliFollow>) -> Un
                 text = if (selectedMids.isEmpty()) {
                     stringResource(R.string.mov_updates_manage)
                 } else {
-                    "已选 ${selectedMids.size} 位"
+                    stringResource(R.string.mov_updates_selected_short, selectedMids.size)
                 },
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.weight(1f),
             )
             if (selectedMids.isNotEmpty()) {
                 TextButton(onClick = { selectedMids = emptySet() }) {
-                    Text("清空")
+                    Text(stringResource(R.string.mov_common_clear))
                 }
             }
             TextButton(onClick = {
                 val picked = candidates.filter { it.mid in selectedMids }
                 onApply(picked)
             }) {
-                Text("完成")
+                Text(stringResource(R.string.mov_common_done))
             }
         }
         OutlinedTextField(
@@ -642,7 +650,7 @@ private fun UpFilterSheet(state: MusicUpdates, onApply: (List<BiliFollow>) -> Un
                     ) {
                         Box(
                             Modifier.size(40.dp)
-                                .clip(RoundedCornerShape(5.dp))
+                                .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -690,7 +698,7 @@ private fun UpFilterSheet(state: MusicUpdates, onApply: (List<BiliFollow>) -> Un
                             .padding(vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        MovRecordingArtwork(up.avatar, false)
+                        MovRecordingArtwork(up.avatar, false, shape = CircleShape)
                         MovRecordingContent(
                             title = up.name,
                             subtitle = up.sign,
@@ -719,7 +727,13 @@ private fun MusicUpdatesList(
     inspect: (UploaderVideo) -> Unit,
     play: (UploaderVideo) -> Unit,
 ) {
-    var postsTab by remember { mutableStateOf(false) }
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
+    val pagerFlingBehavior = PagerDefaults.flingBehavior(
+        state = pagerState,
+        snapPositionalThreshold = CLASSICAL_PAGER_SNAP_POSITIONAL_THRESHOLD
+    )
+    val scope = rememberCoroutineScope()
+    val postsTab = pagerState.currentPage == 1
     var musicOnlyPosts by remember { mutableStateOf(true) }
     var previewImageUrl by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
@@ -734,25 +748,36 @@ private fun MusicUpdatesList(
         if (state.focusedUps.isNotEmpty() || !musicOnlyPosts) list else list.filter { it.isMusicRelated }
     }
 
-    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+    Column(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FilterChip(!postsTab, { postsTab = false }, { Text(stringResource(R.string.mov_updates_videos)) })
-            FilterChip(postsTab, { postsTab = true }, { Text(stringResource(R.string.mov_updates_posts)) })
+            FilterChip(
+                !postsTab,
+                { if (pagerState.currentPage != 0) scope.launch { pagerState.animateScrollToPage(0) } },
+                { Text(stringResource(R.string.mov_updates_videos)) },
+                shape = MovShapes.Pill
+            )
+            FilterChip(
+                postsTab,
+                { if (pagerState.currentPage != 1) scope.launch { pagerState.animateScrollToPage(1) } },
+                { Text(stringResource(R.string.mov_updates_posts)) },
+                shape = MovShapes.Pill
+            )
             Spacer(Modifier.weight(1f))
             if (state.focusedUps.isNotEmpty()) {
                 val chipLabel = if (state.focusedUps.size == 1) {
                     state.focusedUps.first().name
                 } else {
-                    "已选 ${state.focusedUps.size} 位"
+                    stringResource(R.string.mov_updates_selected_short, state.focusedUps.size)
                 }
                 InputChip(
                     selected = true,
                     onClick = onClearUp,
                     label = { Text(chipLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    shape = MovShapes.Pill,
                     trailingIcon = {
                         Icon(
                             Icons.Default.Close,
@@ -766,114 +791,136 @@ private fun MusicUpdatesList(
                 Icon(Icons.Outlined.Tune, stringResource(R.string.mov_updates_manage))
             }
         }
-        if (postsTab && state.focusedUps.isEmpty()) {
-            Row(
-                Modifier.padding(top = 4.dp, bottom = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                FilterChip(
-                    selected = musicOnlyPosts,
-                    onClick = { musicOnlyPosts = true },
-                    label = { Text(stringResource(R.string.mov_updates_posts_music_only)) },
-                )
-                FilterChip(
-                    selected = !musicOnlyPosts,
-                    onClick = { musicOnlyPosts = false },
-                    label = { Text(stringResource(R.string.mov_updates_posts_all_follows)) },
-                )
-            }
-        }
-        if (postsTab && state.postsFailed) {
-            TextButton(onClick = { onLoadPosts(state.posts.isNullOrEmpty()) }) {
-                Text(stringResource(R.string.mov_updates_failed) + " · " + stringResource(R.string.action_retry))
-            }
-        }
-        LazyColumn(Modifier.fillMaxWidth()) {
-            if (!postsTab) {
-                if (state.videos.isNotEmpty()) {
-                    items(state.videos, key = { it.video.bvid }) { entry ->
-                        UpdateRow(entry.video, entry.partitionName, inspect, play)
-                    }
-                    if (state.hasMoreVideos || state.loadingMoreVideos) {
-                        item(key = "videos:loadMore") {
-                            LoadMoreRow(
-                                loading = state.loadingMoreVideos,
-                                onClick = onLoadMoreVideos,
+        HorizontalPager(
+            state = pagerState,
+            flingBehavior = pagerFlingBehavior,
+            verticalAlignment = Alignment.Top,
+            modifier = Modifier.fillMaxWidth()
+        ) { page ->
+            if (page == 0) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 12.dp)
+                ) {
+                    if (state.videos.isNotEmpty()) {
+                        items(state.videos, key = { it.video.bvid }) { entry ->
+                            UpdateRow(entry.video, entry.partitionName, inspect, play)
+                        }
+                        if (state.hasMoreVideos || state.loadingMoreVideos) {
+                            item(key = "videos:loadMore") {
+                                LoadMoreRow(
+                                    loading = state.loadingMoreVideos,
+                                    onClick = onLoadMoreVideos,
+                                )
+                            }
+                        }
+                    } else if (state.loading) {
+                        item(key = "videos:loading") {
+                            Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                            }
+                        }
+                    } else {
+                        item(key = "videos:empty") {
+                            Text(
+                                stringResource(if (state.failed) R.string.mov_updates_failed else R.string.mov_updates_empty),
+                                Modifier.padding(16.dp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                    }
-                } else if (state.loading) {
-                    item(key = "videos:loading") {
-                        Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                        }
-                    }
-                } else {
-                    item(key = "videos:empty") {
-                        Text(
-                            stringResource(if (state.failed) R.string.mov_updates_failed else R.string.mov_updates_empty),
-                            Modifier.padding(16.dp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
                 }
             } else {
-                when {
-                    state.posts == null -> item(key = "posts:loading") {
-                        Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                Column(Modifier.fillMaxWidth()) {
+                    if (state.focusedUps.isEmpty()) {
+                        Row(
+                            Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            FilterChip(
+                                selected = musicOnlyPosts,
+                                onClick = { musicOnlyPosts = true },
+                                label = { Text(stringResource(R.string.mov_updates_posts_music_only)) },
+                                shape = MovShapes.Pill,
+                            )
+                            FilterChip(
+                                selected = !musicOnlyPosts,
+                                onClick = { musicOnlyPosts = false },
+                                label = { Text(stringResource(R.string.mov_updates_posts_all_follows)) },
+                                shape = MovShapes.Pill,
+                            )
                         }
                     }
-                    displayedPosts.isEmpty() -> item(key = "posts:empty") {
-                        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                            Text(
-                                stringResource(
-                                    if (state.focusedUps.isEmpty() && musicOnlyPosts && !state.posts.isNullOrEmpty()) {
-                                        R.string.mov_updates_no_music_posts
-                                    } else {
-                                        R.string.mov_updates_no_posts
-                                    }
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (state.focusedUps.isEmpty() && musicOnlyPosts && !state.posts.isNullOrEmpty()) {
-                                    TextButton(onClick = { musicOnlyPosts = false }) {
-                                        Text(stringResource(R.string.mov_updates_posts_all_follows))
-                                    }
+                    if (state.postsFailed) {
+                        TextButton(
+                            onClick = { onLoadPosts(state.posts.isNullOrEmpty()) },
+                            modifier = Modifier.padding(horizontal = 12.dp)
+                        ) {
+                            Text(stringResource(R.string.mov_updates_failed) + " · " + stringResource(R.string.action_retry))
+                        }
+                    }
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 12.dp)
+                    ) {
+                        when {
+                            state.posts == null -> item(key = "posts:loading") {
+                                Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                                    CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
                                 }
-                                if (state.hasMorePosts) {
-                                    TextButton(onClick = { onLoadPosts(false) }) {
-                                        Text(stringResource(R.string.mov_updates_load_more))
+                            }
+                            displayedPosts.isEmpty() -> item(key = "posts:empty") {
+                                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                                    Text(
+                                        stringResource(
+                                            if (state.focusedUps.isEmpty() && musicOnlyPosts && !state.posts.isNullOrEmpty()) {
+                                                R.string.mov_updates_no_music_posts
+                                            } else {
+                                                R.string.mov_updates_no_posts
+                                            }
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        if (state.focusedUps.isEmpty() && musicOnlyPosts && !state.posts.isNullOrEmpty()) {
+                                            TextButton(onClick = { musicOnlyPosts = false }) {
+                                                Text(stringResource(R.string.mov_updates_posts_all_follows))
+                                            }
+                                        }
+                                        if (state.hasMorePosts) {
+                                            TextButton(onClick = { onLoadPosts(false) }) {
+                                                Text(stringResource(R.string.mov_updates_load_more))
+                                            }
+                                        }
                                     }
                                 }
                             }
-                        }
-                    }
-                    else -> {
-                        items(displayedPosts, key = { it.id }) { post ->
-                            DynamicPostCard(
-                                post = post,
-                                openActionLabel = biliOpenActionLabel(biliExternalApp),
-                                onOpenPost = {
-                                    BiliExternalNavigator.open(
-                                        context = context,
-                                        target = BiliExternalTarget.DynamicPost(post.id),
-                                        preference = biliExternalApp
+                            else -> {
+                                items(displayedPosts, key = { it.id }) { post ->
+                                    DynamicPostCard(
+                                        post = post,
+                                        openActionLabel = biliOpenActionLabel(biliExternalApp),
+                                        onOpenPost = {
+                                            BiliExternalNavigator.open(
+                                                context = context,
+                                                target = BiliExternalTarget.DynamicPost(post.id),
+                                                preference = biliExternalApp
+                                            )
+                                        },
+                                        onPreviewImage = { previewImageUrl = it },
+                                        onInspectVideo = inspect,
+                                        onPlayVideo = play,
                                     )
-                                },
-                                onPreviewImage = { previewImageUrl = it },
-                                onInspectVideo = inspect,
-                                onPlayVideo = play,
-                            )
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-                        }
-                        if (state.hasMorePosts || state.loadingMorePosts) {
-                            item(key = "posts:loadMore") {
-                                LoadMoreRow(
-                                    loading = state.loadingMorePosts,
-                                    onClick = { onLoadPosts(false) },
-                                )
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                                }
+                                if (state.hasMorePosts || state.loadingMorePosts) {
+                                    item(key = "posts:loadMore") {
+                                        LoadMoreRow(
+                                            loading = state.loadingMorePosts,
+                                            onClick = { onLoadPosts(false) },
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -1039,7 +1086,7 @@ private fun PostImageGrid(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .size(96.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(MovShapes.RowArtwork)
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                     .clickable { onPreviewImage(rawUrl) },
             )

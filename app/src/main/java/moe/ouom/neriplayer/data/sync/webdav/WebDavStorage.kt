@@ -50,9 +50,14 @@ class WebDavStorage(private val context: Context) {
     }
 
     internal fun recoveryCode(): String? = encryptedPrefs.getString("mov.recovery", null)
+    internal fun authMode(): String = encryptedPrefs.getString("mov.authMode", "legacy") ?: "legacy"
     internal fun requiredKeyId(): String? = encryptedPrefs.getString("mov.required", null)
     internal fun isHandoffEnabled() = encryptedPrefs.getBoolean("mov.handoff", false)
     internal fun isLocked() = encryptedPrefs.getBoolean("mov.locked", true)
+
+    internal fun setAuthMode(mode: String) {
+        encryptedPrefs.edit { putString("mov.authMode", mode) }
+    }
 
     internal fun setHandoffEnabled(enabled: Boolean) {
         encryptedPrefs.edit { putBoolean("mov.handoff", enabled) }
@@ -129,12 +134,14 @@ class WebDavStorage(private val context: Context) {
         basePath: String,
         recovery: String? = null,
         requiredId: String? = null,
-        handoff: Boolean = false
+        handoff: Boolean = false,
+        authMode: String = "legacy"
     ) {
         encryptedPrefs.edit(commit = true) {
             clear()
             putString("mov.recovery", recovery)
             putString("mov.required", requiredId)
+            putString("mov.authMode", authMode)
             putBoolean("mov.handoff", handoff)
             putString(KEY_SERVER_URL, normalizeServerUrl(serverUrl))
             putString(KEY_BASE_PATH, normalizeBasePath(basePath))

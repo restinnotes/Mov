@@ -245,6 +245,9 @@ class BiliVideoSkipRepository private constructor(context: Context) {
 
     fun snapshot(): List<BiliVideoSkipRule> = _rules.value
 
+    fun hasAnyActiveRules(): Boolean =
+        _rules.value.any { rule -> !rule.isDeleted && rule.intervals.isNotEmpty() }
+
     fun intervalsFor(target: BiliVideoSkipTarget): List<BiliVideoSkipInterval> {
         val normalizedTarget = target.normalizedOrNull() ?: return emptyList()
         return _rules.value.firstOrNull { rule ->

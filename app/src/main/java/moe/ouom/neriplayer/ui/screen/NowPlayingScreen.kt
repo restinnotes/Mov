@@ -233,31 +233,22 @@ import moe.ouom.neriplayer.core.classical.isClassicalBiliCreditSource
 import moe.ouom.neriplayer.ui.component.classical.MovRecordingLeadingColumn
 import moe.ouom.neriplayer.ui.screen.classical.ClassicalBiliUploaderByline
 import moe.ouom.neriplayer.ui.screen.tab.classicalRecordingCredit
-import moe.ouom.neriplayer.core.api.lyrics.EditableLyricMatchRequest
-import moe.ouom.neriplayer.core.api.lyrics.EditableLyricMatchConfidence
-import moe.ouom.neriplayer.core.api.lyrics.EditableLyricMatchSource
-import moe.ouom.neriplayer.core.api.lyrics.RankedEditableLyricMatch
-import moe.ouom.neriplayer.core.api.lyrics.defaultEditableLyricMatchSources
-import moe.ouom.neriplayer.core.api.lyrics.editableLyricMatchResultComparator
-import moe.ouom.neriplayer.core.api.lyrics.hasCollapsedTimedLyricTimeline
-import moe.ouom.neriplayer.core.api.lyrics.normalizeLyricMatchText
 import moe.ouom.neriplayer.core.api.search.MusicPlatform
 import moe.ouom.neriplayer.core.api.search.SongSearchInfo
 import moe.ouom.neriplayer.core.api.youtube.YouTubeMusicCreatorSummary
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.core.download.GlobalDownloadManager
 import moe.ouom.neriplayer.core.download.ManagedDownloadStorage
-import moe.ouom.neriplayer.core.download.shouldHideRemoteDownloadAction
 import moe.ouom.neriplayer.core.player.PlayerManager
 import moe.ouom.neriplayer.core.player.playback.PlaybackOrderMode
 import moe.ouom.neriplayer.core.player.download.AudioDownloadManager
-import moe.ouom.neriplayer.core.player.metadata.resolveLocalFirstLyricText
 import moe.ouom.neriplayer.core.player.playback.BiliVideoSkipPlaybackController
 import moe.ouom.neriplayer.core.player.model.PlaybackAudioInfo
 import moe.ouom.neriplayer.core.player.model.PlaybackAudioSource
 import moe.ouom.neriplayer.core.player.model.forSource
 import moe.ouom.neriplayer.core.player.model.PlaybackQualityOption
 import moe.ouom.neriplayer.core.player.model.PlayerQueueDisplayItem
+import moe.ouom.neriplayer.core.player.model.buildPlayerQueueDisplayState
 import moe.ouom.neriplayer.data.local.media.LocalSongSupport
 import moe.ouom.neriplayer.data.local.media.isLocalSong
 import moe.ouom.neriplayer.data.local.media.LocalMediaSupport
@@ -292,14 +283,8 @@ import moe.ouom.neriplayer.data.settings.normalizeLyricFontScale
 import moe.ouom.neriplayer.data.settings.resolveEffectiveLyricOffsetMs
 import moe.ouom.neriplayer.data.settings.scaledLyricFontSize
 import moe.ouom.neriplayer.ui.LocalMiniPlayerHeight
-import moe.ouom.neriplayer.ui.component.lyrics.flattenWordTimedEntries
-import moe.ouom.neriplayer.ui.component.lyrics.hasWordTimedEntries
 import moe.ouom.neriplayer.ui.component.local.LocalSongDetailsDialog
 import moe.ouom.neriplayer.ui.component.local.LocalSongSyncConfirmDialog
-import moe.ouom.neriplayer.ui.component.lyrics.LyricsEditorSeed
-import moe.ouom.neriplayer.ui.component.lyrics.LyricEntry
-import moe.ouom.neriplayer.ui.component.lyrics.LyricShareSheet
-import moe.ouom.neriplayer.ui.component.lyrics.LyricVisualSpec
 import moe.ouom.neriplayer.ui.component.playback.NoiseMaskingSheet
 import moe.ouom.neriplayer.ui.component.playback.PlaybackSoundSheet
 import moe.ouom.neriplayer.ui.component.playback.SongMetadataSearchContent
@@ -312,7 +297,6 @@ import moe.ouom.neriplayer.ui.component.playback.PlaybackSourceBadge
 import moe.ouom.neriplayer.ui.component.playback.PlaybackSourceType
 import moe.ouom.neriplayer.ui.component.playback.rememberDelayedPlaybackWaiting
 import moe.ouom.neriplayer.ui.component.playback.SleepTimerDialog
-import moe.ouom.neriplayer.ui.component.playback.WaveformSlider
 import moe.ouom.neriplayer.ui.component.playback.resolvePlaybackWaiting
 import moe.ouom.neriplayer.ui.component.sheet.bottomSheetDragBlocker
 import moe.ouom.neriplayer.ui.component.sheet.bottomSheetScrollGuard
@@ -322,15 +306,6 @@ import moe.ouom.neriplayer.ui.theme.LocalNeriTargetColorScheme
 import moe.ouom.neriplayer.ui.component.playlist.PlaylistExportSheet
 import moe.ouom.neriplayer.ui.component.playlist.showPlaylistBatchExportAddedResult
 import moe.ouom.neriplayer.ui.component.playlist.showPlaylistBatchExportCreatedResult
-import moe.ouom.neriplayer.ui.component.lyrics.parseNeteaseLyricsAuto
-import moe.ouom.neriplayer.ui.component.lyrics.rememberLyricSeekHapticFeedback
-import moe.ouom.neriplayer.ui.component.lyrics.resolveLyricEdgeFadeHeight
-import moe.ouom.neriplayer.ui.component.lyrics.resolveLyricSeekPosition
-import moe.ouom.neriplayer.ui.component.lyrics.resolveLyricsEditorInitialText
-import moe.ouom.neriplayer.ui.component.lyrics.resolveLyricsEditorSeed
-import moe.ouom.neriplayer.ui.component.lyrics.resolvePreferredLyricContent
-import moe.ouom.neriplayer.ui.component.lyrics.resolveStoredLyricText
-import moe.ouom.neriplayer.ui.component.lyrics.toEditableLyricsText
 import moe.ouom.neriplayer.ui.screen.debug.ListenTogetherRoomPanel
 import moe.ouom.neriplayer.ui.viewmodel.NowPlayingViewModel
 import moe.ouom.neriplayer.data.model.NeteaseArtistSummary
@@ -346,6 +321,7 @@ import moe.ouom.neriplayer.ui.haptic.HapticTextButton
 import moe.ouom.neriplayer.core.logging.NPLogger
 import moe.ouom.neriplayer.util.format.formatDuration
 import moe.ouom.neriplayer.util.media.offlineCachedImageRequest
+import moe.ouom.neriplayer.ui.theme.MovShapes
 import moe.ouom.neriplayer.ui.haptic.performHapticFeedback
 import moe.ouom.neriplayer.util.media.saveCoverToPictures
 import org.burnoutcrew.reorderable.ItemPosition
@@ -625,11 +601,6 @@ internal fun resolveNowPlayingMainControlsLayout(
         spacing = minOf(preferredSpacing, maximumSpacing)
     )
 }
-
-internal fun shouldHideDownloadActionForSong(
-    hasLocalDownload: Boolean,
-    currentTask: moe.ouom.neriplayer.core.download.DownloadTask?
-): Boolean = shouldHideRemoteDownloadAction(hasLocalDownload, currentTask)
 
 internal data class NowPlayingQueueEntry(
     val key: String,
@@ -912,7 +883,7 @@ private fun NowPlayingQueueRow(
         }
     } else null
     val isCurrentClassical = classical && isCurrent
-    val rowShape = RoundedCornerShape(if (classical) 14.dp else 20.dp)
+    val rowShape = if (classical) MovShapes.Row else RoundedCornerShape(20.dp)
     val containerColor = when {
         isCurrentClassical -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
         selected -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.64f)
@@ -1376,10 +1347,16 @@ internal fun NowPlayingQueueSheet(
             addAll(sourceEntries)
         }
     }
+    // 仅在 queueEntries 实际变更时生成快照，避免滑动切页或切歌重组时重复拷贝与 O(N) 相等性扫描
+    val queueEntriesSnapshot by remember {
+        derivedStateOf { queueEntries.toList() }
+    }
+    val entryPosByKey = remember(queueEntriesSnapshot) {
+        queueEntriesSnapshot.mapIndexed { i, e -> e.key to i }.toMap()
+    }
     val currentEntryKey = sourceEntries.getOrNull(currentIndexInDisplay)?.key
     val currentIndexInQueueEntries = currentEntryKey
-        ?.let { key -> queueEntries.indexOfFirst { it.key == key } }
-        ?.takeIf { it >= 0 }
+        ?.let { key -> entryPosByKey[key] }
         ?: currentIndexInDisplay
     val latestCurrentEntryKey by rememberUpdatedState(currentEntryKey)
     val latestCurrentIndexInQueueEntries by rememberUpdatedState(currentIndexInQueueEntries)
@@ -1398,7 +1375,6 @@ internal fun NowPlayingQueueSheet(
     // Classical groups consecutive Bilibili parts; other builds keep a flat list.
     val classicalQueueGrouping = ClassicalLowPower.enabled
     var collapsedQueueGroups by remember { mutableStateOf(setOf<String>()) }
-    val queueEntriesSnapshot = queueEntries.toList()
     val allQueueRows: List<BiliQueueRow> = remember(queueEntriesSnapshot, classicalQueueGrouping) {
         if (classicalQueueGrouping) groupConsecutiveBiliRuns(queueEntriesSnapshot.map { it.song })
         else queueEntriesSnapshot.mapIndexed { index, entry ->
@@ -1419,9 +1395,6 @@ internal fun NowPlayingQueueSheet(
             is moe.ouom.neriplayer.core.classical.queue.BiliQueueRow.Song ->
                 queueEntriesSnapshot.getOrNull(row.queueIndex)?.key ?: "song:${row.queueIndex}"
         }
-    }
-    val entryPosByKey = remember(queueEntriesSnapshot) {
-        queueEntriesSnapshot.mapIndexed { i, e -> e.key to i }.toMap()
     }
     val displayPosByRowKey = remember(queueDisplayRows) {
         buildMap {
@@ -1556,7 +1529,7 @@ internal fun NowPlayingQueueSheet(
         }
     }
 
-    LaunchedEffect(queueEntries.size, currentIndexInQueueEntries, selectionMode, queueOrderDirty) {
+    LaunchedEffect(queueEntries.size, currentIndexInQueueEntries, selectionMode, queueOrderDirty, isActivePage) {
         if (!shouldAutoLocateNowPlayingQueue(selectionMode, queueOrderDirty)) {
             return@LaunchedEffect
         }
@@ -1578,9 +1551,13 @@ internal fun NowPlayingQueueSheet(
             if (!initialQueuePositioned) initialQueuePositioned = true
             return@LaunchedEffect
         }
-        if (!initialQueuePositioned || !latestIsActivePage) {
+        if (!initialQueuePositioned) {
             queueListState.scrollToItem(targetDisplayIndex)
             initialQueuePositioned = true
+        } else if (!latestIsActivePage) {
+            // 离屏队列页延迟对齐，避免切歌首帧与离屏 LazyColumn 重新布局争抢主线程
+            delay(320L)
+            queueListState.scrollToItem(targetDisplayIndex)
         } else {
             queueListState.animateScrollToItem(targetDisplayIndex)
         }
@@ -1646,11 +1623,15 @@ internal fun NowPlayingQueueSheet(
                                 )
                                 exitSelection()
                                 screenScope.launch {
-                                    snackbarHostState.showNeriSnackbar("已加入 ${onlineSongs.size} 首下载任务")
+                                    snackbarHostState.showNeriSnackbar(
+                                        context.getString(R.string.mov_queue_download_enqueued, onlineSongs.size)
+                                    )
                                 }
                             } else {
                                 screenScope.launch {
-                                    snackbarHostState.showNeriSnackbar("所选曲目均为本地文件，无需下载")
+                                    snackbarHostState.showNeriSnackbar(
+                                        context.getString(R.string.mov_queue_all_local_no_download)
+                                    )
                                 }
                             }
                         },
@@ -1704,7 +1685,7 @@ internal fun NowPlayingQueueSheet(
                 if (classicalQueueGrouping && displayedQueue.size > 1) {
                     moe.ouom.neriplayer.ui.component.classical.MovCoachHintBanner(
                         hintKey = "queue_long_press_v1",
-                        text = if (allowQueueReorder) "长按曲目可多选或拖拽排序" else "长按曲目可多选",
+                        text = stringResource(if (allowQueueReorder) R.string.mov_queue_hint_reorder else R.string.mov_queue_hint_multiselect),
                         active = isActivePage && !selectionMode,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                     )
@@ -2011,44 +1992,25 @@ internal fun hasCachedLocalDownload(song: SongItem): Boolean {
         ManagedDownloadStorage.peekDownloadedAudio(song) != null
 }
 
-
-private fun resolvePreferredNeteaseLyricSongId(song: SongItem?): Long? {
-    if (song == null) {
-        return null
+internal fun resolveListenTogetherProgressSeekEnabled(
+    sessionUserUuid: String?,
+    fallbackRole: String?,
+    roomId: String?,
+    controllerUserUuid: String?,
+    controllerUserId: String?,
+    allowMemberControl: Boolean?
+): Boolean {
+    if (roomId.isNullOrBlank()) return true
+    if (allowMemberControl != false) return true
+    val normalizedUserId = sessionUserUuid?.trim()?.takeIf { it.isNotBlank() }
+    val controllerId = controllerUserUuid?.trim()?.takeIf { it.isNotBlank() }
+        ?: controllerUserId?.trim()?.takeIf { it.isNotBlank() }
+    val role = if (normalizedUserId != null && controllerId != null) {
+        if (normalizedUserId == controllerId) "controller" else "listener"
+    } else {
+        fallbackRole
     }
-    val matchedSongId = song.matchedSongId?.toLongOrNull()
-    if (matchedSongId != null && matchedSongId > 0) {
-        return matchedSongId
-    }
-    val isDirectNeteaseSong = song.matchedLyricSource == MusicPlatform.CLOUD_MUSIC ||
-        song.album.startsWith(PlayerManager.NETEASE_SOURCE_TAG) ||
-        song.mediaUri?.contains("music.163.com") == true
-    return if (isDirectNeteaseSong) song.id.takeIf { it > 0L } else null
-}
-
-private fun seekToLyricSafely(
-    positionMs: Long,
-    playbackDurationMs: Long,
-    songDurationMs: Long
-) {
-    val knownDurationMs = maxOf(playbackDurationMs, songDurationMs)
-    resolveLyricSeekPosition(positionMs, knownDurationMs)?.let(PlayerManager::seekTo)
-}
-
-private data class LoadedLyricsState(
-    val rawLyrics: String?,
-    val rawTranslatedLyrics: String?,
-    val rawPhoneticLyrics: String?,
-    val lyrics: List<LyricEntry>,
-    val translatedLyrics: List<LyricEntry>,
-    val phoneticLyrics: List<LyricEntry>,
-    val plainLyrics: List<LyricEntry>,
-    val plainTranslatedLyrics: List<LyricEntry>,
-    val embeddedPhoneticLyrics: List<LyricEntry>
-)
-
-internal fun shouldBypassCollapsedStoredLyric(rawLyric: String?): Boolean {
-    return rawLyric?.let(::hasCollapsedTimedLyricTimeline) == true
+    return role == "controller"
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalSharedTransitionApi::class)
@@ -2080,6 +2042,17 @@ fun NowPlayingScreen(
     playerVisible: Boolean = true,
     onPlaybackQueueCleared: () -> Unit = {},
 ) {
+    val configuration = LocalConfiguration.current
+    val windowInfo = LocalWindowInfo.current
+    val density = LocalDensity.current
+    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val windowWidthDp = with(density) { windowInfo.containerSize.width.toDp() }
+    val windowHeightDp = with(density) { windowInfo.containerSize.height.toDp() }
+    val isWideLayout = windowWidthDp >= 480.dp
+    val useWideLandscapeLayout = isWideLayout && isLandscape
+    val useClassicalPortraitPager =
+        ClassicalLowPower.enabled && !isLandscape && !useWideLandscapeLayout
+
     val coverLyricFontScale = lyricFontScales.coverLyric
     val coverTranslationFontScale = lyricFontScales.coverTranslation
     val currentSong by PlayerManager.currentSongFlow.collectAsStateWithLifecycle()
@@ -2096,9 +2069,26 @@ fun NowPlayingScreen(
     val repeatMode by PlayerManager.repeatModeFlow.collectAsStateWithLifecycle()
     val durationMs by PlayerManager.playbackDurationFlow.collectAsStateWithLifecycle()
     val sleepTimerState by PlayerManager.sleepTimerManager.timerState.collectAsStateWithLifecycle()
-    val currentPlaybackAudioInfo by PlayerManager.currentPlaybackAudioInfoFlow.collectAsStateWithLifecycle()
-    val preferredQualityKeys by PlayerManager.preferredQualityKeys.collectAsStateWithLifecycle()
-    val playbackSoundState by PlayerManager.playbackSoundStateFlow.collectAsStateWithLifecycle()
+    var showMoreOptions by remember { mutableStateOf(false) }
+    var showQualitySwitchDialog by remember { mutableStateOf(false) }
+    // Classical 竖屏播放页不展示角标和进度条音质串，仅在打开更多/音质弹窗时订阅，
+    // 避免切歌期间 currentPlaybackAudioInfo / currentMediaUrl 多次翻动触发整页与 3 屏 Pager 重组。
+    val observePlaybackAudioInfo = !useClassicalPortraitPager || showMoreOptions || showQualitySwitchDialog
+    val currentPlaybackAudioInfo = if (observePlaybackAudioInfo) {
+        PlayerManager.currentPlaybackAudioInfoFlow.collectAsStateWithLifecycle().value
+    } else {
+        null
+    }
+    val preferredQualityKeys = if (showQualitySwitchDialog) {
+        PlayerManager.preferredQualityKeys.collectAsStateWithLifecycle().value
+    } else {
+        remember { moe.ouom.neriplayer.core.player.model.PreferredQualityKeys() }
+    }
+    val playbackSoundState = if (!useClassicalPortraitPager) {
+        PlayerManager.playbackSoundStateFlow.collectAsStateWithLifecycle().value
+    } else {
+        remember { PlayerManager.playbackSoundStateFlow.value }
+    }
     val settingsRepo = remember { AppContainer.settingsRepo }
     val themeSeedColorHex by settingsRepo.themeSeedColorFlow.collectAsStateWithLifecycle(
         initialValue = ThemeDefaults.DEFAULT_SEED_COLOR_HEX
@@ -2150,8 +2140,12 @@ fun NowPlayingScreen(
     val qqMusicLyricDefaultOffsetMs = DEFAULT_QQ_MUSIC_LYRIC_OFFSET_MS
     val lyricTranslationUsePhonetic = false
 
-    // 订阅当前播放链接
-    val currentMediaUrl by PlayerManager.currentMediaUrlFlow.collectAsStateWithLifecycle()
+    // 订阅当前播放链接（Classical 竖屏关闭歌词且无封面角标，避免切歌时 null->url 二次触发顶层重组）
+    val currentMediaUrl = if (!useClassicalPortraitPager || !ClassicalLowPower.lyricsDisabled) {
+        PlayerManager.currentMediaUrlFlow.collectAsStateWithLifecycle().value
+    } else {
+        null
+    }
     val isFromNeteaseTag =
         currentSong?.album?.startsWith(PlayerManager.NETEASE_SOURCE_TAG) == true
     val isFromBiliTag =
@@ -2175,7 +2169,6 @@ fun NowPlayingScreen(
     val localPlaylistsReady by PlayerManager.localPlaylistsReadyFlow.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val composeResources = LocalResources.current
-    val downloadPresenceVersion by GlobalDownloadManager.downloadPresenceVersion.collectAsStateWithLifecycle()
     val actualCoverUrl = resolvedCoverUrl ?: visualCoverUrl
     val currentCoverUrl = visualCoverUrl ?: actualCoverUrl
     val coverSongKey = playbackSongKey ?: currentSong?.stableKey()
@@ -2213,12 +2206,14 @@ fun NowPlayingScreen(
 
     val queue by PlayerManager.currentQueueFlow.collectAsStateWithLifecycle()
     val queueDisplayRevision by PlayerManager.currentQueueDisplayRevisionFlow.collectAsStateWithLifecycle()
-    val queueDisplayState = remember(queue, currentSong, shuffleEnabled, queueDisplayRevision) {
-        PlayerManager.currentQueueDisplaySnapshot()
+    // 队列顺序仅随 queue 变更；切歌只更新 currentIndexInDisplay，避免每次切歌重造整份队列对象并触发队列页全量比对
+    val displayedQueueItems = remember(queue) {
+        buildPlayerQueueDisplayState(playlist = queue, currentIndex = 0).items
     }
-    val displayedQueueItems = queueDisplayState.items
-    val displayedQueue = remember(displayedQueueItems) { displayedQueueItems.map { it.song } }
-    val currentIndexInDisplay = queueDisplayState.currentDisplayIndex
+    val displayedQueue = queue
+    val currentIndexInDisplay = remember(queue, currentSong, shuffleEnabled, queueDisplayRevision) {
+        PlayerManager.currentQueueDisplayIndex()
+    }
 
     var showAddSheet by remember { mutableStateOf(false) }
     var collectionSong by remember { mutableStateOf<SongItem?>(null) }
@@ -2234,6 +2229,8 @@ fun NowPlayingScreen(
             PlayerManager.seekToAndPlay(sourceSongKey, positionMs)
     LaunchedEffect(sourceSongKey) {
         if (moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled) {
+            // 延后离屏来源/评论预加载，避免切歌首帧与音轨解析、首块下载及主线程绘制竞争
+            delay(350L)
             sourceViewModel.onSongChanged(currentSong)
         }
     }
@@ -2242,10 +2239,8 @@ fun NowPlayingScreen(
     var animateCoverPageSourceBadge by remember { mutableStateOf(false) }
     var previousLyricsScreenState by remember { mutableStateOf(false) }
     var showCoverPreview by remember(playbackSourceSongKey) { mutableStateOf(false) }
-    var showMoreOptions by remember { mutableStateOf(false) }
     var showSongNameMenu by remember { mutableStateOf(false) }
     var showArtistMenu by remember { mutableStateOf(false) }
-    var showQualitySwitchDialog by remember { mutableStateOf(false) }
     val addSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     // Snackbar状态
@@ -2282,7 +2277,7 @@ fun NowPlayingScreen(
                 saveCoverToPictures(
                     context = context,
                     imageUrl = actualCoverUrl,
-                    suggestedName = "${song.displayArtist()} - ${song.displayName()} 封面"
+                    suggestedName = "${song.displayArtist()} - ${song.displayName()} ${composeResources.getString(R.string.mov_cover_file_suffix)}"
                 ).onSuccess { fileName ->
                     snackbarHostState.showNeriSnackbar(
                         composeResources.getString(R.string.cover_download_success, fileName)
@@ -2335,26 +2330,6 @@ fun NowPlayingScreen(
     var showVolumeSheet by remember { mutableStateOf(false) }
     val volumeSheetState = rememberModalBottomSheetState()
 
-    val currentLyricSourceKey = Triple(
-        currentSong?.id,
-        currentSong?.mediaUri,
-        currentSong?.localFilePath
-    )
-    var lyrics by remember(currentLyricSourceKey) { mutableStateOf<List<LyricEntry>>(emptyList()) }
-    var translatedLyrics by remember(currentLyricSourceKey) { mutableStateOf<List<LyricEntry>>(emptyList()) }
-    var rawLyricsText by remember(currentLyricSourceKey) { mutableStateOf<String?>(null) }
-    var rawTranslatedLyricsText by remember(currentLyricSourceKey) { mutableStateOf<String?>(null) }
-    var rawPhoneticLyricsText by remember(currentLyricSourceKey) { mutableStateOf<String?>(null) }
-    var remotePhoneticLyrics by remember(currentLyricSourceKey) {
-        mutableStateOf<List<LyricEntry>>(emptyList())
-    }
-    var plainLyrics by remember(currentLyricSourceKey) { mutableStateOf<List<LyricEntry>>(emptyList()) }
-    var plainTranslatedLyrics by remember(currentLyricSourceKey) {
-        mutableStateOf<List<LyricEntry>>(emptyList())
-    }
-    var embeddedPhoneticLyrics by remember(currentLyricSourceKey) {
-        mutableStateOf<List<LyricEntry>>(emptyList())
-    }
     val nowPlayingViewModel: NowPlayingViewModel = viewModel()
     var artistPickerCandidates by remember { mutableStateOf<List<NeteaseArtistSummary>>(emptyList()) }
     var youtubeCreatorPickerCandidates by remember {
@@ -2600,255 +2575,6 @@ fun NowPlayingScreen(
             null
         }
 
-    LaunchedEffect(
-        currentSong?.id,
-        currentSong?.matchedLyric,
-        currentSong?.matchedTranslatedLyric,
-        currentSong?.originalLyric,
-        currentSong?.originalTranslatedLyric,
-        currentSong?.matchedSongId,
-        currentSong?.matchedLyricSource,
-        currentSong?.album,
-        currentSong?.mediaUri,
-        currentSong?.localFilePath,
-        downloadPresenceVersion,
-        currentMediaUrl
-    ) {
-        val song = currentSong
-        val loadedLyricsState = withContext(Dispatchers.IO) {
-            val isLocalSong = song?.isLocalSong() == true
-            val localLyrics = if (isLocalSong) {
-                runCatching { LocalMediaSupport.inspectLyricsFast(song) }
-                    .onFailure { error ->
-                        NPLogger.w(
-                            "NowPlayingLyrics",
-                            "本地歌词快速读取失败: ${error.message}"
-                        )
-                    }
-                    .getOrNull()
-            } else {
-                null
-            }
-            val localRawLyrics = localLyrics?.lyric
-            val localRawTranslatedLyrics = localLyrics?.translatedLyric
-            val localRawPhoneticLyrics = localLyrics?.romanizedLyric
-            val downloadedRawLyrics = song?.takeUnless { it.isLocalSong() }?.let { downloadedSong ->
-                runCatching {
-                    AudioDownloadManager.getLyricContent(context, downloadedSong)
-                }.onFailure { error ->
-                    NPLogger.w(
-                        "NowPlayingLyrics",
-                        "下载原文歌词读取失败: ${error.message}"
-                    )
-                }.getOrNull()
-            }
-            val downloadedRawTranslatedLyrics =
-                song?.takeUnless { it.isLocalSong() }?.let { downloadedSong ->
-                runCatching {
-                    AudioDownloadManager.getTranslatedLyricContent(context, downloadedSong)
-                }.onFailure { error ->
-                    NPLogger.w(
-                        "NowPlayingLyrics",
-                        "下载翻译歌词读取失败: ${error.message}"
-                    )
-                }.getOrNull()
-            }
-            val downloadedRawPhoneticLyrics =
-                song?.takeUnless { it.isLocalSong() }?.let { downloadedSong ->
-                runCatching {
-                    AudioDownloadManager.getRomanizedLyricContent(context, downloadedSong)
-                }.onFailure { error ->
-                    NPLogger.w(
-                        "NowPlayingLyrics",
-                        "下载音译歌词读取失败: ${error.message}"
-                    )
-                }.getOrNull()
-            }
-            val storedRawLyrics = resolveStoredLyricText(
-                currentLyric = song?.matchedLyric,
-                legacyLyric = song?.originalLyric
-            )
-            val storedRawTranslatedLyrics = resolveStoredLyricText(
-                currentLyric = song?.matchedTranslatedLyric,
-                legacyLyric = song?.originalTranslatedLyric
-            )
-            val preferredSongId = resolvePreferredNeteaseLyricSongId(song)
-            val preferredNeteaseLyric = runCatching {
-                if (
-                    !isLocalSong &&
-                    localRawLyrics == null &&
-                    storedRawLyrics == null &&
-                    downloadedRawLyrics == null &&
-                    preferredSongId != null
-                ) {
-                    PlayerManager.getPreferredNeteaseLyricContent(preferredSongId)
-                } else {
-                    ""
-                }
-            }.getOrNull().orEmpty()
-            val rawNeteasePhoneticLyric = runCatching {
-                if (
-                    !isLocalSong &&
-                    localRawPhoneticLyrics == null &&
-                    downloadedRawPhoneticLyrics == null &&
-                    preferredSongId != null
-                ) {
-                    PlayerManager.getPreferredNeteaseRomanizedLyricContent(preferredSongId)
-                } else {
-                    ""
-                }
-            }.getOrNull().orEmpty()
-            val effectiveRawLyrics = resolvePreferredLyricContent(
-                matchedLyric = resolveLocalFirstLyricText(
-                    localLyric = localRawLyrics,
-                    storedLyric = storedRawLyrics,
-                    downloadedLyric = downloadedRawLyrics
-                ),
-                preferredNeteaseLyric = preferredNeteaseLyric,
-                legacyLyric = null
-            )
-            val effectiveRawTranslatedLyrics = resolveLocalFirstLyricText(
-                localLyric = localRawTranslatedLyrics,
-                storedLyric = storedRawTranslatedLyrics,
-                downloadedLyric = downloadedRawTranslatedLyrics
-            )
-            val effectiveRawPhoneticLyrics = resolveLocalFirstLyricText(
-                localLyric = localRawPhoneticLyrics,
-                storedLyric = null,
-                downloadedLyric = downloadedRawPhoneticLyrics
-            ) ?: rawNeteasePhoneticLyric.takeIf { it.isNotBlank() }
-            val bypassStoredRawLyrics = shouldBypassCollapsedStoredLyric(effectiveRawLyrics)
-            val bypassStoredTranslatedLyrics = shouldBypassCollapsedStoredLyric(
-                effectiveRawTranslatedLyrics
-            )
-            val shouldDelayOnlineLyrics =
-                song != null &&
-                    extractYouTubeMusicVideoId(song.mediaUri) != null &&
-                    currentMediaUrl.isNullOrBlank()
-            val resolvedLyrics = when {
-                localRawLyrics != null && song != null -> {
-                    PlayerManager.getLyrics(song)
-                }
-                isLocalSong && !effectiveRawLyrics.isNullOrBlank() -> {
-                    parseNeteaseLyricsAuto(effectiveRawLyrics)
-                }
-                isLocalSong -> {
-                    emptyList()
-                }
-                bypassStoredRawLyrics && song != null -> {
-                    PlayerManager.getLyrics(song)
-                }
-                bypassStoredRawLyrics -> {
-                    emptyList()
-                }
-                !effectiveRawLyrics.isNullOrBlank() -> {
-                    val parsedRawLyrics = parseNeteaseLyricsAuto(effectiveRawLyrics)
-                    if (parsedRawLyrics.hasWordTimedEntries() || song == null) {
-                        parsedRawLyrics
-                    } else {
-                        PlayerManager.getLyrics(song)
-                            .takeIf { it.hasWordTimedEntries() }
-                            ?: parsedRawLyrics
-                    }
-                }
-                shouldDelayOnlineLyrics -> {
-                    // 当前曲目还在抢首播地址, 先别让歌词请求去争 EJS 和鉴权链路
-                    emptyList()
-                }
-                song != null -> {
-                    // 在线拉取歌词
-                    PlayerManager.getLyrics(song)
-                }
-                else -> {
-                    emptyList()
-                }
-            }
-
-            val resolvedTranslatedLyrics = try {
-                when {
-                    localRawTranslatedLyrics != null && song != null -> {
-                        PlayerManager.getTranslatedLyrics(song)
-                    }
-                    effectiveRawTranslatedLyrics != null -> {
-                        if (effectiveRawTranslatedLyrics.isBlank()) {
-                            emptyList()
-                        } else if (bypassStoredTranslatedLyrics && song != null) {
-                            PlayerManager.getTranslatedLyrics(song)
-                        } else if (bypassStoredTranslatedLyrics) {
-                            emptyList()
-                        } else {
-                            parseNeteaseLyricsAuto(effectiveRawTranslatedLyrics)
-                        }
-                    }
-                    isLocalSong -> {
-                        emptyList()
-                    }
-                    song != null -> {
-                        PlayerManager.getTranslatedLyrics(song)
-                    }
-                    else -> emptyList()
-                }
-            } catch (_: Exception) {
-                emptyList()
-            }
-            val resolvedPhoneticLyrics = try {
-                when {
-                    localRawPhoneticLyrics != null && song != null -> {
-                        PlayerManager.getRomanizedLyrics(song)
-                    }
-                    downloadedRawPhoneticLyrics != null -> {
-                        parseNeteaseLyricsAuto(downloadedRawPhoneticLyrics)
-                    }
-                    rawNeteasePhoneticLyric.isNotBlank() -> {
-                        parseNeteaseLyricsAuto(rawNeteasePhoneticLyric)
-                    }
-                    isLocalSong -> {
-                        emptyList()
-                    }
-                    song != null -> {
-                        PlayerManager.getRomanizedLyrics(song)
-                    }
-                    else -> emptyList()
-                }
-            } catch (_: Exception) {
-                emptyList()
-            }
-            LoadedLyricsState(
-                rawLyrics = effectiveRawLyrics.takeUnless { bypassStoredRawLyrics },
-                rawTranslatedLyrics = effectiveRawTranslatedLyrics.takeUnless {
-                    bypassStoredTranslatedLyrics
-                },
-                rawPhoneticLyrics = effectiveRawPhoneticLyrics,
-                lyrics = resolvedLyrics,
-                translatedLyrics = resolvedTranslatedLyrics,
-                phoneticLyrics = resolvedPhoneticLyrics,
-                plainLyrics = resolvedLyrics.flattenWordTimedEntries(),
-                plainTranslatedLyrics = resolvedTranslatedLyrics.flattenWordTimedEntries(),
-                embeddedPhoneticLyrics = emptyList()
-            )
-        }
-        rawLyricsText = loadedLyricsState.rawLyrics
-        rawTranslatedLyricsText = loadedLyricsState.rawTranslatedLyrics
-        rawPhoneticLyricsText = loadedLyricsState.rawPhoneticLyrics
-        lyrics = loadedLyricsState.lyrics
-        translatedLyrics = loadedLyricsState.translatedLyrics
-        remotePhoneticLyrics = loadedLyricsState.phoneticLyrics
-        plainLyrics = loadedLyricsState.plainLyrics
-        plainTranslatedLyrics = loadedLyricsState.plainTranslatedLyrics
-        embeddedPhoneticLyrics = loadedLyricsState.embeddedPhoneticLyrics
-    }
-    val phoneticLyrics = remember(rawPhoneticLyricsText, remotePhoneticLyrics, embeddedPhoneticLyrics) {
-        remotePhoneticLyrics.takeIf { it.isNotEmpty() } ?: embeddedPhoneticLyrics
-    }
-    val usePhoneticTranslation = showLyricTranslation &&
-        lyricTranslationUsePhonetic &&
-        phoneticLyrics.isNotEmpty()
-    val secondaryPlainLyrics = if (usePhoneticTranslation) phoneticLyrics else plainTranslatedLyrics
-    var previewPositionOverrideMs by remember(currentSong?.id) { mutableStateOf<Long?>(null) }
-    var lyricShareInitialLine by remember(currentSong?.stableKey()) {
-        mutableStateOf<LyricEntry?>(null)
-    }
-
     LaunchedEffect(Unit) { contentVisible = true }
     LaunchedEffect(currentSong?.id) { showQualitySwitchDialog = false }
     LaunchedEffect(showLyricsScreen, showCoverSourceBadge) {
@@ -2899,15 +2625,7 @@ fun NowPlayingScreen(
         }
     }
 
-    // 自适应布局判断
-    val configuration = LocalConfiguration.current
-    val windowInfo = LocalWindowInfo.current
-    val density = LocalDensity.current
-    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val windowWidthDp = with(density) { windowInfo.containerSize.width.toDp() }
-    val windowHeightDp = with(density) { windowInfo.containerSize.height.toDp() }
-    val isWideLayout = windowWidthDp >= 480.dp
-    val useWideLandscapeLayout = isWideLayout && isLandscape
+    // 自适应布局判断（基础窗口尺寸已在顶部计算，供状态订阅与 Classical 竖屏分支复用）
     val useCompactPortraitLayout = shouldUseCompactNowPlayingPortraitLayout(
         isLandscape = isLandscape,
         availableHeightDp = windowHeightDp.value,
@@ -2962,13 +2680,6 @@ fun NowPlayingScreen(
         PlaybackActionToolbarMinimumTouchTarget
     )
 
-    // 歌词偏移 (平台 + 用户自定义)
-    val totalOffset = resolveEffectiveLyricOffsetMs(
-        lyricSource = currentSong?.matchedLyricSource,
-        cloudMusicDefaultOffsetMs = cloudMusicLyricDefaultOffsetMs,
-        qqMusicDefaultOffsetMs = qqMusicLyricDefaultOffsetMs,
-        userLyricOffsetMs = currentSong?.userLyricOffsetMs ?: 0L,
-    )
     val progressInfoSegments = remember(
         currentPlaybackAudioInfo,
         showProgressQualitySwitch,
@@ -2983,24 +2694,6 @@ fun NowPlayingScreen(
             showAudioSpec = showProgressAudioSpec && !ClassicalLowPower.progressAudioInfoDisabled,
             playbackSpeed = playbackSoundState.speed
         )
-    }
-
-    lyricShareInitialLine?.let { initialLine ->
-        val song = currentSong
-        if (song != null) {
-            LyricShareSheet(
-                song = song,
-                lyrics = plainLyrics,
-                initialLine = initialLine,
-                queue = displayedQueue,
-                onDismiss = { lyricShareInitialLine = null },
-                onShowMessage = { message ->
-                    screenScope.launch {
-                        snackbarHostState.showNeriSnackbar(message)
-                    }
-                }
-            )
-        }
     }
 
     val coverFullKeys by AppContainer.settingsRepo.coverFullAspectKeysFlow
@@ -3031,8 +2724,9 @@ fun NowPlayingScreen(
                     screenScope.launch {
                         AppContainer.settingsRepo.setCoverFullAspect(key, full)
                         snackbarHostState.showNeriSnackbar(
-                            if (full) "已设为完整显示，将记住此录音的封面样式"
-                            else "已设为方形裁剪，将记住此录音的封面样式"
+                            composeResources.getString(
+                                if (full) R.string.mov_cover_set_full_msg else R.string.mov_cover_set_square_msg
+                            )
                         )
                     }
                 }
@@ -3041,7 +2735,100 @@ fun NowPlayingScreen(
     }
 
     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-        SharedTransitionLayout {
+        if (useClassicalPortraitPager) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                val chapters = rememberPlayingChapters(currentSong, playerVisible, offlineMode)
+                moe.ouom.neriplayer.ui.screen.classical.ClassicalPlaybackPager(
+                    visible = playerVisible,
+                    source = { isActivePage, isNearPage, returnToPlayer ->
+                        ClassicalSourcePane(
+                            viewModel = sourceViewModel,
+                            song = currentSong,
+                            offlineMode = offlineMode,
+                            seekEnabled = playbackProgressSeekEnabled,
+                            onSeekTo = { if (playFromSourceTime(it)) returnToPlayer() },
+                            onReturnToPlayer = returnToPlayer,
+                            chapters = chapters,
+                            isActivePage = isActivePage,
+                            isNearPage = isNearPage
+                        )
+                    },
+                    queue = { isActivePage, isNearPage, returnToPlayer ->
+                        // 用户停留在主播放页时冻结离屏队列页的当前索引与自动滚动，避免切歌首帧触发离屏 LazyColumn 重组与布局；
+                        // 手指右滑 1px 靠近队列页时立刻对齐最新曲目。
+                        var frozenQueueIndex by remember { mutableIntStateOf(currentIndexInDisplay) }
+                        if (isNearPage) {
+                            frozenQueueIndex = currentIndexInDisplay
+                        }
+                        Column(Modifier.fillMaxSize()) {
+                            Box(Modifier.weight(1f)) {
+                                NowPlayingQueueSheet(
+                                    displayedQueueItems = displayedQueueItems,
+                                    currentIndexInDisplay = frozenQueueIndex,
+                                    offlineMode = offlineMode,
+                                    allowQueueReorder = playbackProgressSeekEnabled,
+                                    onDismissRequest = returnToPlayer,
+                                    onQueueCleared = onPlaybackQueueCleared,
+                                    onOpenCurrentPlaybackSource = onOpenCurrentPlaybackSource,
+                                    onOpenBiliParts = { biliPartsSong = it },
+                                    embedded = true,
+                                    isActivePage = isActivePage
+                                )
+                            }
+                        }
+                    },
+                    player = { currentPageProvider ->
+                        moe.ouom.neriplayer.ui.screen.classical.BBPlayerPlaybackPortraitContent(
+                            playerVisible = playerVisible,
+                            pagerCurrentPageProvider = currentPageProvider,
+                            currentSong = currentSong,
+                            coverUrl = currentCoverUrl,
+                            isPlaying = isPlaybackControlPlaying,
+                            isPlaybackWaiting = isPlaybackWaiting,
+                            isAudioRouteMuted = isAudioRouteMuted,
+                            isFavorite = isFavorite,
+                            onChooseCollection = { collectionSong = currentSong },
+                            offlineMode = offlineMode,
+                            embedded = true,
+                            onToggleFavorite = {
+                                val song = currentSong ?: return@BBPlayerPlaybackPortraitContent
+                                val willFav = nextFavoriteStateAfterTap(isFavorite)
+                                launchWithLocalSyncWarning(
+                                    song = song,
+                                    actionLabel = composeResources.getString(R.string.favorite_add),
+                                    warnForLocalSync = willFav
+                                ) {
+                                    favOverride = willFav
+                                    PlayerManager.toggleCurrentFavorite()
+                                }
+                            },
+                            playbackDurationMs = durationMs,
+                            chapters = chapters,
+                            seekEnabled = playbackProgressSeekEnabled,
+                            onChapterSelected = { playFromSourceTime(it) },
+                            onSeekTo = remember { { pos: Long -> PlayerManager.seekTo(pos) } },
+                            onPrev = remember { { PlayerManager.previous() } },
+                            onNext = remember { { PlayerManager.next() } },
+                            onTogglePlayPause = remember { { PlayerManager.togglePlayPause() } },
+                            onOpenMoreOptions = remember { { showMoreOptions = true } },
+                            onNavigateUp = onNavigateUp,
+                            onOpenArtist = openCurrentArtist,
+                            biliUploaderByline = classicalBiliByline,
+                            playbackMode = PlaybackOrderMode.from(repeatMode, shuffleEnabled),
+                            onCyclePlaybackMode = PlayerManager::cyclePlaybackMode,
+                            onOpenParts = remember(currentSong) {
+                                if (currentSong?.biliBvidOrNull() != null) {
+                                    { biliPartsSong = currentSong }
+                                } else null
+                            },
+                            sleepTimerActive = sleepTimerState.isActive,
+                            onOpenSleepTimer = remember { { showSleepTimerDialog = true } },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                )
+            }
+        } else SharedTransitionLayout {
             Box(modifier = Modifier.fillMaxSize()) {
                 AnimatedContent(
                     targetState = false,
@@ -3071,15 +2858,6 @@ fun NowPlayingScreen(
                     .pointerInput(Unit) {
                         detectVerticalDragGestures { _, dragAmount -> if (dragAmount > 60) onNavigateUp() }
                     }
-
-                // 手机或竖屏下, 左滑进入歌词页
-                if (!useWideLandscapeLayout && lyrics.isNotEmpty() && !moe.ouom.neriplayer.core.classical.ClassicalLowPower.lyricsDisabled) {
-                    contentModifier = contentModifier.pointerInput(lyrics) {
-                        detectHorizontalDragGestures { _, dragAmount ->
-                            if (dragAmount < -20) onShowLyricsScreenChange(true)
-                        }
-                    }
-                }
 
                 val mainPlaybackControls: @Composable () -> Unit = {
                     BoxWithConstraints(
@@ -3210,16 +2988,10 @@ fun NowPlayingScreen(
                     NowPlayingProgressSection(
                         songKey = currentSong?.stableKey(),
                         durationMs = durationMs,
-                        lyrics = plainLyrics,
-                        lyricOffsetMs = totalOffset,
-                        isPlaying = isPlaying,
-                        isPlaybackWaiting = isPlaybackWaiting,
-                        playbackSpeed = playbackSoundState.speed,
                         progressInfoSegments = progressInfoSegments,
                         seekEnabled = playbackProgressSeekEnabled,
                         activeContentColor = targetNowPlayingActiveIconColor,
                         useWideLandscapeLayout = useWideLandscapeLayout,
-                        onPreviewPositionChange = { previewPositionOverrideMs = it },
                         progressRowModifier = Modifier
                             .sharedBounds(
                                 rememberSharedContentState(
@@ -3699,41 +3471,15 @@ fun NowPlayingScreen(
                                     )
                                 }
 
-                                if (!moe.ouom.neriplayer.core.classical.ClassicalLowPower.lyricsDisabled) {
-                                    // 歌词按钮
-                                    HapticIconButton(
-                                        onClick = { onShowLyricsScreenChange(!showLyricsScreen) },
-                                        enabled = lyrics.isNotEmpty(),
-                                        modifier = toolbarActionModifier
-                                            .sharedBounds(
-                                                rememberSharedContentState(key = "btn_lyrics"),
-                                                animatedVisibilityScope = this@AnimatedContent,
-                                                enter = EnterTransition.None,
-                                                exit = ExitTransition.None,
-                                            ).zIndex(1f)
-                                    ) {
-                                        AnimatedContent(
-                                            targetState = showLyricsScreen,
-                                            label = "lyrics_icon"
-                                        ) { isShowingLyrics ->
-                                            Icon(
-                                                imageVector = if (isShowingLyrics) Icons.Outlined.LibraryMusic else Icons.Outlined.LibraryMusic,
-                                                contentDescription = stringResource(R.string.lyrics_title),
-                                                tint = if (lyrics.isEmpty()) {
-                                                    LocalContentColor.current.copy(alpha = 0.38f)
-                                                } else if (isShowingLyrics) {
-                                                    nowPlayingActiveIconColor
-                                                } else {
-                                                    LocalContentColor.current
-                                                },
-                                                modifier = Modifier.size(toolbarLayout.iconSize)
-                                            )
-                                        }
-                                    }
-                                }
-
                                 // 添加到歌单
-                                HapticIconButton(onClick = { showAddSheet = true },
+                                HapticIconButton(onClick = {
+                                    val song = currentSong
+                                    if (song?.biliBvidOrNull() != null) {
+                                        collectionSong = song
+                                    } else {
+                                        showAddSheet = true
+                                    }
+                                },
                                     modifier = toolbarActionModifier
                                         .sharedBounds(
                                             rememberSharedContentState(key = "btn_add"),
@@ -3815,94 +3561,15 @@ fun NowPlayingScreen(
                         }
                     }
                 } else {
-                    if (moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled && !isLandscape) {
-                        val chapters = rememberPlayingChapters(currentSong, playerVisible, offlineMode)
-                        moe.ouom.neriplayer.ui.screen.classical.ClassicalPlaybackPager(
-                            visible = playerVisible,
-                            source = { isActivePage, returnToPlayer ->
-                                ClassicalSourcePane(
-                                    viewModel = sourceViewModel,
-                                    song = currentSong,
-                                    offlineMode = offlineMode,
-                                    seekEnabled = playbackProgressSeekEnabled,
-                                    onSeekTo = { if (playFromSourceTime(it)) returnToPlayer() },
-                                    onReturnToPlayer = returnToPlayer,
-                                    chapters = chapters,
-                                    isActivePage = isActivePage
-                                )
-                            },
-                            queue = { isActivePage, returnToPlayer ->
-                                Column(Modifier.fillMaxSize()) {
-                                    Box(Modifier.weight(1f)) {
-                                        NowPlayingQueueSheet(
-                                            displayedQueueItems = displayedQueueItems,
-                                            currentIndexInDisplay = currentIndexInDisplay,
-                                            offlineMode = offlineMode,
-                                            allowQueueReorder = playbackProgressSeekEnabled,
-                                            onDismissRequest = returnToPlayer,
-                                            onQueueCleared = onPlaybackQueueCleared,
-                                            onOpenCurrentPlaybackSource = onOpenCurrentPlaybackSource,
-                                            onOpenBiliParts = { biliPartsSong = it },
-                                            embedded = true,
-                                            isActivePage = isActivePage
-                                        )
-                                    }
-                                }
-                            },
-                            player = { page ->
-                                moe.ouom.neriplayer.ui.screen.classical.BBPlayerPlaybackPortraitContent(
-                                    playerVisible = playerVisible,
-                                    pagerCurrentPage = page,
-                                    currentSong = currentSong,
-                                    coverUrl = currentCoverUrl,
-                                    isPlaying = isPlaybackControlPlaying,
-                                    isPlaybackWaiting = isPlaybackWaiting,
-                                    isAudioRouteMuted = isAudioRouteMuted,
-                                    isFavorite = isFavorite,
-                                    onChooseCollection = { collectionSong = currentSong },
-                                    embedded = true,
-                                    onToggleFavorite = {
-                                        val song = currentSong ?: return@BBPlayerPlaybackPortraitContent
-                                        val willFav = nextFavoriteStateAfterTap(isFavorite)
-                                        launchWithLocalSyncWarning(
-                                            song = song,
-                                            actionLabel = composeResources.getString(R.string.favorite_add),
-                                            warnForLocalSync = willFav
-                                        ) {
-                                            favOverride = willFav
-                                            PlayerManager.toggleCurrentFavorite()
-                                        }
-                                    },
-                                    playbackDurationMs = durationMs,
-                                    chapters = chapters,
-                                    seekEnabled = playbackProgressSeekEnabled,
-                                    onChapterSelected = { playFromSourceTime(it) },
-                                    onSeekTo = { pos -> PlayerManager.seekTo(pos) },
-                                    onPrev = { PlayerManager.previous() },
-                                    onNext = { PlayerManager.next() },
-                                    onTogglePlayPause = { PlayerManager.togglePlayPause() },
-                                    onOpenMoreOptions = { showMoreOptions = true },
-                                    onNavigateUp = onNavigateUp,
-                                    onOpenArtist = openCurrentArtist,
-                                    biliUploaderByline = classicalBiliByline,
-                                    playbackMode = PlaybackOrderMode.from(repeatMode, shuffleEnabled),
-                                    onCyclePlaybackMode = PlayerManager::cyclePlaybackMode,
-                                    onOpenParts = if (currentSong?.biliBvidOrNull() != null) ({ biliPartsSong = currentSong }) else null,
-                                    sleepTimerActive = sleepTimerState.isActive,
-                                    onOpenSleepTimer = { showSleepTimerDialog = true },
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                        )
-                    } else {
-                        Column(
-                            modifier = contentModifier,
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            content = mainColumnContent
-                        )
-                    }
+                    Column(
+                        modifier = contentModifier,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        content = mainColumnContent
+                    )
                 }
             }
+        }
+        }
 
             // 更多选项弹窗（根层级挂载，Classical 竖屏与通用布局均可正常呼出）
             if (showMoreOptions && currentSong != null) {
@@ -3910,9 +3577,6 @@ fun NowPlayingScreen(
                     viewModel = nowPlayingViewModel,
                     originalSong = currentSong!!,
                     queue = displayedQueue,
-                    displayedLyrics = lyrics,
-                    displayedTranslatedLyrics = translatedLyrics,
-                    hasPhoneticLyrics = phoneticLyrics.isNotEmpty(),
                     onDismiss = { showMoreOptions = false },
                     onShowSongDetails = { detailSong = it },
                     onShowClassicalSource = if (isLandscape && classical &&
@@ -3925,9 +3589,6 @@ fun NowPlayingScreen(
                     } else null,
                     onNavigateUp = onNavigateUp,
                     snackbarHostState = snackbarHostState,
-                    lyricFontScalePage = LyricFontScalePage.COVER,
-                    lyricFontScales = lyricFontScales,
-                    onLyricFontScaleChange = onLyricFontScaleChange,
                     currentPlaybackAudioInfo = currentPlaybackAudioInfo,
                     onShowQualitySwitch = { showQualitySwitchDialog = true },
                     offlineMode = offlineMode
@@ -4038,30 +3699,20 @@ fun NowPlayingScreen(
             }
 
             collectionSong?.let { song ->
-                PlaylistExportSheet(
+                moe.ouom.neriplayer.ui.component.classical.BiliCollectToPlaylistSheet(
+                    song = song,
                     title = stringResource(R.string.classical_collect_to),
                     playlists = playlists.filterNot { LocalFilesPlaylist.isSystemPlaylist(it, context) },
-                    selectedCount = 1,
+                    repository = collectionRepo,
                     createActionLabel = stringResource(R.string.classical_create_collection),
+                    snackbarHostState = snackbarHostState,
+                    feedbackScope = screenScope,
                     onDismissRequest = { collectionSong = null },
-                    onCreateAndExport = { name ->
+                    runWithGuard = { action ->
                         launchWithLocalSyncWarning(song, composeResources.getString(R.string.classical_collect_to)) {
-                            screenScope.launchLocalPlaylistMutation("createCollectionFromPlayer", onResult = { result ->
-                                screenScope.showPlaylistBatchExportCreatedResult(context, snackbarHostState, collectionRepo, result)
-                            }) { collectionRepo.createPlaylistWithSongs(name, listOf(song)) }
+                            action()
                         }
-                        collectionSong = null
                     },
-                    onExportToPlaylist = { playlist ->
-                        launchWithLocalSyncWarning(song, composeResources.getString(R.string.classical_collect_to)) {
-                            screenScope.launchLocalPlaylistMutation("collectSongFromPlayer", onResult = { result ->
-                                screenScope.showPlaylistBatchExportAddedResult(
-                                    context, snackbarHostState, collectionRepo, playlist.id, playlist.name, result
-                                )
-                            }) { collectionRepo.addSongsToPlaylistWithResult(playlist.id, listOf(song)) }
-                        }
-                        collectionSong = null
-                    }
                 )
             }
 
@@ -4166,8 +3817,6 @@ fun NowPlayingScreen(
                     )
                 }
     }
-}
-}
 }
 
 @Composable
@@ -4332,8 +3981,6 @@ private fun YouTubeMusicCreatorPickerSheet(
 private enum class MoreOptionsPage {
     MAIN,
     SEARCH,
-    LYRIC_BEHAVIOR,
-    FONT_SIZE,
     EDIT_INFO,
     BILI_VIDEO_SKIP,
     LISTEN_TOGETHER,
@@ -4347,9 +3994,6 @@ fun MoreOptionsSheet(
     viewModel: NowPlayingViewModel,
     originalSong: SongItem,
     queue: List<SongItem>,
-    displayedLyrics: List<LyricEntry>,
-    displayedTranslatedLyrics: List<LyricEntry>,
-    hasPhoneticLyrics: Boolean = false,
     onDismiss: () -> Unit,
     onShowSongDetails: (SongItem) -> Unit = {},
     onEnterAlbum: (AlbumSummary) -> Unit,
@@ -4357,9 +4001,6 @@ fun MoreOptionsSheet(
     onViewCover: (() -> Unit)? = null,
     onNavigateUp: () -> Unit,
     snackbarHostState: SnackbarHostState,
-    lyricFontScalePage: LyricFontScalePage,
-    lyricFontScales: LyricFontScales,
-    onLyricFontScaleChange: (LyricFontScaleTarget, Float) -> Unit,
     currentPlaybackAudioInfo: PlaybackAudioInfo? = null,
     onShowQualitySwitch: () -> Unit = {},
     onShowClassicalSource: (() -> Unit)? = null,
@@ -4374,10 +4015,6 @@ fun MoreOptionsSheet(
     val actualSong = currentSong?.takeIf { it.sameIdentityAs(originalSong) } ?: originalSong
     val isLocalSong = actualSong.isLocalSong()
     val playbackSoundState by PlayerManager.playbackSoundStateFlow.collectAsStateWithLifecycle()
-    val lyricFontScaleTarget = lyricFontScales.lyricTargetFor(lyricFontScalePage)
-    val translationFontScaleTarget = lyricFontScales.translationTargetFor(lyricFontScalePage)
-    val currentLyricFontScale = lyricFontScales.scaleFor(lyricFontScaleTarget)
-    val currentTranslationFontScale = lyricFontScales.scaleFor(translationFontScaleTarget)
 
     fun dismissSheet(afterHidden: () -> Unit = {}) {
         if (isDismissing) return
@@ -4431,8 +4068,6 @@ fun MoreOptionsSheet(
                         originalSong = originalSong,
                         queue = queue,
                         isLocalSong = isLocalSong,
-                        lyricFontScale = currentLyricFontScale,
-                        translationFontScale = currentTranslationFontScale,
                         currentPlaybackAudioInfo = currentPlaybackAudioInfo,
                         isDismissing = isDismissing,
                         snackbarHostState = snackbarHostState,
@@ -4440,8 +4075,6 @@ fun MoreOptionsSheet(
                         onOpenEditInfo = { page = MoreOptionsPage.EDIT_INFO },
                         onOpenPlaybackSound = { page = MoreOptionsPage.PLAYBACK_SOUND },
                         onOpenNoiseMasking = { page = MoreOptionsPage.NOISE_MASKING },
-                        onOpenLyricBehavior = { page = MoreOptionsPage.LYRIC_BEHAVIOR },
-                        onOpenFontSize = { page = MoreOptionsPage.FONT_SIZE },
                         onOpenBiliVideoSkip = { page = MoreOptionsPage.BILI_VIDEO_SKIP },
                         onOpenListenTogether = { page = MoreOptionsPage.LISTEN_TOGETHER },
                         onShowClassicalSource = onShowClassicalSource?.let { open -> { dismissSheet(open) } },
@@ -4532,34 +4165,10 @@ fun MoreOptionsSheet(
                     )
                 }
 
-                MoreOptionsPage.LYRIC_BEHAVIOR -> {
-                    LyricBehaviorSheet(
-                        song = originalSong,
-                        hasPhoneticLyrics = hasPhoneticLyrics,
-                        onDismiss = { page = MoreOptionsPage.MAIN }
-                    )
-                }
-
-                MoreOptionsPage.FONT_SIZE -> {
-                    LyricFontSizeSheet(
-                        currentLyricScale = currentLyricFontScale,
-                        currentTranslationScale = currentTranslationFontScale,
-                        onLyricScaleCommit = { scale ->
-                            onLyricFontScaleChange(lyricFontScaleTarget, scale)
-                        },
-                        onTranslationScaleCommit = { scale ->
-                            onLyricFontScaleChange(translationFontScaleTarget, scale)
-                        },
-                        onDismiss = { page = MoreOptionsPage.MAIN }
-                    )
-                }
-
                 MoreOptionsPage.EDIT_INFO -> {
                     EditSongInfoSheet(
                         viewModel = viewModel,
                         originalSong = actualSong,
-                        displayedLyrics = displayedLyrics,
-                        displayedTranslatedLyrics = displayedTranslatedLyrics,
                         onDismiss = { page = MoreOptionsPage.MAIN },
                         snackbarHostState = snackbarHostState,
                         offlineMode = offlineMode
@@ -4761,250 +4370,12 @@ fun VolumeControlSheetContent() {
     }
 }
 
-@Composable
-fun LyricOffsetSheet(song: SongItem, onDismiss: () -> Unit) {
-    LyricBehaviorSheet(
-        song = song,
-        hasPhoneticLyrics = false,
-        onDismiss = onDismiss
-    )
-}
-
-@Composable
-fun LyricBehaviorSheet(
-    song: SongItem,
-    hasPhoneticLyrics: Boolean,
-    onDismiss: () -> Unit
-) {
-    var currentOffset by remember { mutableLongStateOf(song.userLyricOffsetMs) }
-    val scope = rememberCoroutineScope()
-    val settingsRepo = remember { AppContainer.settingsRepo }
-    val showLyricTranslation by settingsRepo.showLyricTranslationFlow.collectAsStateWithLifecycle(initialValue = true)
-    val lyricTranslationUsePhonetic by settingsRepo
-        .lyricTranslationUsePhoneticFlow
-        .collectAsStateWithLifecycle(initialValue = false)
-    val sliderMinOffset = minOf(MIN_LYRIC_DEFAULT_OFFSET_MS, currentOffset)
-    val sliderMaxOffset = maxOf(MAX_LYRIC_DEFAULT_OFFSET_MS, currentOffset)
-    val sliderSteps = (((sliderMaxOffset - sliderMinOffset) / LYRIC_DEFAULT_OFFSET_STEP_MS).toInt() - 1)
-        .coerceAtLeast(0)
-    val phoneticSwitchEnabled = showLyricTranslation && hasPhoneticLyrics
-    val phoneticSwitchChecked = showLyricTranslation && lyricTranslationUsePhonetic && hasPhoneticLyrics
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .bottomSheetDragBlocker()
-            .padding(horizontal = 24.dp, vertical = 16.dp)
-            .windowInsetsPadding(WindowInsets.navigationBars),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(stringResource(R.string.lyrics_adjust_behavior), style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(8.dp))
-
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.settings_show_lyric_translation)) },
-            supportingContent = { Text(stringResource(R.string.settings_show_lyric_translation_desc)) },
-            trailingContent = {
-                Switch(
-                    checked = showLyricTranslation,
-                    onCheckedChange = { enabled ->
-                        scope.launch { settingsRepo.setShowLyricTranslation(enabled) }
-                    }
-                )
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .clickable {
-                    scope.launch { settingsRepo.setShowLyricTranslation(!showLyricTranslation) }
-                }
-        )
-
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.lyrics_translation_use_phonetic)) },
-            supportingContent = {
-                Text(
-                    when {
-                        !showLyricTranslation ->
-                            stringResource(R.string.lyrics_translation_use_phonetic_requires_translation)
-                        !hasPhoneticLyrics ->
-                            stringResource(R.string.lyrics_translation_use_phonetic_unavailable)
-                        else -> stringResource(R.string.lyrics_translation_use_phonetic_desc)
-                    }
-                )
-            },
-            trailingContent = {
-                Switch(
-                    checked = phoneticSwitchChecked,
-                    onCheckedChange = { enabled ->
-                        if (hasPhoneticLyrics) {
-                            scope.launch { settingsRepo.setLyricTranslationUsePhonetic(enabled) }
-                        }
-                    },
-                    enabled = phoneticSwitchEnabled
-                )
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .clickable(enabled = phoneticSwitchEnabled) {
-                    scope.launch {
-                        settingsRepo.setLyricTranslationUsePhonetic(!phoneticSwitchChecked)
-                    }
-                }
-        )
-
-        Spacer(Modifier.height(16.dp))
-        Text(stringResource(R.string.lyrics_adjust_offset), style = MaterialTheme.typography.titleSmall)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = "${if (currentOffset > 0) "+" else ""}${currentOffset} ms",
-            style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Monospace),
-            color = when {
-                currentOffset > 0 -> Color(0xFF388E3C) // 快了 绿色
-                currentOffset < 0 -> MaterialTheme.colorScheme.error // 慢了 红色
-                else -> LocalContentColor.current
-            }
-        )
-        Text(stringResource(R.string.lyrics_offset_hint), style = MaterialTheme.typography.bodySmall)
-
-        Slider(
-            value = currentOffset.toFloat(),
-            onValueChange = {
-                currentOffset = ((it / LyricOffsetStepMsFloat).roundToInt() *
-                    LYRIC_DEFAULT_OFFSET_STEP_MS)
-            },
-            onValueChangeFinished = {
-                scope.launch {
-                    PlayerManager.updateUserLyricOffset(song, currentOffset)
-                }
-            },
-            valueRange = sliderMinOffset.toFloat()..sliderMaxOffset.toFloat(),
-            steps = sliderSteps
-        )
-        Spacer(Modifier.height(16.dp))
-        HapticTextButton(onClick = onDismiss) {
-            Text(stringResource(R.string.action_done))
-        }
-    }
-}
-
-@Composable
-fun LyricFontSizeSheet(
-    currentLyricScale: Float,
-    currentTranslationScale: Float,
-    onLyricScaleCommit: (Float) -> Unit,
-    onTranslationScaleCommit: (Float) -> Unit,
-    onDismiss: () -> Unit
-) {
-    var lyricSliderValue by remember {
-        mutableFloatStateOf(normalizeLyricFontScale(currentLyricScale))
-    }
-    var translationSliderValue by remember {
-        mutableFloatStateOf(normalizeLyricFontScale(currentTranslationScale))
-    }
-
-    LaunchedEffect(currentLyricScale) {
-        lyricSliderValue = normalizeLyricFontScale(currentLyricScale)
-    }
-
-    LaunchedEffect(currentTranslationScale) {
-        translationSliderValue = normalizeLyricFontScale(currentTranslationScale)
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .bottomSheetDragBlocker()
-            .padding(horizontal = 24.dp, vertical = 16.dp)
-            .windowInsetsPadding(WindowInsets.navigationBars),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(stringResource(R.string.lyrics_font_size), style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = stringResource(R.string.settings_lyrics_font_scale_hint),
-            style = MaterialTheme.typography.bodySmall
-        )
-
-        SheetLyricFontScaleSlider(
-            title = stringResource(R.string.settings_lyrics_lyric_font_size),
-            currentScale = lyricSliderValue,
-            onScaleChange = { lyricSliderValue = it },
-            onScaleCommit = { onLyricScaleCommit(normalizeLyricFontScale(lyricSliderValue)) },
-            sampleText = stringResource(R.string.nowplaying_lyrics_sample),
-            sampleBaseSizeSp = 18f
-        )
-        SheetLyricFontScaleSlider(
-            title = stringResource(R.string.settings_lyrics_translation_font_size),
-            currentScale = translationSliderValue,
-            onScaleChange = { translationSliderValue = it },
-            onScaleCommit = {
-                onTranslationScaleCommit(normalizeLyricFontScale(translationSliderValue))
-            },
-            sampleText = stringResource(R.string.settings_lyrics_translation_sample),
-            sampleBaseSizeSp = 14f
-        )
-
-        Spacer(Modifier.height(16.dp))
-        HapticTextButton(onClick = {
-            onLyricScaleCommit(normalizeLyricFontScale(lyricSliderValue))
-            onTranslationScaleCommit(normalizeLyricFontScale(translationSliderValue))
-            onDismiss()
-        }) {
-            Text(stringResource(R.string.action_done))
-        }
-    }
-}
-
-@Composable
-private fun SheetLyricFontScaleSlider(
-    title: String,
-    currentScale: Float,
-    onScaleChange: (Float) -> Unit,
-    onScaleCommit: () -> Unit,
-    sampleText: String,
-    sampleBaseSizeSp: Float
-) {
-    Column(Modifier.fillMaxWidth()) {
-        Spacer(Modifier.height(16.dp))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.fillMaxWidth()
-        )
-        Text(
-            text = "${(currentScale * 100).roundToInt()}%",
-            style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Monospace),
-            modifier = Modifier.fillMaxWidth(),
-            textAlign = TextAlign.Center
-        )
-        Slider(
-            value = currentScale,
-            onValueChange = onScaleChange,
-            onValueChangeFinished = onScaleCommit,
-            valueRange = MIN_LYRIC_FONT_SCALE..MAX_LYRIC_FONT_SCALE,
-            steps = 10
-        )
-        Text(
-            text = sampleText,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 4.dp),
-            textAlign = TextAlign.Center,
-            fontSize = scaledLyricFontSize(sampleBaseSizeSp, currentScale).sp
-        )
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 @Suppress("AssignedValueIsNeverRead")
 fun EditSongInfoSheet(
     viewModel: NowPlayingViewModel,
     originalSong: SongItem,
-    displayedLyrics: List<LyricEntry>,
-    displayedTranslatedLyrics: List<LyricEntry>,
     onDismiss: () -> Unit,
     snackbarHostState: SnackbarHostState,
     offlineMode: Boolean = false
@@ -5034,7 +4405,6 @@ fun EditSongInfoSheet(
     var artistName by remember { mutableStateOf(actualSong.customArtist ?: actualSong.artist) }
     var showSearchResults by remember { mutableStateOf(false) }
     var selectedSongForFill by remember { mutableStateOf<SongSearchInfo?>(null) }
-    var lyricsEditorSeed by remember { mutableStateOf<LyricsEditorSeed?>(null) }
     var shouldClearLyrics by remember { mutableStateOf(false) }  // 标记是否应该清除歌词(B站)
     var shouldRestoreLyrics by remember { mutableStateOf(false) }  // 标记是否应该恢复歌词(网易云)
     var originalLyric by remember { mutableStateOf<String?>(null) }  // 保存要恢复的原始歌词
@@ -5217,7 +4587,7 @@ fun EditSongInfoSheet(
 
     // 使用 AnimatedVisibility 控制内容显示, 避免重叠
     AnimatedVisibility(
-        visible = lyricsEditorSeed == null,
+        visible = true,
         enter = fadeIn(),
         exit = fadeOut()
     ) {
@@ -5394,155 +4764,6 @@ fun EditSongInfoSheet(
                 }
             )
 
-            // 编辑歌词按钮
-            HapticTextButton(
-                onClick = {
-                    clearEditSongInfoFocus()
-                    // 在打开编辑器前先获取歌词
-                    val displayedLyricsSnapshot = displayedLyrics.toList()
-                    val displayedTranslatedLyricsSnapshot = displayedTranslatedLyrics.toList()
-                    coroutineScope.launch {
-                        try {
-                            val loadedLyricsResult: Pair<String, String> = withContext(Dispatchers.IO) {
-                                val isLocalSong = actualSong.isLocalSong()
-                                val localLyrics = if (isLocalSong) {
-                                    runCatching { LocalMediaSupport.inspectLyricsFast(actualSong) }
-                                        .onFailure { error ->
-                                            NPLogger.w(
-                                                "NowPlayingLyrics",
-                                                "编辑器读取本地歌词快速失败: ${error.message}"
-                                            )
-                                        }
-                                        .getOrNull()
-                                } else {
-                                    null
-                                }
-                                val localRawLyrics = localLyrics?.lyric
-                                val localRawTranslatedLyrics = localLyrics?.translatedLyric
-                                val storedRawLyrics = resolveStoredLyricText(
-                                    currentLyric = actualSong.matchedLyric,
-                                    legacyLyric = actualSong.originalLyric
-                                )
-                                val storedRawTranslatedLyrics = resolveStoredLyricText(
-                                    currentLyric = actualSong.matchedTranslatedLyric,
-                                    legacyLyric = actualSong.originalTranslatedLyric
-                                )
-                                val downloadedRawLyrics = actualSong
-                                    .takeUnless { isLocalSong }
-                                    ?.let { downloadedSong ->
-                                        runCatching {
-                                            AudioDownloadManager.getLyricContent(
-                                                context,
-                                                downloadedSong
-                                            )
-                                        }.onFailure { error ->
-                                            NPLogger.w(
-                                                "NowPlayingLyrics",
-                                                "编辑器读取下载原文歌词失败: ${error.message}"
-                                            )
-                                        }.getOrNull()
-                                    }
-                                val downloadedRawTranslatedLyrics = actualSong
-                                    .takeUnless { isLocalSong }
-                                    ?.let { downloadedSong ->
-                                        runCatching {
-                                            AudioDownloadManager.getTranslatedLyricContent(
-                                                context,
-                                                downloadedSong
-                                            )
-                                        }.onFailure { error ->
-                                            NPLogger.w(
-                                                "NowPlayingLyrics",
-                                                "编辑器读取下载翻译歌词失败: ${error.message}"
-                                            )
-                                        }.getOrNull()
-                                    }
-                                val selectedRawLyrics = resolveLocalFirstLyricText(
-                                    localLyric = localRawLyrics,
-                                    storedLyric = storedRawLyrics,
-                                    downloadedLyric = downloadedRawLyrics
-                                )
-                                val selectedRawTranslatedLyrics = resolveLocalFirstLyricText(
-                                    localLyric = localRawTranslatedLyrics,
-                                    storedLyric = storedRawTranslatedLyrics,
-                                    downloadedLyric = downloadedRawTranslatedLyrics
-                                )
-                                val rawNeteaseLyric = runCatching {
-                                    val preferredSongId = resolvePreferredNeteaseLyricSongId(actualSong)
-                                    if (
-                                        !isLocalSong &&
-                                        selectedRawLyrics == null &&
-                                        preferredSongId != null
-                                    ) {
-                                        PlayerManager.getPreferredNeteaseLyricContent(preferredSongId)
-                                    } else {
-                                        null
-                                    }
-                                }.getOrNull().orEmpty()
-                                val displayedLyricsText = displayedLyricsSnapshot.toEditableLyricsText()
-
-                                // 把歌词准备挪到后台, 避免打开编辑器时把主线程卡住
-                                val fallbackLyricsText = actualSong
-                                    .takeUnless { isLocalSong }
-                                    ?.let {
-                                        val lyricEntries = PlayerManager.getLyrics(actualSong)
-                                        lyricEntries
-                                            .takeIf { it.isNotEmpty() }
-                                            ?.toEditableLyricsText()
-                                    }
-                                val lyrics = resolveLyricsEditorInitialText(
-                                    matchedLyric = selectedRawLyrics,
-                                    preferredNeteaseLyric = rawNeteaseLyric,
-                                    displayedLyricsText = displayedLyricsText,
-                                    displayedHasWordTimedEntries = displayedLyricsSnapshot.hasWordTimedEntries(),
-                                    fallbackLyricsText = fallbackLyricsText,
-                                    legacyLyric = null
-                                )
-
-                                val translatedLyrics = try {
-                                    selectedRawTranslatedLyrics ?: run {
-                                        val translatedEntries =
-                                            if (displayedTranslatedLyricsSnapshot.isNotEmpty()) {
-                                                displayedTranslatedLyricsSnapshot
-                                            } else if (isLocalSong) {
-                                                emptyList()
-                                            } else {
-                                                PlayerManager.getTranslatedLyrics(actualSong)
-                                            }
-                                        if (translatedEntries.isNotEmpty()) {
-                                            translatedEntries.toEditableLyricsText()
-                                        } else {
-                                            ""
-                                        }
-                                    }
-                                } catch (_: Exception) {
-                                    ""
-                                }
-
-                                Pair(lyrics, translatedLyrics)
-                            }
-                            val loadedLyrics = loadedLyricsResult.first
-                            val loadedTranslatedLyrics = loadedLyricsResult.second
-
-                            lyricsEditorSeed = resolveLyricsEditorSeed(
-                                song = actualSong,
-                                preparedLyrics = loadedLyrics,
-                                preparedTranslatedLyrics = loadedTranslatedLyrics
-                            )
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            NPLogger.e("NowPlayingScreen", "歌词编辑器初始化失败", e)
-                            lyricsEditorSeed = resolveLyricsEditorSeed(song = actualSong)
-                        }
-                    }
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.music_edit_lyrics))
-            }
         }
 
         val actionButtonContainerWidth = with(LocalDensity.current) {
@@ -5677,7 +4898,7 @@ fun EditSongInfoSheet(
         FillOptionsDialog(
             songResult = selectedSongForFill!!,
             onDismiss = { selectedSongForFill = null },
-            onConfirm = { fillCover, fillTitle, fillArtist, fillLyrics ->
+            onConfirm = { fillCover, fillTitle, fillArtist ->
                 // 标记用户已编辑, 防止自动重置
                 userHasEdited = true
 
@@ -5693,30 +4914,8 @@ fun EditSongInfoSheet(
                     artistName = selectedSongForFill!!.singer
                     shouldRestoreArtistBase = false
                 }
-                if (fillLyrics) {
-                    selectedSongForFill?.let { selectedSong ->
-                        viewModel.fillLyrics(context, actualSong, selectedSong) { _, message ->
-                            coroutineScope.launch {
-                                snackbarHostState.showNeriSnackbar(message)
-                            }
-                        }
-                    }
-                }
                 selectedSongForFill = null
                 showSearchResults = false
-            }
-        )
-    }
-
-    // 歌词编辑器
-    if (lyricsEditorSeed != null) {
-        LyricsEditorSheet(
-            originalSong = actualSong,
-            initialLyrics = lyricsEditorSeed!!.lyrics,
-            initialTranslatedLyrics = lyricsEditorSeed!!.translatedLyrics,
-            onDismiss = {
-                clearEditSongInfoFocus()
-                lyricsEditorSeed = null
             }
         )
     }
@@ -5807,85 +5006,120 @@ fun EditSongInfoSheet(
                 }
 
                 // 平台切换
+                val platformPagerState = androidx.compose.foundation.pager.rememberPagerState(
+                    initialPage = searchState.selectedPlatform.ordinal,
+                    pageCount = { MusicPlatform.entries.size }
+                )
+                val platformPagerFlingBehavior = androidx.compose.foundation.pager.PagerDefaults.flingBehavior(
+                    state = platformPagerState,
+                    snapPositionalThreshold = moe.ouom.neriplayer.ui.screen.classical.CLASSICAL_PAGER_SNAP_POSITIONAL_THRESHOLD
+                )
+                LaunchedEffect(platformPagerState.settledPage) {
+                    val settledPlatform = MusicPlatform.entries.getOrNull(platformPagerState.settledPage)
+                        ?: return@LaunchedEffect
+                    if (settledPlatform != searchState.selectedPlatform) {
+                        viewModel.selectPlatform(settledPlatform)
+                    }
+                }
+                LaunchedEffect(searchState.selectedPlatform) {
+                    val targetIndex = searchState.selectedPlatform.ordinal
+                    if (!platformPagerState.isScrollInProgress && platformPagerState.targetPage != targetIndex) {
+                        platformPagerState.scrollToPage(targetIndex)
+                    }
+                }
+
                 androidx.compose.material3.PrimaryTabRow(
-                    selectedTabIndex = searchState.selectedPlatform.ordinal,
+                    selectedTabIndex = platformPagerState.currentPage,
                     containerColor = Color.Transparent,
                     contentColor = MaterialTheme.colorScheme.primary
                 ) {
                     MusicPlatform.entries.forEachIndexed { index, platform ->
                         Tab(
-                            selected = searchState.selectedPlatform.ordinal == index,
-                            onClick = { viewModel.selectPlatform(platform) },
+                            selected = platformPagerState.currentPage == index,
+                            onClick = {
+                                viewModel.selectPlatform(platform)
+                                if (platformPagerState.currentPage != index) {
+                                    coroutineScope.launch { platformPagerState.animateScrollToPage(index) }
+                                }
+                            },
                             text = { Text(musicPlatformLabel(platform)) }
                         )
                     }
                 }
 
                 // 搜索结果列表
-                Box(
+                androidx.compose.foundation.pager.HorizontalPager(
+                    state = platformPagerState,
+                    flingBehavior = platformPagerFlingBehavior,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (searchState.isLoading) {
-                        CircularProgressIndicator()
-                    } else if (searchState.searchResults.isNotEmpty()) {
-                        LazyColumn(
-                            modifier = Modifier.bottomSheetScrollGuard(),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            items(
-                                items = searchState.searchResults,
-                                key = { songResult ->
-                                    "${songResult.source.name}:${songResult.id}"
-                                },
-                                contentType = { "search_result" }
-                            ) { songResult ->
-                                androidx.compose.material3.Card(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(18.dp),
-                                    colors = androidx.compose.material3.CardDefaults.cardColors(
-                                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.62f)
-                                    ),
-                                    border = BorderStroke(
-                                        width = 1.dp,
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.38f)
-                                    )
-                                ) {
-                                    ListItem(
-                                        colors = androidx.compose.material3.ListItemDefaults.colors(
-                                            containerColor = Color.Transparent
+                        .weight(1f)
+                ) { page ->
+                    val pagePlatform = MusicPlatform.entries[page]
+                    val isActivePlatform = pagePlatform == searchState.selectedPlatform
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (!isActivePlatform || searchState.isLoading) {
+                            CircularProgressIndicator()
+                        } else if (searchState.searchResults.isNotEmpty()) {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize().bottomSheetScrollGuard(),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                items(
+                                    items = searchState.searchResults,
+                                    key = { songResult ->
+                                        "${songResult.source.name}:${songResult.id}"
+                                    },
+                                    contentType = { "search_result" }
+                                ) { songResult ->
+                                    androidx.compose.material3.Card(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(18.dp),
+                                        colors = androidx.compose.material3.CardDefaults.cardColors(
+                                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.62f)
                                         ),
-                                        headlineContent = { Text(songResult.songName, maxLines = 1) },
-                                        supportingContent = { Text(songResult.singer, maxLines = 1) },
-                                        leadingContent = {
-                                            AsyncImage(
-                                                model = offlineCachedImageRequest(
-                                                    context = context,
-                                                    data = songResult.coverUrl?.replaceFirst("http://", "https://"),
-                                                    offlineMode = offlineMode
-                                                ),
-                                                contentDescription = songResult.songName,
-                                                modifier = Modifier
-                                                    .size(48.dp)
-                                                    .clip(RoundedCornerShape(12.dp))
-                                            )
-                                        },
-                                        modifier = Modifier.clickable {
-                                            clearEditSongInfoFocus()
-                                            selectedSongForFill = songResult
-                                            showSearchResults = false
-                                        }
-                                    )
+                                        border = BorderStroke(
+                                            width = 1.dp,
+                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.38f)
+                                        )
+                                    ) {
+                                        ListItem(
+                                            colors = androidx.compose.material3.ListItemDefaults.colors(
+                                                containerColor = Color.Transparent
+                                            ),
+                                            headlineContent = { Text(songResult.songName, maxLines = 1) },
+                                            supportingContent = { Text(songResult.singer, maxLines = 1) },
+                                            leadingContent = {
+                                                AsyncImage(
+                                                    model = offlineCachedImageRequest(
+                                                        context = context,
+                                                        data = songResult.coverUrl?.replaceFirst("http://", "https://"),
+                                                        offlineMode = offlineMode
+                                                    ),
+                                                    contentDescription = songResult.songName,
+                                                    modifier = Modifier
+                                                        .size(48.dp)
+                                                        .clip(MovShapes.RowArtwork)
+                                                )
+                                            },
+                                            modifier = Modifier.clickable {
+                                                clearEditSongInfoFocus()
+                                                selectedSongForFill = songResult
+                                                showSearchResults = false
+                                            }
+                                        )
+                                    }
                                 }
                             }
+                        } else {
+                            Text(
+                                text = searchState.error ?: stringResource(R.string.nowplaying_no_search_result),
+                                color = if (searchState.error != null) MaterialTheme.colorScheme.error else LocalContentColor.current
+                            )
                         }
-                    } else {
-                        Text(
-                            text = searchState.error ?: stringResource(R.string.nowplaying_no_search_result),
-                            color = if (searchState.error != null) MaterialTheme.colorScheme.error else LocalContentColor.current
-                        )
                     }
                 }
             }
@@ -5934,72 +5168,25 @@ internal fun resolvePendingLocalCoverReplacementTarget(
 private fun NowPlayingProgressSection(
     songKey: String?,
     durationMs: Long,
-    lyrics: List<LyricEntry>,
-    lyricOffsetMs: Long,
-    isPlaying: Boolean,
-    isPlaybackWaiting: Boolean,
-    playbackSpeed: Float,
     progressInfoSegments: List<NowPlayingProgressInfoSegment>,
     seekEnabled: Boolean,
     activeContentColor: Color,
     useWideLandscapeLayout: Boolean,
-    onPreviewPositionChange: (Long?) -> Unit,
     modifier: Modifier = Modifier,
     progressRowModifier: Modifier = Modifier
 ) {
-    val delayedPlaybackWaiting = rememberDelayedPlaybackWaiting(isPlaybackWaiting)
     val context = LocalContext.current
     val currentPosition by PlayerManager.playbackPositionFlow.collectAsStateWithLifecycle()
-    val latestOnPreviewPositionChange by rememberUpdatedState(onPreviewPositionChange)
-    val lyricSeekHaptic = rememberLyricSeekHapticFeedback(
-        lyrics = lyrics,
-        lyricOffsetMs = lyricOffsetMs
-    )
     var isUserDraggingSlider by remember(songKey) { mutableStateOf(false) }
     var sliderPosition by remember(songKey) {
         mutableFloatStateOf(PlayerManager.playbackPositionFlow.value.toFloat())
     }
-    var pendingSeekPreviewPositionMs by remember(songKey) { mutableStateOf<Long?>(null) }
-    val effectivePreviewPositionMs = resolveLyricPreviewTimeMs(
-        isDraggingSlider = isUserDraggingSlider,
-        sliderPreviewPositionMs = sliderPosition.toLong(),
-        pendingSeekPreviewPositionMs = pendingSeekPreviewPositionMs,
-        playbackPositionMs = currentPosition
-    )
-    val previewOverridePositionMs = remember(
-        effectivePreviewPositionMs,
-        isUserDraggingSlider,
-        pendingSeekPreviewPositionMs
-    ) {
-        if (isUserDraggingSlider || pendingSeekPreviewPositionMs != null) {
-            effectivePreviewPositionMs
-        } else {
-            null
-        }
-    }
-
-    LaunchedEffect(currentPosition, isUserDraggingSlider, pendingSeekPreviewPositionMs) {
-        if (!isUserDraggingSlider && pendingSeekPreviewPositionMs == null) {
+    LaunchedEffect(currentPosition, isUserDraggingSlider) {
+        if (!isUserDraggingSlider) {
             sliderPosition = currentPosition.toFloat()
         }
-        val pendingPreview = pendingSeekPreviewPositionMs
-        if (!isUserDraggingSlider && pendingPreview != null &&
-            shouldReleaseLyricSeekPreview(
-                playbackPositionMs = currentPosition,
-                pendingSeekPreviewPositionMs = pendingPreview
-            )
-        ) {
-            pendingSeekPreviewPositionMs = null
-        }
     }
-    LaunchedEffect(previewOverridePositionMs) {
-        latestOnPreviewPositionChange(previewOverridePositionMs)
-    }
-    DisposableEffect(Unit) {
-        onDispose {
-            latestOnPreviewPositionChange(null)
-        }
-    }
+    val displayedPositionMs = if (isUserDraggingSlider) sliderPosition.toLong() else currentPosition
 
     Column(
         modifier = modifier,
@@ -6013,55 +5200,33 @@ private fun NowPlayingProgressSection(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = formatDuration(effectivePreviewPositionMs),
+                text = formatDuration(displayedPositionMs),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            WaveformSlider(
+            Slider(
                 modifier = Modifier.weight(1f),
                 value = if (durationMs > 0) {
-                    effectivePreviewPositionMs.toFloat() / durationMs
+                    (displayedPositionMs.toFloat() / durationMs).coerceIn(0f, 1f)
                 } else {
                     0f
                 },
+                enabled = seekEnabled && durationMs > 0L,
                 onValueChange = { newPercentage ->
-                    val previewPosition = newPercentage * durationMs
                     isUserDraggingSlider = true
-                    sliderPosition = previewPosition
-                    lyricSeekHaptic.onSeekMove(previewPosition.toLong())
-                },
-                onValueChangeStarted = { startPercentage ->
-                    val previewPosition = startPercentage * durationMs
-                    isUserDraggingSlider = true
-                    sliderPosition = previewPosition
-                    lyricSeekHaptic.onSeekStart(previewPosition.toLong())
-                    context.performHapticFeedback(HapticFeedbackEffect.Click)
+                    sliderPosition = newPercentage * durationMs
                 },
                 onValueChangeFinished = {
-                    val previewTarget = sliderPosition.toLong()
-                    pendingSeekPreviewPositionMs = previewTarget
-                    PlayerManager.seekTo(previewTarget)
+                    PlayerManager.seekTo(sliderPosition.toLong())
                     isUserDraggingSlider = false
-                    lyricSeekHaptic.onSeekEnd()
                     context.performHapticFeedback(HapticFeedbackEffect.Confirm)
                 },
-                onValueChangeCanceled = {
-                    sliderPosition = currentPosition.toFloat()
-                    pendingSeekPreviewPositionMs = null
-                    isUserDraggingSlider = false
-                    lyricSeekHaptic.onSeekEnd()
-                },
-                isPlaying = isPlaying,
-                enabled = seekEnabled,
-                isPlaybackWaiting = delayedPlaybackWaiting,
-                isProgressStalled = isPlaybackWaiting,
-                isProgressPreviewing = isUserDraggingSlider ||
-                    pendingSeekPreviewPositionMs != null,
-                activeTint = activeContentColor,
-                durationMs = durationMs,
-                playbackSpeed = playbackSpeed,
-                playbackSessionKey = songKey
+                colors = androidx.compose.material3.SliderDefaults.colors(
+                    thumbColor = activeContentColor,
+                    activeTrackColor = activeContentColor,
+                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
+                )
             )
 
             Text(
@@ -6084,672 +5249,16 @@ private fun NowPlayingProgressSection(
     }
 }
 
-@Composable
-fun LyricsEditorSheet(
-    originalSong: SongItem,
-    initialLyrics: String,
-    initialTranslatedLyrics: String,
-    onDismiss: () -> Unit
-) {
-    val context = LocalContext.current
-    val resources = LocalResources.current
-    val coroutineScope = rememberCoroutineScope()
-    val clipboard = LocalClipboard.current
-    val focusManager = LocalFocusManager.current
-    val keyboardController = LocalSoftwareKeyboardController.current
-
-    fun dismissLyricsEditor() {
-        focusManager.clearFocus(force = true)
-        keyboardController?.hide()
-        onDismiss()
-    }
-
-    var lyricsText by remember { mutableStateOf(initialLyrics) }
-    var translatedLyricsText by remember { mutableStateOf(initialTranslatedLyrics) }
-    var isSaving by remember { mutableStateOf(false) }
-    var showLocalMetadataWriteBackConfirm by remember { mutableStateOf(false) }
-    var selectedTab by remember { mutableIntStateOf(0) }
-    var showLyricMatchSheet by remember { mutableStateOf(false) }
-    var lyricMatchQuery by remember(originalSong.stableKey()) {
-        mutableStateOf(defaultEditableLyricsMatchKeyword(originalSong))
-    }
-    var lyricMatchResultsBySource by remember(originalSong.stableKey()) {
-        mutableStateOf<Map<EditableLyricMatchSource, List<RankedEditableLyricMatch>>>(emptyMap())
-    }
-    var cachedLyricMatchQuery by remember(originalSong.stableKey()) { mutableStateOf("") }
-    var searchedLyricMatchSources by remember(originalSong.stableKey()) {
-        mutableStateOf<Set<EditableLyricMatchSource>>(emptySet())
-    }
-    var isLyricMatching by remember { mutableStateOf(false) }
-    var lyricMatchError by remember { mutableStateOf<String?>(null) }
-    var selectedLyricMatchSources by remember(originalSong.stableKey()) {
-        mutableStateOf(
-            defaultEditableLyricMatchSources(
-                isYouTubeMusicTrack = isYouTubeMusicSong(originalSong)
-            )
-        )
-    }
-    val visibleLyricMatchResults = remember(lyricMatchResultsBySource, selectedLyricMatchSources) {
-        filterCachedLyricMatchResults(
-            resultsBySource = lyricMatchResultsBySource,
-            selectedSources = selectedLyricMatchSources
-        )
-    }
-    val hasSearchedSelectedLyricSources = selectedLyricMatchSources.any { source ->
-        source in searchedLyricMatchSources
-    }
-
-    BackHandler {
-        when {
-            showLocalMetadataWriteBackConfirm -> showLocalMetadataWriteBackConfirm = false
-            showLyricMatchSheet -> showLyricMatchSheet = false
-            else -> dismissLyricsEditor()
-        }
-    }
-
-    fun saveLyrics(writeLocalMetadata: Boolean) {
-        isSaving = true
-        coroutineScope.launch {
-            try {
-                PlayerManager.updateSongLyricsAndTranslation(
-                    songToUpdate = originalSong,
-                    newLyrics = lyricsText,
-                    newTranslatedLyrics = translatedLyricsText,
-                    writeLocalMetadata = writeLocalMetadata
-                )
-                dismissLyricsEditor()
-            } catch (error: Exception) {
-                NPLogger.e("NowPlayingScreen", "保存歌词失败", error)
-            } finally {
-                isSaving = false
-            }
-        }
-    }
-
-    fun runLyricMatch(
-        query: String,
-        sources: Set<EditableLyricMatchSource> = selectedLyricMatchSources
-    ) {
-        val trimmedQuery = query.trim()
-        if (trimmedQuery.isBlank() || isLyricMatching) return
-        if (sources.isEmpty()) {
-            lyricMatchError = resources.getString(R.string.lyrics_match_no_source_selected)
-            return
-        }
-        val queryKey = normalizeLyricMatchText(trimmedQuery)
-        val isSameQuery = cachedLyricMatchQuery == queryKey
-        if (!isSameQuery) {
-            cachedLyricMatchQuery = queryKey
-            lyricMatchResultsBySource = emptyMap()
-            searchedLyricMatchSources = emptySet()
-        }
-        val sourcesToSearch = sources
-        lyricMatchQuery = trimmedQuery
-        isLyricMatching = true
-        lyricMatchError = null
-        coroutineScope.launch {
-            try {
-                val matches = withContext(Dispatchers.IO) {
-                    AppContainer.editableLyricsMatcher.matchLyrics(
-                        EditableLyricMatchRequest(
-                            keyword = trimmedQuery,
-                            trackName = originalSong.customName ?: originalSong.name,
-                            artistName = originalSong.customArtist ?: originalSong.artist,
-                            albumName = originalSong.album,
-                            durationMs = originalSong.durationMs,
-                            sources = sourcesToSearch
-                        )
-                    )
-                }
-                val updatedResults = lyricMatchResultsBySource.toMutableMap()
-                sourcesToSearch.forEach { source ->
-                    val sourceMatches = matches.filter { it.candidate.source == source }
-                    if (sourceMatches.isNotEmpty() || !isSameQuery || updatedResults[source].isNullOrEmpty()) {
-                        updatedResults[source] = sourceMatches
-                    }
-                }
-                lyricMatchResultsBySource = updatedResults
-                searchedLyricMatchSources = searchedLyricMatchSources + sourcesToSearch
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                lyricMatchError = resources.getString(
-                    R.string.lyrics_match_error,
-                    error.message.orEmpty().ifBlank { error.javaClass.simpleName }
-                )
-            } finally {
-                isLyricMatching = false
-            }
-        }
-    }
-
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .fillMaxHeight(0.9f)
-            .bottomSheetScrollGuard()
-            .padding(horizontal = 24.dp, vertical = 16.dp)
-            .windowInsetsPadding(WindowInsets.navigationBars),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        // 标题栏
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = stringResource(R.string.music_edit_lyrics),
-                style = MaterialTheme.typography.titleMedium
-            )
-
-            HapticTextButton(onClick = ::dismissLyricsEditor) {
-                Text(stringResource(R.string.action_cancel))
-            }
-        }
-
-        // 歌曲信息
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = originalSong.customName ?: originalSong.name,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = originalSong.customArtist ?: originalSong.artist,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            HapticTextButton(
-                onClick = {
-                    showLyricMatchSheet = true
-                },
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-            ) {
-                Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(stringResource(R.string.lyrics_match_action), maxLines = 1)
-            }
-        }
-
-        // 标签页切换
-        androidx.compose.material3.PrimaryTabRow(
-            selectedTabIndex = selectedTab,
-            containerColor = Color.Transparent,
-            contentColor = MaterialTheme.colorScheme.primary
-        ) {
-            Tab(
-                selected = selectedTab == 0,
-                onClick = { selectedTab = 0 },
-                text = { Text(stringResource(R.string.lyrics_original)) }
-            )
-            Tab(
-                selected = selectedTab == 1,
-                onClick = { selectedTab = 1 },
-                text = { Text(stringResource(R.string.lyrics_translation)) }
-            )
-        }
-
-        // 歌词编辑器
-        when (selectedTab) {
-            0 -> {
-                OutlinedTextField(
-                    value = lyricsText,
-                    onValueChange = { lyricsText = it },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    placeholder = {
-                        Text(
-                            text = stringResource(R.string.lyrics_editor_hint_original),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                        )
-                    },
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                        fontFamily = FontFamily.Monospace
-                    ),
-                    maxLines = Int.MAX_VALUE
-                )
-            }
-            1 -> {
-                OutlinedTextField(
-                    value = translatedLyricsText,
-                    onValueChange = { translatedLyricsText = it },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    placeholder = {
-                        Text(
-                            text = stringResource(R.string.lyrics_editor_hint_translation),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                        )
-                    },
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                        fontFamily = FontFamily.Monospace
-                    ),
-                    maxLines = Int.MAX_VALUE
-                )
-            }
-        }
-
-        // 底部按钮
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            HapticTextButton(
-                onClick = {
-                    when (selectedTab) {
-                        0 -> lyricsText = ""
-                        1 -> translatedLyricsText = ""
-                    }
-                },
-                modifier = Modifier.weight(1f)
-            ) {
-                Text(stringResource(R.string.action_clear))
-            }
-
-            HapticTextButton(
-                onClick = {
-                    coroutineScope.launch {
-                        val clipText = clipboard.getClipEntry()
-                            ?.clipData
-                            ?.getItemAt(0)
-                            ?.coerceToText(context)
-                            ?.toString()
-                        if (!clipText.isNullOrEmpty()) {
-                            when (selectedTab) {
-                                0 -> lyricsText = clipText
-                                1 -> translatedLyricsText = clipText
-                            }
-                        }
-                    }
-                },
-                modifier = Modifier.weight(1f)
-            ) {
-                Text(stringResource(R.string.action_paste))
-            }
-
-            HapticTextButton(
-                onClick = {
-                    if (originalSong.isLocalSong()) {
-                        showLocalMetadataWriteBackConfirm = true
-                    } else {
-                        saveLyrics(writeLocalMetadata = false)
-                    }
-                },
-                modifier = Modifier.weight(1f),
-                enabled = !isSaving
-            ) {
-                if (isSaving) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp
-                    )
-                } else {
-                    Text(stringResource(R.string.music_save_changes))
-                }
-            }
-        }
-
-        if (showLyricMatchSheet) {
-            LyricMatchResultsSheet(
-                query = lyricMatchQuery,
-                onQueryChange = { query ->
-                    if (query != lyricMatchQuery) {
-                        lyricMatchQuery = query
-                        lyricMatchResultsBySource = emptyMap()
-                        cachedLyricMatchQuery = ""
-                        searchedLyricMatchSources = emptySet()
-                        lyricMatchError = null
-                    }
-                },
-                results = visibleLyricMatchResults,
-                isLoading = isLyricMatching,
-                errorMessage = lyricMatchError,
-                hasSearched = hasSearchedSelectedLyricSources,
-                selectedSources = selectedLyricMatchSources,
-                onSourceToggle = { source ->
-                    selectedLyricMatchSources = if (source in selectedLyricMatchSources) {
-                        selectedLyricMatchSources - source
-                    } else {
-                        selectedLyricMatchSources + source
-                    }
-                    lyricMatchError = null
-                },
-                onSearch = { query -> runLyricMatch(query, selectedLyricMatchSources) },
-                onApply = { result ->
-                    lyricsText = result.candidate.lyrics
-                    result.candidate.translatedLyrics?.takeIf { it.isNotBlank() }?.let { translated ->
-                        translatedLyricsText = translated
-                    }
-                    selectedTab = 0
-                    showLyricMatchSheet = false
-                },
-                onDismiss = { showLyricMatchSheet = false }
-            )
-        }
-    }
-
-    if (showLocalMetadataWriteBackConfirm) {
-        AlertDialog(
-            onDismissRequest = { showLocalMetadataWriteBackConfirm = false },
-            title = { Text(stringResource(R.string.local_song_metadata_write_confirm_title)) },
-            text = { Text(stringResource(R.string.local_song_metadata_write_confirm_message)) },
-            confirmButton = {
-                HapticTextButton(
-                    onClick = {
-                        showLocalMetadataWriteBackConfirm = false
-                        saveLyrics(writeLocalMetadata = true)
-                    }
-                ) {
-                    Text(stringResource(R.string.local_song_metadata_write_confirm_write))
-                }
-            },
-            dismissButton = {
-                HapticTextButton(
-                    onClick = {
-                        showLocalMetadataWriteBackConfirm = false
-                        saveLyrics(writeLocalMetadata = false)
-                    }
-                ) {
-                    Text(stringResource(R.string.local_song_metadata_write_confirm_app_only))
-                }
-            }
-        )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-@Composable
-private fun LyricMatchResultsSheet(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    results: List<RankedEditableLyricMatch>,
-    isLoading: Boolean,
-    errorMessage: String?,
-    hasSearched: Boolean,
-    selectedSources: Set<EditableLyricMatchSource>,
-    onSourceToggle: (EditableLyricMatchSource) -> Unit,
-    onSearch: (String) -> Unit,
-    onApply: (RankedEditableLyricMatch) -> Unit,
-    onDismiss: () -> Unit
-) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        sheetGesturesEnabled = false
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.82f)
-                .padding(horizontal = 24.dp, vertical = 16.dp)
-                .windowInsetsPadding(WindowInsets.navigationBars),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = stringResource(R.string.lyrics_match_title),
-                    style = MaterialTheme.typography.titleMedium
-                )
-                HapticTextButton(onClick = onDismiss) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = stringResource(R.string.lyrics_match_sources),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    lyricMatchSelectableSources.forEach { source ->
-                        FilterChip(
-                            selected = source in selectedSources,
-                            onClick = { onSourceToggle(source) },
-                            enabled = !isLoading,
-                            label = {
-                                Text(
-                                    text = stringResource(source.stringResId()),
-                                    maxLines = 1
-                                )
-                            }
-                        )
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    modifier = Modifier.weight(1f),
-                    label = { Text(stringResource(R.string.lyrics_match_keyword)) },
-                    placeholder = { Text(stringResource(R.string.lyrics_match_keyword_hint)) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(
-                        onSearch = { onSearch(query) }
-                    )
-                )
-                HapticTextButton(
-                    onClick = { onSearch(query) },
-                    enabled = !isLoading && query.isNotBlank() && selectedSources.isNotEmpty(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-                ) {
-                    Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.lyrics_match_search), maxLines = 1)
-                }
-            }
-
-            if (isLoading) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                Text(
-                    text = stringResource(R.string.lyrics_match_loading),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            errorMessage?.let { message ->
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
-                )
-            }
-
-            if (!isLoading && hasSearched && errorMessage == null && results.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.lyrics_match_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(
-                    items = results,
-                    key = { result ->
-                        "${result.candidate.source}:${result.candidate.id}:${result.candidate.lyrics.hashCode()}"
-                    }
-                ) { result ->
-                    LyricMatchResultCard(
-                        result = result,
-                        onClick = { onApply(result) }
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LyricMatchResultCard(
-    result: RankedEditableLyricMatch,
-    onClick: () -> Unit
-) {
-    val candidate = result.candidate
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
-        )
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Text(
-                text = candidate.title,
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = candidate.artist,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = buildLyricMatchMetaText(result),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun buildLyricMatchMetaText(result: RankedEditableLyricMatch): String {
-    val candidate = result.candidate
-    return buildString {
-        append(stringResource(candidate.source.stringResId()))
-        if (candidate.durationMs > 0L) {
-            append(" · ")
-            append(formatDuration(candidate.durationMs))
-        }
-        result.durationDeltaMs?.let { deltaMs ->
-            append(" · ")
-            append(stringResource(R.string.lyrics_match_duration_delta, formatDuration(deltaMs)))
-        }
-        append(" · ")
-        append(stringResource(R.string.lyrics_match_score, result.score))
-        append(" · ")
-        append(
-            stringResource(
-                when (result.confidence) {
-                    EditableLyricMatchConfidence.HIGH -> R.string.lyrics_match_confidence_high
-                    EditableLyricMatchConfidence.MEDIUM -> R.string.lyrics_match_confidence_medium
-                    EditableLyricMatchConfidence.LOW -> R.string.lyrics_match_confidence_low
-                }
-            )
-        )
-    }
-}
-
-private fun defaultEditableLyricsMatchKeyword(song: SongItem): String {
-    return listOf(
-        song.customName ?: song.name,
-        song.customArtist ?: song.artist
-    ).filter { it.isNotBlank() }
-        .joinToString(" ")
-}
-
-private fun filterCachedLyricMatchResults(
-    resultsBySource: Map<EditableLyricMatchSource, List<RankedEditableLyricMatch>>,
-    selectedSources: Set<EditableLyricMatchSource>
-): List<RankedEditableLyricMatch> {
-    if (selectedSources.isEmpty()) {
-        return emptyList()
-    }
-    return lyricMatchSelectableSources.asSequence()
-        .filter { it in selectedSources }
-        .flatMap { source -> resultsBySource[source].orEmpty().asSequence() }
-        .sortedWith(
-            editableLyricMatchResultComparator(
-                sourceRank = { source ->
-                    val index = lyricMatchSelectableSources.indexOf(source)
-                    if (index >= 0) lyricMatchSelectableSources.size - index else 0
-                },
-                sourceFallbackRank = lyricMatchSelectableSources::indexOf
-            )
-        )
-        .toList()
-}
-
-private val lyricMatchSelectableSources = listOf(
-    EditableLyricMatchSource.KUGOU,
-    EditableLyricMatchSource.CLOUD_MUSIC,
-    EditableLyricMatchSource.QQ_MUSIC,
-    EditableLyricMatchSource.LRCLIB,
-    EditableLyricMatchSource.AMLL_TTML,
-    EditableLyricMatchSource.YOUTUBE_MUSIC
-)
-
-private fun EditableLyricMatchSource.stringResId(): Int {
-    return when (this) {
-        EditableLyricMatchSource.KUGOU -> R.string.lyrics_match_source_kugou
-        EditableLyricMatchSource.CLOUD_MUSIC -> R.string.lyrics_match_source_cloud_music
-        EditableLyricMatchSource.QQ_MUSIC -> R.string.lyrics_match_source_qq_music
-        EditableLyricMatchSource.AMLL_TTML -> R.string.lyrics_match_source_amll_ttml
-        EditableLyricMatchSource.LRCLIB -> R.string.lyrics_match_source_lrclib
-        EditableLyricMatchSource.YOUTUBE_MUSIC -> R.string.lyrics_match_source_youtube_music
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FillOptionsDialog(
     songResult: SongSearchInfo,
     onDismiss: () -> Unit,
-    onConfirm: (fillCover: Boolean, fillTitle: Boolean, fillArtist: Boolean, fillLyrics: Boolean) -> Unit
+    onConfirm: (fillCover: Boolean, fillTitle: Boolean, fillArtist: Boolean) -> Unit
 ) {
     var fillCover by remember { mutableStateOf(true) }
     var fillTitle by remember { mutableStateOf(true) }
     var fillArtist by remember { mutableStateOf(true) }
-    var fillLyrics by remember { mutableStateOf(true) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -6835,26 +5344,11 @@ fun FillOptionsDialog(
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.music_auto_fill_artist))
                 }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { fillLyrics = !fillLyrics }
-                        .padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    androidx.compose.material3.Checkbox(
-                        checked = fillLyrics,
-                        onCheckedChange = { fillLyrics = it }
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.music_auto_fill_lyrics))
-                }
             }
         },
         confirmButton = {
             HapticTextButton(
-                onClick = { onConfirm(fillCover, fillTitle, fillArtist, fillLyrics) }
+                onClick = { onConfirm(fillCover, fillTitle, fillArtist) }
             ) {
                 Text(stringResource(R.string.action_confirm))
             }

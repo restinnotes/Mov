@@ -50,3 +50,46 @@ export function planQueueInsertion<T>(
   const previous = existing >= 0 && existing < current ? current - 1 : current
   return { existing, previous, target: previous + 1 }
 }
+
+export function computeQueueReorderTargetIndex(
+  length: number,
+  fromIndex: number,
+  toIndex: number,
+  position: 'before' | 'after',
+): number | null {
+  if (fromIndex < 0 || fromIndex >= length || toIndex < 0 || toIndex >= length) return null
+  if (fromIndex === toIndex) return null
+  const adjustedTo = toIndex > fromIndex ? toIndex - 1 : toIndex
+  const insertIndex = position === 'after' ? adjustedTo + 1 : adjustedTo
+  if (insertIndex < 0 || insertIndex >= length || insertIndex === fromIndex) return null
+  return insertIndex
+}
+
+export function remapIndexAfterMove(
+  index: number,
+  fromIndex: number,
+  insertIndex: number,
+): number {
+  if (index === fromIndex) return insertIndex
+  if (fromIndex < insertIndex) {
+    return index > fromIndex && index <= insertIndex ? index - 1 : index
+  }
+  return index >= insertIndex && index < fromIndex ? index + 1 : index
+}
+
+export function reorderQueueItems<T>(
+  items: readonly T[],
+  fromIndex: number,
+  toIndex: number,
+  currentIndex: number,
+): { items: T[]; currentIndex: number } | null {
+  if (fromIndex < 0 || fromIndex >= items.length || toIndex < 0 || toIndex >= items.length) return null
+  if (fromIndex === toIndex) return null
+  const next = items.slice()
+  const [moved] = next.splice(fromIndex, 1)
+  next.splice(toIndex, 0, moved)
+  const nextCurrent = currentIndex >= 0 && currentIndex < items.length
+    ? remapIndexAfterMove(currentIndex, fromIndex, toIndex)
+    : currentIndex
+  return { items: next, currentIndex: nextCurrent }
+}

@@ -1,6 +1,8 @@
 package moe.ouom.neriplayer.ui.screen.source
 
+import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.api.bili.BiliClient
+import moe.ouom.neriplayer.util.platform.appString
 
 /**
  * 富文本评论分段：纯文本 / 行内表情 / 可点击时间戳。
@@ -75,11 +77,11 @@ fun formatCommentRelativeTime(epochMs: Long, nowMs: Long): String {
     val diff = nowMs - epochMs
     if (diff < 0L) return ""
     val minutes = diff / 60_000L
-    if (minutes < 1L) return "刚刚"
-    if (minutes < 60L) return "${minutes}分钟前"
+    if (minutes < 1L) return appString(R.string.source_time_just_now, "Just now")
+    if (minutes < 60L) return appString(R.string.source_time_minutes_ago, "%dm ago", minutes)
     val hours = minutes / 60L
-    if (hours < 24L) return "${hours}小时前"
-    if (hours < 48L) return "昨天"
+    if (hours < 24L) return appString(R.string.source_time_hours_ago, "%dh ago", hours)
+    if (hours < 48L) return appString(R.string.source_time_yesterday, "Yesterday")
     return runCatching {
         java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
             .format(java.util.Date(epochMs))

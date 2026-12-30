@@ -57,8 +57,8 @@ const DEFAULT_REGION: &str = "JP";
 
 /// 返回 InnerTube 用的 (hl, gl)
 ///
-/// 开启国际化时统一走 en/US；关闭时界面语言跟随应用设置，但区域仍走可用区，
-/// 避免把 gl 设成 YouTube Music 不服务的地区导致目录为空。
+/// 开启国际化时统一走 en/US；关闭时仅界面语言 hl 跟随应用设置，区域 gl 固定走
+/// 可用缺省区，避免切换英文/繁体界面时静默改区影响目录与可播性。
 pub fn innertube_locale() -> (String, String) {
     if is_international_mode() {
         return ("en".into(), "US".into());
@@ -67,14 +67,14 @@ pub fn innertube_locale() -> (String, String) {
         .read()
         .map(|value| value.clone())
         .unwrap_or_default();
-    let (hl, gl) = match locale.as_str() {
-        "zh-TW" => ("zh-TW", "TW"),
-        "ja" => ("ja", "JP"),
-        "en" => ("en", "US"),
-        "zh-CN" => ("zh-CN", DEFAULT_REGION),
-        _ => ("zh-CN", DEFAULT_REGION),
+    let hl = match locale.as_str() {
+        "zh-TW" => "zh-TW",
+        "ja" => "ja",
+        "en" => "en",
+        "zh-CN" => "zh-CN",
+        _ => "zh-CN",
     };
-    let gl = if UNSUPPORTED_REGIONS.contains(&gl) { DEFAULT_REGION } else { gl };
+    let gl = if UNSUPPORTED_REGIONS.contains(&DEFAULT_REGION) { "JP" } else { DEFAULT_REGION };
     (hl.into(), gl.into())
 }
 
@@ -90,11 +90,18 @@ mod locale_tests {
             set_locale_preferences(false, locale);
             let (hl, gl) = innertube_locale();
             assert!(!hl.is_empty(), "locale {locale} resolved to an empty hl");
+            assert_eq!(
+                gl, DEFAULT_REGION,
+                "locale {locale} must not silently switch gl away from {DEFAULT_REGION}",
+            );
             assert!(
                 !UNSUPPORTED_REGIONS.contains(&gl.as_str()),
                 "locale {locale} resolved to unsupported region {gl}",
             );
         }
+
+        set_locale_preferences(false, "en");
+        assert_eq!(innertube_locale(), ("en".to_string(), DEFAULT_REGION.to_string()));
 
         set_locale_preferences(true, "zh-CN");
         assert_eq!(innertube_locale(), ("en".to_string(), "US".to_string()));

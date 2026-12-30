@@ -8,7 +8,6 @@ const stubs = {
   '@/utils/logger': 'export const createLogger = () => ({ warn() {}, error() {} })',
   './classicalCatalog': `export const useClassicalCatalogStore = () => ({
     async ensureLoaded() {},
-    searchObservedBiliParts: () => [],
     buildExploreSearchPlan: q => ({
       original: q, composerKeys: [], performerKeys: [], workKeys: [],
       byPlatform: { bilibili: q === '舒伯特' ? [q, 'Schubert'] : [q], netease: [q] },
@@ -169,4 +168,20 @@ test('aggregate search refreshes membership after login and respects source sele
   await store.search('Bach', 'aggregate', ['bilibili'])
   assert.deepEqual(store.results.map(item => item.id), ['video'])
   assert.deepEqual(checks, [['netease'], ['netease']])
+})
+
+test('single-platform NetEase search places free tracks above VIP tracks when not VIP', async () => {
+  const store = useSearchStore(createPinia())
+  globalThis.searchInvoke = async (cmd) => {
+    if (cmd === 'get_search_entitlements') return { qq: 'unknown', netease: 'none' }
+    return [
+      { source: 'netease', id: 'vip1', fee: 1 },
+      { source: 'netease', id: 'free1', fee: 0 },
+      { source: 'netease', id: 'vip2', fee: 1 },
+      { source: 'netease', id: 'free2', fee: 8 },
+    ]
+  }
+  await store.search('Cortot', 'netease')
+  assert.deepEqual(store.results.map(item => item.id), ['free1', 'free2', 'vip1', 'vip2'])
+  assert.deepEqual(store.restrictedResults, [])
 })

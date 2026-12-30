@@ -7,10 +7,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.ouom.neriplayer.BuildConfig
+import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.data.sync.webdav.MovCloudAuthClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -57,26 +59,30 @@ internal fun MovUpdate(settings: Boolean = false) {
             if (prefs.getBoolean("auto", true) && prefs.getLong("seen", 0) != result.build) update = result
         }
     } else {
-        ListItem(headlineContent = { Text("自动检查更新") },
-            supportingContent = { Text("启动时每天最多访问一次官网版本清单。") },
+        ListItem(headlineContent = { Text(stringResource(R.string.mov_update_auto_title)) },
+            supportingContent = { Text(stringResource(R.string.mov_update_auto_desc)) },
             trailingContent = { Switch(enabled, {
                 enabled = it
                 prefs.edit().putBoolean("auto", it).apply()
             }) },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent))
-        ListItem(headlineContent = { Text("检查新版 Mov.") },
+        ListItem(headlineContent = { Text(stringResource(R.string.mov_update_check_title)) },
             supportingContent = { Text(message.ifBlank { "mov-download.pages.dev" }) },
             trailingContent = {
                 TextButton(enabled = !busy, onClick = {
                     busy = true
                     scope.launch {
                         message = runCatching { checkUpdate() }.fold(
-                            onSuccess = { update = it; if (it == null) "已是最新版本" else "可更新至 ${it.name}" },
-                            onFailure = { "暂时无法获取版本，请稍后再试" }
+                            onSuccess = {
+                                update = it
+                                if (it == null) context.getString(R.string.mov_update_up_to_date)
+                                else context.getString(R.string.mov_update_available_short, it.name)
+                            },
+                            onFailure = { context.getString(R.string.mov_update_check_failed) }
                         )
                         busy = false
                     }
-                }) { Text(if (busy) "检查中…" else "检查") }
+                }) { Text(stringResource(if (busy) R.string.mov_onboard_status_checking else R.string.mov_update_check_btn)) }
             },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent))
     }
@@ -86,15 +92,15 @@ internal fun MovUpdate(settings: Boolean = false) {
             update = null
         }
         AlertDialog(onDismissRequest = close,
-            title = { Text("发现新版 Mov. ${pending.name}") },
-            text = { Text(pending.notes.ifBlank { "可前往官网下载。更新前请妥善保存同步恢复码。" }) },
+            title = { Text(stringResource(R.string.mov_update_dialog_title, pending.name)) },
+            text = { Text(pending.notes.ifBlank { stringResource(R.string.mov_update_dialog_fallback_notes) }) },
             confirmButton = {
                 TextButton(onClick = {
                     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(DOWNLOAD))) }
                     close()
-                }) { Text("打开官网") }
+                }) { Text(stringResource(R.string.mov_update_open_website)) }
             },
-            dismissButton = { TextButton(onClick = close) { Text("稍后") } }
+            dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.mov_update_later)) } }
         )
     }
 }

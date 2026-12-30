@@ -69,6 +69,7 @@ import moe.ouom.neriplayer.core.api.bili.biliVideoTitleOrNull
 import moe.ouom.neriplayer.ui.component.playlist.PlaylistExportSheet
 import moe.ouom.neriplayer.ui.component.playlist.showPlaylistBatchExportAddedResult
 import moe.ouom.neriplayer.ui.component.playlist.showPlaylistBatchExportCreatedResult
+import moe.ouom.neriplayer.ui.theme.MovShapes
 import moe.ouom.neriplayer.ui.haptic.HapticIconButton
 import moe.ouom.neriplayer.util.platform.BiliExternalNavigator
 import moe.ouom.neriplayer.util.platform.BiliExternalTarget
@@ -95,6 +96,8 @@ internal fun BiliVideoPartsSheet(
     feedbackScope: CoroutineScope? = null,
     initialQuery: String = "",
     onPlaySelection: ((List<SongItem>) -> Unit)? = null,
+    initialSelectionMode: Boolean = false,
+    onSelectionConfirmed: ((List<SongItem>) -> Unit)? = null,
 ) {
     val bvid = song.biliBvidOrNull() ?: return
     BiliVideoPartsSheet(
@@ -108,6 +111,8 @@ internal fun BiliVideoPartsSheet(
         feedbackScope = feedbackScope,
         initialQuery = initialQuery,
         onPlaySelection = onPlaySelection,
+        initialSelectionMode = initialSelectionMode,
+        onSelectionConfirmed = onSelectionConfirmed,
     )
 }
 
@@ -126,6 +131,8 @@ internal fun BiliVideoPartsSheet(
     resolvedInfo: BiliClient.VideoBasicInfo? = null,
     initialQuery: String = "",
     onPlaySelection: ((List<SongItem>) -> Unit)? = null,
+    initialSelectionMode: Boolean = false,
+    onSelectionConfirmed: ((List<SongItem>) -> Unit)? = null,
 ) {
     var info by remember(bvid, resolvedInfo) { mutableStateOf(resolvedInfo) }
     var failed by remember(bvid) { mutableStateOf(false) }
@@ -133,9 +140,12 @@ internal fun BiliVideoPartsSheet(
     var query by remember(bvid, initialQuery) { mutableStateOf(initialQuery.trim()) }
     var locateRequest by remember(bvid) { mutableIntStateOf(0) }
     var showOriginalTitles by remember(bvid) { mutableStateOf(false) }
+    var originalInfo by remember(bvid) { mutableStateOf<BiliClient.VideoBasicInfo?>(null) }
+    var loadingOriginalInfo by remember(bvid) { mutableStateOf(false) }
     var expandedOriginalIndex by remember(bvid) { mutableStateOf<Int?>(null) }
-    var selectionMode by remember(bvid) { mutableStateOf(false) }
+    var selectionMode by remember(bvid, initialSelectionMode) { mutableStateOf(initialSelectionMode) }
     var selectedIndices by remember(bvid) { mutableStateOf<Set<Int>>(emptySet()) }
+    var collectAllPending by remember(bvid) { mutableStateOf(false) }
     var showExportSheet by remember(bvid) { mutableStateOf(false) }
     var exportCompleted by remember(bvid) { mutableStateOf(false) }
     var showMultiSelectHint by remember(bvid) { mutableStateOf(false) }
@@ -188,10 +198,19 @@ internal fun BiliVideoPartsSheet(
             showMultiSelectHint = false
         }
     }
-    val rows = remember(parts, pages) {
+    val hasTranslatedParts = remember(info, pages) {
+        info?.isTranslated == true || pages.any { !it.originalPart.isNullOrBlank() }
+    }
+    val originalPartByCid = remember(originalInfo) {
+        originalInfo?.pages?.associate { it.cid to it.part }.orEmpty()
+    }
+    val rows = remember(parts, pages, showOriginalTitles, originalPartByCid) {
         parts.mapIndexed { index, song ->
             val page = pages[index]
-            val rawTitle = if (pages.size == 1) song.displayName() else page.part.ifBlank { song.displayName() }
+            val translatedTitle = if (pages.size == 1) song.displayName() else page.part.ifBlank { song.displayName() }
+            val originalPartTitle = page.originalPart?.takeIf { it.isNotBlank() }
+                ?: originalPartByCid[page.cid]?.takeIf { it.isNotBlank() }
+            val rawTitle = if (showOriginalTitles && originalPartTitle != null) originalPartTitle else translatedTitle
             BiliVideoPartPresentation(
                 pageNumber = page.page.takeIf { it > 0 } ?: index + 1,
                 rawTitle = rawTitle,
@@ -205,9 +224,13 @@ internal fun BiliVideoPartsSheet(
     val selectedSongs = remember(parts, selectedIndices) {
         selectedPartsInOrder(parts, selectedIndices)
     }
+    val exportSongs = remember(parts, selectedSongs, collectAllPending) {
+        if (collectAllPending) parts else selectedSongs
+    }
     fun exitSelection() {
         selectionMode = false
         selectedIndices = emptySet()
+        collectAllPending = false
     }
     LaunchedEffect(info, locateRequest) {
         if (info != null && query.isBlank()) {
@@ -221,16 +244,18 @@ internal fun BiliVideoPartsSheet(
             playlists = allLocalPlaylists.filterNot {
                 LocalFilesPlaylist.isSystemPlaylist(it, context)
             },
-            selectedCount = selectedSongs.size,
+            selectedCount = exportSongs.size,
+            skipConfirmation = true,
             onDismissRequest = {
                 showExportSheet = false
+                collectAllPending = false
                 if (exportCompleted) {
                     exitSelection()
                     onDismiss()
                 }
             },
             onCreateAndExport = { name ->
-                val songsToExport = selectedSongs
+                val songsToExport = exportSongs
                 if (songsToExport.isEmpty()) return@PlaylistExportSheet
                 if (feedbackScope != null && snackbarHostState != null) {
                     exportCompleted = true
@@ -267,7 +292,7 @@ internal fun BiliVideoPartsSheet(
                 }
             },
             onExportToPlaylist = { playlist ->
-                val songsToExport = selectedSongs
+                val songsToExport = exportSongs
                 if (songsToExport.isEmpty()) return@PlaylistExportSheet
                 if (feedbackScope != null && snackbarHostState != null) {
                     exportCompleted = true
@@ -280,7 +305,8 @@ internal fun BiliVideoPartsSheet(
                                 repository = localPlaylistRepo,
                                 targetPlaylistId = playlist.id,
                                 targetPlaylistName = playlist.name,
-                                result = result
+                                result = result,
+                                requestedCount = songsToExport.size
                             )
                         }
                     ) {
@@ -292,12 +318,27 @@ internal fun BiliVideoPartsSheet(
                             localPlaylistRepo.addSongsToPlaylistWithResult(playlist.id, songsToExport)
                         }
                         val message = result.getOrNull()?.let { addResult ->
-                            appContext.resources.getQuantityString(
-                                R.plurals.playlist_batch_export_success,
-                                addResult.addedSongs.size,
-                                addResult.addedSongs.size,
-                                playlist.name
-                            )
+                            val added = addResult.addedSongs.size
+                            val skipped = (songsToExport.size - added).coerceAtLeast(0)
+                            when {
+                                added == 0 && skipped > 0 -> appContext.getString(
+                                    R.string.bili_parts_all_already_in_playlist,
+                                    skipped,
+                                    playlist.name
+                                )
+                                added > 0 && skipped > 0 -> appContext.getString(
+                                    R.string.bili_parts_added_and_skipped,
+                                    added,
+                                    playlist.name,
+                                    skipped
+                                )
+                                else -> appContext.resources.getQuantityString(
+                                    R.plurals.playlist_batch_export_success,
+                                    added,
+                                    added,
+                                    playlist.name
+                                )
+                            }
                         } ?: appContext.getString(R.string.playlist_export_failed)
                         Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
                         exitSelection()
@@ -371,8 +412,13 @@ internal fun BiliVideoPartsSheet(
                         HapticIconButton(
                             onClick = {
                                 if (selectedIndices.isNotEmpty()) {
-                                    exportCompleted = false
-                                    showExportSheet = true
+                                    if (onSelectionConfirmed != null) {
+                                        onSelectionConfirmed(selectedSongs)
+                                    } else {
+                                        collectAllPending = false
+                                        exportCompleted = false
+                                        showExportSheet = true
+                                    }
                                 }
                             },
                             enabled = selectedIndices.isNotEmpty()
@@ -396,12 +442,16 @@ internal fun BiliVideoPartsSheet(
                                     model = sheetCover,
                                     contentDescription = null,
                                     contentScale = ContentScale.Crop,
-                                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp))
+                                    modifier = Modifier.size(44.dp).clip(MovShapes.RowArtwork)
                                 )
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = info?.title ?: fallbackTitle,
+                                    text = if (showOriginalTitles && !originalInfo?.title.isNullOrBlank()) {
+                                        originalInfo!!.title
+                                    } else {
+                                        info?.title ?: fallbackTitle
+                                    },
                                     style = MaterialTheme.typography.titleMedium,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
@@ -463,7 +513,7 @@ internal fun BiliVideoPartsSheet(
                         ) {
                             val background = MaterialTheme.colorScheme.inverseSurface
                             Text(
-                                text = "长按乐章可多选",
+                                text = stringResource(R.string.bili_parts_long_press_hint),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.inverseOnSurface,
                                 modifier = Modifier
@@ -497,6 +547,40 @@ internal fun BiliVideoPartsSheet(
                             placeholder = { Text(stringResource(R.string.classical_parts_search)) })
                         if (currentCid != null) TextButton(onClick = { query = ""; locateRequest++ }) {
                             Text(stringResource(R.string.classical_parts_locate))
+                        }
+                        if (hasTranslatedParts) {
+                            TextButton(
+                                enabled = !loadingOriginalInfo,
+                                onClick = {
+                                    if (showOriginalTitles) {
+                                        showOriginalTitles = false
+                                    } else if (originalInfo != null || info?.isTranslated != true) {
+                                        showOriginalTitles = true
+                                    } else {
+                                        loadingOriginalInfo = true
+                                        sheetScope.launch {
+                                            val fetched = withContext(Dispatchers.IO) {
+                                                runCatching {
+                                                    PlayerManager.biliClient.getOriginalVideoBasicInfoByBvid(bvid)
+                                                }.getOrNull()
+                                            }
+                                            loadingOriginalInfo = false
+                                            if (fetched != null) {
+                                                originalInfo = fetched
+                                                showOriginalTitles = true
+                                            }
+                                        }
+                                    }
+                                }
+                            ) {
+                                Text(
+                                    when {
+                                        loadingOriginalInfo -> stringResource(R.string.bili_loading_original)
+                                        showOriginalTitles -> stringResource(R.string.bili_show_translation)
+                                        else -> stringResource(R.string.bili_view_original)
+                                    }
+                                )
+                            }
                         }
                     }
                     LazyColumn(state = listState, modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp)) {
@@ -611,8 +695,13 @@ internal fun BiliVideoPartsSheet(
                             Button(
                                 onClick = {
                                     if (selectedIndices.isNotEmpty()) {
-                                        exportCompleted = false
-                                        showExportSheet = true
+                                        if (onSelectionConfirmed != null) {
+                                            onSelectionConfirmed(selectedSongs)
+                                        } else {
+                                            collectAllPending = false
+                                            exportCompleted = false
+                                            showExportSheet = true
+                                        }
                                     }
                                 },
                                 enabled = selectedIndices.isNotEmpty()
@@ -630,6 +719,34 @@ internal fun BiliVideoPartsSheet(
                                         stringResource(R.string.explore_export_to_playlist)
                                     }
                                 )
+                            }
+                        }
+                    } else if (parts.size > 1) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Spacer(Modifier.weight(1f))
+                            Button(
+                                onClick = {
+                                    if (onSelectionConfirmed != null) {
+                                        onSelectionConfirmed(parts)
+                                    } else {
+                                        collectAllPending = true
+                                        exportCompleted = false
+                                        showExportSheet = true
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.PlaylistAdd,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(stringResource(R.string.bili_parts_collect_all))
                             }
                         }
                     }

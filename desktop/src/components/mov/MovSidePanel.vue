@@ -1,16 +1,18 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import { useMovWorkspaceStore } from '@/stores/movWorkspace'
 import SourceInspector from '@/components/SourceInspector.vue'
 import MovIcon from './MovIcon.vue'
 
+const { t } = useI18n()
 const ws = useMovWorkspaceStore()
 </script>
 
 <template>
-  <aside id="mov-side" aria-label="简介与队列">
+  <aside id="mov-side" :aria-label="t('mov.info_and_queue')">
     <div class="side-top">
-      <b>正在播放</b>
-      <button class="side-close" title="关闭侧栏 (Esc)" @click="ws.setSidePanel(false)">
+      <b>{{ t('mov.now_playing') }}</b>
+      <button class="side-close" :title="t('mov.close_side_panel')" @click="ws.setSidePanel(false)">
         <MovIcon name="close" :size="18" />
       </button>
     </div>

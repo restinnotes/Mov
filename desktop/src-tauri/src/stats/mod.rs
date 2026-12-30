@@ -506,8 +506,21 @@ impl StatsStore {
                 let mut m = today.month();
                 for _ in 0..12 {
                     let (listen_ms, play_count) = by_month.get(&(y, m)).copied().unwrap_or((0, 0));
+                    let label = if crate::i18n::is_zh() {
+                        format!("{}月", m)
+                    } else {
+                        const MONTHS: [&str; 12] = [
+                            "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                            "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+                        ];
+                        MONTHS
+                            .get((m as usize).saturating_sub(1))
+                            .copied()
+                            .unwrap_or("")
+                            .to_string()
+                    };
                     points.push(PlaybackTrendPoint {
-                        label: format!("{}月", m),
+                        label,
                         listen_ms,
                         play_count,
                     });
@@ -668,13 +681,24 @@ pub fn load() -> StatsStore {
     store
 }
 
-pub fn save(store: &StatsStore) {
+static STATS_WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+pub fn serialize(store: &StatsStore) -> Option<String> {
+    serde_json::to_string(store).ok()
+}
+
+pub fn write_serialized(content: String) {
+    let _guard = STATS_WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let path = stats_path();
-    if let Ok(content) = serde_json::to_string(store) {
-        // 原子写：崩溃/断电不能留下半截 JSON（半截会被 load 判损坏隔离）
-        if let Err(error) = crate::fsutil::atomic_write(&path, content) {
-            log::warn!(target: "stats", "playback-stats.json 写入失败: {error}");
-        }
+    // 原子写：崩溃/断电不能留下半截 JSON（半截会被 load 判损坏隔离）
+    if let Err(error) = crate::fsutil::atomic_write(&path, content) {
+        log::warn!(target: "stats", "playback-stats.json 写入失败: {error}");
+    }
+}
+
+pub fn save(store: &StatsStore) {
+    if let Some(content) = serialize(store) {
+        write_serialized(content);
     }
 }
 
@@ -855,5 +879,35 @@ mod tests {
         assert!(start <= now);
         assert_eq!(day_start_at(start), start);
         assert!(now - start < 86_400_000);
+    }
+
+    #[test]
+    fn yearly_trend_labels_respect_active_locale() {
+        let store = StatsStore::default();
+        let now = chrono::Utc::now().timestamp_millis();
+
+        let zh_labels: Vec<String> = crate::i18n::with_locale_for_test("zh-CN", || {
+            store
+                .summarize(StatsPeriod::Year, now)
+                .trend
+                .into_iter()
+                .map(|p| p.label)
+                .collect()
+        });
+        assert_eq!(zh_labels.len(), 12);
+        assert!(zh_labels.iter().all(|l| l.ends_with('月')));
+
+        let en_labels: Vec<String> = crate::i18n::with_locale_for_test("en", || {
+            store
+                .summarize(StatsPeriod::Year, now)
+                .trend
+                .into_iter()
+                .map(|p| p.label)
+                .collect()
+        });
+        assert_eq!(en_labels.len(), 12);
+        assert!(en_labels
+            .iter()
+            .all(|l| matches!(l.as_str(), "Jan" | "Feb" | "Mar" | "Apr" | "May" | "Jun" | "Jul" | "Aug" | "Sep" | "Oct" | "Nov" | "Dec")));
     }
 }

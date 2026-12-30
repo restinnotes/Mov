@@ -14,6 +14,9 @@ const props = defineProps<{
   x: number
   y: number
   items: readonly ContextMenuItem[]
+  header?: string
+  /** 在始终深色的全屏播放页上方弹出时，强制采用暖暗面板配色 */
+  darkSurface?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -141,6 +144,11 @@ function handleMenuKeydown(event: KeyboardEvent) {
       focusItem(items.length - 1)
       break
     }
+    case 'Tab':
+      event.preventDefault()
+      event.stopPropagation()
+      close()
+      break
   }
 }
 
@@ -243,6 +251,7 @@ onBeforeUnmount(() => {
         <div
           ref="menuRef"
           class="context-menu-panel"
+          :class="{ 'context-menu-panel--dark': props.darkSurface }"
           :style="menuStyle"
           role="menu"
           tabindex="-1"
@@ -251,6 +260,9 @@ onBeforeUnmount(() => {
           @contextmenu.stop.prevent
           @keydown="handleMenuKeydown"
         >
+          <div v-if="props.header" class="context-menu-header" :title="props.header">
+            {{ props.header }}
+          </div>
           <template v-for="(item, index) in items" :key="itemKey(item, index)">
             <div v-if="isContextMenuSeparator(item)" class="context-menu-separator" role="separator" />
             <button
@@ -291,19 +303,49 @@ onBeforeUnmount(() => {
 .context-menu-panel {
   position: fixed;
   box-sizing: border-box;
-  min-width: 200px;
+  min-width: 224px;
   max-width: min(320px, calc(100vw - 16px));
   max-height: calc(100vh - 16px);
   max-height: calc(100dvh - 16px);
   overflow-y: auto;
-  padding: 4px 0;
+  padding: 5px 0;
   border: 1px solid var(--md-outline-variant);
-  border-radius: var(--radius-md, 12px);
+  border-radius: var(--radius-md, 10px);
   background: var(--md-surface-container-high);
   box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.28),
-    0 2px 8px rgba(0, 0, 0, 0.15);
+    0 12px 38px rgba(0, 0, 0, 0.36),
+    0 2px 8px rgba(0, 0, 0, 0.18);
   transform-origin: top left;
+
+  &--dark {
+    --md-surface-container-high: #2d2722;
+    --md-surface-container-highest: color-mix(in srgb, var(--mov-cover-primary, #ffc18c) 14%, #2d2722);
+    --md-on-surface: #fff5ea;
+    --md-on-surface-variant: #c9b8a8;
+    --md-outline-variant: rgba(252, 228, 202, 0.16);
+    --md-primary: var(--mov-cover-primary, #ffc18c);
+    --md-error: #ffb1a3;
+    background: #2d2722;
+    color: #fff5ea;
+    border-color: rgba(252, 228, 202, 0.16);
+    box-shadow: 0 12px 38px rgba(13, 8, 7, 0.56);
+  }
+}
+
+.context-menu-header {
+  padding: 7px 14px 9px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--md-outline-variant);
+  color: var(--md-on-surface);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  user-select: text;
 }
 
 .context-menu-item {

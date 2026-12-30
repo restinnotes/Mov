@@ -1019,7 +1019,7 @@ function progressWidth(task: ActiveDownloadTask) {
 .cover-box {
   width: 46px;
   height: 46px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--mov-radius-artwork, var(--radius-sm));
   background: var(--md-surface-container-high);
 }
 

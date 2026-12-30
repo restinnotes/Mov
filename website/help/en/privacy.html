@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f7f3ed" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#171513" media="(prefers-color-scheme: dark)">
+<title>Privacy &amp; Network | Mov. Help</title>
+<link rel="stylesheet" href="../manual.css">
+</head>
+<body class="manual-page">
+<main class="mov-manual" id="manual-top">
+<header class="manual-topbar">
+  <nav class="manual-nav" aria-label="Help documentation"><a class="manual-brand" href="https://mov-download.pages.dev/en/" aria-label="Mov. Website">Mov.</a><div class="manual-nav-links"><a href="guide.html">Features &amp; Guide</a><a href="advanced.html">Accounts &amp; Sync</a><a href="faq.html">FAQ</a><a href="privacy.html" aria-current="page">Privacy &amp; Network</a></div><a class="manual-lang" href="../privacy.html" lang="zh-CN" aria-label="Switch to Chinese">中文</a></nav>
+</header>
+<header class="doc-hero"><div class="doc-hero-inner"><div class="doc-kicker">Mov. Help</div><h1>Privacy &amp; Network</h1><div class="doc-lead"><p>Mov. connects directly to each music platform with zero third-party analytics or crash-reporting SDKs. Cloud sync and anonymous statistics can each be turned off independently. See <a href="https://mov-download.pages.dev/en/license.html">Release &amp; Source Code</a> for installer checksums and source code.</p></div><nav class="doc-jump-bar" aria-label="Sections on this page"><a href="#questions"><span>01</span>Frequently Asked Questions</a><a href="#network"><span>02</span>Network Activity</a><a href="#permissions"><span>03</span>Android Permissions</a><a href="#verify"><span>04</span>Self-Verification</a></nav></div></header><div class="doc-shell"><aside class="doc-toc" aria-label="Table of contents"><div class="toc-label">On this page</div><nav><div class="toc-group"><a class="toc-h2" href="#questions"><span class="toc-num">01</span><span>Frequently Asked Questions</span></a></div><div class="toc-group"><a class="toc-h2" href="#network"><span class="toc-num">02</span><span>Network Activity</span></a></div><div class="toc-group"><a class="toc-h2" href="#permissions"><span class="toc-num">03</span><span>Android Permissions</span></a></div><div class="toc-group"><a class="toc-h2" href="#verify"><span class="toc-num">04</span><span>Self-Verification</span></a></div></nav></aside><article class="doc-article"><section class="doc-section" id="questions"><div class="sec-head"><span class="sec-num">01</span><h2>Frequently Asked Questions</h2></div><div class="fold-list"><details class="fold-item" id="sec-1-1"><summary>Are my music platform sign-ins uploaded?</summary><div class="fold-body"><p>Standard cloud sync <strong>never</strong> uploads cookies or credentials for any music platform—they stay on your device.</p>
+<p>If you enable End-to-End Encryption and <strong>explicitly opt in</strong> to platform session sync (YouTube is unchecked by default), credentials are encrypted locally with <code>AES-256-GCM</code> before being sent to <code>/v1/credentials/{provider}</code>. The server cannot decrypt them, and old devices can be revoked anytime under <strong>Signed-in devices</strong>.</p>
+<blockquote>
+<p>A manual <strong>Export Full Config</strong> file contains sign-in sessions and keys for personal device migration only—never share it with anyone.</p>
+</blockquote></div></details><details class="fold-item" id="sec-1-2"><summary>Can the developer see what I listen to?</summary><div class="fold-body"><p>That depends on which optional features you enable:</p>
+<ul>
+<li><strong>Everything off</strong>: All playlists and listening records stay strictly on your device (streaming online tracks still contacts the respective music platform directly).</li>
+<li><strong>Standard (unencrypted) sync</strong>: The sync server can technically read synced playlists, listening history, and handoff state, though never your platform cookies.</li>
+<li><strong>End-to-End Encrypted sync</strong>: Everything is encrypted on-device with <code>AES-256-GCM</code> before upload, so the server cannot see what you listen to (new accounts derive auth and encryption keys locally via <code>Argon2id</code> + <code>HKDF-SHA256</code>, and raw passwords are never uploaded; the server still sees account username, key fingerprint, sync timestamps, and payload sizes).</li>
+<li><strong>Anonymous Listening Stats</strong> (<strong>Open Stats</strong> on Android, <strong>Community Listening Stats</strong> on Windows): Checked by default during first-run onboarding for new users (skipping onboarding or upgrading from older versions does not turn it on). Every 6 hours, it uploads date, platform, online track ID (Bilibili BV &amp; part cid, YouTube videoId, NetEase song ID, QQ songmid), canonical work ID, actual listening duration, and play count using a standalone random token—for community recommendations and improving recognition. It never uploads your username, playlists, raw titles, or local files/paths, and data is aggregated only once at least 10 distinct devices contribute. You can disable it and withdraw all uploaded records anytime under <strong>Settings → About</strong>.</li>
+</ul></div></details><details class="fold-item" id="sec-1-3"><summary>What if development stops or the app crashes?</summary><div class="fold-body"><p>Your playlists and listening records are stored locally, and you can export JSON playlists anytime as a backup. Mov. contains no Firebase, Sentry, Umeng, Bugly, or similar telemetry/crash SDKs. Crash logs are written only to your local device and leave your machine only if you manually export and send them.</p></div></details></div></section><section class="doc-section" id="network"><div class="sec-head"><span class="sec-num">02</span><h2>Network Activity</h2></div><div class="doc-topic"><table>
+<thead>
+<tr>
+<th>Action</th>
+<th>Destination</th>
+<th>Data Sent</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-label="Action">Local playback / stats / recognition</td>
+<td data-label="Destination">On-device</td>
+<td data-label="Data Sent">Offline (included in sync only if enabled)</td>
+</tr>
+<tr>
+<td data-label="Action">Search / feeds / playback</td>
+<td data-label="Destination">Bilibili, NetEase, QQ Music, YouTube</td>
+<td data-label="Data Sent">Search queries, track IDs, and platform credentials</td>
+</tr>
+<tr>
+<td data-label="Action">Membership check</td>
+<td data-label="Destination">QQ Music, NetEase</td>
+<td data-label="Data Sent">Used to collapse restricted search results</td>
+</tr>
+<tr>
+<td data-label="Action">Sign in to Mov. account</td>
+<td data-label="Destination"><code>mov-cloud-sync.restinnotes.workers.dev</code></td>
+<td data-label="Data Sent">Username, derived auth key (raw password not sent on new accounts), generic device type</td>
+</tr>
+<tr>
+<td data-label="Action">Sync playlists &amp; history</td>
+<td data-label="Destination"><code>mov-cloud-sync.restinnotes.workers.dev</code></td>
+<td data-label="Data Sent">Playlists, history, stats, random device ID (no audio files or cookies)</td>
+</tr>
+<tr>
+<td data-label="Action">Cross-device handoff</td>
+<td data-label="Destination"><code>.../v1/playback</code></td>
+<td data-label="Data Sent">Online track ID, position, speed, random device &amp; session IDs</td>
+</tr>
+<tr>
+<td data-label="Action">Encrypted session sync</td>
+<td data-label="Destination"><code>.../v1/credentials</code>, <code>/v1/devices</code></td>
+<td data-label="Data Sent">Ciphertext credentials, key fingerprint, device list &amp; ephemeral public key</td>
+</tr>
+<tr>
+<td data-label="Action">WebDAV / GitHub sync</td>
+<td data-label="Destination">User-configured</td>
+<td data-label="Data Sent">Same playlist sync payload (keep GitHub repo private)</td>
+</tr>
+<tr>
+<td data-label="Action">Check for updates</td>
+<td data-label="Destination"><code>mov-download.pages.dev/update.json</code></td>
+<td data-label="Data Sent">Public release manifest (can be disabled)</td>
+</tr>
+<tr>
+<td data-label="Action">Open Stats / Community Listening Stats</td>
+<td data-label="Destination"><code>.../v1/open-stats</code></td>
+<td data-label="Data Sent">Date, platform, online track ID, canonical ID, duration/count, random token (no local files)</td>
+</tr>
+</tbody>
+</table></div></section><section class="doc-section" id="permissions"><div class="sec-head"><span class="sec-num">03</span><h2>Android Permissions</h2></div><div class="doc-topic"><p>Mov. never requests camera, microphone, location, or contacts permissions:</p>
+<table>
+<thead>
+<tr>
+<th>Permission</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-label="Permission">Network / network state</td>
+<td data-label="Purpose">Audio streaming, cloud sync, reconnect handling</td>
+</tr>
+<tr>
+<td data-label="Permission">Foreground media / notifications</td>
+<td data-label="Purpose">Lock-screen playback and media controls</td>
+</tr>
+<tr>
+<td data-label="Permission">Wake lock / ignore battery optimization</td>
+<td data-label="Purpose">Prevents long movements from being killed while screen is off</td>
+</tr>
+<tr>
+<td data-label="Permission">Bluetooth / modify audio settings</td>
+<td data-label="Purpose">Headset controls and USB DAC output</td>
+</tr>
+<tr>
+<td data-label="Permission">Read audio / storage</td>
+<td data-label="Purpose">Local audio files and offline downloads</td>
+</tr>
+<tr>
+<td data-label="Permission">Vibration</td>
+<td data-label="Purpose">Haptic feedback (optional)</td>
+</tr>
+<tr>
+<td data-label="Permission">Boot completed broadcast</td>
+<td data-label="Purpose">Lets WorkManager resume background sync silently</td>
+</tr>
+</tbody>
+</table></div></section><section class="doc-section" id="verify"><div class="sec-head"><span class="sec-num">04</span><h2>Self-Verification</h2></div><div class="fold-list"><details class="fold-item" id="sec-4-1"><summary>Verify Installer Checksum</summary><div class="fold-body"><pre><code class="language-powershell">Get-FileHash -Algorithm SHA256 -LiteralPath .\Mov-Setup.exe | Format-List Path, Hash
+Get-AuthenticodeSignature -LiteralPath .\Mov-Setup.exe | Select-Object Status
+</code></pre>
+<p>Because Mov. does not purchase a commercial code-signing certificate, the second command returns <code>NotSigned</code>.</p></div></details><details class="fold-item" id="sec-4-2"><summary>Verify Signature &amp; Permissions</summary><div class="fold-body"><pre><code class="language-text">apksigner verify --print-certs Mov.apk
+aapt dump permissions Mov.apk
+</code></pre>
+<p>Signing certificate SHA-256: <code>c3b3f522f1666f99e03d1c15eb8fbb1773e089fb4787005f9fce51bbce7d985c</code></p></div></details><details class="fold-item" id="sec-4-3"><summary>Key Source Files</summary><div class="fold-body"><table>
+<thead>
+<tr>
+<th>Audit Area</th>
+<th>Android (<code>app/</code>)</th>
+<th>Windows / Server (<code>desktop/</code>)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-label="Audit Area">Auth &amp; toggles</td>
+<td data-label="Android (app/)"><code>data/sync/webdav/MovCloudAuthClient.kt</code><br><code>ui/viewmodel/WebDavSyncViewModel.kt</code></td>
+<td data-label="Windows / Server (desktop/)"><code>src-tauri/src/commands/sync_cmd.rs</code><br><code>src/stores/sync.ts</code></td>
+</tr>
+<tr>
+<td data-label="Audit Area">Sync schema</td>
+<td data-label="Android (app/)"><code>data/sync/model/SyncDataModels.kt</code></td>
+<td data-label="Windows / Server (desktop/)"><code>src-tauri/src/sync/manager.rs</code></td>
+</tr>
+<tr>
+<td data-label="Audit Area">Encrypted binding</td>
+<td data-label="Android (app/)"><code>data/sync/webdav/MovAccountBinding.kt</code><br><code>data/sync/webdav/MovEnvelope.kt</code><br><code>data/sync/webdav/MovPasswordE2ee.kt</code></td>
+<td data-label="Windows / Server (desktop/)"><code>src-tauri/src/sync/account_binding.rs</code><br><code>src-tauri/src/sync/argon2id.rs</code><br><code>src/stores/accountBinding.ts</code><br><code>cloud-sync/src/credentials.ts</code></td>
+</tr>
+<tr>
+<td data-label="Audit Area">Cross-device handoff</td>
+<td data-label="Android (app/)"><code>data/sync/webdav/MovPlayback.kt</code></td>
+<td data-label="Windows / Server (desktop/)"><code>src/stores/handoff.ts</code><br><code>src-tauri/src/commands/sync_cmd.rs</code></td>
+</tr>
+<tr>
+<td data-label="Audit Area">Local crash logs</td>
+<td data-label="Android (app/)"><code>util/crash/CrashReportStore.kt</code><br><code>activity/MainActivity.kt</code></td>
+<td data-label="Windows / Server (desktop/)"><code>src-tauri/src/logging/mod.rs</code></td>
+</tr>
+</tbody>
+</table>
+<pre><code class="language-text">git grep -inE &quot;firebase|crashlytics|sentry|appcenter|umeng|bugly|posthog|matomo|mixpanel|appsflyer|plausible|amplitude|telemetry|flurry|google-analytics&quot; -- app/build.gradle.kts gradle/libs.versions.toml desktop/package.json desktop/pnpm-lock.yaml desktop/src-tauri/Cargo.toml desktop/src-tauri/Cargo.lock
+</code></pre></div></details></div></section><footer class="manual-foot"><a href="#manual-top">Back to top ↑</a><a href="guide.html">Back to: Features &amp; Guide →</a><a href="https://mov-download.pages.dev/en/">Mov. Website ↗</a></footer></article></div>
+</main>
+</body>
+</html>

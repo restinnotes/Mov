@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.player.PlayerManager
 import moe.ouom.neriplayer.core.player.engine.BackgroundSound
+import moe.ouom.neriplayer.ui.theme.MovShapes
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -60,7 +61,8 @@ internal fun BackgroundSoundCard() {
                     }
                     FilterChip(selected = config.sound == sound, enabled = available,
                         onClick = { PlayerManager.setBackgroundSound(config.copy(sound = sound)) },
-                        label = { Text(stringResource(label)) })
+                        label = { Text(stringResource(label)) },
+                        shape = MovShapes.Pill)
                 }
             }
             Text(stringResource(R.string.background_sound_music_volume, (config.musicVolume * 100).roundToInt()))

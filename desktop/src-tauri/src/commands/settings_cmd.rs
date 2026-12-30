@@ -52,8 +52,13 @@ pub async fn save_settings(app: AppHandle, settings: AppSettings) -> AppResult<A
 
 /// 把需要后端立即生效的设置推到各子系统
 pub fn apply_runtime_settings(settings: &AppSettings) {
+    crate::i18n::set_locale(&settings.locale);
     crate::api::youtube::set_locale_preferences(
         settings.internationalization_enabled,
+        &settings.locale,
+    );
+    crate::api::bilibili::locale::set_locale_preferences(
+        settings.bili_translate_enabled,
         &settings.locale,
     );
 }

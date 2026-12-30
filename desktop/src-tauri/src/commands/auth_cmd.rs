@@ -456,7 +456,10 @@ pub async fn login_netease(app: AppHandle, state: State<'_, AppState>) -> AppRes
         label,
         WebviewUrl::External("https://music.163.com/#/login".parse().unwrap()),
     )
-    .title("Mov. - 网易云音乐登录")
+    .title(crate::i18n::msg(
+        "Mov. - 网易云音乐登录",
+        "Mov. - NetEase Cloud Music Login",
+    ))
     .inner_size(420.0, 600.0)
     .center()
     .build()
@@ -523,7 +526,10 @@ pub async fn login_bilibili(app: AppHandle, state: State<'_, AppState>) -> AppRe
         label,
         WebviewUrl::External("https://passport.bilibili.com/login".parse().unwrap()),
     )
-    .title("Mov. - 哔哩哔哩登录")
+    .title(crate::i18n::msg(
+        "Mov. - 哔哩哔哩登录",
+        "Mov. - Bilibili Login",
+    ))
     .inner_size(420.0, 600.0)
     .center()
     .user_agent(BILIBILI_LOGIN_USER_AGENT)
@@ -729,7 +735,13 @@ pub async fn login_with_cookies(
                             &state.cookie_jar,
                             &entries,
                             previous_entries.as_deref(),
-                            AppError::Other("Cookie 验证失败：网易云未返回有效账号，请检查 MUSIC_U 是否过期".into()),
+                            AppError::Other(
+                                crate::i18n::msg(
+                                    "Cookie 验证失败：网易云未返回有效账号，请检查 MUSIC_U 是否过期",
+                                    "Cookie validation failed: NetEase did not return a valid account. Please check whether MUSIC_U has expired.",
+                                )
+                                .into(),
+                            ),
                         );
                     }
                     (
@@ -778,7 +790,13 @@ pub async fn login_with_cookies(
                             &state.cookie_jar,
                             &entries,
                             previous_entries.as_deref(),
-                            AppError::Other("Cookie 验证失败：B站返回未登录状态".into()),
+                            AppError::Other(
+                                crate::i18n::msg(
+                                    "Cookie 验证失败：B站返回未登录状态",
+                                    "Cookie validation failed: Bilibili reported a signed-out state.",
+                                )
+                                .into(),
+                            ),
                         );
                     }
                 }

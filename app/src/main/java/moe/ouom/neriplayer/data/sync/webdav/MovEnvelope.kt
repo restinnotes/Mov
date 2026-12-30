@@ -33,7 +33,15 @@ internal fun canonicalSyncOrigin(value: String): String {
     }
 }
 
-internal class MovKeyException : IOException("请在「加密与恢复」中输入这个账号的恢复码。无法解密时不会覆盖云端数据。")
+internal fun movLocaleText(zh: String, en: String): String =
+    if (java.util.Locale.getDefault().language.equals("zh", ignoreCase = true)) zh else en
+
+internal class MovKeyException : IOException(
+    movLocaleText(
+        "请在「加密与恢复」中输入这个账号的恢复码。无法解密时不会覆盖云端数据。",
+        "Enter this account's recovery code in Encryption & Recovery. Cloud data will not be overwritten while locked."
+    )
+)
 
 /** MOV1 | SHA-256(key) | nonce | AES-GCM ciphertext and tag. */
 internal object MovEnvelope {

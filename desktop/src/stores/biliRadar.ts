@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
+import { tr } from '@/i18n/translate'
 import {
   BiliRadarSession,
   extractRadarSeedBvids,
@@ -123,7 +124,7 @@ export const useBiliRadarStore = defineStore('biliRadar', () => {
       if (current !== session) return
       const ranked = rankRadarVideos(batch, signals)
       if (ranked.length) items.value = ranked
-      else message.value = '这批推荐里没找到新的古典视频，可以再换一批。'
+      else message.value = tr('radar.empty_batch', 'No new classical videos found in this batch. Try refreshing.')
     } catch (error) {
       if (current !== session) return
       const text = String(error || '')
@@ -131,10 +132,10 @@ export const useBiliRadarStore = defineStore('biliRadar', () => {
         verifiedAccount = false
         expired.value = true
         items.value = []
-        message.value = 'B 站登录已过期或尚未生效，请重新登录 B 站后再刷新推荐。'
+        message.value = tr('radar.login_expired', 'Bilibili sign-in expired or inactive. Sign in again to refresh recommendations.')
       } else {
         failed.value = true
-        message.value = '首页推荐加载失败，请稍后重试或检查 B 站登录状态。'
+        message.value = tr('radar.load_failed', 'Failed to load recommendations. Please retry or check your Bilibili login.')
       }
     } finally {
       if (current === session) loading.value = false

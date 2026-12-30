@@ -84,6 +84,7 @@ import moe.ouom.neriplayer.ui.effect.glass.AdvancedGlassSurface
 import moe.ouom.neriplayer.ui.effect.glass.LocalAdvancedGlassOverscrollBackdrop
 import moe.ouom.neriplayer.ui.effect.glass.drawAdvancedGlassOverscrollBackdrop
 import moe.ouom.neriplayer.ui.haptic.HapticFilledIconButton
+import moe.ouom.neriplayer.ui.theme.MovShapes
 import moe.ouom.neriplayer.ui.haptic.HapticIconButton
 import moe.ouom.neriplayer.util.format.formatPlayCount
 import moe.ouom.neriplayer.util.media.CoverArtColorCache
@@ -349,7 +350,7 @@ internal fun <T> rememberPlaylistSearchResults(
 }
 
 private val PlaylistHeroCoverSize = 88.dp
-private val PlaylistHeroCoverCornerRadius = 14.dp
+private val PlaylistHeroCoverCornerRadius = 12.dp
 private val PlaylistHeroSearchTopPadding = 14.dp
 private val PlaylistDockedSearchTopPadding = 10.dp
 private val PlaylistDockedSearchBottomPadding = 8.dp
@@ -360,7 +361,7 @@ internal val PlaylistModernDockedSearchSlotHeight =
         PlaylistDockedSearchBottomPadding
 private val PlaylistActionBarHeight = 44.dp
 private val PlaylistCompactActionButtonSize = 40.dp
-private val PlaylistSearchFieldShape = RoundedCornerShape(18.dp)
+private val PlaylistSearchFieldShape = MovShapes.SearchField
 private val PlaylistActionSheetCornerRadius = 28.dp
 private val PlaylistActionSheetShape = RoundedCornerShape(
     topStart = PlaylistActionSheetCornerRadius,

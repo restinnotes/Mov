@@ -106,6 +106,7 @@ import moe.ouom.neriplayer.ui.haptic.HapticIconButton
 import moe.ouom.neriplayer.util.format.formatTotalDuration
 import moe.ouom.neriplayer.util.media.offlineCachedImageRequest
 import moe.ouom.neriplayer.util.search.playlistSearchValues
+import moe.ouom.neriplayer.ui.theme.MovShapes
 import moe.ouom.neriplayer.ui.haptic.performHapticFeedback
 
 private fun hasCachedLocalArtistDownload(song: SongItem): Boolean {
@@ -695,14 +696,14 @@ private fun LocalArtistDetailHeader(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .size(96.dp)
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(MovShapes.CardArtwork)
                 )
             } else {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(96.dp)
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(MovShapes.CardArtwork)
                         .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
                 ) {
                     Icon(
@@ -808,7 +809,7 @@ private fun LocalArtistSongRow(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .size(48.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(MovShapes.RowArtwork)
             )
         } else {
             Spacer(Modifier.size(48.dp))

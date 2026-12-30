@@ -6,23 +6,27 @@
   <meta name="theme-color" content="#f7f3ed" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#171513" media="(prefers-color-scheme: dark)">
   <title>版本和源代码｜Mov.</title>
+  <link rel="alternate" hreflang="zh-CN" href="https://mov-download.pages.dev/license.html">
+  <link rel="alternate" hreflang="en" href="https://mov-download.pages.dev/en/license.html">
   <link rel="stylesheet" href="assets/site.css">
 </head>
 <body>
   <main class="textpage">
-    <a href="index.html">← 返回 Mov.</a>
+    <div class="textpage-bar">
+      <a href="index.html">← 返回 Mov.</a>
+      <a class="lang-switch" href="en/license.html" lang="en" aria-label="Switch to English">EN</a>
+    </div>
     <h1>版本与源代码</h1>
     <p><a href="help/guide.html">查看使用指南</a> · <a href="help/privacy.html">隐私与联网说明、Android 权限和签名核验方法 →</a></p>
-    <p>2026 年 12 月 27 日发布。可用下方 SHA-256 校验下载文件。</p>
-    <h2><a href="Mov.apk" download>Android · 8dd82882f.12271403</a></h2>
-    <p>Android 9 或更高版本，arm64-v8a，版本代码 26122714。</p>
-    <code>9f90e4c4959344125d534df7f9b1cc2847137d36aac1836207c35bd33a5a2c97</code>
-    <h2><a href="Mov-Setup.exe" download>Windows · 8dd8288.12271411</a></h2>
-    <p>Windows 10 / 11，x64，安装程序未签名。</p>
-    <code>ff4f0034f3a920c17f66f9c4462de1a6ca3e5e39c266c257c2172ca913940025</code>
-    <h2>还原本次构建的客户端源码</h2>
-    <p>补丁 SHA-256</p><code>df6a5ce7256a19a47a0495b4f75f95b4ee88fc17bc284ef8fe967e3384ae4037</code>
-    <p>下载 <a href="https://github.com/restinnotes/Mov/archive/8dd82882f262ed3b4218b017313ee959beb7f813.zip">基础源码</a> 和 <a href="open-source/clients-20261227.patch" download>本次客户端改动</a>。在基础源码根目录执行 <code>git apply clients-20261227.patch</code>。也可以在 <a href="https://github.com/restinnotes/Mov/tree/8dd82882f262ed3b4218b017313ee959beb7f813">项目仓库</a> 检出该版本并初始化子模块。</p>
+    <p>2026 年 12 月 30 日发布（v0.2.0）。可用下方 SHA-256 校验下载文件。</p>
+    <h2><a href="Mov.apk" download>Android · v0.2.0</a></h2>
+    <p>Android 9 或更高版本，arm64-v8a，20.6 MB。</p>
+    <code>9bc898ac9027afa59945cba84d3cc56966606fb141ab70cf9d3c388c40d5a232</code>
+    <h2><a href="Mov-Setup.exe" download>Windows · v0.2.0</a></h2>
+    <p>Windows 10 / 11，x64，13.1 MB，安装程序未签名。</p>
+    <code>9b14ff2748b4e8759284fdac0530acb4c5f5a84bf67340a47339c920477e7069</code>
+    <h2>源代码与许可</h2>
+    <p>完整源码见 <a href="https://github.com/restinnotes/Mov">GitHub 项目仓库</a>。根目录与 Android 端遵循 GPL-3.0 协议；Windows 桌面端基础代码源自 MIT 许可的 NeriPlayer-Desktop（Copyright (c) 2026 cwuom），保留其原始许可声明。</p>
     <p><a href="open-source/LICENSE.txt">项目许可</a> · <a href="open-source/OFL.txt">Noto Serif SC 字体许可</a></p>
     <h2>关于影片</h2>
     <p>片中使用演示歌单和实机录屏。聚合搜索演示使用此前保存的公开搜索结果。配乐为迪努·李帕蒂于 1950 年录制的巴赫《第一帕蒂塔》BWV 825 中的小步舞曲 I、II。性能数据来自此前的 Android 对比测试，实际表现因设备和版本而异。</p>

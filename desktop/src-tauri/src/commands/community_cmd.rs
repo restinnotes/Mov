@@ -17,7 +17,11 @@ pub async fn mov_check_update(state: State<'_, AppState>) -> AppResult<Value> {
     let manifest: Value = state.http().get("https://mov-download.pages.dev/update.json")
         .timeout(std::time::Duration::from_secs(8)).send().await?.error_for_status()?.json().await?;
     let built = chrono::NaiveDateTime::parse_from_str(env!("BUILD_TIMESTAMP"), "%Y-%m-%d %H:%M:%S UTC")
-        .map_err(|_| AppError::Other("无法读取本地构建日期".into()))? + chrono::Duration::hours(8);
+        .map_err(|_| {
+            AppError::Other(
+                crate::i18n::msg("无法读取本地构建日期", "Unable to read local build date.").into(),
+            )
+        })? + chrono::Duration::hours(8);
     Ok(json!({"current":built.format("%Y%m%d%H%M").to_string(), "latest":manifest["windows"]}))
 }
 
@@ -255,11 +259,20 @@ pub async fn mov_legacy_contribution_years() -> AppResult<Vec<i32>> {
 #[tauri::command]
 pub async fn mov_withdraw_contribution(state: State<'_, AppState>, year: i32) -> AppResult<()> {
     if !(2025..=Local::now().year()).contains(&year) {
-        return Err(AppError::Other("年份无效".into()));
+        return Err(AppError::Other(
+            crate::i18n::msg("年份无效", "Invalid year.").into(),
+        ));
     }
     let key = format!("community-{year}");
-    let token = mov::read_secret(&key)?
-        .ok_or_else(|| AppError::Other("这台设备没有该年的提交凭据".into()))?;
+    let token = mov::read_secret(&key)?.ok_or_else(|| {
+        AppError::Other(
+            crate::i18n::msg(
+                "这台设备没有该年的提交凭据",
+                "This device has no submission token for that year.",
+            )
+            .into(),
+        )
+    })?;
     state.http().delete(format!("{}/v1/community/{year}", mov::ORIGIN))
         .bearer_auth(token)
         .timeout(std::time::Duration::from_secs(10))

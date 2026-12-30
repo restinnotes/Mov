@@ -480,11 +480,11 @@ internal suspend fun PlayerManager.synchronizeCachedPlaybackDescriptor(
         val shouldReplaceUnsafeResource = hasCachedData &&
             PlaybackCacheSafetyTracker.isUnsafe(mediaCache, cacheKey)
 
-        if (
-            shouldReplaceForLength ||
-                shouldReplaceForDescriptor ||
-                shouldReplaceUnsafeResource
-        ) {
+        val needsReplacement = shouldReplaceForLength ||
+            shouldReplaceForDescriptor ||
+            shouldReplaceUnsafeResource
+
+        if (needsReplacement) {
             if (!canMutate()) {
                 return@runCatching CachedPlaybackDescriptorSynchronizationResult.SKIPPED
             }
@@ -509,6 +509,11 @@ internal suspend fun PlayerManager.synchronizeCachedPlaybackDescriptor(
 
         if (!canMutate()) {
             return@runCatching CachedPlaybackDescriptorSynchronizationResult.SKIPPED
+        }
+        // 预取命中或重复播放时，磁盘上已存在完全一致且安全的描述符，直接跳过冗余的 SimpleCache 元数据写盘与锁争用
+        if (!needsReplacement && hasCachedData && existingDescriptor == descriptor) {
+            PlaybackCacheSafetyTracker.clearUnsafe(mediaCache, cacheKey)
+            return@runCatching CachedPlaybackDescriptorSynchronizationResult.APPLIED
         }
         mediaCache.writeCachedPlaybackDescriptor(cacheKey, descriptor)
         if (cache !== mediaCache) {

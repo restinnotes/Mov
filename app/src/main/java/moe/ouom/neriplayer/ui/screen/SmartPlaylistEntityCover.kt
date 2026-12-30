@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import moe.ouom.neriplayer.core.classical.listening.ListeningDimension
 import moe.ouom.neriplayer.core.classical.playlists.HistoryTopic
+import moe.ouom.neriplayer.ui.theme.MovShapes
 
 /** Deterministic fallback uses no image fetch. Only supplied existing artwork is loaded. */
 @Composable
@@ -30,7 +31,7 @@ internal fun SmartPlaylistEntityCover(
         else -> palette.tertiaryContainer to palette.onTertiaryContainer
     }
     val motif = (topic.key.hashCode() ushr 1) % 5
-    Box(modifier.clip(RoundedCornerShape(6.dp))) {
+    Box(modifier.clip(MovShapes.RowArtwork)) {
         Canvas(Modifier.matchParentSize()) {
             drawRect(paper)
             val unit = size.minDimension

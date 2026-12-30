@@ -1,4 +1,4 @@
-use super::{AppError, AppResult, BTreeMap, BiliClient, BiliMusicUpdateItem, OnceLock, Value};
+use super::{locale, AppError, AppResult, BTreeMap, BiliClient, BiliMusicUpdateItem, OnceLock, Value};
 use regex::Regex;
 
 impl BiliClient {
@@ -21,9 +21,10 @@ impl BiliClient {
             ("web_location".into(), "1430650".into()),
         ]);
         let response = self
-            .wbi_get(
+            .wbi_get_with_locale(
                 "https://api.bilibili.com/x/web-interface/wbi/index/top/feed/rcmd",
                 params,
+                true,
             )
             .await
             .map_err(|err| {
@@ -46,9 +47,9 @@ impl BiliClient {
         }
         let params = BTreeMap::from([("bvid".into(), bvid.to_string())]);
         let response = self
-            .plain_get_with_origin(
+            .plain_get_with_origin_localized(
                 "https://api.bilibili.com/x/web-interface/archive/related",
-                &params,
+                params,
                 "https://www.bilibili.com/",
                 "https://www.bilibili.com",
             )
@@ -87,19 +88,29 @@ fn radar_video(item: &Value, require_goto_av: bool) -> Option<BiliMusicUpdateIte
     });
     let bvid = item["bvid"].as_str()?.trim();
     let aid = item["id"].as_u64().or_else(|| item["aid"].as_u64())?;
-    let title = item["title"].as_str()?.trim();
+    let raw_title = item["title"].as_str()?.trim();
+    let translated_title = item["translated_title"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     let owner = &item["owner"];
     let author = owner["name"].as_str().unwrap_or("").trim();
+    let is_excluded = excluded.is_match(raw_title)
+        || translated_title.is_some_and(|t| excluded.is_match(t));
+    let matches_pattern = pattern.is_match(raw_title)
+        || translated_title.is_some_and(|t| pattern.is_match(t))
+        || pattern.is_match(author);
     if (require_goto_av && item["goto"] != "av")
         || !item["ad_info"].is_null()
         || !bvid.starts_with("BV")
         || aid == 0
-        || title.is_empty()
-        || excluded.is_match(title)
-        || !(pattern.is_match(title) || pattern.is_match(author))
+        || raw_title.is_empty()
+        || is_excluded
+        || !matches_pattern
     {
         return None;
     }
+    let (title, original_title) = locale::prefer_translated(translated_title, raw_title);
     let https = |v: &Value| match v.as_str().unwrap_or("") {
         url if url.starts_with("//") => format!("https:{url}"),
         url => url.replacen("http://", "https://", 1),
@@ -107,7 +118,7 @@ fn radar_video(item: &Value, require_goto_av: bool) -> Option<BiliMusicUpdateIte
     Some(BiliMusicUpdateItem {
         bvid: bvid.into(),
         aid,
-        title: title.into(),
+        title,
         author: author.into(),
         author_mid: owner["mid"].as_u64().unwrap_or(0),
         author_avatar: https(&owner["face"]),
@@ -115,6 +126,7 @@ fn radar_video(item: &Value, require_goto_av: bool) -> Option<BiliMusicUpdateIte
         duration_ms: item["duration"].as_u64().unwrap_or(0).saturating_mul(1000),
         pubdate: item["pubdate"].as_i64().unwrap_or(0),
         partition_name: item["tname"].as_str().unwrap_or("").trim().into(),
+        original_title,
     })
 }
 

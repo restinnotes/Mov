@@ -9,6 +9,7 @@
 import { extractBiliSourceIdentity, extractTrackBvid, extractTrackCid } from '../sourceInspector/identity.ts'
 import { invoke } from '@tauri-apps/api/core'
 import { canonicalBilibiliBvid } from '../markers/domain.ts'
+import { tr } from '../../i18n/translate.ts'
 import type { TrackInfo } from '@/stores/player'
 
 export interface BiliVideoPageItem {
@@ -16,6 +17,7 @@ export interface BiliVideoPageItem {
   cid: number
   part: string
   duration: number
+  originalPart?: string
 }
 
 // 进程级分 P 缓存 (容量 32, TTL 30 分钟)
@@ -54,6 +56,11 @@ export function getCachedBiliVideoPageCount(bvid: string): number | null {
 // Reuse a pending lookup across pointer-down, double-click, the picker and the queue.
 const inFlight = new Map<string, Promise<BiliVideoPagesResult>>()
 
+export function clearBiliVideoPagesCache() {
+  pageCache.clear()
+  inFlight.clear()
+}
+
 export async function fetchBiliVideoPagesDetailed(bvid: string): Promise<BiliVideoPagesResult> {
   const canonical = canonicalBilibiliBvid(bvid)
   if (!canonical) return { status: 'empty', pages: [] }
@@ -89,7 +96,7 @@ async function loadPages(canonical: string): Promise<BiliVideoPagesResult> {
     }
     return { status: 'empty', pages: [] }
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err || '读取分 P 失败')
+    const message = err instanceof Error ? err.message : String(err || tr('source.loadPartsFailed', 'Failed to load video parts'))
     return { status: 'error', pages: [], error: message }
   }
 }
@@ -151,23 +158,27 @@ export function buildBiliPartTracks(
   const videoTitle = extractVideoTitle(baseTrack)
   const avid = baseTrack.syncPayload?.avid ?? baseTrack.syncPayload?.aid
   const isMultiPart = pages.length > 1
-  return pages.map(page => ({
-    id: `bilibili:${bvid}`,
-    title: isMultiPart ? (page.part.trim() || `${videoTitle} - P${page.page}`) : (videoTitle || baseTrack.title),
-    artist: baseTrack.artist,
-    album: `Bilibili|${page.cid}|${bvid}|${videoTitle}`,
-    durationMs: (page.duration || 0) * 1000,
-    coverUrl: baseTrack.coverUrl,
-    audioUrl: '',
-    source: 'bilibili',
-    syncPayload: {
-      bvid,
-      page: page.page,
-      submissionTitle: videoTitle,
-      ...(avid ? { avid } : {}),
-      subAudioId: String(page.cid),
-    },
-  }))
+  return pages.map(page => {
+    const canonicalPart = (page.originalPart || '').trim() || page.part.trim()
+    return {
+      id: `bilibili:${bvid}`,
+      title: isMultiPart ? (canonicalPart || `${videoTitle} - P${page.page}`) : (videoTitle || baseTrack.title),
+      artist: baseTrack.artist,
+      album: `Bilibili|${page.cid}|${bvid}|${videoTitle}`,
+      durationMs: (page.duration || 0) * 1000,
+      coverUrl: baseTrack.coverUrl,
+      audioUrl: '',
+      source: 'bilibili',
+      syncPayload: {
+        bvid,
+        page: page.page,
+        submissionTitle: videoTitle,
+        ...(page.originalPart ? { originalPart: page.originalPart } : {}),
+        ...(avid ? { avid } : {}),
+        subAudioId: String(page.cid),
+      },
+    }
+  })
 }
 
 /** Merge missing pages without moving manually ordered tracks or unrelated entries. */

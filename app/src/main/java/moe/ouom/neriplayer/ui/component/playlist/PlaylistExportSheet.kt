@@ -73,7 +73,10 @@ internal fun PlaylistExportSheet(
     onCreateAndExport: (String) -> Unit,
     onExportToPlaylist: (LocalPlaylist) -> Unit,
     createActionLabel: String? = null,
-    initialNewName: String = ""
+    initialNewName: String = "",
+    skipConfirmation: Boolean = false,
+    headerContent: (@Composable () -> Unit)? = null,
+    confirmEnabled: Boolean = true,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -102,6 +105,10 @@ internal fun PlaylistExportSheet(
     }
 
     fun requestExportConfirmation(targetName: String, action: () -> Unit) {
+        if (skipConfirmation) {
+            runThenDismiss(action)
+            return
+        }
         if (pendingExport != null) return
         pendingExport = PendingPlaylistExport(targetName) {
             runThenDismiss(action)
@@ -141,6 +148,7 @@ internal fun PlaylistExportSheet(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                headerContent?.invoke()
 
                 MiuixSettingsTextField(
                     value = newName,
@@ -154,7 +162,7 @@ internal fun PlaylistExportSheet(
                     horizontalArrangement = Arrangement.End
                 ) {
                     MiuixSettingsButton(
-                        enabled = newName.isNotBlank() && selectedCount > 0,
+                        enabled = confirmEnabled && newName.isNotBlank() && selectedCount > 0,
                         onClick = {
                             val name = newName.trim()
                             if (name.isBlank()) return@MiuixSettingsButton
@@ -182,7 +190,7 @@ internal fun PlaylistExportSheet(
                 items(playlists, key = { it.id }) { playlist ->
                     PlaylistExportRow(
                         playlist = playlist,
-                        enabled = pendingExport == null,
+                        enabled = confirmEnabled && selectedCount > 0 && pendingExport == null,
                         onClick = {
                             context.performHapticFeedback()
                             requestExportConfirmation(playlist.name) {

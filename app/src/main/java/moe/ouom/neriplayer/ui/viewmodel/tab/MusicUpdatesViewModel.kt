@@ -968,7 +968,11 @@ internal class MusicUpdatesViewModel(application: Application) : AndroidViewMode
     }
 
     private suspend fun resolvePartition(bvid: String): BiliVideoPartition? {
-        partitionCache[bvid]?.let { return it }
+        partitionCache[bvid]?.let {
+            moe.ouom.neriplayer.core.classical.MovPerfDiagnostics.onPartitionCacheLookup(hit = true)
+            return it
+        }
+        moe.ouom.neriplayer.core.classical.MovPerfDiagnostics.onPartitionCacheLookup(hit = false)
         val fetched = client.getVideoPartition(bvid)
         partitionCache[bvid] = fetched
         return fetched

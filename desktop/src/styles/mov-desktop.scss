@@ -22,6 +22,13 @@
   --mov-sub-size: 13px;
   --mov-side-pad: clamp(22px, 2.5vw, 48px);
   --mov-gap: clamp(26px, 3vw, 56px);
+  /* 统一圆角尺度（Mov. Desktop 全局共用） */
+  --mov-radius-badge: 4px;
+  --mov-radius-artwork: 8px;
+  --mov-radius-control: 8px;
+  --mov-radius-row: 8px;
+  --mov-radius-card: 12px;
+  --mov-radius-pill: 9999px;
 }
 
 /* 一级页面共享标题基线，操作区在窄窗按需换行。 */
@@ -105,7 +112,7 @@ html.mov-dynamic-active {
   color: var(--mov-gold);
   background: color-mix(in srgb, var(--mov-gold) 8%, transparent);
   border: 1px solid color-mix(in srgb, var(--mov-gold) 26%, transparent);
-  border-radius: 7px;
+  border-radius: var(--mov-radius-control);
   padding: 6px 11px;
   white-space: nowrap;
   cursor: pointer;
@@ -119,7 +126,7 @@ html.mov-dynamic-active {
     border: 0;
     background: transparent;
     padding: 5px 6px;
-    border-radius: 6px;
+    border-radius: var(--mov-radius-control);
     color: var(--mov-low);
 
     &:hover {
@@ -180,7 +187,7 @@ html.light-theme input[type='range'].mov-range::-webkit-slider-runnable-track {
   background: var(--mov-surface);
   color: var(--mov-text);
   border: 1px solid var(--mov-line);
-  border-radius: 10px;
+  border-radius: var(--mov-radius-card);
   padding: 18px 20px;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
 }
@@ -201,7 +208,7 @@ html.light-theme input[type='range'].mov-range::-webkit-slider-runnable-track {
 .mov-modal-close {
   width: 28px;
   height: 28px;
-  border-radius: 6px;
+  border-radius: var(--mov-radius-control);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -226,7 +233,7 @@ html.light-theme input[type='range'].mov-range::-webkit-slider-runnable-track {
   width: 100%;
   text-align: left;
   padding: 10px 12px;
-  border-radius: 7px;
+  border-radius: var(--mov-radius-control);
   border: 1px solid var(--mov-line);
   background: var(--mov-base);
   color: var(--mov-low);

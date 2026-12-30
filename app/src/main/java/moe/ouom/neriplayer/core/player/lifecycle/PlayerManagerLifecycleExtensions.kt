@@ -42,6 +42,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import moe.ouom.neriplayer.R
+import moe.ouom.neriplayer.core.classical.MovPerfDiagnostics
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.core.di.AppContainer.biliCookieRepo
 import moe.ouom.neriplayer.core.di.AppContainer.settingsRepo
@@ -62,11 +63,6 @@ import moe.ouom.neriplayer.core.player.engine.PlaybackVolumeNormalizationState
 import moe.ouom.neriplayer.core.player.engine.ReactiveRenderersFactory
 import moe.ouom.neriplayer.core.player.engine.datasource.ConditionalHttpDataSourceFactory
 import moe.ouom.neriplayer.core.player.engine.datasource.buildPlaybackCacheDataSourceFactory
-import moe.ouom.neriplayer.core.player.lyrics.clearExternalBluetoothLyricLine
-import moe.ouom.neriplayer.core.player.lyrics.syncExternalBluetoothLyrics
-import moe.ouom.neriplayer.core.player.lyrics.syncExternalTranslatedLyrics
-import moe.ouom.neriplayer.core.player.lyrics.updateExternalBluetoothLyricLine
-import moe.ouom.neriplayer.core.player.metadata.PlayerLyricsProvider
 import moe.ouom.neriplayer.core.player.model.AudioDevice
 import moe.ouom.neriplayer.core.player.model.PlaybackAudioSource
 import moe.ouom.neriplayer.core.player.model.PlayerEvent
@@ -439,15 +435,6 @@ internal fun PlayerManager.initializeImpl(
         UsbExclusiveAudioPathTracker.updateRequested(usbExclusivePlaybackEnabled)
         allowMixedPlaybackEnabled =
             initialPlaybackPreferences.allowMixedPlayback
-        cloudMusicLyricDefaultOffsetMs =
-            initialPlaybackPreferences.cloudMusicLyricDefaultOffsetMs
-        qqMusicLyricDefaultOffsetMs =
-            initialPlaybackPreferences.qqMusicLyricDefaultOffsetMs
-        externalBluetoothLyricsEnabled = false
-        externalBluetoothTranslationEnabled = false
-        dynamicIslandLyricsEnabled = false
-        amllLyricsEnabled = initialPlaybackPreferences.amllLyricsEnabled
-        lyriconEnabled = false
         playbackSoundConfig = initialPlaybackPreferences.toPlaybackSoundConfig()
         playbackHighResolutionOutputEnabled =
             initialPlaybackPreferences.playbackHighResolutionOutputEnabled
@@ -663,6 +650,7 @@ internal fun PlayerManager.initializeImpl(
 
             override fun onPlayerError(error: PlaybackException) {
                 NPLogger.e("NERI-Player", "onPlayerError: ${error.errorCodeName}", error)
+                MovPerfDiagnostics.onPlayerError(loadedMediaRequestToken, error.errorCodeName)
 
                 if (!shouldAcceptPlayerCallback(
                         playbackRequestToken,
@@ -832,6 +820,7 @@ internal fun PlayerManager.initializeImpl(
                 logPlaybackStateTransition("playback_state_changed:${playbackStateName(state)}")
                 _playerPlaybackStateFlow.value = state
                 if (state == Player.STATE_BUFFERING && player.playWhenReady) {
+                    MovPerfDiagnostics.onPlaybackBuffering(loadedMediaRequestToken)
                     schedulePlaybackStartupWatchdog(reason = "state_buffering")
                     reschedulePlaybackRuntimeWatchdog(reason = "state_buffering")
                 }
@@ -842,6 +831,7 @@ internal fun PlayerManager.initializeImpl(
                         isPendingMediaLoadActive()
                     )
                     if (accepted) {
+                        MovPerfDiagnostics.onPlaybackReady(loadedMediaRequestToken)
                         maybeBackfillCurrentSongDurationFromPlayer()
                         prefetchNextGenericTrackUrl()
                     }
@@ -911,6 +901,7 @@ internal fun PlayerManager.initializeImpl(
                     )
                 }
                 if (isPlaying) {
+                    MovPerfDiagnostics.onFirstAudioPlaying(loadedMediaRequestToken)
                     startProgressUpdates()
                     schedulePlaybackStartupWatchdog(reason = "is_playing_true")
                     schedulePlaybackRuntimeWatchdog(reason = "is_playing_true")
@@ -1145,55 +1136,6 @@ internal fun PlayerManager.initializeImpl(
                 }
             }
         }
-        if (!moe.ouom.neriplayer.core.classical.ClassicalLowPower.externalLyricsDisabled) {
-            ioScope.launch {
-                settingsRepo.amllLyricsEnabledFlow.collect { enabled ->
-                    val changed = amllLyricsEnabled != enabled
-                    amllLyricsEnabled = enabled
-                    if (changed) {
-                        ytMusicLyricsCache.evictAll()
-                        PlayerLyricsProvider.clearAmllLyricsCache()
-                        syncExternalBluetoothLyrics(_currentSongFlow.value)
-                    }
-                }
-            }
-            ioScope.launch {
-                settingsRepo.statusBarLyricsEnabledFlow.collect { enabled ->
-                    statusBarLyricsEnable = enabled
-                    syncExternalBluetoothLyrics(_currentSongFlow.value)
-                }
-            }
-            ioScope.launch {
-                settingsRepo.externalBluetoothLyricsEnabledFlow.collect { enabled ->
-                    externalBluetoothLyricsEnabled = enabled
-                    syncExternalBluetoothLyrics(_currentSongFlow.value)
-                }
-            }
-            ioScope.launch {
-                settingsRepo.externalBluetoothTranslationEnabledFlow.collect { enabled ->
-                    externalBluetoothTranslationEnabled = enabled
-                    syncExternalTranslatedLyrics(_currentSongFlow.value)
-                }
-            }
-            ioScope.launch {
-                settingsRepo.dynamicIslandLyricsEnabledFlow.collect { enabled ->
-                    dynamicIslandLyricsEnabled = enabled
-                    syncExternalBluetoothLyrics(_currentSongFlow.value)
-                }
-            }
-            ioScope.launch {
-                settingsRepo.cloudMusicLyricDefaultOffsetMsFlow.collect { offsetMs ->
-                    cloudMusicLyricDefaultOffsetMs = offsetMs
-                    updateExternalBluetoothLyricLine(_playbackPositionMs.value)
-                }
-            }
-            ioScope.launch {
-                settingsRepo.qqMusicLyricDefaultOffsetMsFlow.collect { offsetMs ->
-                    qqMusicLyricDefaultOffsetMs = offsetMs
-                    updateExternalBluetoothLyricLine(_playbackPositionMs.value)
-                }
-            }
-        }
         mainScope.launch {
             _currentPlaybackAudioInfo.collect { info ->
                 if (info != null) {
@@ -1228,38 +1170,39 @@ internal fun PlayerManager.initializeImpl(
                 )
             }
         }
-        ioScope.launch {
-            settingsRepo.playbackFadeInFlow.collect { enabled ->
-                playbackFadeInEnabled =
-                    !moe.ouom.neriplayer.core.classical.ClassicalLowPower.playbackFadeDisabled &&
-                        enabled
+        if (moe.ouom.neriplayer.core.classical.ClassicalLowPower.playbackFadeDisabled) {
+            playbackFadeInEnabled = false
+            playbackCrossfadeNextEnabled = false
+        } else {
+            ioScope.launch {
+                settingsRepo.playbackFadeInFlow.collect { enabled ->
+                    playbackFadeInEnabled = enabled
+                }
             }
-        }
-        ioScope.launch {
-            settingsRepo.playbackCrossfadeNextFlow.collect { enabled ->
-                playbackCrossfadeNextEnabled =
-                    !moe.ouom.neriplayer.core.classical.ClassicalLowPower.playbackFadeDisabled &&
-                        enabled
+            ioScope.launch {
+                settingsRepo.playbackCrossfadeNextFlow.collect { enabled ->
+                    playbackCrossfadeNextEnabled = enabled
+                }
             }
-        }
-        ioScope.launch {
-            settingsRepo.playbackFadeInDurationMsFlow.collect { duration ->
-                playbackFadeInDurationMs = duration.coerceAtLeast(0L)
+            ioScope.launch {
+                settingsRepo.playbackFadeInDurationMsFlow.collect { duration ->
+                    playbackFadeInDurationMs = duration.coerceAtLeast(0L)
+                }
             }
-        }
-        ioScope.launch {
-            settingsRepo.playbackFadeOutDurationMsFlow.collect { duration ->
-                playbackFadeOutDurationMs = duration.coerceAtLeast(0L)
+            ioScope.launch {
+                settingsRepo.playbackFadeOutDurationMsFlow.collect { duration ->
+                    playbackFadeOutDurationMs = duration.coerceAtLeast(0L)
+                }
             }
-        }
-        ioScope.launch {
-            settingsRepo.playbackCrossfadeInDurationMsFlow.collect { duration ->
-                playbackCrossfadeInDurationMs = duration.coerceAtLeast(0L)
+            ioScope.launch {
+                settingsRepo.playbackCrossfadeInDurationMsFlow.collect { duration ->
+                    playbackCrossfadeInDurationMs = duration.coerceAtLeast(0L)
+                }
             }
-        }
-        ioScope.launch {
-            settingsRepo.playbackCrossfadeOutDurationMsFlow.collect { duration ->
-                playbackCrossfadeOutDurationMs = duration.coerceAtLeast(0L)
+            ioScope.launch {
+                settingsRepo.playbackCrossfadeOutDurationMsFlow.collect { duration ->
+                    playbackCrossfadeOutDurationMs = duration.coerceAtLeast(0L)
+                }
             }
         }
         ioScope.launch {
@@ -4049,21 +3992,6 @@ internal fun PlayerManager.releaseImpl() {
         currentGenericUrlPrefetchJob = null
         currentGenericUrlPrefetchKey = null
         genericUrlPrefetchCache.clear()
-        externalBluetoothLyricsLoadJob?.cancel()
-        externalBluetoothLyricsLoadJob = null
-        externalBluetoothTranslationLoadJob?.cancel()
-        externalBluetoothTranslationLoadJob = null
-        externalBluetoothLyrics = emptyList()
-        floatingTranslatedLyrics = emptyList()
-        floatingTranslationMatchesByIndex = emptyMap()
-        externalBluetoothLyricsSongKey = null
-        externalBluetoothLyricsEnabled = false
-        externalBluetoothTranslationEnabled = false
-        dynamicIslandLyricsEnabled = false
-        floatingLyricsEnabled = false
-        floatingLyricsShowTranslation = true
-        statusBarLyricsEnable = false
-        clearExternalBluetoothLyricLine()
 
         if (isPlayerInitialized()) {
             runCatching { player.stop() }

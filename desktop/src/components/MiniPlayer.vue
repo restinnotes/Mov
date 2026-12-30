@@ -319,7 +319,7 @@ defineExpose({
           :aria-label="externalVideoLabel(player.currentTrack)"
           @click="openExternalVideo(player.currentTrack)"
         ><span class="material-symbols-rounded">open_in_new</span></button>
-        <button class="mp-tool-btn" title="播放队列" aria-label="播放队列" @click="openQueueTab">
+        <button class="mp-tool-btn" :title="t('player.queue')" :aria-label="t('player.queue')" @click="openQueueTab">
           <span class="material-symbols-rounded">queue_music</span>
         </button>
         <button class="mp-tool-btn" @click="emit('expand')">

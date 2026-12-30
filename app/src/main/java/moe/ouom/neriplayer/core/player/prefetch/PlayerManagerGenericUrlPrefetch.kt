@@ -4,6 +4,7 @@ import android.os.SystemClock
 import androidx.media3.common.Player
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import moe.ouom.neriplayer.core.classical.MovPerfDiagnostics
 import moe.ouom.neriplayer.core.logging.NPLogger
 import moe.ouom.neriplayer.core.player.PlayerManager
 import moe.ouom.neriplayer.core.player.model.SongUrlResult
@@ -110,13 +111,19 @@ internal fun PlayerManager.prefetchNextGenericTrackUrl() {
                         )
                     )
                 )
-                if (isDirectStreamUrl(result.url)) {
+                val prefetchedBytes = if (isDirectStreamUrl(result.url)) {
                     prefetchGenericTrackMedia(
                         result = result,
                         cacheKey = cacheKey,
                         song = nextSong
                     )
+                } else {
+                    0L
                 }
+                MovPerfDiagnostics.onPrefetchCompleted(
+                    cacheKey = cacheKey,
+                    mediaBytes = prefetchedBytes
+                )
                 NPLogger.d(
                     "NERI-PlayerManager",
                     "generic URL prefetch completed: song=${nextSong.name}, key=$cacheKey"
@@ -145,10 +152,10 @@ private suspend fun PlayerManager.prefetchGenericTrackMedia(
     result: SongUrlResult.Success,
     cacheKey: String,
     song: SongItem
-) {
+): Long {
     val mediaCacheKey = resolveGenericMediaPrefetchCacheKey(cacheKey, result)
-    if (result.audioInfo == null) return
-    if (playbackDemandArbiter.shouldYieldPrefetch(mediaCacheKey)) return
+    if (result.audioInfo == null) return 0L
+    if (playbackDemandArbiter.shouldYieldPrefetch(mediaCacheKey)) return 0L
     val descriptorResult = synchronizeCachedPlaybackDescriptor(
         cacheKey = mediaCacheKey,
         audioInfo = result.audioInfo,
@@ -162,7 +169,7 @@ private suspend fun PlayerManager.prefetchGenericTrackMedia(
             "skip generic media prefetch because cache descriptor was not synchronized: " +
                 "song=${song.name}, key=$mediaCacheKey, result=$descriptorResult"
         )
-        return
+        return 0L
     }
     when (
         prepareExoPlayerCacheForPrefetch(
@@ -170,8 +177,8 @@ private suspend fun PlayerManager.prefetchGenericTrackMedia(
             shouldApplyMutation = { !playbackDemandArbiter.shouldYieldPrefetch(mediaCacheKey) }
         )
     ) {
-        CachePrefetchReadiness.COMPLETE -> return
-        CachePrefetchReadiness.UNAVAILABLE -> return
+        CachePrefetchReadiness.COMPLETE -> return 0L
+        CachePrefetchReadiness.UNAVAILABLE -> return 0L
         CachePrefetchReadiness.READY_FOR_PREFETCH -> Unit
     }
     val prefetchedBytes = runCatching {
@@ -186,7 +193,7 @@ private suspend fun PlayerManager.prefetchGenericTrackMedia(
             "generic media prefetch failed: song=${song.name}, key=$mediaCacheKey, " +
             "error=${error.message}"
         )
-        return
+        return 0L
     }
     NPLogger.d(
         "NERI-PlayerManager",
@@ -194,15 +201,18 @@ private suspend fun PlayerManager.prefetchGenericTrackMedia(
             "prefetchedBytes=$prefetchedBytes, targetBytes=" +
             resolveGenericMediaPrefetchBytes(result.expectedContentLength)
     )
+    return prefetchedBytes
 }
 
 internal fun PlayerManager.cancelGenericUrlPrefetch(reason: String) {
     val activeJob = currentGenericUrlPrefetchJob
+    val cancelledKey = currentGenericUrlPrefetchKey
     if (activeJob?.isActive == true) {
         NPLogger.d(
             "NERI-PlayerManager",
-            "cancel generic URL prefetch: reason=$reason, key=$currentGenericUrlPrefetchKey"
+            "cancel generic URL prefetch: reason=$reason, key=$cancelledKey"
         )
+        MovPerfDiagnostics.onPrefetchCancelled(cacheKey = cancelledKey, reason = reason)
     }
     activeJob?.cancel()
     currentGenericUrlPrefetchJob = null
@@ -224,6 +234,7 @@ internal fun PlayerManager.cancelGenericUrlPrefetchUnlessReusableForSong(
         )
         return
     }
+    MovPerfDiagnostics.onPrefetchCancelled(cacheKey = currentGenericUrlPrefetchKey, reason = reason)
     activeJob.cancel()
     currentGenericUrlPrefetchJob = null
     currentGenericUrlPrefetchKey = null
@@ -253,6 +264,7 @@ private fun PlayerManager.consumeValidGenericUrlPrefetch(cacheKey: String): Song
         )
         return null
     }
+    MovPerfDiagnostics.onPrefetchConsumed(cacheKey)
     NPLogger.d("NERI-PlayerManager", "generic URL prefetch cache hit: key=$cacheKey")
     return result
 }

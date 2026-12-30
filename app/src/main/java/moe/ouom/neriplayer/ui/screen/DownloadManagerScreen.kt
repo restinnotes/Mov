@@ -67,6 +67,7 @@ import moe.ouom.neriplayer.ui.viewmodel.DownloadManagerViewModel
 import moe.ouom.neriplayer.util.format.formatDate
 import moe.ouom.neriplayer.util.format.formatFileSize
 import moe.ouom.neriplayer.util.media.offlineCachedImageRequest
+import moe.ouom.neriplayer.ui.theme.MovShapes
 import moe.ouom.neriplayer.ui.haptic.performHapticFeedback
 import java.io.File
 
@@ -255,7 +256,7 @@ fun DownloadManagerScreen(
         }
 
         Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-            val shape = RoundedCornerShape(16.dp)
+            val shape = MovShapes.Card
             val baseColor = MaterialTheme.colorScheme.surfaceVariant
             AdvancedGlassSurface(
                 role = AdvancedGlassRole.SemanticCard,
@@ -624,7 +625,7 @@ private fun DownloadedSongItem(
                     contentDescription = null,
                     modifier = Modifier
                         .size(48.dp)
-                        .clip(RoundedCornerShape(12.dp)),
+                        .clip(MovShapes.RowArtwork),
                     contentScale = ContentScale.Crop,
                     error = painterResource(id = R.drawable.mov_brand_art)
                 )
@@ -633,7 +634,7 @@ private fun DownloadedSongItem(
                 Box(
                     modifier = Modifier
                         .size(48.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(MovShapes.RowArtwork)
                         .background(MaterialTheme.colorScheme.primaryContainer),
                     contentAlignment = Alignment.Center
                 ) {

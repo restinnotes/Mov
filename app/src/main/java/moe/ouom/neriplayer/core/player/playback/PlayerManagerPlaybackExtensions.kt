@@ -19,6 +19,7 @@ import moe.ouom.neriplayer.core.api.bili.BiliClient
 import moe.ouom.neriplayer.core.api.bili.buildBiliPartSong
 import moe.ouom.neriplayer.core.api.bili.biliBvidOrNull
 import moe.ouom.neriplayer.core.classical.ClassicalLowPower
+import moe.ouom.neriplayer.core.classical.MovPerfDiagnostics
 import moe.ouom.neriplayer.core.classical.queue.expandBiliVideoPartsAfterCurrent
 import moe.ouom.neriplayer.core.logging.NPLogger
 import moe.ouom.neriplayer.core.player.PlayerManager
@@ -28,10 +29,9 @@ import moe.ouom.neriplayer.core.player.debug.playbackStateName
 import moe.ouom.neriplayer.core.player.lifecycle.clearUsbExclusiveInterruptedPlaybackIntent
 import moe.ouom.neriplayer.core.player.lifecycle.prepareUsbExclusiveRouteForManualPlayback
 import moe.ouom.neriplayer.core.player.lifecycle.updateAudioOffloadPreferences
-import moe.ouom.neriplayer.core.player.lyrics.isExternalBluetoothLyricCadenceActive
-import moe.ouom.neriplayer.core.player.lyrics.updateExternalBluetoothLyricLine
 import moe.ouom.neriplayer.core.player.model.PlayerEvent
 import moe.ouom.neriplayer.core.player.model.SongUrlResult
+import moe.ouom.neriplayer.core.player.model.mergeSelectedPlaybackAudioInfo
 import moe.ouom.neriplayer.core.player.model.resolvePlayerQueueRestoreOrder
 import moe.ouom.neriplayer.core.player.model.resolvePlayerRepeatAllShuffleOrder
 import moe.ouom.neriplayer.core.player.model.resolvePlayerSequentialShuffleOrder
@@ -80,6 +80,7 @@ import moe.ouom.neriplayer.core.player.url.listenTogetherPreferredQualityKey
 import moe.ouom.neriplayer.core.player.url.mergeListenTogetherFallbackResult
 import moe.ouom.neriplayer.core.player.url.resolveSongUrl
 import moe.ouom.neriplayer.core.player.url.resolvePlaybackAudioInfoForListenTogetherStreamCandidate
+import moe.ouom.neriplayer.core.player.url.scheduleLocalAudioInfoHydrationIfNeeded
 import moe.ouom.neriplayer.core.player.url.synchronizeCachedPlaybackDescriptor
 import moe.ouom.neriplayer.core.player.url.youtubePlaybackRecoveryStrategyForSeek
 import moe.ouom.neriplayer.core.player.usb.path.UsbExclusiveAudioPathState
@@ -942,6 +943,7 @@ internal fun PlayerManager.playAtIndex(
     }
 
     val song = currentPlaylist[index]
+    val perfIntentElapsedMs = MovPerfDiagnostics.captureElapsedMsIfEnabled()
     var keepTransitionWakeLockUntilPlaybackProgress = false
     val resolvedResumePositionMs = resolveRememberedLongFormPlaybackStartPosition(
         song = song,
@@ -990,6 +992,19 @@ internal fun PlayerManager.playAtIndex(
     cancelGenericUrlPrefetchUnlessReusableForSong(song, reason = "play_at_index")
     playbackRequestToken += 1
     val requestToken = playbackRequestToken
+    val perfSource = when {
+        isLocalSong(song) -> "local"
+        isBiliTrack(song) -> "bili"
+        isYouTubeMusicTrack(song) -> "ytm"
+        else -> "netease_or_other"
+    }
+    MovPerfDiagnostics.onPlaybackIntent(
+        requestToken = requestToken,
+        source = perfSource,
+        resumePositionMs = resolvedResumePositionMs,
+        commandSource = commandSource.name,
+        intentElapsedMs = perfIntentElapsedMs
+    )
     biliQueueExpansionJob?.cancel()
     biliQueueExpansionJob = if (expandParts && ClassicalLowPower.enabled && song.biliBvidOrNull() != null &&
         song.biliBvidOrNull() != currentPlaylist.getOrNull(index - 1)?.biliBvidOrNull() &&
@@ -1000,7 +1015,6 @@ internal fun PlayerManager.playAtIndex(
             expandBiliVideoPartsAfterCurrent(song.stableKey(), biliClient, expectedQueue = originalQueue)
         }
     } else null
-    BiliSponsorBlockPlaybackController.onPlaybackRequestStarted(song, requestToken)
     BiliVideoSkipPlaybackController.onPlaybackRequestStarted(song, requestToken)
     if (isBiliTrack(song) && !isListenTogetherActive()) {
         BiliVideoSkipPlaybackController.prepareActiveBiliTrackTarget(
@@ -1047,6 +1061,11 @@ internal fun PlayerManager.playAtIndex(
 
         when (result) {
             is SongUrlResult.Success -> {
+                MovPerfDiagnostics.onUrlResolved(
+                    requestToken = requestToken,
+                    source = perfSource,
+                    resolutionPath = if (isLocalSong(song)) "local" else "network"
+                )
                 if (!shouldApplyResolvedMedia(requestToken, playbackRequestToken) || !isActive) {
                     NPLogger.d(
                         "NERI-PlayerManager",
@@ -1069,7 +1088,47 @@ internal fun PlayerManager.playAtIndex(
 
                 var appliedResolvedMedia = false
                 var switchedToAuthoritativeStreamWait = false
+                var mountedMediaUrl: String? = null
+                var mountedAudioInfo: moe.ouom.neriplayer.core.player.model.PlaybackAudioInfo? = null
+                val preResolvedCacheKey = result.cacheKeyOverride ?: computeCacheKey(song)
+                val preSelectedCandidate = result.playbackCandidates().firstOrNull()
+                val preSelectedAudioInfo = resolvePlaybackAudioInfoForListenTogetherStreamCandidate(
+                    candidate = preSelectedCandidate,
+                    resolvedAudioInfo = result.audioInfo,
+                    existingAudioInfo = _currentPlaybackAudioInfo.value
+                )
+                val preSelectedExpectedContentLength =
+                    preSelectedCandidate?.expectedContentLength ?: result.expectedContentLength
+                val preSelectedRepresentationIdentity =
+                    preSelectedCandidate?.representationIdentity ?: result.representationIdentity
+                val shouldAwaitListenTogetherFallbackBeforeMount =
+                    shouldAwaitListenTogetherSharedStreamFallback(
+                        song = song,
+                        localResolutionRequiresSharedStream = result.isPreviewClip
+                    )
+                // 在 IO 线程预先同步缓存描述符，避免进入 Dispatchers.Main 后再次 IO->Main 往返被 UI 帧阻塞 20-45ms
+                val cacheSynchronization = if (shouldAwaitListenTogetherFallbackBeforeMount) {
+                    moe.ouom.neriplayer.core.player.url.CachedPlaybackDescriptorSynchronizationResult.SKIPPED
+                } else {
+                    synchronizeCachedPlaybackDescriptor(
+                        cacheKey = preResolvedCacheKey,
+                        audioInfo = preSelectedAudioInfo,
+                        expectedContentLength = preSelectedExpectedContentLength,
+                        representationIdentity = preSelectedRepresentationIdentity,
+                        shouldApplyMutation = {
+                            shouldApplyResolvedMediaSideEffects(
+                                requestGeneration = requestToken,
+                                currentRequestGeneration = playbackRequestToken,
+                                requestActive = isActive
+                            )
+                        }
+                    )
+                }
+                if (!shouldApplyResolvedMedia(requestToken, playbackRequestToken) || !isActive) {
+                    return@launch
+                }
                 withContext(Dispatchers.Main) {
+                    MovPerfDiagnostics.onMainThreadMountEntered(requestToken)
                     if (!shouldApplyResolvedMediaSideEffects(
                             requestGeneration = requestToken,
                             currentRequestGeneration = playbackRequestToken,
@@ -1102,7 +1161,7 @@ internal fun PlayerManager.playAtIndex(
                         }
                     }
                     maybeUpdateSongDuration(song, result.durationMs ?: 0L)
-                    val cacheKey = result.cacheKeyOverride ?: computeCacheKey(song)
+                    val cacheKey = preResolvedCacheKey
                     replacePlaybackDemandCacheKey(
                         cacheKey = cacheKey.takeUnless {
                             isLocalSong(song) || isDirectStreamUrl(song.streamUrl)
@@ -1122,35 +1181,10 @@ internal fun PlayerManager.playAtIndex(
                         existingAudioInfo = _currentPlaybackAudioInfo.value
                     )
                     val selectedMimeType = selectedCandidate?.mimeType ?: result.mimeType
-                    val selectedExpectedContentLength =
-                        selectedCandidate?.expectedContentLength ?: result.expectedContentLength
-                    val selectedRepresentationIdentity =
-                        selectedCandidate?.representationIdentity ?: result.representationIdentity
                     NPLogger.d(
                         "NERI-PlayerManager",
                         "Using custom cache key: $cacheKey for song: ${song.name}"
                     )
-                    val cacheSynchronization = synchronizeCachedPlaybackDescriptor(
-                        cacheKey = cacheKey,
-                        audioInfo = selectedAudioInfo,
-                        expectedContentLength = selectedExpectedContentLength,
-                        representationIdentity = selectedRepresentationIdentity,
-                        shouldApplyMutation = {
-                            shouldApplyResolvedMediaSideEffects(
-                                requestGeneration = requestToken,
-                                currentRequestGeneration = playbackRequestToken,
-                                requestActive = true
-                            )
-                        }
-                    )
-                    if (!shouldApplyResolvedMediaSideEffects(
-                            requestGeneration = requestToken,
-                            currentRequestGeneration = playbackRequestToken,
-                            requestActive = isActive
-                        )
-                    ) {
-                        return@withContext
-                    }
                     val mediaItem = buildMediaItem(
                         _currentSongFlow.value ?: song,
                         selectedUrl,
@@ -1159,7 +1193,15 @@ internal fun PlayerManager.playAtIndex(
                         allowCustomCacheKey = cacheSynchronization.allowsCustomCacheKey()
                     )
                     _currentMediaUrl.value = selectedUrl
-                    _currentPlaybackAudioInfo.value = selectedAudioInfo
+                    val existingAudioInfoForSameSong = _currentPlaybackAudioInfo.value
+                        ?.takeIf { _currentSongFlow.value?.sameIdentityAs(song) == true }
+                    val effectiveAudioInfo = mergeSelectedPlaybackAudioInfo(
+                        selectedAudioInfo = selectedAudioInfo,
+                        existingAudioInfo = existingAudioInfoForSameSong
+                    )
+                    _currentPlaybackAudioInfo.value = effectiveAudioInfo
+                    mountedMediaUrl = selectedUrl
+                    mountedAudioInfo = effectiveAudioInfo
                     updateAudioOffloadPreferences("resolved_stream_source")
                     currentMediaUrlResolvedAtMs = SystemClock.elapsedRealtime()
                     scheduleStatePersist(
@@ -1187,6 +1229,7 @@ internal fun PlayerManager.playAtIndex(
                     }
                     resetPlaybackProgressAdvanceBaseline(startPositionMs)
                     clearPendingSeekPosition()
+                    MovPerfDiagnostics.onMediaPrepared(requestToken)
                     player.prepare()
                     if (resumePlaybackRequested) {
                         startPlayerPlaybackWithFade(startPlan)
@@ -1208,6 +1251,14 @@ internal fun PlayerManager.playAtIndex(
                 }
                 if (!appliedResolvedMedia) {
                     return@launch
+                }
+                mountedMediaUrl?.let { mediaUrl ->
+                    scheduleLocalAudioInfoHydrationIfNeeded(
+                        requestToken = requestToken,
+                        song = song,
+                        mediaUrl = mediaUrl,
+                        mountedAudioInfo = mountedAudioInfo
+                    )
                 }
                 maybeWarmNextYouTubeMusicAfterCurrentResolved()
             }
@@ -1304,6 +1355,18 @@ internal fun PlayerManager.playAtIndex(
     }
 }
 
+private const val HYDRATED_LOCAL_SONG_SESSION_CACHE_MAX = 256
+private val hydratedLocalSongKeysLock = Any()
+private val hydratedLocalSongKeys = object : LinkedHashMap<String, Boolean>(
+    HYDRATED_LOCAL_SONG_SESSION_CACHE_MAX,
+    0.75f,
+    true
+) {
+    override fun removeEldestEntry(
+        eldest: MutableMap.MutableEntry<String, Boolean>?
+    ): Boolean = size > HYDRATED_LOCAL_SONG_SESSION_CACHE_MAX
+}
+
 private fun PlayerManager.maybeHydrateSongForPlayback(
     index: Int,
     song: SongItem,
@@ -1326,9 +1389,24 @@ private fun PlayerManager.maybeHydrateSongForPlayback(
     if (!isLocalSong(song)) {
         return
     }
+    val hydrationCacheKey = "${song.stableKey()}|${song.localFilePath.orEmpty()}|${song.mediaUri.orEmpty()}"
+    val alreadyHydrated = synchronized(hydratedLocalSongKeysLock) {
+        hydratedLocalSongKeys[hydrationCacheKey] == true
+    }
+    if (alreadyHydrated) {
+        return
+    }
 
     ioScope.launch {
+        // 延后至首帧起播完成后再执行完整 TagLib/MediaExtractor 补全，避免与 ExoPlayer.prepare() 和切歌首帧抢 IO/CPU
+        delay(400L)
+        if (requestToken != playbackRequestToken) {
+            return@launch
+        }
         val hydratedSong = LocalAudioImportManager.hydrateLocalSongMetadata(application, song)
+        synchronized(hydratedLocalSongKeysLock) {
+            hydratedLocalSongKeys[hydrationCacheKey] = true
+        }
         if (hydratedSong == song) {
             return@launch
         }
@@ -1813,6 +1891,11 @@ private fun PlayerManager.pauseInternal(
         }
     }
     if (currentSong != null || player.currentMediaItem != null) {
+        MovPerfDiagnostics.onPausePositionSync(
+            previousUiPositionMs = _playbackPositionMs.value,
+            actualPlayerPositionMs = currentPosition,
+            reason = debugReason
+        )
         _playbackPositionMs.value = currentPosition
     }
     if (restoreVolumeAfterPause && !isAudioRouteMuteSuppressed()) {
@@ -1920,7 +2003,6 @@ internal fun PlayerManager.seekToImpl(
     if (seekExecutionAction.seekPlayerNow) {
         player.seekTo(resolvedPositionMs)
     }
-    updateExternalBluetoothLyricLine(resolvedPositionMs)
     synchronized(playbackStatsTracker) {
         playbackStatsTracker.onManualSeek(resolvedPositionMs)
     }
@@ -2258,17 +2340,12 @@ internal fun PlayerManager.startProgressUpdates() {
                 BiliVideoSkipPlaybackController.intervalsFor(activeSong)
             } else emptyList()
             val hasCustomSkipIntervals = customIntervals.isNotEmpty()
-            val hasSponsorBlockChecks =
-                activeSong != null &&
-                    !listenTogetherActive &&
-                    BiliSponsorBlockPlaybackController.hasPendingOrLoadedSegments(activeSong)
-            val externalLyricsActive = isExternalBluetoothLyricCadenceActive()
+            val externalLyricsActive = false
             val updateIntervalMs = resolvePlaybackProgressUpdateIntervalMs(
                 playbackProgressAdvanceReported = playbackProgressAdvanceReported,
                 interactiveNowPlayingVisible = interactiveNowPlayingVisible,
                 realtimeExternalLyricsActive = externalLyricsActive,
                 allowLowPowerBackgroundCadence = !hasCustomSkipIntervals &&
-                    !hasSponsorBlockChecks &&
                     repeatModeSetting != Player.REPEAT_MODE_ONE
             )
             val positionMs = runCatching {
@@ -2287,6 +2364,7 @@ internal fun PlayerManager.startProgressUpdates() {
             _playbackPositionMs.value = positionMs
             if (!playbackProgressAdvanceReported && isPlaybackActuallyAdvancing()) {
                 playbackProgressAdvanceReported = true
+                MovPerfDiagnostics.onFirstAudioProgressAdvanced(loadedMediaRequestToken)
                 // 只有实际播放推进后才允许下一次格式修复，避免失败音轨无限刷新。
                 lastMediaFormatRefreshRequestToken = null
                 startupStallRecoveryAttempts = 0
@@ -2343,38 +2421,6 @@ internal fun PlayerManager.startProgressUpdates() {
                     delay(updateIntervalMs)
                     continue
                 }
-                val skipPositionMs = BiliSponsorBlockPlaybackController.nextSkipPosition(
-                    song = currentSong,
-                    currentPositionMs = positionMs,
-                    durationMs = durationMs
-                )
-                if (skipPositionMs != null) {
-                    NPLogger.d(
-                        "BiliSponsorBlock",
-                        "auto skipping segment: from=${positionMs}ms, to=${skipPositionMs}ms"
-                    )
-                    resolveBiliSkipSegmentPromptMessageRes(
-                        promptsEnabled = biliSkipSegmentPromptEnabled,
-                        source = BiliSkipSegmentSource.SPONSOR_BLOCK
-                    )?.let { messageRes ->
-                        AppFeedback.showToast(
-                            context = application,
-                            message = getLocalizedString(messageRes)
-                        )
-                    }
-                    seekTo(
-                        positionMs = skipPositionMs,
-                        commandSource = PlaybackCommandSource.LOCAL_SAFETY
-                    )
-                    AudioPlayerService.refreshPlaybackWidgetAfterSeekFromActiveService(
-                        reason = "bili_sponsor_block_auto_skip"
-                    )
-                    delay(updateIntervalMs)
-                    continue
-                }
-            }
-            if (!moe.ouom.neriplayer.core.classical.ClassicalLowPower.externalLyricsDisabled) {
-                updateExternalBluetoothLyricLine(positionMs)
             }
             // 长录音（如超过 10 分钟的古典乐章）起播时预热的下一首链接可能已过期，在临近尾声时刷新预取
             if (durationMs > 90_000L && durationMs - positionMs in 1L..45_000L) {
@@ -2401,7 +2447,7 @@ internal fun PlayerManager.startProgressUpdates() {
                     playbackProgressAdvanceReported = playbackProgressAdvanceReported,
                     interactiveNowPlayingVisible = interactiveNowPlayingVisible,
                     realtimeExternalLyricsActive = externalLyricsActive,
-                    hasActiveSkipChecks = hasCustomSkipIntervals || hasSponsorBlockChecks,
+                    hasActiveSkipChecks = hasCustomSkipIntervals,
                     listenTogetherActive = listenTogetherActive,
                     repeatOneEnabled = repeatModeSetting == Player.REPEAT_MODE_ONE
                 )

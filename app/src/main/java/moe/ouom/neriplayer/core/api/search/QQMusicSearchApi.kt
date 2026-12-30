@@ -24,27 +24,20 @@ package moe.ouom.neriplayer.core.api.search
  */
 
 import android.annotation.SuppressLint
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import moe.ouom.neriplayer.BuildConfig
-import moe.ouom.neriplayer.core.api.lyrics.AmllTtmlClient
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.core.logging.NPLogger
-import moe.ouom.neriplayer.core.player.metadata.AmllLyricsResolver
 import moe.ouom.neriplayer.util.network.awaitResponse
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.IOException
-import java.util.Base64
 
 @Serializable private data class QQMusicSearchResponse(val data: QQMusicSearchData?)
 @Serializable private data class QQMusicSearchData(val song: QQMusicSearchSong?)
@@ -74,109 +67,7 @@ import java.util.Base64
 )
 @Serializable private data class QQMusicAlbum(val name: String, val mid: String)
 
-/**
- * 没有歌词时接口整个字段都不下发
- *
- * 可空但缺默认值在 kotlinx.serialization 里仍算必填, 会直接抛 MissingFieldException
- */
-@Serializable data class QQMusicLyricResponse(
-    val lyric: String? = null,
-    val trans: String? = null
-)
-
-@Serializable data class QQMusicLyricContainer(
-    val req: QQMusicLyricEnvelope? = null
-)
-
-@Serializable data class QQMusicLyricEnvelope(
-    val code: Int = 0,
-    val data: QQMusicLyricResponse? = null
-)
-
-private val QQMusicBase64Pattern = Regex("^[A-Za-z0-9+/=]+$")
-private val QQMusicLrcTimestampPattern = Regex(
-    "\\[(\\d{1,3}):(\\d{2})(?:[.:]\\d{1,3})?]"
-)
-
-/**
- * QQ 用一行 // 占位表示这句没有翻译
- *
- * 保留时间戳让翻译 matcher 可以消费这个空槽, 最终显示层会忽略占位文本
- */
-fun stripUntranslatedPlaceholderLines(lyric: String?): String? {
-    val source = lyric?.takeIf { it.isNotBlank() } ?: return null
-    return source.lineSequence()
-        .joinToString("\n") { line ->
-            val closingBracket = line.indexOf(']')
-            if (closingBracket < 0) {
-                line
-            } else {
-                val text = line.substring(closingBracket + 1).trim()
-                if (isQQMusicUntranslatedPlaceholder(text)) {
-                    line.substring(0, closingBracket + 1) + "//"
-                } else {
-                    line
-                }
-            }
-        }
-        .takeIf { it.isNotBlank() }
-}
-
-private fun isQQMusicUntranslatedPlaceholder(text: String): Boolean {
-    val normalized = text
-        .replace('／', '/')
-        .filterNot(Char::isWhitespace)
-    return normalized.length >= 2 && normalized.all { it == '/' }
-}
-
-fun decodeQQMusicLyricPayload(rawValue: String?): String? {
-    val sanitized = rawValue?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-    val plainText = htmlUnescapeQQMusic(sanitized)
-    if (QQMusicLrcTimestampPattern.containsMatchIn(plainText)) {
-        return plainText
-    }
-    val decoded = decodeQQMusicBase64Lyric(plainText) ?: return null
-    return htmlUnescapeQQMusic(decoded)
-        .takeIf { QQMusicLrcTimestampPattern.containsMatchIn(it) }
-}
-
-fun decodeQQMusicBase64Lyric(value: String): String? {
-    val compact = value.filterNot(Char::isWhitespace)
-    if (compact.isEmpty() || compact.length % 4 != 0 || !QQMusicBase64Pattern.matches(compact)) {
-        return null
-    }
-    return runCatching {
-        String(Base64.getDecoder().decode(compact), Charsets.UTF_8)
-    }.getOrNull()?.takeIf { QQMusicLrcTimestampPattern.containsMatchIn(it) }
-}
-
-fun chooseQQMusicLyrics(
-    qqLyric: String?,
-    qqTranslatedLyric: String?,
-    amllLyric: String?
-): Pair<String?, String?> {
-    return if (amllLyric.isNullOrBlank()) {
-        qqLyric to qqTranslatedLyric
-    } else {
-        amllLyric to null
-    }
-}
-
-private fun htmlUnescapeQQMusic(value: String): String {
-    return value
-        .replace("&#39;", "'")
-        .replace("&apos;", "'")
-        .replace("&quot;", "\"")
-        .replace("&amp;", "&")
-}
-
-
-class QQMusicSearchApi(
-    private val amllTtmlClient: AmllTtmlClient = AppContainer.amllTtmlClient,
-    private val amllLyricsEnabledProvider: suspend () -> Boolean = {
-        AppContainer.settingsRepo.amllLyricsEnabledFlow.first()
-    }
-) : SearchApi {
+class QQMusicSearchApi : SearchApi {
 
     companion object {
         private const val TAG = "QQMusicSearchApi"
@@ -217,37 +108,15 @@ class QQMusicSearchApi(
     override suspend fun getSongInfo(id: String): SongDetails { // id is songMid
         return withContext(Dispatchers.IO) {
             val songData = fetchSongData(id)
-
-            coroutineScope {
-                val lyricDeferred = async { fetchQQMusicLyric(id) }
-                val amllLyricDeferred = async {
-                    fetchAmllWordLyricIfEnabled(songData)
-                }
-
-                val (qqLyric, qqTranslatedLyric) = lyricDeferred.await()
-                val amllLyric = amllLyricDeferred.await()
-                val (lyric, translatedLyric) = chooseQQMusicLyrics(
-                    qqLyric = qqLyric,
-                    qqTranslatedLyric = qqTranslatedLyric,
-                    amllLyric = amllLyric
-                )
-                songData.toSongDetails(
-                    lyric = lyric,
-                    translatedLyric = translatedLyric
-                )
-            }
+            songData.toSongDetails(
+                lyric = null,
+                translatedLyric = null
+            )
         }
     }
 
     suspend fun getNativeSongInfo(id: String): SongDetails {
-        return withContext(Dispatchers.IO) {
-            val songData = fetchSongData(id)
-            val (lyric, translatedLyric) = fetchQQMusicLyric(id)
-            songData.toSongDetails(
-                lyric = lyric,
-                translatedLyric = translatedLyric
-            )
-        }
+        return getSongInfo(id)
     }
 
     private suspend fun fetchSongData(id: String): QQMusicTrackInfo {
@@ -287,28 +156,6 @@ class QQMusicSearchApi(
         )
     }
 
-    private suspend fun fetchAmllWordLyricIfEnabled(songData: QQMusicTrackInfo): String? {
-        return try {
-            if (amllLyricsEnabledProvider()) {
-                val durationMs = songData.interval.takeIf { it > 0L }?.times(1000L) ?: 0L
-                AmllLyricsResolver.loadRawByMetadata(
-                    trackName = songData.name,
-                    artistName = songData.singer.joinToString("/") { it.name },
-                    durationMs = durationMs,
-                    amllTtmlClient = amllTtmlClient,
-                    requireDurationMatch = durationMs > 0L
-                )?.rawLyrics
-            } else {
-                null
-            }
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            NPLogger.d(TAG, "AMLL QQ lyric lookup failed: ${error.message}")
-            null
-        }
-    }
-
     private fun logDetailResponse(label: String, responseJson: String) {
         val preview = responseJson
             .replace(Regex("\\s+"), " ")
@@ -318,60 +165,6 @@ class QQMusicSearchApi(
             return
         }
         NPLogger.d(TAG, "获取歌曲详情响应: labelHash=${label.hashCode()}, length=${responseJson.length}")
-    }
-
-    private suspend fun fetchQQMusicLyric(songMid: String): Pair<String?, String?> {
-        return try {
-            val lyricRequestData = JSONObject().put(
-                "req", JSONObject()
-                    .put("method", "GetPlayLyricInfo")
-                    .put("module", "music.musichallSong.PlayLyricInfo")
-                    .put(
-                        "param", JSONObject()
-                            .put("songMID", songMid)
-                            // 不显式点名要翻译, 接口只回一个空的 trans
-                            .put("trans", 1)
-                            .put("qrc", 0)
-                            .put("crypt", 0)
-                    )
-            ).toString()
-
-            val url = "https://u.y.qq.com/cgi-bin/musicu.fcg".toHttpUrl().newBuilder()
-                .addQueryParameter("format", "json")
-                .addQueryParameter("data", lyricRequestData)
-                .build()
-
-            val request = Request.Builder().url(url)
-                .header("Referer", "https://y.qq.com")
-                .build()
-
-            val responseJson = executeRequest(request) as String
-            val envelope = json.decodeFromString<QQMusicLyricContainer>(responseJson).req
-            if (envelope == null || envelope.code != 0) {
-                if (envelope != null) {
-                    NPLogger.w(
-                        TAG,
-                        "QQ lyric request rejected: songMid=$songMid code=${envelope.code}"
-                    )
-                }
-                Pair(null, null)
-            } else {
-                val lyricResponse = envelope.data
-
-                val lyric = decodeQQMusicLyricPayload(lyricResponse?.lyric)
-
-                val translatedLyric = stripUntranslatedPlaceholderLines(
-                    decodeQQMusicLyricPayload(lyricResponse?.trans)
-                )
-
-                Pair(lyric, translatedLyric)
-            }
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            NPLogger.e(TAG, "获取QQ音乐歌词失败", error)
-            Pair(null, null)
-        }
     }
 
     @Throws(IOException::class)

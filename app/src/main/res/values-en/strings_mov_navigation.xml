@@ -4,14 +4,14 @@
     <string name="mov_group_accounts">Accounts</string>
     <string name="mov_group_listen">Listening and display</string>
     <string name="mov_group_data">Data and sharing</string>
-    <string name="mov_group_system">System and advanced</string>
+    <string name="mov_group_system">Storage and system</string>
     <string name="mov_home_accounts">Accounts and sources</string>
     <string name="mov_home_playback">Playback and quality</string>
     <string name="mov_home_appearance">Appearance and display</string>
     <string name="mov_home_downloads">Downloads and storage</string>
     <string name="mov_home_backup">Backup and sync</string>
-    <string name="mov_home_advanced">Advanced and experimental</string>
-    <string name="mov_home_general">General</string>
+    <string name="mov_home_advanced">Network and motion</string>
+    <string name="mov_home_general">Language and general</string>
     <string name="mov_home_accounts_desc">Platform sign-in and audio sources</string>
     <string name="mov_home_playback_desc">Playback, audio quality and source switching</string>
     <string name="mov_home_appearance_desc">Theme, background and personalization</string>

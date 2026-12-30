@@ -31,8 +31,9 @@ fun buildBiliVideoPartSongs(
     info: BiliClient.VideoBasicInfo,
     coverUrl: String
 ): List<SongItem> {
+    val canonicalTitle = info.originalTitle?.takeIf { it.isNotBlank() } ?: info.title
     return info.pages.map { page ->
-        buildBiliPartSong(page, info, coverUrl, info.title)
+        buildBiliPartSong(page, info, coverUrl, canonicalTitle)
     }
 }
 
@@ -218,22 +219,45 @@ class BiliVideoInfoCache(
     private val map = LinkedHashMap<String, Entry>(16, 0.75f, true)
 
     @Synchronized
-    fun get(bvid: String): BiliClient.VideoBasicInfo? {
-        val entry = map[bvid] ?: return null
+    fun get(
+        bvid: String,
+        localeTag: String = moe.ouom.neriplayer.core.api.bili.BiliLocale.currentTargetLanguage() ?: "raw"
+    ): BiliClient.VideoBasicInfo? {
+        val key = "$bvid|$localeTag"
+        val entry = map[key] ?: return null
         if (nowMs() - entry.storedAtMs > ttlMs) {
-            map.remove(bvid)
+            map.remove(key)
             return null
         }
         return entry.info
     }
 
     @Synchronized
-    fun put(bvid: String, info: BiliClient.VideoBasicInfo) {
-        map[bvid] = Entry(info, nowMs())
+    fun put(
+        bvid: String,
+        info: BiliClient.VideoBasicInfo,
+        localeTag: String = if (info.isTranslated) {
+            moe.ouom.neriplayer.core.api.bili.BiliLocale.currentTargetLanguage() ?: "raw"
+        } else {
+            "raw"
+        }
+    ) {
+        map["$bvid|$localeTag"] = Entry(info, nowMs())
         while (map.size > maxEntries) {
             val eldest = map.keys.firstOrNull() ?: break
             map.remove(eldest)
         }
+    }
+
+    @Synchronized
+    fun getOriginal(bvid: String): BiliClient.VideoBasicInfo? = get(bvid, "raw")
+
+    @Synchronized
+    fun putOriginal(bvid: String, info: BiliClient.VideoBasicInfo) = put(bvid, info, "raw")
+
+    @Synchronized
+    fun clear() {
+        map.clear()
     }
 }
 
@@ -258,9 +282,9 @@ internal suspend fun PlayerManager.expandBiliVideoPartsAfterCurrent(
     } ?: return false
     if (tapped.stableKey() != tappedKey) return false
     val bvid = tapped.biliBvidOrNull() ?: return false
-    val info = infoCache.get(bvid)
-        ?: runCatching { client.getVideoBasicInfoByBvid(bvid) }.getOrNull()
-            ?.also { infoCache.put(bvid, it) }
+    val info = infoCache.getOriginal(bvid)
+        ?: runCatching { client.getOriginalVideoBasicInfoByBvid(bvid) }.getOrNull()
+            ?.also { infoCache.putOriginal(bvid, it) }
         ?: return false
     if (info.pages.isEmpty()) return false
     if (currentSongFlow.value?.stableKey() != tappedKey) return false

@@ -179,7 +179,7 @@ internal fun PlayerSwipeHints(
             }
             if (hasParts) {
                 Text(
-                    text = "长按封面看分 P",
+                    text = stringResource(R.string.mov_gesture_long_press_cover_short),
                     style = MaterialTheme.typography.labelMedium,
                     color = Color.White,
                     modifier = Modifier
@@ -201,7 +201,7 @@ internal fun CoverLongPressPartsHint(visible: Boolean, modifier: Modifier = Modi
             contentAlignment = Alignment.BottomCenter
         ) {
             Text(
-                text = "长按封面查看全部分 P",
+                text = stringResource(R.string.mov_gesture_long_press_cover_full),
                 style = MaterialTheme.typography.labelLarge,
                 color = Color.White,
                 modifier = Modifier

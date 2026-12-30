@@ -467,47 +467,6 @@ class NowPlayingViewModel : ViewModel() {
         PlayerManager.resetPlaybackSoundSettings(persist)
     }
 
-    fun fillLyrics(context: Context, song: SongItem, selectedSong: SongSearchInfo, onComplete: (Boolean, String) -> Unit) {
-        if (
-            selectedSong.source == MusicPlatform.CLOUD_MUSIC &&
-            AppContainer.neteaseCookieRepo.getAuthHealthOnce().state == SavedCookieAuthState.Missing
-        ) {
-            onComplete(false, context.getString(R.string.netease_login_required_metadata))
-            return
-        }
-        viewModelScope.launch {
-            try {
-                val platform = selectedSong.source
-                val api = when (platform) {
-                    MusicPlatform.CLOUD_MUSIC -> {
-                        val client = AppContainer.neteaseClient
-                        moe.ouom.neriplayer.core.api.search.CloudMusicSearchApi(client)
-                    }
-                    MusicPlatform.QQ_MUSIC -> moe.ouom.neriplayer.core.api.search.QQMusicSearchApi()
-                }
-
-                val songDetails = api.getSongInfo(selectedSong.id)
-
-                if (!songDetails.lyric.isNullOrBlank()) {
-                    // 一次性更新歌词和翻译歌词, 避免数据竞争
-                    PlayerManager.updateSongLyricsAndTranslation(
-                        song,
-                        songDetails.lyric,
-                        songDetails.translatedLyric
-                    )
-                    NPLogger.d("NowPlayingViewModel", "歌词已保存: songId=${song.id}, album=${song.album}, lyrics length=${songDetails.lyric.length}, hasTranslation=${!songDetails.translatedLyric.isNullOrBlank()}")
-                    onComplete(true, context.getString(R.string.music_lyrics_filled_success))
-                } else {
-                    NPLogger.w("NowPlayingViewModel", "获取的歌词为空: searchSongId=${selectedSong.id}")
-                    onComplete(false, context.getString(R.string.music_lyrics_empty))
-                }
-            } catch (e: Exception) {
-                NPLogger.e("NowPlayingViewModel", "获取歌词失败", e)
-                onComplete(false, context.getString(R.string.music_lyrics_fill_failed))
-            }
-        }
-    }
-
     suspend fun updateSongInfo(
         originalSong: SongItem,
         newCoverUrl: String?,
@@ -553,7 +512,7 @@ class NowPlayingViewModel : ViewModel() {
                     onResult(true, info, context.getString(R.string.music_restore_success))
                 } else if (isBili) {
                     val resolved = resolveBiliSong(originalSong, AppContainer.biliClient)
-                        ?: throw IllegalStateException("无法解析 B 站视频信息")
+                        ?: throw IllegalStateException(context.getString(R.string.mov_bili_video_info_error))
 
                     val coverUrl = resolved.videoInfo.coverUrl.let {
                         if (it.startsWith("http://")) it.replaceFirst("http://", "https://") else it

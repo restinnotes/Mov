@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.ouom.neriplayer.R
+import moe.ouom.neriplayer.core.demo.MovDemoStub
 import moe.ouom.neriplayer.data.sync.DEFAULT_SYNC_AUTO_ENABLED
 import moe.ouom.neriplayer.data.sync.webdav.MOV_CLOUD_SERVER_URL
 import moe.ouom.neriplayer.data.sync.webdav.MovCloudAuthClient
@@ -23,6 +24,7 @@ import moe.ouom.neriplayer.data.sync.webdav.WebDavSyncInProgressException
 import moe.ouom.neriplayer.data.sync.webdav.WebDavSyncManager
 import moe.ouom.neriplayer.data.sync.webdav.WebDavSyncWorker
 import moe.ouom.neriplayer.data.sync.model.SyncResult
+import moe.ouom.neriplayer.util.platform.LanguageManager
 
 class WebDavSyncViewModel : ViewModel() {
     private val _uiState = MutableStateFlow(WebDavSyncUiState())
@@ -55,9 +57,28 @@ class WebDavSyncViewModel : ViewModel() {
     }
 
     private fun loadConfiguration() {
+        if (MovDemoStub.enabled) {
+            _uiState.value = _uiState.value.copy(
+                isConfigured = true,
+                authMode = "e2ee-v2",
+                handoff = true,
+                hasRecovery = true,
+                locked = false,
+                requiresRecovery = false,
+                autoSyncEnabled = true,
+                serverUrl = MOV_CLOUD_SERVER_URL,
+                basePath = "dav",
+                username = "mov_demo",
+                syncIssue = null,
+                issueTime = 0L,
+                lastSyncTime = System.currentTimeMillis() - 120_000L
+            )
+            return
+        }
         val store = storage ?: return
         _uiState.value = _uiState.value.copy(
             isConfigured = store.isConfigured(),
+            authMode = store.authMode(),
             handoff = store.isHandoffEnabled(),
             hasRecovery = store.recoveryCode() != null,
             locked = store.isLocked(),
@@ -79,14 +100,19 @@ class WebDavSyncViewModel : ViewModel() {
         password: String,
         handoff: Boolean,
         autoSync: Boolean,
-        newRecovery: String?,
-        syncPlatformCredentials: Boolean = true
+        newRecovery: String? = null,
+        syncPlatformCredentials: Boolean = true,
+        encrypt: Boolean = true
     ) {
         val appContext = context.applicationContext
+        val lctx = LanguageManager.applyLanguage(appContext)
         val trimmedUser = username.trim()
-        if (trimmedUser.isBlank() || password.length < 6) {
+        val minPasswordLen = if (isRegister && encrypt) 8 else 6
+        if (trimmedUser.isBlank() || password.length < minPasswordLen) {
             _uiState.value = _uiState.value.copy(
-                errorMessage = "请输入用户名和至少 6 位密码"
+                errorMessage = lctx.getString(
+                    if (isRegister && encrypt) R.string.mov_cloud_err_user_pw_8 else R.string.mov_cloud_err_user_pw_6
+                )
             )
             return
         }
@@ -98,14 +124,16 @@ class WebDavSyncViewModel : ViewModel() {
                 MovCloudAuthClient.authenticate(
                     isRegister = isRegister,
                     username = trimmedUser,
-                    password = password
+                    password = password,
+                    encrypt = encrypt,
+                    existingRecoveryCode = newRecovery
                 )
             }
 
             if (result.isSuccess) {
                 val auth = result.getOrThrow()
-                val effectiveRecovery = newRecovery.takeIf { isRegister && auth.keyId == null }
-                val effectivePlatformSync = syncPlatformCredentials && (!isRegister || effectiveRecovery != null)
+                val effectiveRecovery = auth.recoveryCode ?: newRecovery.takeIf { isRegister && auth.keyId == null }
+                val effectivePlatformSync = syncPlatformCredentials && (effectiveRecovery != null || !isRegister)
                 storage?.saveConfiguration(
                     serverUrl = auth.serverUrl,
                     username = auth.account,
@@ -113,7 +141,8 @@ class WebDavSyncViewModel : ViewModel() {
                     basePath = auth.basePath,
                     handoff = handoff && autoSync,
                     requiredId = auth.keyId,
-                    recovery = effectiveRecovery
+                    recovery = effectiveRecovery,
+                    authMode = auth.authMode
                 )
                 withContext(Dispatchers.IO) {
                     val credStore = moe.ouom.neriplayer.data.sync.webdav.MovCredentialVaultStore(appContext)
@@ -124,17 +153,20 @@ class WebDavSyncViewModel : ViewModel() {
                 loadConfiguration()
                 _uiState.value = _uiState.value.copy(
                     isConfigured = true,
+                    authMode = auth.authMode,
                     isValidating = false,
                     autoSyncEnabled = autoSync,
                     serverUrl = auth.serverUrl,
                     basePath = auth.basePath,
                     username = auth.account,
-                    successMessage = when {
-                        !autoSync && !effectivePlatformSync -> "已登录，可随时在设置里单独开启同步。"
-                        _uiState.value.requiresRecovery -> "已登录，关闭此窗口后请在「加密与恢复」输入恢复码。"
-                        isRegister -> "注册成功，正在同步云端数据…"
-                        else -> "登录成功，正在同步云端数据…"
-                    }
+                    successMessage = lctx.getString(
+                        when {
+                            !autoSync && !effectivePlatformSync -> R.string.mov_cloud_msg_signed_in_manual
+                            _uiState.value.requiresRecovery -> R.string.mov_cloud_msg_signed_in_unlock
+                            isRegister -> R.string.mov_cloud_msg_registered_syncing
+                            else -> R.string.mov_cloud_msg_logged_in_syncing
+                        }
+                    )
                 )
                 if (autoSync && !_uiState.value.requiresRecovery) performSync(appContext)
                 if (effectivePlatformSync && !_uiState.value.requiresRecovery && storage?.recoveryCode() != null) {
@@ -146,8 +178,60 @@ class WebDavSyncViewModel : ViewModel() {
             } else {
                 _uiState.value = _uiState.value.copy(
                     isValidating = false,
-                    errorMessage = result.exceptionOrNull()?.message ?: "登录失败，请稍后重试"
+                    errorMessage = result.exceptionOrNull()?.message ?: lctx.getString(R.string.mov_cloud_err_login_failed)
                 )
+            }
+        }
+    }
+
+    fun upgradeToPasswordE2ee(
+        context: Context,
+        currentPassword: String,
+        onResult: (Boolean, String?) -> Unit = { _, _ -> }
+    ) {
+        val appContext = context.applicationContext
+        val lctx = LanguageManager.applyLanguage(appContext)
+        val store = storage ?: return onResult(false, lctx.getString(R.string.mov_cloud_err_storage_uninit))
+        val account = store.getUsername().orEmpty()
+        val token = store.getPassword().orEmpty()
+        if (!_uiState.value.isMovCloud || account.isBlank() || token.isBlank()) {
+            return onResult(false, lctx.getString(R.string.mov_bind_err_login_first))
+        }
+        if (store.requiredKeyId() != null && store.recoveryCode() == null) {
+            return onResult(false, lctx.getString(R.string.mov_cloud_err_unlock_before_bind))
+        }
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isValidating = true, errorMessage = null, successMessage = null)
+            val res = withContext(Dispatchers.IO) {
+                MovCloudAuthClient.upgradeToE2ee(
+                    username = account,
+                    token = token,
+                    currentPassword = currentPassword,
+                    existingDekHex = store.recoveryCode()
+                )
+            }
+            if (res.isSuccess) {
+                val dekHex = res.getOrThrow()
+                if (store.recoveryCode() == null) {
+                    store.setRecoveryCode(dekHex)
+                }
+                store.setAuthMode(moe.ouom.neriplayer.data.sync.webdav.MovPasswordE2ee.AUTH_MODE)
+                loadConfiguration()
+                _uiState.value = _uiState.value.copy(
+                    isValidating = false,
+                    authMode = moe.ouom.neriplayer.data.sync.webdav.MovPasswordE2ee.AUTH_MODE,
+                    successMessage = lctx.getString(R.string.mov_cloud_msg_e2ee_upgraded)
+                )
+                performSync(appContext)
+                viewModelScope.launch(Dispatchers.IO) {
+                    moe.ouom.neriplayer.data.sync.webdav.MovAccountBindingClient
+                        .autoSyncWithMasterKey(appContext, enableIfNoCloudVault = true)
+                }
+                onResult(true, null)
+            } else {
+                val msg = res.exceptionOrNull()?.message ?: lctx.getString(R.string.mov_cloud_err_upgrade_failed)
+                _uiState.value = _uiState.value.copy(isValidating = false, errorMessage = msg)
+                onResult(false, msg)
             }
         }
     }
@@ -315,6 +399,7 @@ class WebDavSyncViewModel : ViewModel() {
 
 data class WebDavSyncUiState(
     val isConfigured: Boolean = false,
+    val authMode: String = "legacy",
     val handoff: Boolean = false,
     val hasRecovery: Boolean = false,
     val locked: Boolean = true,

@@ -168,6 +168,7 @@ import moe.ouom.neriplayer.ui.haptic.HapticTextButton
 import moe.ouom.neriplayer.ui.haptic.performHapticFeedback
 import moe.ouom.neriplayer.ui.screen.playlist.ClassicalPlaylistPlaybackActions
 import moe.ouom.neriplayer.ui.screen.tab.classicalRecordingCredit
+import moe.ouom.neriplayer.ui.theme.MovShapes
 import moe.ouom.neriplayer.ui.util.rememberSongDisplayCoverUrl
 import moe.ouom.neriplayer.util.format.formatDuration
 import moe.ouom.neriplayer.util.media.offlineCachedImageRequest
@@ -862,7 +863,7 @@ private fun RecentRowRich(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 8.dp, vertical = 2.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .clip(MovShapes.Row)
                 .background(when {
                     selected -> colors.secondaryContainer.copy(alpha = 0.64f)
                     current -> colors.primaryContainer.copy(alpha = 0.55f)
@@ -963,7 +964,7 @@ private fun RecentRowRich(
         animationSpec = spring(stiffness = 500f),
         label = "recent-row-scale"
     )
-    val rowShape = RoundedCornerShape(18.dp)
+    val rowShape = MovShapes.Row
     val rowContainerColor = if (selected) {
         MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f)
     } else {
@@ -1024,7 +1025,7 @@ private fun RecentRowRich(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .size(coverSize)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(MovShapes.RowArtwork)
             )
         } else {
             Spacer(Modifier.size(coverSize))

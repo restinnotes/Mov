@@ -248,7 +248,7 @@ function playSelected() {
 
 function queueTracks(items: TrackInfo[]) {
   const added = player.addTracksToQueueEnd(items)
-  toast.show(added ? `已加入 ${added} 首` : '曲目已在队列中')
+  toast.show(added ? t('explore.added_tracks_count', { count: added }) : t('playlist.already_in_queue'))
 }
 
 function queueSelected() {
@@ -336,9 +336,9 @@ const trackMenuItems = computed<ContextMenuItem[]>(() => {
   return [
     createContextMenuItem(t('common.multi_select'), { id: 'select', icon: 'checklist' }),
     ...(!props.isAlbum
-      ? [createContextMenuItem('查看专辑', { id: 'view-album', icon: 'album' })]
+      ? [createContextMenuItem(t('source.viewAlbum'), { id: 'view-album', icon: 'album' })]
       : []),
-    createContextMenuItem('查看歌手', { id: 'view-artist', icon: 'person' }),
+    createContextMenuItem(t('source.viewArtist'), { id: 'view-artist', icon: 'person' }),
     createContextMenuItem(t('player.play_next'), { id: 'play-next', icon: 'queue_play_next' }),
     createContextMenuItem(t('player.add_to_queue'), { id: 'add-to-queue', icon: 'add_to_queue' }),
     createContextMenuItem(t('player.add_to_playlist'), { id: 'add-to-playlist', icon: 'playlist_add' }),
@@ -437,7 +437,7 @@ onMounted(() => {
             v-if="creator && props.isAlbum"
             type="button"
             class="hero-creator hero-creator--clickable"
-            title="查看歌手"
+            :title="t('source.viewArtist')"
             @click="openAlbumCreator"
           >{{ creator }}</button>
           <p v-else-if="creator" class="hero-creator">{{ creator }}</p>
@@ -454,10 +454,10 @@ onMounted(() => {
             <button class="hero-icon-btn" :title="t('player.shuffle_play')" @click="shufflePlay">
               <span class="material-symbols-rounded">shuffle</span>
             </button>
-            <button class="hero-icon-btn" title="全部加入播放队列" :disabled="!tracks.length" @click="queueTracks(tracks)">
+            <button class="hero-icon-btn" :title="t('playlist.queue_all')" :disabled="!tracks.length" @click="queueTracks(tracks)">
               <span class="material-symbols-rounded">queue_music</span>
             </button>
-            <button class="hero-icon-btn" title="全部收藏到歌单" :disabled="!tracks.length" @click="ws.openSaveDialog(tracks)">
+            <button class="hero-icon-btn" :title="t('playlist.save_all_to_playlist')" :disabled="!tracks.length" @click="ws.openSaveDialog(tracks)">
               <span class="material-symbols-rounded">playlist_add</span>
             </button>
             <button class="hero-icon-btn" :title="t('common.multi_select')" @click="enterSelectionMode()">

@@ -135,7 +135,7 @@
 .hero-cover {
   width: 180px;
   height: 180px;
-  border-radius: var(--radius-lg);
+  border-radius: var(--mov-radius-card, var(--radius-md));
   background: var(--md-surface-variant);
   overflow: hidden;
   display: flex;
@@ -257,7 +257,7 @@
   align-items: center;
   gap: 12px;
   padding: 8px 12px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--mov-radius-row, var(--radius-sm));
   min-width: 0;
   cursor: pointer;
   content-visibility: auto;
@@ -266,10 +266,6 @@
   background: var(--md-surface);
   transition: background 120ms ease;
 
-  &:hover,
-  &.active {
-    border-radius: var(--radius-md);
-  }
   &:hover { background: var(--md-surface-container); }
   &.active { background: color-mix(in srgb, var(--md-primary) 8%, transparent); }
   &.active .track-title { color: var(--md-primary); }
@@ -344,7 +340,7 @@
   position: relative;
   width: 44px;
   height: 44px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--mov-radius-artwork, var(--radius-sm));
   background: var(--md-surface-variant);
   display: flex;
   align-items: center;
@@ -360,7 +356,7 @@
 .track-cover-wide {
   width: 80px;
   height: 50px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--mov-radius-artwork, var(--radius-sm));
   background: var(--md-surface-variant);
   display: flex;
   align-items: center;
@@ -457,7 +453,7 @@
   color: var(--md-on-surface);
   background: none;
   border: none;
-  border-radius: var(--radius-md, 12px);
+  border-radius: var(--mov-radius-row, var(--radius-sm));
   cursor: pointer;
   transition: background 150ms, color 150ms;
   font-family: inherit;

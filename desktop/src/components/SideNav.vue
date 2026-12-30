@@ -6,6 +6,7 @@ import { ClassicalLowPower } from '@/classical'
 import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useSettingsStore } from '@/stores/settings'
+import { displayPlaylistName } from '@/modules/library/shelves'
 
 const router = useRouter()
 const route = useRoute()
@@ -74,13 +75,13 @@ const activeSection = computed(() => (route.meta.section as string) ?? route.nam
       </div>
     </div>
     <template v-if="ClassicalLowPower.enabled">
-      <div class="mov-group"><span>我的音乐</span></div>
-      <RouterLink class="side-link" to="/recent" title="最近播放"><span class="material-symbols-rounded">history</span><span>最近播放</span></RouterLink>
-      <RouterLink class="side-link" to="/smart" title="智能歌单"><span class="material-symbols-rounded">library_music</span><span>智能歌单</span></RouterLink>
-      <RouterLink class="side-link" to="/stats" title="播放统计"><span class="material-symbols-rounded">bar_chart</span><span>播放统计</span></RouterLink>
-      <div class="mov-group"><span>我的歌单</span></div>
-      <RouterLink v-for="list in lists" :key="list.id" class="side-link" :title="list.name" :to="{name:'local-playlist',params:{id:list.id}}">
-        <span class="material-symbols-rounded">queue_music</span><span>{{ list.name }}</span><small>{{ list.track_count }}</small>
+      <div class="mov-group"><span>{{ t('nav.my_music') }}</span></div>
+      <RouterLink class="side-link" to="/recent" :title="t('nav.recent')"><span class="material-symbols-rounded">history</span><span>{{ t('nav.recent') }}</span></RouterLink>
+      <RouterLink class="side-link" to="/smart" :title="t('nav.smart_playlists')"><span class="material-symbols-rounded">library_music</span><span>{{ t('nav.smart_playlists') }}</span></RouterLink>
+      <RouterLink class="side-link" to="/stats" :title="t('nav.stats')"><span class="material-symbols-rounded">bar_chart</span><span>{{ t('nav.stats') }}</span></RouterLink>
+      <div class="mov-group"><span>{{ t('nav.my_playlists') }}</span></div>
+      <RouterLink v-for="list in lists" :key="list.id" class="side-link" :title="displayPlaylistName(list.name, t)" :to="{name:'local-playlist',params:{id:list.id}}">
+        <span class="material-symbols-rounded">queue_music</span><span>{{ displayPlaylistName(list.name, t) }}</span><small>{{ list.track_count }}</small>
       </RouterLink>
     </template>
   </nav>

@@ -700,88 +700,14 @@ object ClassicalCatalog {
             val raw = recognize(context, song)
             if (!enabled) return@withContext raw
             val rt = runtime(context)
-            rt.reviews.apply(raw, rt.dictionary())
-        }
-
-    internal suspend fun searchObservedBiliParts(
-        context: Context,
-        query: String,
-        limit: Int = 12,
-    ): List<moe.ouom.neriplayer.ui.viewmodel.tab.LocalPartHit> = withContext(Dispatchers.IO) {
-        if (!enabled) return@withContext emptyList()
-        val trimmed = query.trim()
-        if (trimmed.isEmpty()) return@withContext emptyList()
-        try {
-            val rt = runtime(context)
-            val privateDb = rt.db as? PrivateCatalogDb ?: return@withContext emptyList()
-            val keys = privateDb.listKeys("bili-evidence", "bilibili:BV", 96)
-            if (keys.isEmpty()) return@withContext emptyList()
             val dict = rt.dictionary()
-            val plan = ClassicalSearchExpansion.buildPlan(trimmed, dict)
-            val tokens = trimmed.split(Regex("""[\s,，、；;：:·•/\\|()（）\[\]【】《》「」]+"""))
-                .map(CatalogKeys::normalize)
-                .filter { it.length >= 2 }
-            val keyGroups = buildList {
-                val origKey = CatalogKeys.normalize(trimmed)
-                if (origKey.length >= 2) add(setOf(origKey))
-                if (plan.composerKeys.isNotEmpty()) add(plan.composerKeys.toSet())
-                if (plan.workKeys.isNotEmpty()) add(plan.workKeys.toSet())
-                if (plan.performerKeys.isNotEmpty()) add(plan.performerKeys.toSet())
+            val reviewed = rt.reviews.apply(raw, dict)
+            if (MovDemoStub.enabled && reviewed === raw) {
+                MovDemoStub.applyDemoReview(context, raw, dict)
+            } else {
+                reviewed
             }
-            val hits = ArrayList<moe.ouom.neriplayer.ui.viewmodel.tab.LocalPartHit>()
-            for (groupKey in keys) {
-                val sub = rt.readCachedSubmission(groupKey) ?: continue
-                if (sub.pages.size <= 1) continue
-                for (p in sub.pages) {
-                    val partTitle = p.part.trim()
-                    if (partTitle.isEmpty()) continue
-                    val song = moe.ouom.neriplayer.data.model.SongItem(
-                        id = sub.aid,
-                        name = partTitle,
-                        artist = sub.uploader.ifBlank { "Bilibili" },
-                        album = moe.ouom.neriplayer.core.api.bili.buildBiliSongAlbum(
-                            cid = p.cid,
-                            bvid = sub.bvid,
-                            videoTitle = sub.title,
-                            resolvedRootCid = null,
-                        ),
-                        albumId = sub.aid,
-                        durationMs = p.durationSec.toLong() * 1000L,
-                        coverUrl = sub.coverUrl.ifBlank { null },
-                        channelId = "bilibili",
-                        audioId = sub.aid.toString(),
-                        subAudioId = p.cid.toString(),
-                        mediaUri = "bilibili:${sub.bvid}?cid=${p.cid}",
-                    )
-                    // Include user-confirmed AI review edits for this specific recording only.
-                    val rawRec = runCatching { rt.recognize(basicSource(song), baseUrl(context), false) }.getOrNull()
-                    val reviewed = if (rawRec != null) runCatching { rt.reviews.apply(rawRec, dict) }.getOrNull() else null
-                    val reviewText = if (reviewed != null) {
-                        (reviewed.performers.map { it.name } + reviewed.composers.map { it.name } + reviewed.works.map { it.name })
-                            .joinToString(" ")
-                    } else ""
-                    val hay = CatalogKeys.normalize("$partTitle ${sub.title} ${sub.uploader} $reviewText")
-                    val origMatch = CatalogKeys.normalize(trimmed).let { it.length >= 2 && hay.contains(it) }
-                    val tokenMatch = tokens.isNotEmpty() && tokens.all { hay.contains(it) }
-                    val semanticMatch = keyGroups.size >= 2 && keyGroups.drop(1).all { g -> g.any { hay.contains(it) } }
-                    if (origMatch || tokenMatch || semanticMatch) {
-                        hits += moe.ouom.neriplayer.ui.viewmodel.tab.LocalPartHit(
-                            song = song,
-                            bvid = sub.bvid,
-                            cid = p.cid,
-                            page = if (p.page > 0) p.page else 1,
-                            parentTitle = sub.title,
-                            reviewText = reviewText,
-                        )
-                        if (hits.size >= limit) return@withContext hits
-                    }
-                }
-            }
-            hits
-        } catch (_: android.database.SQLException) {
-            emptyList()
         }
-    }
 
     internal suspend fun review(context: Context) = withContext(Dispatchers.IO) {
         val store = runtime(context).reviews
@@ -850,8 +776,8 @@ object ClassicalCatalog {
                 if (index > 0) delay(250)
                 try {
                     val info = when (target) {
-                        is BackfillTarget.ByBvid -> client.getVideoBasicInfoByBvid(target.bvid)
-                        is BackfillTarget.ByAid -> client.getVideoBasicInfoByAvid(target.aid)
+                        is BackfillTarget.ByBvid -> client.getOriginalVideoBasicInfoByBvid(target.bvid)
+                        is BackfillTarget.ByAid -> client.getOriginalVideoBasicInfoByAvid(target.aid)
                     }
                     if (info.bvid.isNotBlank() && info.aid > 0L) {
                         if (catalog.remember(info)) {

@@ -185,6 +185,7 @@ import moe.ouom.neriplayer.util.media.fastScrollableImageRequest
 import moe.ouom.neriplayer.util.format.formatPlayCount
 import moe.ouom.neriplayer.data.platform.netease.neteaseAccessTag
 import moe.ouom.neriplayer.ui.component.NeteaseVipBadge
+import moe.ouom.neriplayer.ui.theme.MovShapes
 import moe.ouom.neriplayer.util.platform.BiliExternalNavigator
 import moe.ouom.neriplayer.util.platform.BiliExternalTarget
 import moe.ouom.neriplayer.util.platform.YouTubeExternalNavigator
@@ -660,11 +661,11 @@ fun HomeScreen(
                                             moe.ouom.neriplayer.ui.screen.tab.settings.state.formatSyncTime(homeWebDavState.lastSyncTime)
                                         } else null
                                         val label = when {
-                                            homeWebDavState.isSyncing -> "同步中…"
-                                            homeWebDavState.requiresRecovery -> "需恢复码"
-                                            hasFailure -> "同步失败"
-                                            relativeTime != null -> "${relativeTime}同步"
-                                            else -> "未同步"
+                                            homeWebDavState.isSyncing -> stringResource(R.string.mov_home_sync_syncing)
+                                            homeWebDavState.requiresRecovery -> stringResource(R.string.mov_home_sync_needs_recovery)
+                                            hasFailure -> stringResource(R.string.mov_home_sync_failed)
+                                            relativeTime != null -> stringResource(R.string.mov_home_sync_relative, relativeTime)
+                                            else -> stringResource(R.string.mov_home_sync_never)
                                         }
                                         val bgColor = if (hasFailure) {
                                             MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f)
@@ -682,7 +683,7 @@ fun HomeScreen(
                                                     homeWebDavVm?.performSync(context)
                                                 }
                                             },
-                                            shape = RoundedCornerShape(999.dp),
+                                            shape = MovShapes.Pill,
                                             color = bgColor
                                         ) {
                                             Row(
@@ -1413,7 +1414,7 @@ private fun SongRowMini(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(MovShapes.Row)
             .clickable { onClick() }
             .padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -1440,7 +1441,7 @@ private fun SongRowMini(
                 modifier = Modifier
                     .width(44.dp)
                     .aspectRatio(1f)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(MovShapes.RowArtwork)
             )
             Spacer(Modifier.width(10.dp))
         } else {
@@ -1663,7 +1664,7 @@ private fun RadarPlaylistCard(
 
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(MovShapes.CardArtwork)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = { showMenu = true }
@@ -1673,7 +1674,7 @@ private fun RadarPlaylistCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(MovShapes.CardArtwork)
                 .background(MaterialTheme.colorScheme.secondaryContainer),
             contentAlignment = Alignment.Center
         ) {
@@ -1702,7 +1703,7 @@ private fun RadarPlaylistCard(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(8.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(MovShapes.Badge)
                     .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.86f))
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 style = MaterialTheme.typography.labelSmall,
@@ -1799,7 +1800,7 @@ fun PlaylistCard(
 
     Column(
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(MovShapes.CardArtwork)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = { showMenu = true }
@@ -1817,7 +1818,7 @@ fun PlaylistCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(MovShapes.CardArtwork)
         )
         Column(modifier = Modifier.padding(top = 6.dp, start = 4.dp, end = 4.dp, bottom = 4.dp)) {
             Text(
@@ -1907,7 +1908,7 @@ private fun YtMusicPlaylistCard(
 
     Column(
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(MovShapes.CardArtwork)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = { showMenu = true }
@@ -1925,7 +1926,7 @@ private fun YtMusicPlaylistCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(MovShapes.CardArtwork)
         )
         Column(modifier = Modifier.padding(top = 6.dp, start = 4.dp, end = 4.dp, bottom = 4.dp)) {
             Text(
@@ -2017,7 +2018,7 @@ private fun YtMusicHomeItemCard(
 
     Column(
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(MovShapes.CardArtwork)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = {
@@ -2039,7 +2040,7 @@ private fun YtMusicHomeItemCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(MovShapes.CardArtwork)
         )
         Column(modifier = Modifier.padding(top = 6.dp, start = 4.dp, end = 4.dp, bottom = 4.dp)) {
             Text(
@@ -2403,7 +2404,7 @@ private fun ContinueCard(
 
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(MovShapes.CardArtwork)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = {
@@ -2416,7 +2417,7 @@ private fun ContinueCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(MovShapes.CardArtwork)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh),
             contentAlignment = Alignment.Center
         ) {

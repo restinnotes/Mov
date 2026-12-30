@@ -625,6 +625,13 @@ class SettingsRepository(private val context: Context) {
     val internationalizationEnabledFlow: Flow<Boolean> =
         dataStoreSettingFlow { it[SettingsKeys.INTERNATIONALIZATION_ENABLED] ?: defaultInternationalization }
 
+    val biliTranslateEnabledFlow: Flow<Boolean> =
+        dataStoreSettingFlow { prefs ->
+            (prefs[SettingsKeys.BILI_TRANSLATE_ENABLED] ?: true).also {
+                moe.ouom.neriplayer.core.api.bili.BiliLocale.autoTranslateEnabled = it
+            }
+        }
+
     val youtubeEnabledFlow: Flow<Boolean> =
         settingFlow(AutoSettingsSchema.general.youtubeEnabled)
 
@@ -1473,6 +1480,12 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setInternationalizationEnabled(enabled: Boolean) {
         context.dataStore.edit { it[SettingsKeys.INTERNATIONALIZATION_ENABLED] = enabled }
+    }
+
+    suspend fun setBiliTranslateEnabled(enabled: Boolean) {
+        moe.ouom.neriplayer.core.api.bili.BiliLocale.autoTranslateEnabled = enabled
+        moe.ouom.neriplayer.core.classical.queue.sharedBiliVideoInfoCache.clear()
+        context.dataStore.edit { it[SettingsKeys.BILI_TRANSLATE_ENABLED] = enabled }
     }
 
     suspend fun setYouTubeEnabled(enabled: Boolean) {

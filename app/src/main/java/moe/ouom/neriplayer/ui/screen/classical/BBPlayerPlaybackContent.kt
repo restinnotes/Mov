@@ -50,6 +50,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -60,6 +61,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.TextStyle
@@ -80,6 +83,7 @@ import moe.ouom.neriplayer.data.model.displayName
 import moe.ouom.neriplayer.ui.component.classical.rememberSingleBiliTitle
 import moe.ouom.neriplayer.data.platform.netease.neteaseAccessTag
 import moe.ouom.neriplayer.ui.component.NeteaseVipBadge
+import moe.ouom.neriplayer.util.media.offlineCachedImageRequest
 
 /**
  * Classical 中央播放页，作品信息和队列由相邻页面承载。
@@ -91,6 +95,16 @@ import moe.ouom.neriplayer.ui.component.NeteaseVipBadge
  * - 进度条：简洁 Slider + 左右两端时间 ("00:04" / "01:45:52")，无杂乱码率文本
  * - 主控区：播放模式、上一首、播放或暂停、下一首、定时
  */
+internal fun resolveClassicalNowPlayingCoverSizePx(
+    screenWidthDp: Int,
+    screenHeightDp: Int,
+    density: Float
+): Int {
+    val coverSizeDp = minOf((screenWidthDp - 64).toFloat(), screenHeightDp * 0.40f)
+        .coerceIn(160f, 320f)
+    return kotlin.math.round(coverSizeDp * density).toInt().coerceAtLeast(256)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BBPlayerPlaybackPortraitContent(
@@ -120,20 +134,31 @@ internal fun BBPlayerPlaybackPortraitContent(
     onOpenParts: (() -> Unit)?,
     sleepTimerActive: Boolean,
     onOpenSleepTimer: () -> Unit,
+    offlineMode: Boolean = false,
     embedded: Boolean = false,
     modifier: Modifier = Modifier,
-    pagerCurrentPage: Int? = null
+    pagerCurrentPageProvider: (() -> Int)? = null
 ) {
+    val context = LocalContext.current
     val configuration = LocalConfiguration.current
+    val density = LocalDensity.current
     val screenWidthDp = configuration.screenWidthDp.dp
     val coverSize = minOf((screenWidthDp - 64.dp).value, configuration.screenHeightDp * 0.40f)
         .coerceIn(160f, 320f).dp
+    val coverSizePx = resolveClassicalNowPlayingCoverSizePx(
+        screenWidthDp = configuration.screenWidthDp,
+        screenHeightDp = configuration.screenHeightDp,
+        density = density.density
+    )
+    val isPlayerPageActive by remember(pagerCurrentPageProvider) {
+        derivedStateOf { pagerCurrentPageProvider == null || pagerCurrentPageProvider() == 1 }
+    }
     val guide = rememberPlayerGestureGuide(
-        active = playerVisible && pagerCurrentPage == 1 && currentSong != null,
+        active = playerVisible && isPlayerPageActive && currentSong != null,
         hasParts = onOpenParts != null
     )
     val coverPartsGuide = rememberCoverPartsGuide(
-        active = playerVisible && pagerCurrentPage == 1 && currentSong != null && onOpenParts != null && !guide.visible
+        active = playerVisible && isPlayerPageActive && currentSong != null && onOpenParts != null && !guide.visible
     )
 
     Column(
@@ -164,7 +189,7 @@ internal fun BBPlayerPlaybackPortraitContent(
                 )
             }
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                if (pagerCurrentPage != null) ClassicalPlayerPagerDots(pagerCurrentPage)
+                if (pagerCurrentPageProvider != null) ClassicalPlayerPagerDots(pagerCurrentPageProvider)
             }
             IconButton(onClick = onOpenMoreOptions, modifier = Modifier.size(44.dp)) {
                 Icon(
@@ -192,8 +217,18 @@ internal fun BBPlayerPlaybackPortraitContent(
             contentAlignment = Alignment.Center
         ) {
             if (!coverUrl.isNullOrBlank()) {
+                val coverModel = remember(context, coverUrl, coverSizePx, offlineMode) {
+                    offlineCachedImageRequest(
+                        context = context,
+                        data = coverUrl,
+                        sizePx = coverSizePx,
+                        allowHardware = true,
+                        crossfade = true,
+                        offlineMode = offlineMode
+                    )
+                }
                 AsyncImage(
-                    model = coverUrl,
+                    model = coverModel,
                     contentDescription = displayTitle.orEmpty(),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -228,7 +263,7 @@ internal fun BBPlayerPlaybackPortraitContent(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = displayTitle?.takeIf { it.isNotBlank() } ?: "未在播放",
+                    text = displayTitle?.takeIf { it.isNotBlank() } ?: androidx.compose.ui.res.stringResource(moe.ouom.neriplayer.R.string.mov_not_playing),
                     softWrap = true,
                     style = MaterialTheme.typography.titleLarge.copy(
                         fontFamily = FontFamily.Serif,

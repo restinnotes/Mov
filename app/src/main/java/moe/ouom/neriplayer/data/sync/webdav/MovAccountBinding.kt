@@ -10,10 +10,12 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.api.qq.QqMusic
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.core.logging.NPLogger
 import moe.ouom.neriplayer.data.auth.youtube.YouTubeAuthBundle
+import moe.ouom.neriplayer.util.platform.LanguageManager
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -23,10 +25,20 @@ import java.security.KeyPair
 import java.util.Base64
 
 enum class MovBoundProvider(val apiKey: String, val label: String) {
-    BILIBILI("bilibili", "哔哩哔哩"),
-    NETEASE("netease", "网易云音乐"),
-    QQ("qq", "QQ 音乐"),
+    BILIBILI("bilibili", "Bilibili"),
+    NETEASE("netease", "NetEase"),
+    QQ("qq", "QQ Music"),
     YOUTUBE("youtube", "YouTube Music");
+
+    fun displayLabel(context: Context): String {
+        val localized = LanguageManager.applyLanguage(context)
+        return when (this) {
+            BILIBILI -> localized.getString(R.string.platform_bilibili)
+            NETEASE -> localized.getString(R.string.platform_netease)
+            QQ -> localized.getString(R.string.qq_source)
+            YOUTUBE -> "YouTube Music"
+        }
+    }
 
     companion object {
         fun fromApiKey(raw: String): MovBoundProvider? = entries.firstOrNull { it.apiKey == raw }
@@ -234,16 +246,19 @@ object MovAccountBindingClient {
             val json = runCatching { JSONObject(raw) }.getOrNull()
             if (!response.isSuccessful) {
                 val msg = json?.optString("error")?.takeIf { it.isNotBlank() }
-                    ?: "请求失败 (HTTP ${response.code})"
+                    ?: movLocaleText("请求失败 (HTTP ${response.code})", "Request failed (HTTP ${response.code})")
                 throw IOException(msg)
             }
             return json ?: JSONObject()
         }
     }
 
+    private fun localized(context: Context): Context = LanguageManager.applyLanguage(context.applicationContext)
+
     suspend fun fetchVaultSnapshot(context: Context): Result<MovCredentialVaultSnapshot> = withContext(Dispatchers.IO) {
         runCatching {
-            val (_, token) = authCredentials(context) ?: throw IOException("请先登录 Mov. 云账号")
+            val lctx = localized(context)
+            val (_, token) = authCredentials(context) ?: throw IOException(lctx.getString(R.string.mov_bind_err_login_first))
             val json = executeJson(token, "GET", "/v1/credentials")
             val providers = linkedMapOf<MovBoundProvider, MovCloudProviderMeta>()
             val arr = json.optJSONArray("providers")
@@ -301,14 +316,15 @@ object MovAccountBindingClient {
         requireDeviceApproval: Boolean = false
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val (account, token) = authCredentials(context) ?: throw IOException("请先登录 Mov. 云账号")
+            val lctx = localized(context)
+            val (account, token) = authCredentials(context) ?: throw IOException(lctx.getString(R.string.mov_bind_err_login_first))
             val trimmed = recoveryCodeInput.trim()
             val isCustom = trimmed.isNotEmpty()
             val normalized = if (isCustom) {
                 MovEnvelope.normalize(trimmed)
             } else {
                 masterRecoveryCode(context)?.let(MovEnvelope::normalize)
-                    ?: throw IOException("请先在「云同步 → 加密与恢复」开启端到端加密并保存总恢复码")
+                    ?: throw IOException(lctx.getString(R.string.mov_bind_err_enable_e2ee_first))
             }
             val keyId = MovEnvelope.keyId(normalized)
             executeJson(
@@ -343,7 +359,7 @@ object MovAccountBindingClient {
             val masterKeyId = MovEnvelope.keyId(master)
             val snapshot = fetchVaultSnapshot(context).getOrThrow()
             if (snapshot.keyId != null && snapshot.keyId != masterKeyId) {
-                throw IOException("云端检测到旧版独立凭据库，请在「账号与音源」中输入旧凭据恢复码或清空后改用总恢复码")
+                throw IOException(localized(context).getString(R.string.mov_bind_err_legacy_vault))
             }
             val hasAnyLocal = MovBoundProvider.entries.any { exportLocalCredentialPayload(it) != null }
             if (snapshot.keyId == null && (!enableIfNoCloudVault || !hasAnyLocal)) {
@@ -377,7 +393,7 @@ object MovAccountBindingClient {
     suspend fun updateRequireDeviceApproval(context: Context, require: Boolean): Result<Boolean> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val (_, token) = authCredentials(context) ?: throw IOException("请先登录 Mov. 云账号")
+                val (_, token) = authCredentials(context) ?: throw IOException(localized(context).getString(R.string.mov_bind_err_login_first))
                 executeJson(
                     token,
                     "PATCH",
@@ -390,7 +406,7 @@ object MovAccountBindingClient {
 
     suspend fun fetchDevices(context: Context): Result<List<MovAuthorizedDevice>> = withContext(Dispatchers.IO) {
         runCatching {
-            val (_, token) = authCredentials(context) ?: throw IOException("请先登录 Mov. 云账号")
+            val (_, token) = authCredentials(context) ?: throw IOException(localized(context).getString(R.string.mov_bind_err_login_first))
             val json = executeJson(token, "GET", "/v1/devices")
             val arr = json.optJSONArray("devices") ?: return@runCatching emptyList()
             buildList {
@@ -428,7 +444,7 @@ object MovAccountBindingClient {
 
     suspend fun revokeDevice(context: Context, sessionId: String): Result<Boolean> = withContext(Dispatchers.IO) {
         runCatching {
-            val (_, token) = authCredentials(context) ?: throw IOException("请先登录 Mov. 云账号")
+            val (_, token) = authCredentials(context) ?: throw IOException(localized(context).getString(R.string.mov_bind_err_login_first))
             val res = executeJson(token, "DELETE", "/v1/devices/$sessionId")
             res.optBoolean("revoked", false)
         }
@@ -437,7 +453,7 @@ object MovAccountBindingClient {
     suspend fun requestDeviceApproval(context: Context): Result<MovDeviceApprovalRequestResult> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val (_, token) = authCredentials(context) ?: throw IOException("请先登录 Mov. 云账号")
+                val (_, token) = authCredentials(context) ?: throw IOException(localized(context).getString(R.string.mov_bind_err_login_first))
                 val pair = MovEnvelope.generateEcdhKeyPair()
                 pendingApprovalKeyPair = pair
                 val pubBase64 = MovEnvelope.exportUncompressedPublicKey(pair.public)
@@ -459,7 +475,8 @@ object MovAccountBindingClient {
     suspend fun pollAndCompleteDeviceApproval(context: Context): Result<MovDeviceApprovalStatus> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val (account, token) = authCredentials(context) ?: throw IOException("请先登录 Mov. 云账号")
+                val lctx = localized(context)
+                val (account, token) = authCredentials(context) ?: throw IOException(lctx.getString(R.string.mov_bind_err_login_first))
                 val res = executeJson(token, "GET", "/v1/devices/approval-status")
                 val status = MovDeviceApprovalStatus(
                     status = res.optString("status", "none"),
@@ -471,7 +488,7 @@ object MovAccountBindingClient {
                     wrappedKey = if (res.isNull("wrappedKey")) null else res.optString("wrappedKey")
                 )
                 if (status.status == "approved" && !status.approverPublicKey.isNullOrBlank() && !status.wrappedKey.isNullOrBlank()) {
-                    val pair = pendingApprovalKeyPair ?: throw IOException("本机临时密钥已重置，请重新发起设备确认")
+                    val pair = pendingApprovalKeyPair ?: throw IOException(lctx.getString(R.string.mov_bind_err_temp_key_reset))
                     val recovered = MovEnvelope.unwrapKeyFromApprover(
                         account = account,
                         privateKey = pair.private,
@@ -496,10 +513,11 @@ object MovAccountBindingClient {
         device: MovAuthorizedDevice
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val (account, token) = authCredentials(context) ?: throw IOException("请先登录 Mov. 云账号")
-            val pending = device.pendingApproval ?: throw IOException("该设备没有待确认的授权请求")
+            val lctx = localized(context)
+            val (account, token) = authCredentials(context) ?: throw IOException(lctx.getString(R.string.mov_bind_err_login_first))
+            val pending = device.pendingApproval ?: throw IOException(lctx.getString(R.string.mov_bind_err_no_pending_req))
             val store = MovCredentialVaultStore(context.applicationContext)
-            val code = store.recoveryCode(account) ?: throw IOException("当前设备未持有凭据恢复码，无法确认新设备")
+            val code = store.recoveryCode(account) ?: throw IOException(lctx.getString(R.string.mov_bind_err_no_local_code))
             val (approverPub, wrappedKey) = MovEnvelope.wrapKeyForDevice(account, code, pending.publicKey)
             executeJson(
                 token,
@@ -515,7 +533,7 @@ object MovAccountBindingClient {
 
     suspend fun rejectPendingDevice(context: Context, sessionId: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val (_, token) = authCredentials(context) ?: throw IOException("请先登录 Mov. 云账号")
+            val (_, token) = authCredentials(context) ?: throw IOException(localized(context).getString(R.string.mov_bind_err_login_first))
             executeJson(
                 token,
                 "POST",
@@ -561,7 +579,7 @@ object MovAccountBindingClient {
                     .put("updatedAt", now)
                     .put("savedAt", health.savedAt.takeIf { it > 0L } ?: now)
                     .put("sourceDevice", sourceDevice)
-                    .put("accountLabel", "网易云账号")
+                    .put("accountLabel", movLocaleText("网易云账号", "NetEase Account"))
                     .put(
                         "payload",
                         JSONObject().put(
@@ -656,10 +674,11 @@ object MovAccountBindingClient {
     suspend fun uploadProvider(context: Context, provider: MovBoundProvider): Result<MovCloudProviderMeta> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val (account, token) = authCredentials(context) ?: throw IOException("请先登录 Mov. 云账号")
+                val lctx = localized(context)
+                val (account, token) = authCredentials(context) ?: throw IOException(lctx.getString(R.string.mov_bind_err_login_first))
                 val snapshot = fetchVaultSnapshot(context).getOrThrow()
                 val code = resolveEffectiveRecoveryCode(context, account, snapshot.keyId)
-                    ?: throw IOException("请先在「云同步 → 加密与恢复」开启端到端加密并保存总恢复码")
+                    ?: throw IOException(lctx.getString(R.string.mov_bind_err_enable_e2ee_first))
                 if (snapshot.keyId == null || !snapshot.currentDeviceTrusted) {
                     executeJson(
                         token,
@@ -671,7 +690,7 @@ object MovAccountBindingClient {
                     )
                 }
                 val envelopeJson = exportLocalCredentialPayload(provider)
-                    ?: throw IOException("${provider.label}当前未登录或没有可同步的凭据")
+                    ?: throw IOException(lctx.getString(R.string.mov_bind_err_provider_not_logged_in, provider.displayLabel(lctx)))
                 val sealedBytes = MovEnvelope.sealWithPurpose(
                     bytes = envelopeJson.toString().toByteArray(Charsets.UTF_8),
                     user = account,
@@ -698,7 +717,7 @@ object MovAccountBindingClient {
     suspend fun uploadEnabledProviders(context: Context): Result<List<MovBoundProvider>> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val (account, _) = authCredentials(context) ?: throw IOException("请先登录 Mov. 云账号")
+                val (account, _) = authCredentials(context) ?: throw IOException(localized(context).getString(R.string.mov_bind_err_login_first))
                 val store = MovCredentialVaultStore(context.applicationContext)
                 val uploaded = mutableListOf<MovBoundProvider>()
                 for (provider in MovBoundProvider.entries) {
@@ -716,11 +735,12 @@ object MovAccountBindingClient {
         overwriteExisting: Boolean = false
     ): Result<MovCredentialRestoreSummary> = withContext(Dispatchers.IO) {
         runCatching {
-            val (account, token) = authCredentials(context) ?: throw IOException("请先登录 Mov. 云账号")
+            val lctx = localized(context)
+            val (account, token) = authCredentials(context) ?: throw IOException(lctx.getString(R.string.mov_bind_err_login_first))
             val store = MovCredentialVaultStore(context.applicationContext)
             var snapshot = fetchVaultSnapshot(context).getOrThrow()
             val code = resolveEffectiveRecoveryCode(context, account, snapshot.keyId)
-                ?: throw IOException("请先在「云同步 → 加密与恢复」中输入总恢复码")
+                ?: throw IOException(lctx.getString(R.string.mov_bind_err_enter_master_code))
             if (!snapshot.canReadSecrets) {
                 executeJson(
                     token,
@@ -733,7 +753,7 @@ object MovAccountBindingClient {
                 snapshot = fetchVaultSnapshot(context).getOrThrow()
             }
             if (!snapshot.canReadSecrets) {
-                throw IOException("当前设备尚未解锁凭据库，请检查总恢复码是否匹配")
+                throw IOException(lctx.getString(R.string.mov_bind_err_vault_not_unlocked))
             }
             val restored = mutableListOf<MovBoundProvider>()
             val skipped = mutableListOf<MovBoundProvider>()
@@ -753,9 +773,9 @@ object MovAccountBindingClient {
                     val plain = MovEnvelope.openWithPurpose(bytes, account, code, CREDENTIAL_PURPOSE)
                     val json = JSONObject(plain.decodeToString())
                     val ok = importLocalCredentialPayload(provider, json)
-                    if (ok) restored += provider else failed[provider] = "凭据已失效或格式不支持"
+                    if (ok) restored += provider else failed[provider] = lctx.getString(R.string.mov_bind_err_cred_invalid)
                 }.onFailure { err ->
-                    failed[provider] = err.message ?: "恢复失败"
+                    failed[provider] = err.message ?: lctx.getString(R.string.mov_bind_err_restore_failed)
                 }
             }
             MovCredentialRestoreSummary(restored = restored, skipped = skipped, failed = failed)
@@ -765,7 +785,7 @@ object MovAccountBindingClient {
     suspend fun deleteCloudProvider(context: Context, provider: MovBoundProvider): Result<Boolean> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val (_, token) = authCredentials(context) ?: throw IOException("请先登录 Mov. 云账号")
+                val (_, token) = authCredentials(context) ?: throw IOException(localized(context).getString(R.string.mov_bind_err_login_first))
                 val res = executeJson(token, "DELETE", "/v1/credentials/${provider.apiKey}")
                 res.optBoolean("deleted", false)
             }
@@ -773,7 +793,7 @@ object MovAccountBindingClient {
 
     suspend fun deleteAllCloudCredentials(context: Context): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val (account, token) = authCredentials(context) ?: throw IOException("请先登录 Mov. 云账号")
+            val (account, token) = authCredentials(context) ?: throw IOException(localized(context).getString(R.string.mov_bind_err_login_first))
             executeJson(token, "DELETE", "/v1/credentials")
             MovCredentialVaultStore(context.applicationContext).clearAccountState(account)
             pendingApprovalKeyPair = null

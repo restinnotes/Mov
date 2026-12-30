@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.data.sync.webdav.MOV_CLOUD_SERVER_URL
 import moe.ouom.neriplayer.data.sync.webdav.MovAccountBindingClient
 import moe.ouom.neriplayer.data.sync.webdav.MovAuthorizedDevice
@@ -21,6 +22,7 @@ import moe.ouom.neriplayer.data.sync.webdav.MovCredentialVaultStore
 import moe.ouom.neriplayer.data.sync.webdav.MovEnvelope
 import moe.ouom.neriplayer.data.sync.webdav.WebDavStorage
 import moe.ouom.neriplayer.core.demo.MovDemoStub
+import moe.ouom.neriplayer.util.platform.LanguageManager
 
 data class MovAccountBindingUiState(
     val isMovLoggedIn: Boolean = false,
@@ -148,14 +150,20 @@ class MovAccountBindingViewModel : ViewModel() {
         return MovCredentialVaultStore(context.applicationContext).recoveryCode(account)
     }
 
+    private fun lctx(context: Context): Context = LanguageManager.applyLanguage(context.applicationContext)
+
+    private fun joinProviders(ctx: Context, providers: List<MovBoundProvider>): String =
+        providers.joinToString(ctx.getString(R.string.mov_bind_list_sep)) { it.displayLabel(ctx) }
+
     fun enableWithMasterKey(context: Context, onDone: () -> Unit = {}) {
+        val ctx = lctx(context)
         if (MovDemoStub.enabled) {
             _uiState.value = _uiState.value.copy(
                 syncEnabled = true,
                 hasLocalRecoveryCode = true,
                 hasMasterRecoveryCode = true,
                 currentDeviceTrusted = true,
-                statusMessage = "已使用 Mov. 总恢复码开启平台登录态同步"
+                statusMessage = ctx.getString(R.string.mov_bind_demo_enabled_master)
             )
             onDone()
             return
@@ -167,7 +175,7 @@ class MovAccountBindingViewModel : ViewModel() {
             if (unlockRes.isFailure) {
                 _uiState.value = _uiState.value.copy(
                     isSyncing = false,
-                    errorMessage = unlockRes.exceptionOrNull()?.message ?: "开启平台登录态同步失败"
+                    errorMessage = unlockRes.exceptionOrNull()?.message ?: ctx.getString(R.string.mov_bind_enable_failed)
                 )
                 return@launch
             }
@@ -176,9 +184,9 @@ class MovAccountBindingViewModel : ViewModel() {
             val uploaded = uploadRes.getOrNull().orEmpty()
             val restored = restoreRes.getOrNull()?.restored.orEmpty()
             val msg = buildList {
-                if (uploaded.isNotEmpty()) add("已上传 ${uploaded.joinToString("、") { it.label }}")
-                if (restored.isNotEmpty()) add("已恢复 ${restored.joinToString("、") { it.label }}")
-            }.joinToString("，").ifEmpty { "已开启平台登录态加密同步" }
+                if (uploaded.isNotEmpty()) add(ctx.getString(R.string.mov_bind_uploaded_items, joinProviders(ctx, uploaded)))
+                if (restored.isNotEmpty()) add(ctx.getString(R.string.mov_bind_restored_items, joinProviders(ctx, restored)))
+            }.joinToString(ctx.getString(R.string.mov_bind_clause_sep)).ifEmpty { ctx.getString(R.string.mov_bind_enabled_msg) }
             _uiState.value = _uiState.value.copy(
                 isSyncing = false,
                 statusMessage = msg,
@@ -196,13 +204,14 @@ class MovAccountBindingViewModel : ViewModel() {
         onDone: () -> Unit = {}
     ) {
         val appContext = context.applicationContext
+        val ctx = lctx(context)
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isSyncing = true, errorMessage = null, statusMessage = null)
             val unlockRes = MovAccountBindingClient.unlockWithRecoveryCode(appContext, generatedCode, requireApproval)
             if (unlockRes.isFailure) {
                 _uiState.value = _uiState.value.copy(
                     isSyncing = false,
-                    errorMessage = unlockRes.exceptionOrNull()?.message ?: "启用凭据加密同步失败"
+                    errorMessage = unlockRes.exceptionOrNull()?.message ?: ctx.getString(R.string.mov_bind_init_failed)
                 )
                 return@launch
             }
@@ -211,9 +220,9 @@ class MovAccountBindingViewModel : ViewModel() {
             _uiState.value = _uiState.value.copy(
                 isSyncing = false,
                 statusMessage = if (uploaded.isNotEmpty()) {
-                    "已加密同步 ${uploaded.joinToString("、") { it.label }}"
+                    ctx.getString(R.string.mov_bind_synced_items, joinProviders(ctx, uploaded))
                 } else {
-                    "已开启凭据加密库，登录平台账号后会自动加密同步"
+                    ctx.getString(R.string.mov_bind_vault_ready)
                 },
                 errorMessage = uploadRes.exceptionOrNull()?.message
             )
@@ -224,13 +233,14 @@ class MovAccountBindingViewModel : ViewModel() {
 
     fun unlockWithCode(context: Context, codeInput: String, onUnlocked: () -> Unit = {}) {
         val appContext = context.applicationContext
+        val ctx = lctx(context)
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isSyncing = true, errorMessage = null, statusMessage = null)
             val res = MovAccountBindingClient.unlockWithRecoveryCode(appContext, codeInput)
             if (res.isFailure) {
                 _uiState.value = _uiState.value.copy(
                     isSyncing = false,
-                    errorMessage = res.exceptionOrNull()?.message ?: "凭据恢复码不匹配"
+                    errorMessage = res.exceptionOrNull()?.message ?: ctx.getString(R.string.mov_bind_code_mismatch)
                 )
                 return@launch
             }
@@ -238,11 +248,10 @@ class MovAccountBindingViewModel : ViewModel() {
             if (autoRestore) {
                 val restoreRes = MovAccountBindingClient.restoreFromCloud(appContext, overwriteExisting = false)
                 val summary = restoreRes.getOrNull()
-                val msg = buildString {
-                    append("凭据库已解锁")
-                    if (summary != null && summary.restored.isNotEmpty()) {
-                        append("，已恢复 ${summary.restored.joinToString("、") { it.label }}")
-                    }
+                val msg = if (summary != null && summary.restored.isNotEmpty()) {
+                    ctx.getString(R.string.mov_bind_vault_unlocked_restored, joinProviders(ctx, summary.restored))
+                } else {
+                    ctx.getString(R.string.mov_bind_vault_unlocked)
                 }
                 _uiState.value = _uiState.value.copy(
                     isSyncing = false,
@@ -253,7 +262,7 @@ class MovAccountBindingViewModel : ViewModel() {
                 _uiState.value = _uiState.value.copy(
                     isSyncing = false,
                     pendingRequestCode = null,
-                    statusMessage = "凭据库已解锁"
+                    statusMessage = ctx.getString(R.string.mov_bind_vault_unlocked)
                 )
             }
             approvalPollJob?.cancel()
@@ -264,13 +273,14 @@ class MovAccountBindingViewModel : ViewModel() {
 
     fun startDeviceApprovalRequest(context: Context) {
         val appContext = context.applicationContext
+        val ctx = lctx(context)
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isSyncing = true, errorMessage = null, statusMessage = null)
             val res = MovAccountBindingClient.requestDeviceApproval(appContext)
             if (res.isFailure) {
                 _uiState.value = _uiState.value.copy(
                     isSyncing = false,
-                    errorMessage = res.exceptionOrNull()?.message ?: "发起设备确认失败"
+                    errorMessage = res.exceptionOrNull()?.message ?: ctx.getString(R.string.mov_bind_approval_req_failed)
                 )
                 return@launch
             }
@@ -278,7 +288,7 @@ class MovAccountBindingViewModel : ViewModel() {
             _uiState.value = _uiState.value.copy(
                 isSyncing = false,
                 pendingRequestCode = req.verifyCode,
-                statusMessage = "请在已授权设备上打开「管理已授权设备」，核对验证码 ${req.verifyCode} 后确认"
+                statusMessage = ctx.getString(R.string.mov_bind_approval_req_sent, req.verifyCode)
             )
             approvalPollJob?.cancel()
             approvalPollJob = viewModelScope.launch {
@@ -291,9 +301,9 @@ class MovAccountBindingViewModel : ViewModel() {
                         "approved" -> {
                             val restore = MovAccountBindingClient.restoreFromCloud(appContext, overwriteExisting = false).getOrNull()
                             val msg = if (restore != null && restore.restored.isNotEmpty()) {
-                                "新设备已通过确认，并自动恢复了 ${restore.restored.joinToString("、") { it.label }}"
+                                ctx.getString(R.string.mov_bind_approval_done_restored, joinProviders(ctx, restore.restored))
                             } else {
-                                "新设备已通过确认，凭据库已解锁"
+                                ctx.getString(R.string.mov_bind_approval_done)
                             }
                             _uiState.value = _uiState.value.copy(pendingRequestCode = null, statusMessage = msg)
                             refresh(appContext)
@@ -302,7 +312,7 @@ class MovAccountBindingViewModel : ViewModel() {
                         "rejected" -> {
                             _uiState.value = _uiState.value.copy(
                                 pendingRequestCode = null,
-                                errorMessage = "原设备拒绝了本次授权请求"
+                                errorMessage = ctx.getString(R.string.mov_bind_approval_rejected)
                             )
                             return@launch
                         }
@@ -313,12 +323,13 @@ class MovAccountBindingViewModel : ViewModel() {
     }
 
     fun approveDevice(context: Context, device: MovAuthorizedDevice) {
+        val ctx = lctx(context)
         if (MovDemoStub.enabled) {
             _uiState.value = _uiState.value.copy(
                 devices = _uiState.value.devices.map {
                     if (it.id == device.id) it.copy(credTrusted = true, pendingApproval = null) else it
                 },
-                statusMessage = "已确认授权 ${device.deviceName}"
+                statusMessage = ctx.getString(R.string.mov_bind_approved_device, device.deviceName)
             )
             return
         }
@@ -328,7 +339,7 @@ class MovAccountBindingViewModel : ViewModel() {
             val res = MovAccountBindingClient.approvePendingDevice(appContext, device)
             _uiState.value = _uiState.value.copy(
                 isSyncing = false,
-                statusMessage = if (res.isSuccess) "已确认授权 ${device.deviceName}" else null,
+                statusMessage = if (res.isSuccess) ctx.getString(R.string.mov_bind_approved_device, device.deviceName) else null,
                 errorMessage = res.exceptionOrNull()?.message
             )
             refresh(appContext)
@@ -337,12 +348,13 @@ class MovAccountBindingViewModel : ViewModel() {
 
     fun rejectDevice(context: Context, device: MovAuthorizedDevice) {
         val appContext = context.applicationContext
+        val ctx = lctx(context)
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isSyncing = true, errorMessage = null)
             val res = MovAccountBindingClient.rejectPendingDevice(appContext, device.id)
             _uiState.value = _uiState.value.copy(
                 isSyncing = false,
-                statusMessage = if (res.isSuccess) "已拒绝 ${device.deviceName} 的授权请求" else null,
+                statusMessage = if (res.isSuccess) ctx.getString(R.string.mov_bind_rejected_device, device.deviceName) else null,
                 errorMessage = res.exceptionOrNull()?.message
             )
             refresh(appContext)
@@ -351,12 +363,13 @@ class MovAccountBindingViewModel : ViewModel() {
 
     fun revokeDevice(context: Context, device: MovAuthorizedDevice) {
         val appContext = context.applicationContext
+        val ctx = lctx(context)
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isSyncing = true, errorMessage = null)
             val res = MovAccountBindingClient.revokeDevice(appContext, device.id)
             _uiState.value = _uiState.value.copy(
                 isSyncing = false,
-                statusMessage = if (res.isSuccess) "已撤销设备 ${device.deviceName}" else null,
+                statusMessage = if (res.isSuccess) ctx.getString(R.string.mov_bind_revoked_device, device.deviceName) else null,
                 errorMessage = res.exceptionOrNull()?.message
             )
             refresh(appContext)
@@ -410,6 +423,7 @@ class MovAccountBindingViewModel : ViewModel() {
             return
         }
         val appContext = context.applicationContext
+        val ctx = lctx(context)
         val account = _uiState.value.account
         if (account.isBlank()) return
         MovCredentialVaultStore(appContext).setProviderEnabled(account, provider, enabled)
@@ -423,14 +437,14 @@ class MovAccountBindingViewModel : ViewModel() {
                     val up = MovAccountBindingClient.uploadProvider(appContext, provider)
                     _uiState.value = _uiState.value.copy(
                         isSyncing = false,
-                        statusMessage = if (up.isSuccess) "已加密同步 ${provider.label}" else null,
+                        statusMessage = if (up.isSuccess) ctx.getString(R.string.mov_bind_synced_items, provider.displayLabel(ctx)) else null,
                         errorMessage = up.exceptionOrNull()?.message
                     )
                 } else {
                     val del = MovAccountBindingClient.deleteCloudProvider(appContext, provider)
                     _uiState.value = _uiState.value.copy(
                         isSyncing = false,
-                        statusMessage = if (del.isSuccess) "已停止同步并从云端移除 ${provider.label}" else null,
+                        statusMessage = if (del.isSuccess) ctx.getString(R.string.mov_bind_stopped_removed_provider, provider.displayLabel(ctx)) else null,
                         errorMessage = del.exceptionOrNull()?.message
                     )
                 }
@@ -441,6 +455,7 @@ class MovAccountBindingViewModel : ViewModel() {
 
     fun syncNow(context: Context) {
         val appContext = context.applicationContext
+        val ctx = lctx(context)
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isSyncing = true, errorMessage = null, statusMessage = null)
             val uploadRes = MovAccountBindingClient.uploadEnabledProviders(appContext)
@@ -448,10 +463,10 @@ class MovAccountBindingViewModel : ViewModel() {
             val uploaded = uploadRes.getOrNull().orEmpty()
             val restored = restoreRes.getOrNull()?.restored.orEmpty()
             val message = buildList {
-                if (uploaded.isNotEmpty()) add("已加密上传 ${uploaded.joinToString("、") { it.label }}")
-                if (restored.isNotEmpty()) add("已恢复 ${restored.joinToString("、") { it.label }}")
-                if (isEmpty()) add("平台授权状态已是最新")
-            }.joinToString("；")
+                if (uploaded.isNotEmpty()) add(ctx.getString(R.string.mov_bind_uploaded_encrypted_items, joinProviders(ctx, uploaded)))
+                if (restored.isNotEmpty()) add(ctx.getString(R.string.mov_bind_restored_items, joinProviders(ctx, restored)))
+                if (isEmpty()) add(ctx.getString(R.string.mov_bind_up_to_date))
+            }.joinToString(ctx.getString(R.string.mov_bind_clause_sep))
             _uiState.value = _uiState.value.copy(
                 isSyncing = false,
                 statusMessage = message,
@@ -463,6 +478,7 @@ class MovAccountBindingViewModel : ViewModel() {
 
     fun restoreAll(context: Context, overwrite: Boolean = true) {
         val appContext = context.applicationContext
+        val ctx = lctx(context)
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isSyncing = true, errorMessage = null, statusMessage = null)
             val res = MovAccountBindingClient.restoreFromCloud(appContext, overwriteExisting = overwrite)
@@ -471,13 +487,13 @@ class MovAccountBindingViewModel : ViewModel() {
                 isSyncing = false,
                 statusMessage = summary?.let {
                     when {
-                        it.restored.isNotEmpty() -> "已恢复 ${it.restored.joinToString("、") { p -> p.label }}"
-                        it.failed.isNotEmpty() -> "部分平台授权已失效，请重新登录"
-                        else -> "没有需要恢复的云端平台授权"
+                        it.restored.isNotEmpty() -> ctx.getString(R.string.mov_bind_restored_items, joinProviders(ctx, it.restored))
+                        it.failed.isNotEmpty() -> ctx.getString(R.string.mov_bind_partial_expired)
+                        else -> ctx.getString(R.string.mov_bind_nothing_to_restore)
                     }
                 },
                 errorMessage = res.exceptionOrNull()?.message
-                    ?: summary?.failed?.entries?.firstOrNull()?.let { "${it.key.label}：${it.value}" }
+                    ?: summary?.failed?.entries?.firstOrNull()?.let { "${it.key.displayLabel(ctx)}: ${it.value}" }
             )
             refresh(appContext)
         }
@@ -485,12 +501,13 @@ class MovAccountBindingViewModel : ViewModel() {
 
     fun deleteAllCloudCredentials(context: Context) {
         val appContext = context.applicationContext
+        val ctx = lctx(context)
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isSyncing = true, errorMessage = null, statusMessage = null)
             val res = MovAccountBindingClient.deleteAllCloudCredentials(appContext)
             _uiState.value = _uiState.value.copy(
                 isSyncing = false,
-                statusMessage = if (res.isSuccess) "已删除云端所有平台授权，本机登录不受影响" else null,
+                statusMessage = if (res.isSuccess) ctx.getString(R.string.mov_bind_deleted_all_cloud) else null,
                 errorMessage = res.exceptionOrNull()?.message
             )
             refresh(appContext)

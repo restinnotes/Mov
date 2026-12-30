@@ -66,6 +66,7 @@ import moe.ouom.neriplayer.core.player.model.movEqualizerPresetIds
 import moe.ouom.neriplayer.ui.component.sheet.bottomSheetScrollGuard
 import moe.ouom.neriplayer.ui.haptic.HapticOutlinedButton
 import moe.ouom.neriplayer.ui.haptic.HapticTextButton
+import moe.ouom.neriplayer.ui.theme.MovShapes
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -205,7 +206,8 @@ fun PlaybackSoundSheet(
                                     onPresetSelected(preset.id)
                                 }
                             },
-                            label = { Text(preset.label) }
+                            label = { Text(preset.label) },
+                            shape = MovShapes.Pill
                         )
                     }
                 }
@@ -450,7 +452,8 @@ private fun PlaybackTimingAndGainControls(
                             loudnessSliderValue = preset
                             onLoudnessGainChange(loudnessSliderValue, true)
                         },
-                        label = { Text(formatPlaybackGainLabel(preset)) }
+                        label = { Text(formatPlaybackGainLabel(preset)) },
+                        shape = MovShapes.Pill
                     )
                 }
             }
@@ -548,7 +551,8 @@ private fun PlaybackControlCard(
                                 text = formatMultiplier(preset),
                                 style = MaterialTheme.typography.labelSmall
                             )
-                        }
+                        },
+                        shape = MovShapes.Pill
                     )
                 }
             }

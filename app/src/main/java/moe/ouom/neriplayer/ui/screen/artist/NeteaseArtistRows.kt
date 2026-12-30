@@ -39,6 +39,7 @@ import moe.ouom.neriplayer.ui.util.rememberSongDisplayCoverUrl
 import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.data.platform.netease.neteaseAccessTag
 import moe.ouom.neriplayer.ui.component.NeteaseVipBadge
+import moe.ouom.neriplayer.ui.theme.MovShapes
 import moe.ouom.neriplayer.ui.viewmodel.tab.AlbumSummary
 import moe.ouom.neriplayer.util.format.formatDuration
 import moe.ouom.neriplayer.util.media.offlineCachedImageRequest
@@ -83,7 +84,7 @@ internal fun ArtistSongRow(
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .size(48.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(MovShapes.RowArtwork)
                 .background(MaterialTheme.colorScheme.surfaceVariant)
         )
         Spacer(Modifier.width(12.dp))
@@ -174,7 +175,7 @@ internal fun ArtistAlbumRow(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .size(58.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(MovShapes.RowArtwork)
             )
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {

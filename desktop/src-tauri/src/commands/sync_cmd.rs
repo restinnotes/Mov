@@ -632,11 +632,22 @@ async fn cloud_key_id(
     let id = match body.get("keyId") {
         Some(Value::Null) => None,
         Some(Value::String(id)) if id.len() == 64 => Some(id.clone()),
-        _ => return Err(AppError::Api("请检查 Mov. 服务版本".into())),
+        _ => {
+            return Err(AppError::Api(
+                crate::i18n::msg("请检查 Mov. 服务版本", "Please check the Mov. service version.")
+                    .into(),
+            ))
+        }
     };
     let known = cloud_value(app, &config.username, "keyId");
     if !known.is_null() && known.as_str() != id.as_deref() {
-        return Err(AppError::Crypto("云端密钥状态异常，已暂停同步".into()));
+        return Err(AppError::Crypto(
+            crate::i18n::msg(
+                "云端密钥状态异常，已暂停同步",
+                "Unexpected cloud key state. Sync has been paused.",
+            )
+            .into(),
+        ));
     }
     if id.is_some() && known.is_null() {
         set_cloud_value(app, &config.username, "keyId", serde_json::json!(id))?;
@@ -646,7 +657,10 @@ async fn cloud_key_id(
 
 fn require_cloud(config: &WebDavSyncConfig, account: &str) -> AppResult<()> {
     if !mov::official(&config.server_url) || config.username != account || config.password.is_empty() {
-        return Err(AppError::Other("请先登录 Mov. 账号".into()));
+        return Err(AppError::Other(
+            crate::i18n::msg("请先登录 Mov. 账号", "Please sign in to your Mov. account first.")
+                .into(),
+        ));
     }
     Ok(())
 }
@@ -660,9 +674,15 @@ pub async fn mov_cloud_key(
     let vault = Vault::parse(&account, &code)?;
     let remote = cloud_key_id(&app, &state.http(), &config).await?;
     if let Some(id) = remote {
-        if create || id != vault.fingerprint() { return Err(AppError::Crypto(mov::LOCKED.into())); }
+        if create || id != vault.fingerprint() { return Err(mov::locked_error()); }
     } else if !create {
-        return Err(AppError::Crypto("该账号尚未开启端到端加密".into()));
+        return Err(AppError::Crypto(
+            crate::i18n::msg(
+                "该账号尚未开启端到端加密",
+                "End-to-end encryption is not enabled for this account.",
+            )
+            .into(),
+        ));
     }
     require_cloud(&load_webdav_config(&app), &account)?;
     vault.save()
@@ -690,8 +710,17 @@ fn vault_status(app: &AppHandle, config: &WebDavSyncConfig) -> &'static str {
 pub async fn get_webdav_sync_config(app: AppHandle) -> AppResult<Value> {
     let config = load_webdav_config(&app);
     let preferences = load_sync_preferences(&app);
+    let auth_mode = if mov::official(&config.server_url) {
+        cloud_value(&app, &config.username, "authMode")
+            .as_str()
+            .unwrap_or("legacy")
+            .to_string()
+    } else {
+        "legacy".to_string()
+    };
     Ok(serde_json::json!({
         "configured": !config.server_url.is_empty(),
+        "authMode": auth_mode,
         "vault": vault_status(&app, &config),
         "handoff": mov::official(&config.server_url) && cloud_value(&app, &config.username, "handoff") == true,
         "serverUrl": config.server_url,
@@ -703,7 +732,140 @@ pub async fn get_webdav_sync_config(app: AppHandle) -> AppResult<Value> {
     }))
 }
 
+/// 导出本机当前 Mov. 账号的 64 位备用恢复码（仅在用户主动查看时调用）
+#[tauri::command]
+pub async fn mov_cloud_export_recovery_code(app: AppHandle) -> AppResult<Option<String>> {
+    let config = load_webdav_config(&app);
+    if !mov::official(&config.server_url) || config.username.is_empty() || config.password.is_empty() {
+        return Ok(None);
+    }
+    Ok(Vault::load(&config.username)?.map(|v| v.formatted_recovery_code()))
+}
+
+/// 将旧版 legacy 账号原地升级为密码派生端到端加密（e2ee-v2）
+#[tauri::command]
+pub async fn mov_cloud_upgrade_e2ee(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    current_password: String,
+) -> AppResult<Value> {
+    use crate::sync::argon2id;
+    let config = load_webdav_config(&app);
+    if !mov::official(&config.server_url) || config.username.is_empty() || config.password.is_empty() {
+        return Err(AppError::Other(
+            crate::i18n::msg("请先登录 Mov. 账号", "Please sign in to your Mov. account first.")
+                .into(),
+        ));
+    }
+    argon2id::validate_password_for_e2ee(&config.username, &current_password)?;
+    let remote_key_id = cloud_key_id(&app, &state.http(), &config).await?;
+    let existing_vault = Vault::load(&config.username)?;
+    let dek: [u8; 32] = if let Some(ref remote_id) = remote_key_id {
+        let v = existing_vault.ok_or_else(|| {
+            AppError::Crypto(
+                crate::i18n::msg(
+                    "请先输入原有 64 位恢复码解锁后再绑定到账号密码",
+                    "Please unlock with your existing 64-character recovery code before binding it to your account password.",
+                )
+                .into(),
+            )
+        })?;
+        if v.fingerprint() != *remote_id {
+            return Err(mov::locked_error());
+        }
+        let mut raw = [0u8; 32];
+        hex::decode_to_slice(v.recovery_code_hex(), &mut raw)
+            .map_err(|_| mov::locked_error())?;
+        raw
+    } else if let Some(v) = existing_vault {
+        let mut raw = [0u8; 32];
+        hex::decode_to_slice(v.recovery_code_hex(), &mut raw)
+            .map_err(|_| mov::locked_error())?;
+        raw
+    } else {
+        use rand::{rngs::OsRng, RngCore};
+        let mut raw = [0u8; 32];
+        OsRng.fill_bytes(&mut raw);
+        raw
+    };
+
+    let account = config.username.trim().to_ascii_lowercase();
+    let pw = current_password.clone();
+    let kdf_params = argon2id::KdfParams::default();
+    let kdf_salt = argon2id::random_kdf_salt_hex();
+    let kdf_salt_for_task = kdf_salt.clone();
+    let (auth_key_hex, wrapped_dek, dek_key_id) = tokio::task::spawn_blocking(move || -> AppResult<(String, String, String)> {
+        let mut keys = argon2id::derive_e2ee_keys(&account, &pw, &kdf_salt_for_task, kdf_params)?;
+        let wrapped = argon2id::wrap_dek_with_enc_key(&account, &keys.enc_key, &dek)?;
+        keys.enc_key.fill(0);
+        use sha2::{Digest, Sha256};
+        let key_id = hex::encode(Sha256::digest(dek));
+        Ok((keys.auth_key_hex, wrapped, key_id))
+    })
+    .await
+    .map_err(|e| {
+        AppError::Other(if crate::i18n::is_zh() {
+            format!("密钥派生任务失败: {e}")
+        } else {
+            format!("Key derivation task failed: {e}")
+        })
+    })??;
+
+    let payload = serde_json::json!({
+        "currentPassword": current_password,
+        "authKey": auth_key_hex,
+        "kdfAlg": argon2id::E2EE_KDF_ALG,
+        "kdfParams": kdf_params,
+        "kdfSalt": kdf_salt,
+        "dekKeyId": dek_key_id,
+        "wrappedDek": wrapped_dek,
+    });
+    let resp = state
+        .http()
+        .post(format!("{MOV_CLOUD_SYNC_URL}/v1/auth/upgrade-e2ee"))
+        .timeout(std::time::Duration::from_secs(15))
+        .header(reqwest::header::USER_AGENT, MOV_CLOUD_USER_AGENT)
+        .basic_auth(&config.username, Some(&config.password))
+        .json(&payload)
+        .send()
+        .await?;
+    let status = resp.status();
+    let body: Value = resp.json().await.unwrap_or_else(|_| serde_json::json!({}));
+    if !status.is_success() {
+        if status == reqwest::StatusCode::NOT_FOUND {
+            return Err(AppError::Api(
+                crate::i18n::msg(
+                    "云同步服务端暂未支持在线开启加密，请等待服务端更新后再试",
+                    "Cloud sync server does not support online encryption upgrade yet. Please try again after server update.",
+                )
+                .into(),
+            ));
+        }
+        let msg = body["error"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .map(String::from)
+            .unwrap_or_else(|| {
+                if crate::i18n::is_zh() {
+                    format!("升级失败 (HTTP {})", status.as_u16())
+                } else {
+                    format!("Upgrade failed (HTTP {})", status.as_u16())
+                }
+            });
+        return Err(AppError::Api(msg));
+    }
+
+    Vault::from_dek(&config.username, &dek).save()?;
+    set_cloud_value(&app, &config.username, "authMode", serde_json::json!(argon2id::E2EE_AUTH_MODE))?;
+    Ok(serde_json::json!({
+        "ok": true,
+        "authMode": argon2id::E2EE_AUTH_MODE,
+        "dekKeyId": dek_key_id,
+    }))
+}
+
 /// Mov. 官方云同步账号注册/登录（无需手动配置 WebDAV）
+/// 新注册账号默认使用密码派生端到端加密（Argon2id + HKDF + 随机 32 字节 DEK），原始密码永不上传。
 #[tauri::command]
 pub async fn mov_cloud_auth(
     app: AppHandle,
@@ -714,21 +876,198 @@ pub async fn mov_cloud_auth(
     handoff: Option<bool>,
     recovery_code: Option<String>,
     auto_sync: Option<bool>,
+    encrypt: Option<bool>,
 ) -> AppResult<Value> {
-    let endpoint = if mode.eq_ignore_ascii_case("register") {
-        "/v1/auth/register"
-    } else {
-        "/v1/auth/login"
-    };
-    let payload = serde_json::json!({
-        "username": username.trim(),
-        "password": password,
-        "deviceName": "Mov. Desktop",
-        "platform": "desktop",
-    });
+    use crate::sync::argon2id;
+    let is_register = mode.eq_ignore_ascii_case("register");
+    let trimmed_user = username.trim().to_string();
+    let normalized_user = trimmed_user.to_ascii_lowercase();
+    let http = state.http();
 
-    let resp = state
-        .http()
+    let (payload, endpoint, local_dek_to_save, used_auth_mode, login_enc_key): (
+        Value,
+        &'static str,
+        Option<[u8; 32]>,
+        String,
+        Option<[u8; 32]>,
+    ) = if is_register {
+        if encrypt == Some(false) {
+            (
+                serde_json::json!({
+                    "username": trimmed_user,
+                    "password": password,
+                    "deviceName": "Mov. Desktop",
+                    "platform": "desktop",
+                }),
+                "/v1/auth/register",
+                None,
+                "legacy".to_string(),
+                None,
+            )
+        } else {
+            argon2id::validate_password_for_e2ee(&trimmed_user, &password)?;
+            let custom_dek = if let Some(ref code) = recovery_code {
+                let v = Vault::parse(&normalized_user, code)?;
+                let mut raw = [0u8; 32];
+                hex::decode_to_slice(v.recovery_code_hex(), &mut raw).map_err(|_| {
+                    AppError::Crypto(
+                        crate::i18n::msg("恢复码格式无效", "Invalid recovery code format.").into(),
+                    )
+                })?;
+                Some(raw)
+            } else {
+                None
+            };
+            let kdf_params = argon2id::KdfParams::default();
+            let kdf_salt = argon2id::random_kdf_salt_hex();
+            let acct = normalized_user.clone();
+            let pw = password.clone();
+            let salt_clone = kdf_salt.clone();
+            let (auth_key_hex, wrapped_dek, dek, dek_key_id) = tokio::task::spawn_blocking(move || -> AppResult<(String, String, [u8; 32], String)> {
+                let mut keys = argon2id::derive_e2ee_keys(&acct, &pw, &salt_clone, kdf_params)?;
+                let dek = custom_dek.unwrap_or_else(|| {
+                    use rand::{rngs::OsRng, RngCore};
+                    let mut raw = [0u8; 32];
+                    OsRng.fill_bytes(&mut raw);
+                    raw
+                });
+                let wrapped = argon2id::wrap_dek_with_enc_key(&acct, &keys.enc_key, &dek)?;
+                keys.enc_key.fill(0);
+                use sha2::{Digest, Sha256};
+                let key_id = hex::encode(Sha256::digest(dek));
+                Ok((keys.auth_key_hex, wrapped, dek, key_id))
+            })
+            .await
+            .map_err(|e| {
+                AppError::Other(if crate::i18n::is_zh() {
+                    format!("密钥派生任务失败: {e}")
+                } else {
+                    format!("Key derivation task failed: {e}")
+                })
+            })??;
+
+            (
+                serde_json::json!({
+                    "username": trimmed_user,
+                    "authMode": argon2id::E2EE_AUTH_MODE,
+                    "authKey": auth_key_hex,
+                    "kdfAlg": argon2id::E2EE_KDF_ALG,
+                    "kdfParams": kdf_params,
+                    "kdfSalt": kdf_salt,
+                    "dekKeyId": dek_key_id,
+                    "wrappedDek": wrapped_dek,
+                    "deviceName": "Mov. Desktop",
+                    "platform": "desktop",
+                }),
+                "/v1/auth/register",
+                Some(dek),
+                argon2id::E2EE_AUTH_MODE.to_string(),
+                None,
+            )
+        }
+    } else {
+        // Login: query prelogin first to check whether account uses e2ee-v2 or legacy auth.
+        let pre_resp = http
+            .post(format!("{MOV_CLOUD_SYNC_URL}/v1/auth/prelogin"))
+            .timeout(std::time::Duration::from_secs(12))
+            .header(reqwest::header::USER_AGENT, MOV_CLOUD_USER_AGENT)
+            .json(&serde_json::json!({ "username": trimmed_user }))
+            .send()
+            .await?;
+        let pre_status = pre_resp.status();
+        let pre_body: Value = pre_resp.json().await.unwrap_or_else(|_| serde_json::json!({}));
+        if !pre_status.is_success() {
+            let msg = pre_body["error"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .map(String::from)
+                .unwrap_or_else(|| {
+                    if crate::i18n::is_zh() {
+                        format!("登录失败 (HTTP {})", pre_status.as_u16())
+                    } else {
+                        format!("Sign-in failed (HTTP {})", pre_status.as_u16())
+                    }
+                });
+            return Err(AppError::Api(msg));
+        }
+
+        let pre_mode = pre_body["authMode"].as_str().unwrap_or("legacy");
+        if pre_mode == argon2id::E2EE_AUTH_MODE {
+            let kdf_alg = pre_body["kdfAlg"].as_str().unwrap_or("");
+            if kdf_alg != argon2id::E2EE_KDF_ALG {
+                return Err(AppError::Crypto(
+                    crate::i18n::msg(
+                        "不支持的密钥派生算法，请升级 Mov.",
+                        "Unsupported key derivation algorithm. Please update Mov.",
+                    )
+                    .into(),
+                ));
+            }
+            let kdf_params: argon2id::KdfParams =
+                serde_json::from_value(pre_body["kdfParams"].clone()).map_err(|_| {
+                    AppError::Crypto(
+                        crate::i18n::msg(
+                            "服务器返回的密钥派生参数无效",
+                            "Invalid key derivation parameters returned by server.",
+                        )
+                        .into(),
+                    )
+                })?;
+            let kdf_salt = pre_body["kdfSalt"]
+                .as_str()
+                .filter(|s| s.len() == 32)
+                .ok_or_else(|| {
+                    AppError::Crypto(
+                        crate::i18n::msg(
+                            "服务器返回的密钥盐值无效",
+                            "Invalid key salt returned by server.",
+                        )
+                        .into(),
+                    )
+                })?
+                .to_string();
+            let acct = normalized_user.clone();
+            let pw = password.clone();
+            let derived = tokio::task::spawn_blocking(move || {
+                argon2id::derive_e2ee_keys(&acct, &pw, &kdf_salt, kdf_params)
+            })
+            .await
+            .map_err(|e| {
+                AppError::Other(if crate::i18n::is_zh() {
+                    format!("密钥派生任务失败: {e}")
+                } else {
+                    format!("Key derivation task failed: {e}")
+                })
+            })??;
+            (
+                serde_json::json!({
+                    "username": trimmed_user,
+                    "authKey": derived.auth_key_hex,
+                    "deviceName": "Mov. Desktop",
+                    "platform": "desktop",
+                }),
+                "/v1/auth/login",
+                None,
+                argon2id::E2EE_AUTH_MODE.to_string(),
+                Some(derived.enc_key),
+            )
+        } else {
+            (
+                serde_json::json!({
+                    "username": trimmed_user,
+                    "password": password,
+                    "deviceName": "Mov. Desktop",
+                    "platform": "desktop",
+                }),
+                "/v1/auth/login",
+                None,
+                "legacy".to_string(),
+                None,
+            )
+        }
+    };
+
+    let resp = http
         .post(format!("{MOV_CLOUD_SYNC_URL}{endpoint}"))
         .timeout(std::time::Duration::from_secs(12))
         .header(reqwest::header::USER_AGENT, MOV_CLOUD_USER_AGENT)
@@ -747,33 +1086,98 @@ pub async fn mov_cloud_auth(
             .as_str()
             .filter(|s| !s.trim().is_empty())
             .map(String::from)
-            .unwrap_or_else(|| format!("登录失败 (HTTP {})", status.as_u16()));
+            .unwrap_or_else(|| {
+                if crate::i18n::is_zh() {
+                    format!("登录失败 (HTTP {})", status.as_u16())
+                } else {
+                    format!("Sign-in failed (HTTP {})", status.as_u16())
+                }
+            });
         return Err(AppError::Api(msg));
     }
 
     let account = body["account"]
         .as_str()
         .or_else(|| body["username"].as_str())
-        .unwrap_or(username.trim())
+        .unwrap_or(&normalized_user)
         .to_string();
     let display_name = body["username"].as_str().unwrap_or(&account).to_string();
     let token = body["token"]
         .as_str()
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| AppError::Api("服务器未返回同步令牌".into()))?
+        .ok_or_else(|| {
+            AppError::Api(
+                crate::i18n::msg("服务器未返回同步令牌", "Server did not return a sync token.")
+                    .into(),
+            )
+        })?
         .to_string();
     let server_url = MOV_CLOUD_SYNC_URL.to_owned();
     let base_path = "dav".to_owned();
     if !body.get("keyId").is_some_and(|v| v.is_null() || v.is_string()) {
-        return Err(AppError::Api("请检查 Mov. 服务版本".into()));
+        return Err(AppError::Api(
+            crate::i18n::msg("请检查 Mov. 服务版本", "Please check the Mov. service version.")
+                .into(),
+        ));
     }
+
+    let resolved_auth_mode = body["authMode"].as_str().unwrap_or(&used_auth_mode).to_string();
+    let mut final_dek_to_save = local_dek_to_save;
+    if !is_register && resolved_auth_mode == argon2id::E2EE_AUTH_MODE {
+        let enc_key = login_enc_key.ok_or_else(|| {
+            AppError::Crypto(
+                crate::i18n::msg(
+                    "登录加密状态异常，请重试",
+                    "Unexpected login encryption state. Please try again.",
+                )
+                .into(),
+            )
+        })?;
+        let dek_key_id = body["dekKeyId"]
+            .as_str()
+            .filter(|s| s.len() == 64)
+            .ok_or_else(|| {
+                AppError::Crypto(
+                    crate::i18n::msg(
+                        "服务器未返回数据密钥指纹",
+                        "Server did not return a data key fingerprint.",
+                    )
+                    .into(),
+                )
+            })?;
+        let wrapped_dek = body["wrappedDek"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                AppError::Crypto(
+                    crate::i18n::msg("服务器未返回数据密钥", "Server did not return a data key.")
+                        .into(),
+                )
+            })?;
+        if let Some(snapshot_key_id) = body["keyId"].as_str() {
+            if !snapshot_key_id.eq_ignore_ascii_case(dek_key_id) {
+                return Err(AppError::Crypto(
+                    crate::i18n::msg(
+                        "云端数据密钥与加密快照指纹不一致，已停止登录",
+                        "Cloud data key does not match the encrypted snapshot fingerprint. Sign-in aborted.",
+                    )
+                    .into(),
+                ));
+            }
+        }
+        let dek = argon2id::unwrap_dek_with_enc_key(&account, &enc_key, wrapped_dek, dek_key_id)?;
+        final_dek_to_save = Some(dek);
+    }
+
+    if let Some(mut dek) = final_dek_to_save {
+        let save_res = Vault::from_dek(&account, &dek).save();
+        dek.fill(0);
+        save_res?;
+    }
+
+    set_cloud_value(&app, &account, "authMode", serde_json::json!(resolved_auth_mode))?;
     set_cloud_value(&app, &account, "keyId", body["keyId"].clone())?;
     set_cloud_value(&app, &account, "handoff", handoff.unwrap_or(false).into())?;
-    if endpoint.ends_with("register") {
-        if let Some(code) = recovery_code {
-            Vault::parse(&account, &code)?.save()?;
-        }
-    }
 
     let config = WebDavSyncConfig {
         server_url: server_url.clone(),
@@ -788,6 +1192,7 @@ pub async fn mov_cloud_auth(
 
     Ok(serde_json::json!({
         "success": true,
+        "authMode": resolved_auth_mode,
         "username": display_name,
         "account": account,
         "serverUrl": server_url,
@@ -816,7 +1221,7 @@ pub async fn mov_playback(
     let vault = Vault::load(&account)?;
     let remote = cloud_key_id(&app, &client, &config).await?;
     if vault.as_ref().map(Vault::fingerprint) != remote {
-        return Err(AppError::Crypto(mov::LOCKED.into()));
+        return Err(mov::locked_error());
     }
     if cloud_value(&app, &account, "handoff") != true {
         return Err(AppError::Other("Mov playback disabled".into()));
@@ -934,7 +1339,7 @@ pub async fn sync_webdav(
         let remote = cloud_key_id(&app, &state.http(), &config).await?;
         let key = Vault::load(&config.username)?;
         if remote.is_some() && key.as_ref().map(Vault::fingerprint) != remote {
-            return Err(AppError::Crypto(mov::LOCKED.into()));
+            return Err(mov::locked_error());
         }
         (key, remote)
     } else { (None, None) };
@@ -948,7 +1353,9 @@ pub async fn sync_webdav(
     .await?;
     let latest = load_webdav_config(&app);
     if latest.server_url != config.server_url || latest.username != config.username || latest.password != config.password {
-        return Err(AppError::Other("同步账号已切换".into()));
+        return Err(AppError::Other(
+            crate::i18n::msg("同步账号已切换", "Sync account has changed.").into(),
+        ));
     }
     if let Some(id) = key_id {
         set_cloud_value(&app, &config.username, "keyId", id.into())?;

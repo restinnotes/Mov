@@ -73,11 +73,15 @@ object LanguageManager {
         prefs.edit {
             putString(KEY_LANGUAGE, language.code)
         }
-        val locale = resolveLocale(context, language)
-        syncPlatformApplicationLocale(context, language, locale)
+        val systemLocales = readSystemLocales(context)
+        val locale = resolveApplicationLocale(language = language, systemLocales = systemLocales)
+        val biliLanguageTag = resolveBiliLanguageTag(language = language, systemLocales = systemLocales)
+        syncPlatformApplicationLocale(context, language, locale, systemLocales)
         if (Locale.getDefault() != locale) {
             Locale.setDefault(locale)
         }
+        moe.ouom.neriplayer.core.api.bili.BiliLocale.uiLanguageTag = biliLanguageTag
+        moe.ouom.neriplayer.core.classical.queue.sharedBiliVideoInfoCache.clear()
         cachedAppContext = null
         cachedAppLocale = null
     }
@@ -91,10 +95,13 @@ object LanguageManager {
      */
     fun applyLanguage(context: Context): Context {
         val language = getCurrentLanguage(context)
-        val locale = resolveLocale(context, language)
-        syncPlatformApplicationLocale(context, language, locale)
+        val systemLocales = readSystemLocales(context)
+        val locale = resolveApplicationLocale(language = language, systemLocales = systemLocales)
+        val biliLanguageTag = resolveBiliLanguageTag(language = language, systemLocales = systemLocales)
+        syncPlatformApplicationLocale(context, language, locale, systemLocales)
 
         val isAppContext = context.applicationContext === context
+        moe.ouom.neriplayer.core.api.bili.BiliLocale.uiLanguageTag = biliLanguageTag
         if (isAppContext && cachedAppContext != null && cachedAppLocale == locale) {
             if (Locale.getDefault() != locale) {
                 Locale.setDefault(locale)
@@ -131,7 +138,24 @@ object LanguageManager {
     ): Locale = when (language) {
         Language.CHINESE -> Locale.forLanguageTag("zh")
         Language.ENGLISH -> Locale.forLanguageTag("en")
-        Language.SYSTEM -> systemLocales.firstOrNull() ?: fallbackLocale
+        Language.SYSTEM -> {
+            val primary = systemLocales.firstOrNull() ?: fallbackLocale
+            if (primary.language.equals("zh", ignoreCase = true)) {
+                primary
+            } else {
+                Locale.forLanguageTag("en")
+            }
+        }
+    }
+
+    internal fun resolveBiliLanguageTag(
+        language: Language,
+        systemLocales: List<Locale>,
+        fallbackLocale: Locale = Locale.getDefault()
+    ): String = when (language) {
+        Language.CHINESE -> "zh"
+        Language.ENGLISH -> "en"
+        Language.SYSTEM -> (systemLocales.firstOrNull() ?: fallbackLocale).toLanguageTag()
     }
 
     private fun resolveLocale(context: Context, language: Language): Locale = when (language) {
@@ -152,7 +176,8 @@ object LanguageManager {
     private fun syncPlatformApplicationLocale(
         context: Context,
         language: Language,
-        locale: Locale
+        locale: Locale,
+        systemLocales: List<Locale> = readSystemLocales(context)
     ) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             return
@@ -160,7 +185,17 @@ object LanguageManager {
         val localeManager = context.getSystemService(android.app.LocaleManager::class.java)
             ?: return
         val locales = when (language) {
-            Language.SYSTEM -> LocaleList.getEmptyLocaleList()
+            Language.SYSTEM -> {
+                val primary = systemLocales.firstOrNull()
+                if (primary == null ||
+                    primary.language.equals("zh", ignoreCase = true) ||
+                    primary.language.equals("en", ignoreCase = true)
+                ) {
+                    LocaleList.getEmptyLocaleList()
+                } else {
+                    LocaleList(locale)
+                }
+            }
             Language.CHINESE, Language.ENGLISH -> LocaleList(locale)
         }
         if (localeManager.applicationLocales != locales) {

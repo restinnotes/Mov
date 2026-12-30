@@ -150,6 +150,7 @@ import moe.ouom.neriplayer.util.platform.biliOpenActionLabel
 import moe.ouom.neriplayer.util.platform.rememberBiliExternalAppPreference
 import moe.ouom.neriplayer.ui.util.ClipboardCopyResult
 import moe.ouom.neriplayer.ui.util.copyPlainTextSafely
+import moe.ouom.neriplayer.ui.theme.MovShapes
 import moe.ouom.neriplayer.ui.haptic.performHapticFeedback
 import moe.ouom.neriplayer.core.player.PlayerManager
 import moe.ouom.neriplayer.core.player.download.AudioDownloadManager
@@ -333,6 +334,7 @@ fun BiliPlaylistDetailScreen(
 
     var showPartsSheet by remember { mutableStateOf(false) }
     var partsInfo by remember { mutableStateOf<BiliClient.VideoBasicInfo?>(null) }
+    var collectVideoSong by remember { mutableStateOf<SongItem?>(null) }
     val partsSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     fun toggleSelect(id: String) {
@@ -877,6 +879,7 @@ fun BiliPlaylistDetailScreen(
                                                 songItem = songItem,
                                                 isFavorite = isFavoriteSong,
                                                 onFavoriteToggle = ::toggleSongFavorite,
+                                                onCollectToPlaylist = { collectVideoSong = it },
                                                 isCurrentSong = activeSong?.album?.startsWith(PlayerManager.BILI_SOURCE_TAG) == true &&
                                                     activeSong.id == item.id,
                                                 animatePlayingIndicator = activeSong?.album?.startsWith(PlayerManager.BILI_SOURCE_TAG) == true &&
@@ -991,6 +994,7 @@ fun BiliPlaylistDetailScreen(
                         LocalFilesPlaylist.isSystemPlaylist(it, context)
                     },
                     selectedCount = if (partsSelectionMode) selectedParts.size else selectedIds.size,
+                    skipConfirmation = partsSelectionMode,
                     onDismissRequest = {
                         showExportSheet = false
                         if (partsSelectionMode) exitPartsSelection()
@@ -1046,7 +1050,8 @@ fun BiliPlaylistDetailScreen(
                                     repository = repo,
                                     targetPlaylistId = playlist.id,
                                     targetPlaylistName = playlist.name,
-                                    result = result
+                                    result = result,
+                                    requestedCount = songs.size
                                 )
                             }
                         ) {
@@ -1098,7 +1103,8 @@ fun BiliPlaylistDetailScreen(
                                         repository = repo,
                                         targetPlaylistId = playlist.id,
                                         targetPlaylistName = playlist.name,
-                                        result = result
+                                        result = result,
+                                        requestedCount = songs.size
                                     )
                                 }
                             ) {
@@ -1106,6 +1112,19 @@ fun BiliPlaylistDetailScreen(
                             }
                             showExportAllSheet = false
                         }
+                )
+            }
+
+            collectVideoSong?.let { targetSong ->
+                moe.ouom.neriplayer.ui.component.classical.BiliCollectToPlaylistSheet(
+                    song = targetSong,
+                    playlists = allLocalPlaylists.filterNot {
+                        LocalFilesPlaylist.isSystemPlaylist(it, context)
+                    },
+                    repository = repo,
+                    snackbarHostState = snackbarHostState,
+                    feedbackScope = scope,
+                    onDismissRequest = { collectVideoSong = null },
                 )
             }
 
@@ -1232,7 +1251,7 @@ fun BiliPlaylistDetailScreen(
 
                         HorizontalDivider()
 
-                        LazyColumn {
+                        LazyColumn(modifier = Modifier.heightIn(max = 440.dp)) {
                             val originalVideoItem = displayedVideos.find { it.bvid == currentPartsInfo.bvid }
 
                             itemsIndexed(currentPartsInfo.pages, key = { _, page -> page.page }) { index, page ->
@@ -1301,6 +1320,37 @@ fun BiliPlaylistDetailScreen(
                                 }
                             }
                         }
+                        if (!partsSelectionMode && currentPartsInfo.pages.size > 1) {
+                            HorizontalDivider()
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Button(
+                                    onClick = {
+                                        partsSelectionMode = true
+                                        selectedParts = currentPartsInfo.pages.map { it.page }.toSet()
+                                        scope.launch { partsSheetState.hide() }.invokeOnCompletion {
+                                            if (!partsSheetState.isVisible) {
+                                                showPartsSheet = false
+                                                showExportSheet = true
+                                            }
+                                        }
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Outlined.PlaylistAdd,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(stringResource(R.string.mov_collect_all))
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1361,6 +1411,7 @@ private fun VideoRow(
     songItem: SongItem,
     isFavorite: Boolean,
     onFavoriteToggle: (SongItem, Boolean) -> Unit,
+    onCollectToPlaylist: (SongItem) -> Unit,
     isCurrentSong: Boolean,
     animatePlayingIndicator: Boolean,
     selectionMode: Boolean,
@@ -1485,7 +1536,7 @@ private fun VideoRow(
                 model = coverRequest,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.size(width = 100.dp, height = 60.dp).clip(RoundedCornerShape(8.dp))
+                modifier = Modifier.size(width = 100.dp, height = 60.dp).clip(MovShapes.RowArtwork)
             )
             Spacer(Modifier.width(12.dp))
         } else if (selectionMode) {
@@ -1590,6 +1641,19 @@ private fun VideoRow(
                         onClick = {
                             PlayerManager.addToQueueEnd(songItem)
                             showMoreMenu = false
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.classical_collect_to)) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.PlaylistAdd,
+                                contentDescription = null
+                            )
+                        },
+                        onClick = {
+                            showMoreMenu = false
+                            onCollectToPlaylist(songItem)
                         }
                     )
                     DropdownMenuItem(

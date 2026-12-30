@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { invoke } from '@tauri-apps/api/core'
 import { readText, writeText } from '@tauri-apps/plugin-clipboard-manager'
 import { save } from '@tauri-apps/plugin-dialog'
@@ -9,6 +10,7 @@ import { useClassicalCatalogStore, getObservedBiliEvidence } from '@/stores/clas
 import { mergeListeningSources, prepareSmartSources } from '@/modules/classical/smartPlaylists'
 import { reviewBatch, previewReview, acceptReview, undoReview, type ReviewBatch, type ReviewRow } from '@/modules/classical/review'
 
+const { t } = useI18n()
 const catalog = useClassicalCatalogStore()
 const modal = ref<HTMLDialogElement>()
 const pending = ref('')
@@ -18,7 +20,7 @@ const input = ref<HTMLInputElement>()
 const large = computed(() => !!batch.value && new TextEncoder().encode(batch.value.prompt).length >= 400_000)
 async function copyList() {
   await writeText(batch.value!.prompt)
-  message.value = '已复制，粘贴到 AI 对话里即可。'
+  message.value = t('review.copied_hint')
 }
 async function pasteReply() {
   const current = batch.value
@@ -42,7 +44,7 @@ async function buildBatch(serial: number) {
   const history = useHistoryStore()
   const [cat] = await Promise.all([catalog.ensureLoaded(), stats.flushAndRefresh()])
   if (serial !== token) return
-  if (!cat?.isFull) throw Error('本地资料暂不可用，请重试')
+  if (!cat?.isFull) throw Error(t('review.catalog_unavailable'))
   const items = mergeListeningSources(stats.summaries.all.items, history.entries)
   items.sort((a, b) => a.canonicalKey < b.canonicalKey ? -1 : a.canonicalKey > b.canonicalKey ? 1 : 0)
   const { evidence } = prepareSmartSources(items, cat, getObservedBiliEvidence)
@@ -52,46 +54,46 @@ async function buildBatch(serial: number) {
 async function open() {
   const serial = ++token
   modal.value?.showModal()
-  pending.value = '正在读取听歌记录…'
+  pending.value = t('review.reading_history')
   message.value = ''
   await run(() => buildBatch(serial))
   if (serial === token) pending.value = ''
 }
 async function exportFile() {
   const b = batch.value!
-  const path = await save({ defaultPath: b.batch + '.txt', filters: [{ name: '整理请求', extensions: ['txt'] }] })
+  const path = await save({ defaultPath: b.batch + '.txt', filters: [{ name: t('review.export_filter_name'), extensions: ['txt'] }] })
   if (path) {
     await invoke('save_file_bytes', { path, data: Array.from(new TextEncoder().encode(b.prompt)) })
-    message.value = '已导出清单文件'
+    message.value = t('review.exported_hint')
   }
 }
 async function applyReply(text: string) {
   const current = batch.value!
-  if (!text?.trim()) throw Error('剪贴板里没有文字')
-  if (text.trim() === current.prompt.trim()) throw Error('这是发给 AI 的清单，请复制 AI 的完整回复。')
+  if (!text?.trim()) throw Error(t('review.clipboard_empty'))
+  if (text.trim() === current.prompt.trim()) throw Error(t('review.pasted_prompt_err'))
   let parsed: ReviewRow[]
   try {
     parsed = previewReview(current, text, catalog.compiled!.dictionary)
   } catch (error) {
-    if (error instanceof Error && error.message.includes('批次')) throw Error('回复与清单不匹配，请用当前清单重新整理。')
-    throw Error('无法读取结果，请复制 AI 的完整回复，或换一个结果文件。')
+    if (error instanceof Error && (error.message.includes('批次') || error.message.toLowerCase().includes('batch'))) throw Error(t('review.batch_mismatch'))
+    throw Error(t('review.parse_failed'))
   }
   const valid = parsed.filter(r => !r.errors.length)
   if (!valid.length) {
-    message.value = '本批没有需要更新的分类。'
+    message.value = t('review.no_changes')
     return
   }
   const serial = token
   catalog.saveReview(acceptReview(catalog.review, current, valid))
   await buildBatch(serial)
-  if (serial === token) message.value = '已更新 ' + valid.length + ' 条分类，智能歌单与统计已同步。'
+  if (serial === token) message.value = t('review.updated_count', { count: valid.length })
 }
 function fileChanged() {
   const file = input.value?.files?.[0]
   if (!file) return
   input.value!.value = ''
   void run(async () => {
-    if (file.size > 4000000) throw Error('文件过大，请分批整理')
+    if (file.size > 4000000) throw Error(t('review.file_too_large'))
     const current = batch.value
     const text = await file.text()
     if (current && current === batch.value) await applyReply(text)
@@ -101,41 +103,41 @@ async function undo() {
   const serial = token
   catalog.saveReview(undoReview(catalog.review))
   await buildBatch(serial)
-  if (serial === token) message.value = '已撤销上次整理，智能歌单与统计已恢复。'
+  if (serial === token) message.value = t('review.undone_hint')
 }
 </script>
 
 <template>
-  <button class="review-trigger" type="button" @click.stop="open">AI 整理</button>
+  <button class="review-trigger" type="button" @click.stop="open">{{ t('review.trigger') }}</button>
   <Teleport to="body">
     <dialog ref="modal" class="review-dialog" @cancel.prevent="close" @keydown.stop @click.stop>
       <header>
-        <strong>AI 整理</strong>
-        <span v-if="batch">{{ batch.rows.length }} 条</span>
-        <button type="button" @click="close">关闭</button>
+        <strong>{{ t('review.trigger') }}</strong>
+        <span v-if="batch">{{ t('review.rows_count', { count: batch.rows.length }) }}</span>
+        <button type="button" @click="close">{{ t('common.close') }}</button>
       </header>
       <p v-if="pending">{{ pending }}</p>
       <template v-if="batch">
-        <p>把清单发给你常用的 AI，再把回复带回来。<br>
-          <small>导入后直接更新本机智能歌单和统计，原标题和歌单顺序不变。Mov. 不会自动发送。</small>
+        <p>{{ t('review.intro_line') }}<br>
+          <small>{{ t('review.intro_sub') }}</small>
         </p>
         <div class="review-tools">
-          <button class="apply" @click="run(large ? exportFile : copyList)">{{ large ? '导出清单文件' : '复制清单' }}</button>
-          <button @click="run(pasteReply)">粘贴 AI 回复</button>
+          <button class="apply" @click="run(large ? exportFile : copyList)">{{ large ? t('review.export_prompt_file') : t('review.copy_prompt') }}</button>
+          <button @click="run(pasteReply)">{{ t('review.paste_reply') }}</button>
         </div>
         <details>
-          <summary>{{ large ? '导入结果或查看清单' : '用文件整理或查看清单' }}</summary>
+          <summary>{{ large ? t('review.details_large') : t('review.details_normal') }}</summary>
           <div class="review-tools">
-            <button v-if="!large" @click="run(exportFile)">导出清单</button>
-            <button @click="input?.click()">导入结果文件</button>
+            <button v-if="!large" @click="run(exportFile)">{{ t('review.export_short') }}</button>
+            <button @click="input?.click()">{{ t('review.import_file') }}</button>
             <input ref="input" type="file" accept=".json,.txt" hidden @change="fileChanged">
           </div>
-          <textarea aria-label="清单内容" readonly :value="batch.prompt" />
+          <textarea :aria-label="t('review.prompt_aria')" readonly :value="batch.prompt" />
         </details>
       </template>
       <p v-if="message" role="status">{{ message }}</p>
       <footer v-if="catalog.review.undo && !pending">
-        <button @click="run(undo)">撤销上次整理</button>
+        <button @click="run(undo)">{{ t('review.undo_btn') }}</button>
       </footer>
     </dialog>
   </Teleport>

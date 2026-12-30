@@ -1,5 +1,6 @@
 // Only build links to the canonical public video page. A queue slot is never a source page.
 import { extractBiliSourceIdentity, type SourceTrackLike } from './identity.ts'
+import { tr } from '../../i18n/translate.ts'
 
 export function positiveInteger(input: unknown): number | null {
   if (typeof input !== 'number' && !(typeof input === 'string' && /^\d+$/.test(input))) return null
@@ -18,14 +19,14 @@ export interface VideoTarget { video: string; page: number }
 
 export async function resolveVideoTarget(track: SourceTrackLike, info: (bvid: string | null, aid: number | null) => Promise<VideoInfo>, pages: (bvid: string) => Promise<VideoPage[]>): Promise<VideoTarget> {
   const id = extractBiliSourceIdentity(track)
-  if (!id) throw new Error('这首曲目没有 B 站原视频')
+  if (!id) throw new Error(tr('original_video.no_bili', 'This track has no Bilibili original video'))
   let { bvid, avid } = id
   let page = storedPart(track)
   if (!page && id.cid && !bvid && avid) bvid = (await info(null, avid)).bvid
   if (!page && id.cid && bvid) page = positiveInteger((await pages(bvid)).find(p => Number(p.cid) === id.cid)?.page)
-  if (id.cid && !page) throw new Error('暂时无法确认原分 P，请重试')
+  if (id.cid && !page) throw new Error(tr('original_video.part_unresolved', 'Could not resolve the original part; please retry'))
   const video = avid && positiveInteger(avid) ? 'av' + avid : bvid
-  if (!video || !/^(av[1-9]\d*|BV[A-Za-z0-9]{10})$/.test(video)) throw new Error('原视频编号无效')
+  if (!video || !/^(av[1-9]\d*|BV[A-Za-z0-9]{10})$/.test(video)) throw new Error(tr('original_video.invalid_id', 'Invalid original video ID'))
   return { video, page: page ?? 1 } // a submission without a selected part opens at its beginning
 }
 

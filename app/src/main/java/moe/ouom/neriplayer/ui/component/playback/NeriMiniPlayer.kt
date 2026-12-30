@@ -82,6 +82,7 @@ import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.ui.effect.glass.AdvancedGlassRole
 import moe.ouom.neriplayer.ui.effect.glass.AdvancedGlassSurface
 import moe.ouom.neriplayer.util.media.fastScrollableImageRequest
+import moe.ouom.neriplayer.ui.theme.MovShapes
 import moe.ouom.neriplayer.ui.haptic.HapticIconButton
 import kotlin.math.abs
 import kotlin.math.exp
@@ -441,7 +442,7 @@ fun NeriMiniPlayer(
                             } else {
                                 MaterialTheme.colorScheme.primaryContainer
                             },
-                            shape = RoundedCornerShape(8.dp)
+                            shape = MovShapes.RowArtwork
                         )
                 ) {
                     if (displayedCoverUrl != null) {
@@ -457,7 +458,7 @@ fun NeriMiniPlayer(
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .matchParentSize()
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(MovShapes.RowArtwork)
                         )
                     }
 

@@ -1,0 +1,2100 @@
+{
+  "pages": [
+    {
+      "id": "guide",
+      "title": "Features & Guide",
+      "lead": "Visual guide to Now Playing gestures, multi-part selection, mixed playlists, and AI Organize.",
+      "layout": "cards",
+      "sections": [
+        {
+          "id": "playback",
+          "index": "01",
+          "title": "Playback & Multi-Part Uploads",
+          "intro": [],
+          "topics": [
+            {
+              "id": "sec-1-1",
+              "title": "Play Next & Queue Rules",
+              "blocks": [
+                {
+                  "type": "bullets",
+                  "items": [
+                    [
+                      {
+                        "t": "text",
+                        "v": "Playing a track from search "
+                      },
+                      {
+                        "t": "bold",
+                        "v": "inserts it temporarily"
+                      },
+                      {
+                        "t": "text",
+                        "v": " and resumes your previous queue once it finishes."
+                      }
+                    ],
+                    [
+                      {
+                        "t": "text",
+                        "v": "Choosing "
+                      },
+                      {
+                        "t": "bold",
+                        "v": "Play Next"
+                      },
+                      {
+                        "t": "text",
+                        "v": " one track at a time places the newest pick at the front; selecting multiple tracks preserves their original order."
+                      }
+                    ],
+                    [
+                      {
+                        "t": "text",
+                        "v": "Switched playlists by mistake? Tap "
+                      },
+                      {
+                        "t": "bold",
+                        "v": "Undo"
+                      },
+                      {
+                        "t": "text",
+                        "v": " right away, or choose "
+                      },
+                      {
+                        "t": "bold",
+                        "v": "Restore previous queue"
+                      },
+                      {
+                        "t": "text",
+                        "v": " inside the Queue (keeps the most recent one)."
+                      }
+                    ]
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sec-1-2",
+              "title": "Now Playing & Queue",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "bold",
+                      "v": "Long-press a track"
+                    },
+                    {
+                      "t": "text",
+                      "v": " in the Queue to multi-select or drag to reorder (also available from the top-right menu). View full-resolution cover art from the top-right menu in Now Playing."
+                    }
+                  ]
+                },
+                {
+                  "type": "images",
+                  "images": [
+                    {
+                      "file": "player.webp",
+                      "caption": "Android · Now Playing gestures",
+                      "width": 640,
+                      "height": 1386
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sec-1-3",
+              "title": "Original Titles, Movements & Bilibili Translation",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "Uploads with chapters display movement markers directly on the progress bar. When Mov. is set to English, Bilibili video titles and comments can be automatically translated into English while keeping the original title one tap away."
+                    }
+                  ]
+                },
+                {
+                  "type": "images",
+                  "images": [
+                    {
+                      "file": "chapters.webp",
+                      "caption": "Android · Chapters and timestamps",
+                      "width": 640,
+                      "height": 1386
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "multip",
+              "title": "Multi-Part Uploads & Selecting Movements",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "Opening any part of a multi-part upload automatically queues the remaining parts of that upload in order—without pulling in an entire compilation or album."
+                    }
+                  ]
+                },
+                {
+                  "type": "images",
+                  "images": [
+                    {
+                      "file": "parts.webp",
+                      "caption": "Android · Open parts picker and multi-select",
+                      "width": 640,
+                      "height": 1386
+                    },
+                    {
+                      "file": "selected.webp",
+                      "caption": "Android · Save selected parts to a playlist",
+                      "width": 640,
+                      "height": 1386
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "timer",
+              "title": "Sleep Timer",
+              "blocks": [
+                {
+                  "type": "images",
+                  "images": [
+                    {
+                      "file": "timer.webp",
+                      "caption": "Android · Stop after current track",
+                      "width": 640,
+                      "height": 1386
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "library",
+          "index": "02",
+          "title": "Finding Music & Playlists",
+          "intro": [],
+          "topics": [
+            {
+              "id": "sec-2-1",
+              "title": "Cross-Platform Mixed Playlists",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "Combine local audio and all four streaming platforms inside a single playlist."
+                    }
+                  ]
+                },
+                {
+                  "type": "images",
+                  "images": [
+                    {
+                      "file": "playlistandroid.webp",
+                      "caption": "Android · Batch playlist management and sorting",
+                      "width": 640,
+                      "height": 1386
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sec-2-2",
+              "title": "Unified Search & Collapsed Results",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "Tracks that require a membership or are currently unavailable are collapsed at the bottom of search results by default; expand them anytime to inspect."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sec-2-3",
+              "title": "Paste Links, Import Playlists & Channels",
+              "blocks": [
+                {
+                  "type": "bullets",
+                  "items": [
+                    [
+                      {
+                        "t": "bold",
+                        "v": "Import playlists"
+                      },
+                      {
+                        "t": "text",
+                        "v": ": Tap the link icon in "
+                      },
+                      {
+                        "t": "bold",
+                        "v": "Library"
+                      },
+                      {
+                        "t": "text",
+                        "v": " and paste a public YouTube, NetEase Cloud Music, or Bilibili collection link."
+                      }
+                    ],
+                    [
+                      {
+                        "t": "bold",
+                        "v": "Browse YouTube channels"
+                      },
+                      {
+                        "t": "text",
+                        "v": ": Tap the creator's name in Now Playing to explore their full upload history."
+                      }
+                    ]
+                  ]
+                },
+                {
+                  "type": "images",
+                  "images": [
+                    {
+                      "file": "explorelink.webp",
+                      "caption": "Android · Paste a link directly in Explore",
+                      "width": 640,
+                      "height": 1386
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sec-2-4",
+              "title": "Filter Multiple Creators on Home",
+              "blocks": [
+                {
+                  "type": "images",
+                  "images": [
+                    {
+                      "file": "feedfilter.webp",
+                      "caption": "Android · Filter multiple followed creators on Home",
+                      "width": 640,
+                      "height": 1386
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sec-2-5",
+              "title": "Classical Work Language & Auto-Translation",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "Change the display language in "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Settings → General → Language"
+                    },
+                    {
+                      "t": "text",
+                      "v": " (restart to take full effect). In English mode, recognized classical works use English titles and Bilibili video titles and comments support automatic English translation."
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "smart",
+          "index": "03",
+          "title": "Smart Lists, Listening Stats & AI Organize",
+          "intro": [],
+          "topics": [
+            {
+              "id": "sec-3-1",
+              "title": "Smart Lists",
+              "blocks": [
+                {
+                  "type": "images",
+                  "images": [
+                    {
+                      "file": "smartandroid.webp",
+                      "caption": "Android · Smart Lists",
+                      "width": 640,
+                      "height": 1386
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "review",
+              "title": "Actual Listening Time & AI Organize",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "In joint recordings, each performer is credited with the listening duration. "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "AI Organize"
+                    },
+                    {
+                      "t": "text",
+                      "v": " only refines your local classical classification—it never alters original titles or playlist order, and can be undone anytime. Mov. never uploads your library to any AI automatically (for large libraries, choose "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Organize via file"
+                    },
+                    {
+                      "t": "text",
+                      "v": ")."
+                    }
+                  ]
+                },
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "If you prefer not to record local listening stats, turn off "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Record local listening stats"
+                    },
+                    {
+                      "t": "text",
+                      "v": " in "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Settings → About"
+                    },
+                    {
+                      "t": "text",
+                      "v": "."
+                    }
+                  ]
+                },
+                {
+                  "type": "images",
+                  "images": [
+                    {
+                      "file": "reviewentry.webp",
+                      "caption": "Android · Actual listening time stats",
+                      "width": 720,
+                      "height": 1559
+                    },
+                    {
+                      "file": "reviewexport.webp",
+                      "caption": "Android · Export catalog for AI Organize",
+                      "width": 720,
+                      "height": 1559
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "advanced",
+      "title": "Accounts & Sync",
+      "lead": "You can listen to music without registering a Mov. account. Read this page when you want cross-device sync, end-to-end encrypted backups, or local music management.",
+      "layout": "cards",
+      "sections": [
+        {
+          "id": "accounts",
+          "index": "01",
+          "title": "Accounts & Sources",
+          "intro": [],
+          "topics": [
+            {
+              "id": "sec-1-1",
+              "title": "Mov. Account vs. Music Platform Accounts",
+              "blocks": [
+                {
+                  "type": "bullets",
+                  "items": [
+                    [
+                      {
+                        "t": "bold",
+                        "v": "Music platform accounts"
+                      },
+                      {
+                        "t": "text",
+                        "v": " (Bilibili, NetEase Cloud Music, QQ Music, YouTube): Used only to access your existing collections, followed creators, and membership audio quality on those services. Credentials stay on your current device by default and connect directly to each platform."
+                      }
+                    ],
+                    [
+                      {
+                        "t": "bold",
+                        "v": "Mov. account"
+                      },
+                      {
+                        "t": "text",
+                        "v": ": Used only to sync your custom playlists, listening history, and playback progress between phone and computer. Signing out of your Mov. account does not affect any music platforms signed in on your device."
+                      }
+                    ]
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sec-1-2",
+              "title": "YouTube & Disabling Unused Sources",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "Searching public YouTube content and playing public playlists requires no sign-in. You only need to connect a YouTube account under "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Advanced options"
+                    },
+                    {
+                      "t": "text",
+                      "v": " if you want to sync private playlists."
+                    }
+                  ]
+                },
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "If you never use a particular platform, turn it off under "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Enabled sources"
+                    },
+                    {
+                      "t": "text",
+                      "v": " (keep at least one active) to keep the interface clean and exclude it from unified search."
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "sync",
+          "index": "02",
+          "title": "Cloud Sync, Encryption & Switching Devices",
+          "intro": [],
+          "topics": [
+            {
+              "id": "handoff",
+              "title": "Auto Sync & Cross-Device Handoff",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "Sign in to the same Mov. account on your phone and computer, and enable "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Auto Sync"
+                    },
+                    {
+                      "t": "text",
+                      "v": " and "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Cross-device handoff"
+                    },
+                    {
+                      "t": "text",
+                      "v": ". When switching to another device, tap "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Continue here"
+                    },
+                    {
+                      "t": "text",
+                      "v": " on Home to resume smoothly from 3 seconds earlier."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "e2ee",
+              "title": "End-to-End Encryption & Backup Recovery Code",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "Newly registered Mov. accounts "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "enable password-derived end-to-end encryption by default"
+                    },
+                    {
+                      "t": "text",
+                      "v": " (dual one-way derivation with "
+                    },
+                    {
+                      "t": "code",
+                      "v": "Argon2id"
+                    },
+                    {
+                      "t": "text",
+                      "v": " + "
+                    },
+                    {
+                      "t": "code",
+                      "v": "HKDF-SHA256"
+                    },
+                    {
+                      "t": "text",
+                      "v": "; your raw password never leaves your device, and the server only stores an auth-key hash alongside a wrapped random 32-byte data key):"
+                    }
+                  ]
+                },
+                {
+                  "type": "bullets",
+                  "items": [
+                    [
+                      {
+                        "t": "bold",
+                        "v": "No 64-character code needed for everyday sign-ins"
+                      },
+                      {
+                        "t": "text",
+                        "v": ": Simply sign in on a new device with your Mov. username and password; the client derives the key locally and decrypts your playlists, history, handoff state, and synced platform sessions automatically."
+                      }
+                    ],
+                    [
+                      {
+                        "t": "bold",
+                        "v": "Keep your password safe"
+                      },
+                      {
+                        "t": "text",
+                        "v": ": There is currently no email password reset. If you forget your password, you cannot sign in or decrypt your cloud data."
+                      }
+                    ],
+                    [
+                      {
+                        "t": "bold",
+                        "v": "64-character backup recovery code"
+                      },
+                      {
+                        "t": "text",
+                        "v": ": You can view and back up your emergency recovery code anytime in encryption settings."
+                      }
+                    ],
+                    [
+                      {
+                        "t": "bold",
+                        "v": "Upgrading older accounts"
+                      },
+                      {
+                        "t": "text",
+                        "v": ": Legacy accounts without encryption cannot sync Bilibili or other platform sessions; legacy accounts using a 64-character recovery code can upgrade in place to password-derived end-to-end encryption by entering their current password in settings."
+                      }
+                    ]
+                  ]
+                },
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "Path: "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Settings → Mov. Account & Sync → Advanced & Security → Encryption and recovery"
+                    },
+                    {
+                      "t": "text",
+                      "v": "."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "binding",
+              "title": "Encrypted Platform Sign-In Sync",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "Music platform sessions (Bilibili, NetEase Cloud Music, QQ Music, YouTube) "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "are never uploaded unencrypted"
+                    },
+                    {
+                      "t": "text",
+                      "v": "; they sync only on accounts with End-to-End Encryption enabled (YouTube is unchecked by default)."
+                    }
+                  ]
+                },
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "New accounts have End-to-End Encryption enabled out of the box—just check the platforms you want to carry over. When switching devices, signing in with your Mov. account and password restores your sessions automatically without re-scanning QR codes. Old devices can be revoked anytime under "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Signed-in devices"
+                    },
+                    {
+                      "t": "text",
+                      "v": "."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sec-2-4",
+              "title": "Self-Hosted Sync (WebDAV / GitHub)",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "If the official sync server frequently times out on your network, or you prefer storing sync data on your own infrastructure:"
+                    }
+                  ]
+                },
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "In "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Settings → Mov. Account & Sync"
+                    },
+                    {
+                      "t": "text",
+                      "v": ", you can switch to:"
+                    }
+                  ]
+                },
+                {
+                  "type": "bullets",
+                  "items": [
+                    [
+                      {
+                        "t": "bold",
+                        "v": "WebDAV (Jianguoyun, Nextcloud, etc.)"
+                      },
+                      {
+                        "t": "text",
+                        "v": ": For Jianguoyun, enter an "
+                      },
+                      {
+                        "t": "bold",
+                        "v": "app password"
+                      },
+                      {
+                        "t": "text",
+                        "v": " generated on the web portal rather than your account login password."
+                      }
+                    ],
+                    [
+                      {
+                        "t": "bold",
+                        "v": "GitHub repository"
+                      },
+                      {
+                        "t": "text",
+                        "v": ": Make sure the repository is set to "
+                      },
+                      {
+                        "t": "bold",
+                        "v": "Private"
+                      },
+                      {
+                        "t": "text",
+                        "v": " so your personal listening history is never exposed publicly."
+                      }
+                    ]
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "offline",
+          "index": "03",
+          "title": "Local Audio, Backups & Audio Output",
+          "intro": [],
+          "topics": [
+            {
+              "id": "sec-3-1",
+              "title": "Local Audio & Offline Downloads",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "Import local audio files from your phone under "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Library → Offline"
+                    },
+                    {
+                      "t": "text",
+                      "v": ", filter downloaded and imported tracks by source, and delete items individually or in batches. Deleting a "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Downloaded"
+                    },
+                    {
+                      "t": "text",
+                      "v": " track removes the cached audio copy; removing an item from "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Local files"
+                    },
+                    {
+                      "t": "text",
+                      "v": " only clears it from the list and "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "never deletes the original file on your phone"
+                    },
+                    {
+                      "t": "text",
+                      "v": "."
+                    }
+                  ]
+                },
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "Cloud sync "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "never uploads audio files themselves"
+                    },
+                    {
+                      "t": "text",
+                      "v": " (only playlists and listening records). Copy local lossless files to another device manually."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sec-3-2",
+              "title": "Backing Up Playlists & Full Configuration",
+              "blocks": [
+                {
+                  "type": "bullets",
+                  "items": [
+                    [
+                      {
+                        "t": "bold",
+                        "v": "Export Playlists (JSON)"
+                      },
+                      {
+                        "t": "text",
+                        "v": ": Saves playlist track lists only—ideal for long-term archiving, with no account data included."
+                      }
+                    ],
+                    [
+                      {
+                        "t": "bold",
+                        "v": "Export Full Config"
+                      },
+                      {
+                        "t": "text",
+                        "v": ": Includes music platform sessions, sync credentials, and keys. Use only for your own device migration, and "
+                      },
+                      {
+                        "t": "bold",
+                        "v": "never share this file with anyone"
+                      },
+                      {
+                        "t": "text",
+                        "v": "."
+                      }
+                    ]
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sec-3-3",
+              "title": "Audio Output & Community Stats",
+              "blocks": [
+                {
+                  "type": "bullets",
+                  "items": [
+                    [
+                      {
+                        "t": "bold",
+                        "v": "USB Exclusive Playback"
+                      },
+                      {
+                        "t": "text",
+                        "v": ": When using an external dongle or USB DAC, enable exclusive mode in "
+                      },
+                      {
+                        "t": "bold",
+                        "v": "Settings → Playback & Quality"
+                      },
+                      {
+                        "t": "text",
+                        "v": " to bypass Android system resampling."
+                      }
+                    ],
+                    [
+                      {
+                        "t": "bold",
+                        "v": "Open Stats"
+                      },
+                      {
+                        "t": "text",
+                        "v": ": View, disable, or withdraw your anonymous listening contributions anytime under "
+                      },
+                      {
+                        "t": "bold",
+                        "v": "Settings → About → Open Stats"
+                      },
+                      {
+                        "t": "text",
+                        "v": ". See "
+                      },
+                      {
+                        "t": "link",
+                        "v": "Privacy & Network",
+                        "href": "privacy.html"
+                      },
+                      {
+                        "t": "text",
+                        "v": " for the exact payload."
+                      }
+                    ]
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "faq",
+      "title": "FAQ",
+      "lead": "Common questions about accounts, search, offline files, and cross-device sync.",
+      "layout": "accordion",
+      "sections": [
+        {
+          "id": "faq-account",
+          "index": "01",
+          "title": "Accounts & Search",
+          "intro": [],
+          "topics": [
+            {
+              "id": "sec-1-1",
+              "title": "Can I listen without a Mov. account?",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "Yes. Local audio and public tracks across platforms work immediately without an account. You only need a Mov. account if you want to sync playlists and hand off playback between your phone and PC."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sec-1-2",
+              "title": "Why aren't results from a platform showing up?",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "First check "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Enabled sources"
+                    },
+                    {
+                      "t": "text",
+                      "v": " to make sure that platform isn't turned off. If a platform fails several requests in a row, unified search temporarily skips it—tap "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Retry"
+                    },
+                    {
+                      "t": "text",
+                      "v": " or switch directly to that platform's tab to search it individually."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sec-1-3",
+              "title": "Why are some search results collapsed at the bottom?",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "Those tracks likely require a platform membership or are unavailable in your region. Mov. collapses them at the bottom by default to keep results uncluttered. Expand the section anytime to browse them; actual playability depends on platform permissions."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sec-1-4",
+              "title": "Why can I only hear a preview, or why is download blocked?",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "When your account lacks full playback rights on that platform, the service only returns a short preview clip. Mov. blocks preview downloads automatically so you don't end up saving truncated 30-second files."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sec-1-5",
+              "title": "How does Mov. handle Chinese titles and comments on Bilibili?",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "When Mov. is set to English, recognized classical works display standardized English titles, and Bilibili video titles and comments can be automatically translated into English. You can always inspect the original Chinese title (right-click a track on Windows or open the Source Inspector / track details)."
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "faq-playback",
+          "index": "02",
+          "title": "Playback & Files",
+          "intro": [],
+          "topics": [
+            {
+              "id": "sec-2-1",
+              "title": "Why does playback stop shortly after the screen turns off?",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "Your phone's battery optimization is terminating background playback. Open system settings, find "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Mov."
+                    },
+                    {
+                      "t": "text",
+                      "v": ", allow background activity, and set battery optimization to "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Unrestricted"
+                    },
+                    {
+                      "t": "text",
+                      "v": "."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sec-2-2",
+              "title": "Why can't my file manager or system music app find downloaded tracks?",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "Due to Android storage restrictions, offline downloads are stored in Mov.'s app-private directory, so other music apps won't scan them. Play, filter by source, and delete them directly under "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Library → Offline"
+                    },
+                    {
+                      "t": "text",
+                      "v": "."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sec-2-3",
+              "title": "What if a work, composer, or performer is misidentified?",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "Open "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Smart Lists"
+                    },
+                    {
+                      "t": "text",
+                      "v": " or "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Playback Stats"
+                    },
+                    {
+                      "t": "text",
+                      "v": ", click "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "AI Organize"
+                    },
+                    {
+                      "t": "text",
+                      "v": ", send the exported list to your preferred AI to review, and paste or import the corrected result back. See "
+                    },
+                    {
+                      "t": "link",
+                      "v": "Actual Listening Time & AI Organize",
+                      "href": "guide.html#review"
+                    },
+                    {
+                      "t": "text",
+                      "v": " for the full workflow."
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "faq-sync",
+          "index": "03",
+          "title": "Sync & Network",
+          "intro": [],
+          "topics": [
+            {
+              "id": "sec-3-1",
+              "title": "Why didn't playlists sync between my phone and PC?",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "Check these three items in order:"
+                    }
+                  ]
+                },
+                {
+                  "type": "ordered",
+                  "items": [
+                    [
+                      {
+                        "t": "text",
+                        "v": "Both devices are signed in to the same Mov. account with "
+                      },
+                      {
+                        "t": "bold",
+                        "v": "Auto Sync"
+                      },
+                      {
+                        "t": "text",
+                        "v": " enabled."
+                      }
+                    ],
+                    [
+                      {
+                        "t": "text",
+                        "v": "If you use a legacy account encrypted with a 64-character recovery code, make sure the new device has unlocked with that code (newer accounts unlock automatically with your account password)."
+                      }
+                    ],
+                    [
+                      {
+                        "t": "text",
+                        "v": "Your network can reach the sync server (the official sync node is hosted overseas; try a proxy if direct connections time out)."
+                      }
+                    ]
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sec-3-2",
+              "title": "Which platforms require a proxy? What if sync keeps timing out?",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "Local files, Bilibili, NetEase Cloud Music, and QQ Music connect directly; YouTube requires a proxy where blocked (if your proxy region does not support YouTube Music, Mov. falls back to standard YouTube automatically—switch nodes and retry). If the official sync node keeps timing out, switch to "
+                    },
+                    {
+                      "t": "link",
+                      "v": "Self-Hosted Sync (WebDAV / GitHub private repo)",
+                      "href": "advanced.html#sync"
+                    },
+                    {
+                      "t": "text",
+                      "v": "."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sec-3-3",
+              "title": "Why don't local files from my phone appear on my PC?",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "Cloud sync only transfers playlists and listening records—"
+                    },
+                    {
+                      "t": "bold",
+                      "v": "it never uploads audio files themselves"
+                    },
+                    {
+                      "t": "text",
+                      "v": ". Copy your local lossless files to your computer manually and add that folder under "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Library → Local"
+                    },
+                    {
+                      "t": "text",
+                      "v": "."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sec-3-4",
+              "title": "Why didn't my Bilibili or NetEase sign-in sync to another device?",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "Music platform sessions (Bilibili, NetEase Cloud Music, QQ Music, YouTube) "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "only sync with End-to-End Encryption enabled"
+                    },
+                    {
+                      "t": "text",
+                      "v": " and are never uploaded in plaintext. Newly registered Mov. accounts enable password-based End-to-End Encryption automatically; if you use an older unencrypted account, enter your current password in sync settings to upgrade in place, then check "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Sync platform sign-ins"
+                    },
+                    {
+                      "t": "text",
+                      "v": "."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sec-3-5",
+              "title": "What if I forget my password or lose my 64-character recovery code?",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "Newer accounts derive the encryption key locally from your Mov. password, so switching devices only requires signing in with your username and password—"
+                    },
+                    {
+                      "t": "bold",
+                      "v": "you don't need to type the 64-character code for routine logins"
+                    },
+                    {
+                      "t": "text",
+                      "v": ". You can still view and back up your emergency recovery code anytime in encryption settings. Because there is no email reset, please keep your password safe. For legacy recovery-code accounts, any device that is still unlocked can display the recovery code or upgrade it to password-derived encryption—see "
+                    },
+                    {
+                      "t": "link",
+                      "v": "End-to-End Encryption & Backup Recovery Code",
+                      "href": "advanced.html#e2ee"
+                    },
+                    {
+                      "t": "text",
+                      "v": "."
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "faq-guide",
+          "index": "04",
+          "title": "Other",
+          "intro": [],
+          "topics": [
+            {
+              "id": "sec-4-1",
+              "title": "Are macOS, iOS, or HarmonyOS supported?",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "Android and Windows are officially maintained. An "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "experimental macOS preview"
+                    },
+                    {
+                      "t": "text",
+                      "v": " is available on GitHub Releases as a pre-release (the developer does not own a Mac, so it is "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "untested on real hardware"
+                    },
+                    {
+                      "t": "text",
+                      "v": ", ad-hoc signed, and not notarized—feedback and PRs are welcome). iOS and HarmonyOS NEXT are not officially maintained, though the source code is open on GitHub."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sec-4-2",
+              "title": "How do I replay the onboarding tour and page hints?",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "Open "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Settings → About → Onboarding guide"
+                    },
+                    {
+                      "t": "text",
+                      "v": " to launch it again anytime."
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "privacy",
+      "title": "Privacy & Network",
+      "lead": "Mov. connects directly to each music platform with zero third-party analytics or crash-reporting SDKs. Cloud sync and anonymous statistics can each be turned off independently. See Release & Source Code for installer checksums and source code.",
+      "layout": "accordion",
+      "sections": [
+        {
+          "id": "questions",
+          "index": "01",
+          "title": "Frequently Asked Questions",
+          "intro": [],
+          "topics": [
+            {
+              "id": "sec-1-1",
+              "title": "Are my music platform sign-ins uploaded?",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "Standard cloud sync "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "never"
+                    },
+                    {
+                      "t": "text",
+                      "v": " uploads cookies or credentials for any music platform—they stay on your device."
+                    }
+                  ]
+                },
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "If you enable End-to-End Encryption and "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "explicitly opt in"
+                    },
+                    {
+                      "t": "text",
+                      "v": " to platform session sync (YouTube is unchecked by default), credentials are encrypted locally with "
+                    },
+                    {
+                      "t": "code",
+                      "v": "AES-256-GCM"
+                    },
+                    {
+                      "t": "text",
+                      "v": " before being sent to "
+                    },
+                    {
+                      "t": "code",
+                      "v": "/v1/credentials/{provider}"
+                    },
+                    {
+                      "t": "text",
+                      "v": ". The server cannot decrypt them, and old devices can be revoked anytime under "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Signed-in devices"
+                    },
+                    {
+                      "t": "text",
+                      "v": "."
+                    }
+                  ]
+                },
+                {
+                  "type": "note",
+                  "blocks": [
+                    {
+                      "type": "paragraph",
+                      "spans": [
+                        {
+                          "t": "text",
+                          "v": "A manual "
+                        },
+                        {
+                          "t": "bold",
+                          "v": "Export Full Config"
+                        },
+                        {
+                          "t": "text",
+                          "v": " file contains sign-in sessions and keys for personal device migration only—never share it with anyone."
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sec-1-2",
+              "title": "Can the developer see what I listen to?",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "That depends on which optional features you enable:"
+                    }
+                  ]
+                },
+                {
+                  "type": "bullets",
+                  "items": [
+                    [
+                      {
+                        "t": "bold",
+                        "v": "Everything off"
+                      },
+                      {
+                        "t": "text",
+                        "v": ": All playlists and listening records stay strictly on your device (streaming online tracks still contacts the respective music platform directly)."
+                      }
+                    ],
+                    [
+                      {
+                        "t": "bold",
+                        "v": "Standard (unencrypted) sync"
+                      },
+                      {
+                        "t": "text",
+                        "v": ": The sync server can technically read synced playlists, listening history, and handoff state, though never your platform cookies."
+                      }
+                    ],
+                    [
+                      {
+                        "t": "bold",
+                        "v": "End-to-End Encrypted sync"
+                      },
+                      {
+                        "t": "text",
+                        "v": ": Everything is encrypted on-device with "
+                      },
+                      {
+                        "t": "code",
+                        "v": "AES-256-GCM"
+                      },
+                      {
+                        "t": "text",
+                        "v": " before upload, so the server cannot see what you listen to (new accounts derive auth and encryption keys locally via "
+                      },
+                      {
+                        "t": "code",
+                        "v": "Argon2id"
+                      },
+                      {
+                        "t": "text",
+                        "v": " + "
+                      },
+                      {
+                        "t": "code",
+                        "v": "HKDF-SHA256"
+                      },
+                      {
+                        "t": "text",
+                        "v": ", and raw passwords are never uploaded; the server still sees account username, key fingerprint, sync timestamps, and payload sizes)."
+                      }
+                    ],
+                    [
+                      {
+                        "t": "bold",
+                        "v": "Open Stats"
+                      },
+                      {
+                        "t": "text",
+                        "v": ": Checked by default during first-run onboarding for new users (skipping onboarding or upgrading from older versions does not turn it on). Every 6 hours, it uploads date, platform, online track ID (Bilibili BV & part cid, YouTube videoId, NetEase song ID, QQ songmid), canonical work ID, actual listening duration, and play count using a standalone random token—for community recommendations and improving recognition. It never uploads your username, playlists, raw titles, or local files/paths, and data is aggregated only once at least 10 distinct devices contribute. You can disable it and withdraw all uploaded records in one tap under "
+                      },
+                      {
+                        "t": "bold",
+                        "v": "Settings → About → Open Stats"
+                      },
+                      {
+                        "t": "text",
+                        "v": "."
+                      }
+                    ]
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sec-1-3",
+              "title": "What if development stops or the app crashes?",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "Your playlists and listening records are stored locally, and you can export JSON playlists anytime as a backup. Mov. contains no Firebase, Sentry, Umeng, Bugly, or similar telemetry/crash SDKs. Crash logs are written only to your local device and leave your machine only if you manually export and send them."
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "network",
+          "index": "02",
+          "title": "Network Activity",
+          "intro": [
+            {
+              "type": "table",
+              "headers": [
+                "Action",
+                "Destination",
+                "Data Sent"
+              ],
+              "rows": [
+                [
+                  [
+                    {
+                      "t": "text",
+                      "v": "Local playback / stats / recognition"
+                    }
+                  ],
+                  [
+                    {
+                      "t": "text",
+                      "v": "On-device"
+                    }
+                  ],
+                  [
+                    {
+                      "t": "text",
+                      "v": "Offline (included in sync only if enabled)"
+                    }
+                  ]
+                ],
+                [
+                  [
+                    {
+                      "t": "text",
+                      "v": "Search / feeds / playback"
+                    }
+                  ],
+                  [
+                    {
+                      "t": "text",
+                      "v": "Bilibili, NetEase, QQ Music, YouTube"
+                    }
+                  ],
+                  [
+                    {
+                      "t": "text",
+                      "v": "Search queries, track IDs, and platform credentials"
+                    }
+                  ]
+                ],
+                [
+                  [
+                    {
+                      "t": "text",
+                      "v": "Membership check"
+                    }
+                  ],
+                  [
+                    {
+                      "t": "text",
+                      "v": "QQ Music, NetEase"
+                    }
+                  ],
+                  [
+                    {
+                      "t": "text",
+                      "v": "Used to collapse restricted search results"
+                    }
+                  ]
+                ],
+                [
+                  [
+                    {
+                      "t": "text",
+                      "v": "Sign in to Mov. account"
+                    }
+                  ],
+                  [
+                    {
+                      "t": "code",
+                      "v": "mov-cloud-sync.restinnotes.workers.dev"
+                    }
+                  ],
+                  [
+                    {
+                      "t": "text",
+                      "v": "Username, derived auth key (raw password not sent on new accounts), generic device type"
+                    }
+                  ]
+                ],
+                [
+                  [
+                    {
+                      "t": "text",
+                      "v": "Sync playlists & history"
+                    }
+                  ],
+                  [
+                    {
+                      "t": "code",
+                      "v": "mov-cloud-sync.restinnotes.workers.dev"
+                    }
+                  ],
+                  [
+                    {
+                      "t": "text",
+                      "v": "Playlists, history, stats, random device ID (no audio files or cookies)"
+                    }
+                  ]
+                ],
+                [
+                  [
+                    {
+                      "t": "text",
+                      "v": "Cross-device handoff"
+                    }
+                  ],
+                  [
+                    {
+                      "t": "code",
+                      "v": ".../v1/playback"
+                    }
+                  ],
+                  [
+                    {
+                      "t": "text",
+                      "v": "Online track ID, position, speed, random device & session IDs"
+                    }
+                  ]
+                ],
+                [
+                  [
+                    {
+                      "t": "text",
+                      "v": "Encrypted session sync"
+                    }
+                  ],
+                  [
+                    {
+                      "t": "code",
+                      "v": ".../v1/credentials"
+                    },
+                    {
+                      "t": "text",
+                      "v": ", "
+                    },
+                    {
+                      "t": "code",
+                      "v": "/v1/devices"
+                    }
+                  ],
+                  [
+                    {
+                      "t": "text",
+                      "v": "Ciphertext credentials, key fingerprint, device list & ephemeral public key"
+                    }
+                  ]
+                ],
+                [
+                  [
+                    {
+                      "t": "text",
+                      "v": "WebDAV / GitHub sync"
+                    }
+                  ],
+                  [
+                    {
+                      "t": "text",
+                      "v": "User-configured"
+                    }
+                  ],
+                  [
+                    {
+                      "t": "text",
+                      "v": "Same playlist sync payload (keep GitHub repo private)"
+                    }
+                  ]
+                ],
+                [
+                  [
+                    {
+                      "t": "text",
+                      "v": "Check for updates"
+                    }
+                  ],
+                  [
+                    {
+                      "t": "code",
+                      "v": "mov-download.pages.dev/update.json"
+                    }
+                  ],
+                  [
+                    {
+                      "t": "text",
+                      "v": "Public release manifest (can be disabled)"
+                    }
+                  ]
+                ],
+                [
+                  [
+                    {
+                      "t": "text",
+                      "v": "Open Stats"
+                    }
+                  ],
+                  [
+                    {
+                      "t": "code",
+                      "v": ".../v1/open-stats"
+                    }
+                  ],
+                  [
+                    {
+                      "t": "text",
+                      "v": "Date, platform, online track ID, canonical ID, duration/count, random token (no local files)"
+                    }
+                  ]
+                ]
+              ]
+            }
+          ],
+          "topics": []
+        },
+        {
+          "id": "permissions",
+          "index": "03",
+          "title": "Android Permissions",
+          "intro": [
+            {
+              "type": "paragraph",
+              "spans": [
+                {
+                  "t": "text",
+                  "v": "Mov. never requests camera, microphone, location, or contacts permissions:"
+                }
+              ]
+            },
+            {
+              "type": "table",
+              "headers": [
+                "Permission",
+                "Purpose"
+              ],
+              "rows": [
+                [
+                  [
+                    {
+                      "t": "text",
+                      "v": "Network / network state"
+                    }
+                  ],
+                  [
+                    {
+                      "t": "text",
+                      "v": "Audio streaming, cloud sync, reconnect handling"
+                    }
+                  ]
+                ],
+                [
+                  [
+                    {
+                      "t": "text",
+                      "v": "Foreground media / notifications"
+                    }
+                  ],
+                  [
+                    {
+                      "t": "text",
+                      "v": "Lock-screen playback and media controls"
+                    }
+                  ]
+                ],
+                [
+                  [
+                    {
+                      "t": "text",
+                      "v": "Wake lock / ignore battery optimization"
+                    }
+                  ],
+                  [
+                    {
+                      "t": "text",
+                      "v": "Prevents long movements from being killed while screen is off"
+                    }
+                  ]
+                ],
+                [
+                  [
+                    {
+                      "t": "text",
+                      "v": "Bluetooth / modify audio settings"
+                    }
+                  ],
+                  [
+                    {
+                      "t": "text",
+                      "v": "Headset controls and USB DAC output"
+                    }
+                  ]
+                ],
+                [
+                  [
+                    {
+                      "t": "text",
+                      "v": "Read audio / storage"
+                    }
+                  ],
+                  [
+                    {
+                      "t": "text",
+                      "v": "Local audio files and offline downloads"
+                    }
+                  ]
+                ],
+                [
+                  [
+                    {
+                      "t": "text",
+                      "v": "Vibration"
+                    }
+                  ],
+                  [
+                    {
+                      "t": "text",
+                      "v": "Haptic feedback (optional)"
+                    }
+                  ]
+                ],
+                [
+                  [
+                    {
+                      "t": "text",
+                      "v": "Boot completed broadcast"
+                    }
+                  ],
+                  [
+                    {
+                      "t": "text",
+                      "v": "Lets WorkManager resume background sync silently"
+                    }
+                  ]
+                ]
+              ]
+            }
+          ],
+          "topics": []
+        },
+        {
+          "id": "verify",
+          "index": "04",
+          "title": "Self-Verification",
+          "intro": [],
+          "topics": [
+            {
+              "id": "sec-4-1",
+              "title": "Verify Signature & Permissions",
+              "blocks": [
+                {
+                  "type": "code",
+                  "text": "apksigner verify --print-certs Mov.apk\naapt dump permissions Mov.apk"
+                },
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "Signing certificate SHA-256: "
+                    },
+                    {
+                      "t": "code",
+                      "v": "c3b3f522f1666f99e03d1c15eb8fbb1773e089fb4787005f9fce51bbce7d985c"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sec-4-2",
+              "title": "Key Source Files",
+              "blocks": [
+                {
+                  "type": "table",
+                  "headers": [
+                    "Audit Area",
+                    "Path (`app/`)"
+                  ],
+                  "rows": [
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Auth & toggles"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "code",
+                          "v": "data/sync/webdav/MovCloudAuthClient.kt"
+                        },
+                        {
+                          "t": "text",
+                          "v": "\n"
+                        },
+                        {
+                          "t": "code",
+                          "v": "ui/viewmodel/WebDavSyncViewModel.kt"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Sync schema"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "code",
+                          "v": "data/sync/model/SyncDataModels.kt"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Encrypted binding"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "code",
+                          "v": "data/sync/webdav/MovAccountBinding.kt"
+                        },
+                        {
+                          "t": "text",
+                          "v": "\n"
+                        },
+                        {
+                          "t": "code",
+                          "v": "data/sync/webdav/MovEnvelope.kt"
+                        },
+                        {
+                          "t": "text",
+                          "v": "\n"
+                        },
+                        {
+                          "t": "code",
+                          "v": "data/sync/webdav/MovPasswordE2ee.kt"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Cross-device handoff"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "code",
+                          "v": "data/sync/webdav/MovPlayback.kt"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Local crash logs"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "code",
+                          "v": "util/crash/CrashReportStore.kt"
+                        },
+                        {
+                          "t": "text",
+                          "v": "\n"
+                        },
+                        {
+                          "t": "code",
+                          "v": "activity/MainActivity.kt"
+                        }
+                      ]
+                    ]
+                  ]
+                },
+                {
+                  "type": "code",
+                  "text": "git grep -inE \"firebase|crashlytics|sentry|appcenter|umeng|bugly|posthog|matomo|mixpanel|appsflyer|plausible|amplitude|telemetry|flurry|google-analytics\" -- app/build.gradle.kts gradle/libs.versions.toml desktop/package.json desktop/pnpm-lock.yaml desktop/src-tauri/Cargo.toml desktop/src-tauri/Cargo.lock"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

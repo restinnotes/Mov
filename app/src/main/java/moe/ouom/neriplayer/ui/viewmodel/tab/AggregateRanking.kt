@@ -2,22 +2,11 @@ package moe.ouom.neriplayer.ui.viewmodel.tab
 
 import moe.ouom.neriplayer.core.classical.catalog.CatalogKeys
 import moe.ouom.neriplayer.core.classical.catalog.ClassicalSearchPlan
-import moe.ouom.neriplayer.data.model.SongItem
-
-data class LocalPartHit(
-    val song: SongItem,
-    val bvid: String,
-    val cid: Long,
-    val page: Int,
-    val parentTitle: String,
-    val reviewText: String = "",
-)
 
 data class RankedAggregateItem(
     val result: ExploreSearchResult,
     val score: Double,
     val platformRank: Int,
-    val localPart: LocalPartHit? = null,
     val playability: TrackPlayability = TrackPlayability.PLAYABLE,
 )
 
@@ -38,7 +27,8 @@ internal fun scoreAggregateItem(
     query: String,
     plan: ClassicalSearchPlan?,
     platformRank: Int,
-    isLocalPart: Boolean = false,
+    demoteUnknownPaywall: Boolean = false,
+    fromOriginalQuery: Boolean = false,
 ): Double {
     val orig = query.trim()
     val origKey = CatalogKeys.normalize(orig)
@@ -46,6 +36,7 @@ internal fun scoreAggregateItem(
     val hay = CatalogKeys.normalize(hayRaw)
     var score = 0.0
 
+    if (fromOriginalQuery) score += 40.0
     if (origKey.length >= 2 && hay.contains(origKey)) score += 52.0
     val origTokens = orig.split(aggTokenSplitRegex).map(CatalogKeys::normalize).filter { it.length >= 2 }
     if (origTokens.isNotEmpty()) {
@@ -73,13 +64,12 @@ internal fun scoreAggregateItem(
 
     val rank = platformRank.coerceAtLeast(0)
     score += (18.0 - rank * 0.6).coerceAtLeast(0.0)
-    if (isLocalPart) score += 10.0
+    if (demoteUnknownPaywall) score -= 35.0
     return score
 }
 
 internal fun buildUnifiedAggregateResults(
     providers: Map<moe.ouom.neriplayer.data.search.ClassicalAggregateSource, AggregateProviderState>,
-    localParts: List<LocalPartHit>,
     query: String,
     plan: ClassicalSearchPlan?,
     entitlements: SearchEntitlements,
@@ -93,23 +83,30 @@ internal fun buildUnifiedAggregateResults(
             val artist = song?.artist.orEmpty()
             val album = song?.album.orEmpty()
             val playability = if (song != null) classifySongPlayability(song, entitlements) else TrackPlayability.PLAYABLE
-            val score = scoreAggregateItem(title, artist, album, "", query, plan, idx, isLocalPart = false)
-            val entry = RankedAggregateItem(item, score, idx, localPart = null, playability = playability)
+            val demoteUnknownPaywall = playability == TrackPlayability.UNKNOWN && song != null && hasSongPaywallFlag(song)
+            val score = scoreAggregateItem(
+                title = title,
+                artist = artist,
+                album = album,
+                extraText = "",
+                query = query,
+                plan = plan,
+                platformRank = idx,
+                demoteUnknownPaywall = demoteUnknownPaywall,
+                fromOriginalQuery = item.stableKey in provider.originalQueryKeys,
+            )
+            val entry = RankedAggregateItem(item, score, idx, playability = playability)
             val prev = deduped[item.stableKey]
             if (prev == null || score > prev.score) deduped[item.stableKey] = entry
         }
     }
 
-    localParts.forEachIndexed { idx, hit ->
-        val result = ExploreSearchResult.Song(hit.song)
-        val key = "${result.stableKey}|local:${hit.cid}"
-        val extra = "${hit.parentTitle} ${hit.reviewText}"
-        val score = scoreAggregateItem(hit.song.name, hit.song.artist, hit.song.album, extra, query, plan, idx, isLocalPart = true)
-        deduped[key] = RankedAggregateItem(result, score, idx, localPart = hit, playability = TrackPlayability.PLAYABLE)
-    }
-
     val sorted = deduped.values.sortedWith(
-        compareByDescending<RankedAggregateItem> { it.score }.thenBy { it.platformRank },
+        compareBy<RankedAggregateItem> {
+            playabilitySortTier((it.result as? ExploreSearchResult.Song)?.song, it.playability)
+        }
+            .thenByDescending { it.score }
+            .thenBy { it.platformRank },
     )
     val main = ArrayList<RankedAggregateItem>()
     val restricted = ArrayList<RankedAggregateItem>()

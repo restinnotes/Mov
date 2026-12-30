@@ -26,10 +26,22 @@ data class BiliSourceIntro(
     val desc: String,
     val sourceUrl: String,
     val uploaderFace: String? = null,
-    val partsByCid: Map<Long, BiliSourcePartTitle> = emptyMap()
+    val partsByCid: Map<Long, BiliSourcePartTitle> = emptyMap(),
+    val isTranslated: Boolean = false
 )
 
-data class BiliSourcePartTitle(val page: Int, val title: String)
+data class BiliSourcePartTitle(
+    val page: Int,
+    val title: String,
+    val originalTitle: String? = null
+)
+
+data class BiliOriginalIntro(
+    val bvid: String,
+    val title: String,
+    val desc: String,
+    val partsByCid: Map<Long, BiliSourcePartTitle> = emptyMap()
+)
 
 data class BiliSourceSnapshot(
     val intro: BiliSourceIntro,
@@ -53,10 +65,21 @@ open class BiliSourceRepository(
             return size > MAX_CACHED_SOURCES
         }
     }
+    private val originalCache = object : LinkedHashMap<String, BiliOriginalIntro>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, BiliOriginalIntro>): Boolean {
+            return size > MAX_CACHED_SOURCES
+        }
+    }
+
+    private fun cacheKey(bvid: String): String {
+        val localeTag = moe.ouom.neriplayer.core.api.bili.BiliLocale.currentTargetLanguage() ?: "raw"
+        return "$bvid|$localeTag"
+    }
 
     open suspend fun cached(bvid: String): BiliSourceSnapshot? {
         if (bvid.isBlank()) return null
-        return lock.withLock { cache[bvid] }
+        val key = cacheKey(bvid)
+        return lock.withLock { cache[key] }
     }
 
     /**
@@ -67,7 +90,8 @@ open class BiliSourceRepository(
      */
     open suspend fun preload(bvid: String, aidHint: Long = 0L): BiliSourceSnapshot? {
         if (bvid.isBlank()) return null
-        lock.withLock { cache[bvid] }?.let { return it }
+        val key = cacheKey(bvid)
+        lock.withLock { cache[key] }?.let { return it }
         val info = runCatching { api.getVideoBasicInfoByBvid(bvid) }.getOrNull()
             ?: return null
         val aid = info.aid.takeIf { it > 0L } ?: aidHint.takeIf { it > 0L } ?: 0L
@@ -85,10 +109,11 @@ open class BiliSourceRepository(
             partsByCid = if (info.pages.size > 1) {
                 info.pages
                     .filter { it.cid > 0L && it.page > 0 && it.part.isNotBlank() }
-                    .associate { it.cid to BiliSourcePartTitle(it.page, it.part) }
+                    .associate { it.cid to BiliSourcePartTitle(it.page, it.part, it.originalPart) }
             } else {
                 emptyMap()
-            }
+            },
+            isTranslated = info.isTranslated
         )
         val firstPage = if (aid > 0L) {
             runCatching {
@@ -103,8 +128,29 @@ open class BiliSourceRepository(
             null
         }
         val snapshot = BiliSourceSnapshot(intro = intro, firstComments = firstPage)
-        lock.withLock { cache[bvid] = snapshot }
+        lock.withLock { cache[key] = snapshot }
         return snapshot
+    }
+
+    open suspend fun loadOriginalIntro(bvid: String): BiliOriginalIntro? {
+        if (bvid.isBlank()) return null
+        lock.withLock { originalCache[bvid] }?.let { return it }
+        val info = runCatching { api.getOriginalVideoBasicInfoByBvid(bvid) }.getOrNull()
+            ?: return null
+        val original = BiliOriginalIntro(
+            bvid = info.bvid.ifBlank { bvid },
+            title = info.title,
+            desc = info.desc,
+            partsByCid = if (info.pages.size > 1) {
+                info.pages
+                    .filter { it.cid > 0L && it.page > 0 && it.part.isNotBlank() }
+                    .associate { it.cid to BiliSourcePartTitle(it.page, it.part) }
+            } else {
+                emptyMap()
+            }
+        )
+        lock.withLock { originalCache[bvid] = original }
+        return original
     }
 
     open suspend fun loadCommentPage(

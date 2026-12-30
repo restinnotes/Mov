@@ -39,7 +39,13 @@ internal fun PlayerManager.tryResolveNeteaseMatchedLocalSource(song: SongItem): 
                 "songDurationMs=${song.durationMs}, localDurationMs=${candidate.durationMs}"
         )
         val playableAudioInfo = runCatching { playableUrl.toUri() }.getOrNull()
-            ?.let { buildLocalPlaybackAudioInfo(it, application) }
+            ?.let {
+                buildLocalPlaybackAudioInfo(
+                    localUri = it,
+                    context = application,
+                    bypassCache = usbExclusivePlaybackEnabled
+                )
+            }
             ?: PlaybackAudioInfo(source = PlaybackAudioSource.LOCAL)
         return SongUrlResult.Success(
             url = playableUrl,

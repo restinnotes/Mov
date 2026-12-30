@@ -77,11 +77,15 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.MeetingRoom
+import androidx.compose.material.icons.outlined.PauseCircleOutline
 import androidx.compose.material.icons.outlined.Radar
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material.icons.outlined.ZoomInMap
 import androidx.compose.foundation.text.KeyboardActions
@@ -209,7 +213,6 @@ import moe.ouom.neriplayer.ui.screen.tab.settings.component.PlaybackServiceIdleS
 import moe.ouom.neriplayer.ui.screen.tab.settings.component.SettingsAudioQualitySection
 import moe.ouom.neriplayer.ui.screen.tab.settings.component.SettingsBackupRestoreSection
 import moe.ouom.neriplayer.ui.screen.tab.settings.component.SettingsDownloadSection
-import moe.ouom.neriplayer.ui.screen.tab.settings.component.SettingsLyricsSection
 import moe.ouom.neriplayer.ui.screen.tab.settings.component.SettingsMotionSection
 import moe.ouom.neriplayer.ui.screen.tab.settings.component.SettingsPlaybackSection
 import moe.ouom.neriplayer.ui.screen.tab.settings.component.SettingsStorageCacheSection
@@ -263,6 +266,7 @@ import moe.ouom.neriplayer.ui.viewmodel.auth.BiliAuthViewModel
 import moe.ouom.neriplayer.ui.viewmodel.auth.YouTubeAuthEvent
 import moe.ouom.neriplayer.ui.viewmodel.auth.YouTubeAuthViewModel
 import moe.ouom.neriplayer.ui.viewmodel.debug.NeteaseAuthEvent
+import moe.ouom.neriplayer.ui.theme.MovShapes
 import moe.ouom.neriplayer.ui.viewmodel.debug.NeteaseAuthViewModel
 import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
@@ -631,6 +635,9 @@ fun SettingsScreen(
     val listenTogetherWorkerBaseUrl by listenTogetherPreferences.workerBaseUrlFlow.collectAsState(initial = "")
     val listenTogetherWorkerBaseUrlInput by listenTogetherPreferences.workerBaseUrlInputFlow.collectAsState(initial = "")
     val listenTogetherNickname by listenTogetherPreferences.nicknameFlow.collectAsState(initial = "")
+    val listenTogetherAllowMemberControl by listenTogetherPreferences.allowMemberControlFlow.collectAsState(initial = true)
+    val listenTogetherAutoPauseOnMemberChange by listenTogetherPreferences.autoPauseOnMemberChangeFlow.collectAsState(initial = true)
+    val listenTogetherShareAudioLinks by listenTogetherPreferences.shareAudioLinksFlow.collectAsState(initial = true)
     var pendingBackgroundImageBlur by rememberSaveable(backgroundImageUri) {
         mutableFloatStateOf(backgroundImageBlur)
     }
@@ -1339,6 +1346,52 @@ fun SettingsScreen(
                 )
             }
         }
+        if (ClassicalLowPower.enabled) {
+            item(key = "settings_manual_top_level") {
+                val showManual = remember { mutableStateOf(false) }
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { showManual.value = true },
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(modifier = Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.MenuBook,
+                                contentDescription = null,
+                                modifier = Modifier.size(21.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.mov_manual_entry_title),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.64f)
+                        )
+                    }
+                }
+                if (showManual.value) {
+                    moe.ouom.neriplayer.ui.screen.tab.settings.about.MovManualDialog { showManual.value = false }
+                }
+            }
+        }
         resolveSettingsHomePageGroups().forEachIndexed { groupIndex, pages ->
             item(key = "settings_group_$groupIndex") {
                 val selected = activeSettingsPage?.backTargetPage() ?: activeSettingsPage
@@ -1348,7 +1401,7 @@ fun SettingsScreen(
                             text = stringResource(movSettingsGroups[groupIndex].first),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(start = 16.dp, bottom = 6.dp)
+                            modifier = Modifier.padding(start = 12.dp, top = 2.dp, bottom = 4.dp)
                         )
                     }
                     MiuixSettingsPageGroupCard(
@@ -1356,53 +1409,6 @@ fun SettingsScreen(
                         onPageClick = { page -> activeSettingsPage = page },
                         selectedPage = selected?.movHomeEntry()?.first ?: selected
                     )
-                }
-            }
-        }
-        if (ClassicalLowPower.enabled) {
-            item(key = "settings_manual_top_level") {
-                val showManual = remember { mutableStateOf(false) }
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .clickable { showManual.value = true },
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.58f)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 64.dp)
-                            .padding(horizontal = 20.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        Box(modifier = Modifier.size(42.dp), contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.MenuBook,
-                                contentDescription = null,
-                                modifier = Modifier.size(22.dp),
-                                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.86f)
-                            )
-                        }
-                        Text(
-                            text = "使用指南",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                            contentDescription = null,
-                            modifier = Modifier.size(24.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.64f)
-                        )
-                    }
-                }
-                if (showManual.value) {
-                    moe.ouom.neriplayer.ui.screen.tab.settings.about.MovManualDialog { showManual.value = false }
                 }
             }
         }
@@ -1431,34 +1437,39 @@ fun SettingsScreen(
                 homeTitle = settingsHomeTitle,
                 homeContent = settingsHomeContent
             ) {
-                item(key = "${selectedPage.name}:header") {
-                    if (entry != null && entry.pages.size > 1) {
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            entry.pages.forEach { page ->
-                                FilterChip(
-                                    selected = page == selectedPage,
-                                    onClick = { activeSettingsPage = page },
-                                    label = { Text(stringResource(page.titleRes)) }
-                                )
+                if (!ClassicalLowPower.enabled || (entry != null && entry.pages.size > 1)) {
+                    item(key = "${selectedPage.name}:header") {
+                        if (entry != null && entry.pages.size > 1) {
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                entry.pages.forEach { page ->
+                                    FilterChip(
+                                        selected = page == selectedPage,
+                                        onClick = { activeSettingsPage = page },
+                                        label = { Text(stringResource(page.titleRes)) },
+                                        shape = MovShapes.Pill
+                                    )
+                                }
                             }
                         }
-                    }
-                    MiuixSettingsHeader(
-                        icon = selectedPage.icon,
-                        title = stringResource(selectedPage.titleRes),
-                        description = stringResource(selectedPage.descriptionRes),
-                        modifier = Modifier
-                            .animateItem()
-                            .settingsHighlightTarget(
-                                targetId = "page:${selectedPage.name}",
-                                highlightTargetId = settingsHighlightTargetId,
-                                highlightPulse = settingsHighlightPulse,
-                                onHighlightFinished = onSettingsHighlightFinished
+                        if (!ClassicalLowPower.enabled) {
+                            MiuixSettingsHeader(
+                                icon = selectedPage.icon,
+                                title = stringResource(selectedPage.titleRes),
+                                description = stringResource(selectedPage.descriptionRes),
+                                modifier = Modifier
+                                    .animateItem()
+                                    .settingsHighlightTarget(
+                                        targetId = "page:${selectedPage.name}",
+                                        highlightTargetId = settingsHighlightTargetId,
+                                        highlightPulse = settingsHighlightPulse,
+                                        onHighlightFinished = onSettingsHighlightFinished
+                                    )
                             )
-                    )
+                        }
+                    }
                 }
 
                 when (selectedPage) {
@@ -1492,6 +1503,14 @@ fun SettingsScreen(
                                 onHighlightFinished = onSettingsHighlightFinished
                             ),
                             onLanguageChanged = onLanguageChanged
+                        )
+                        BiliTranslateSetting(
+                            onToggle = { enabled ->
+                                scope.launch { AppContainer.settingsRepo.setBiliTranslateEnabled(enabled) }
+                            },
+                            highlightTargetId = settingsHighlightTargetId,
+                            highlightPulse = settingsHighlightPulse,
+                            onHighlightFinished = onSettingsHighlightFinished
                         )
                         if (ClassicalCatalog.enabled) {
                             ClassicalMetadataLanguageSetting(
@@ -1831,44 +1850,7 @@ fun SettingsScreen(
                     }
                 }
 
-                SettingsPage.Lyrics -> {
-                    for (cardIndex in 0..3) {
-                        item(key = "${selectedPage.name}:card:$cardIndex") {
-                            SettingsLyricsSection(
-                                expanded = true,
-                                arrowRotation = 0f,
-                                onExpandedChange = {},
-                                showHeader = false,
-                                autoSettingsRepository = autoSettingsRepository,
-                                settingsRepository = AppContainer.settingsRepo,
-                                scope = scope,
-                                floatingLyricsPreferences = floatingLyricsPreferences,
-                                onFloatingLyricsPreferencesChange = onFloatingLyricsPreferencesChange,
-                                lyricsAppearanceContent = {
-                                    SettingsLyricsAppearanceContent(
-                                        autoSettingsRepository = autoSettingsRepository,
-                                        scope = scope,
-                                        lyricFontScales = lyricFontScales,
-                                        onLyricFontScaleChange = onLyricFontScaleChange,
-                                        highlightTargetId = settingsHighlightTargetId,
-                                        highlightPulse = settingsHighlightPulse,
-                                        onHighlightFinished = onSettingsHighlightFinished
-                                    )
-                                },
-                                cloudMusicLyricDefaultOffsetMs = cloudMusicLyricDefaultOffsetMs,
-                                onCloudMusicLyricDefaultOffsetMsChange =
-                                    onCloudMusicLyricDefaultOffsetMsChange,
-                                qqMusicLyricDefaultOffsetMs = qqMusicLyricDefaultOffsetMs,
-                                onQqMusicLyricDefaultOffsetMsChange =
-                                    onQqMusicLyricDefaultOffsetMsChange,
-                                cardIndex = cardIndex,
-                                highlightTargetId = settingsHighlightTargetId,
-                                highlightPulse = settingsHighlightPulse,
-                                onHighlightFinished = onSettingsHighlightFinished
-                            )
-                        }
-                    }
-                }
+                SettingsPage.Lyrics -> Unit
 
                 SettingsPage.Network -> {
                     if (moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog.enabled) {
@@ -2276,7 +2258,18 @@ fun SettingsScreen(
                 }
 
                 SettingsPage.Backup -> {
-                    for (cardIndex in listOf(3, 0, 1, 2, 4)) {
+                    val backupCardOrder = if (ClassicalLowPower.enabled) listOf(3, 5) else listOf(3, 0, 1, 2, 4)
+                    val altSyncHighlightTargets = setOf(
+                        "manual:backup_local",
+                        "manual:playlist_export",
+                        "manual:playlist_import",
+                        "manual:config_export",
+                        "manual:config_import",
+                        "manual:github_sync",
+                        "manual:github_auto_sync",
+                        "setting:silent_github_sync_failure"
+                    )
+                    for (cardIndex in backupCardOrder) {
                         item(key = "${selectedPage.name}:card:$cardIndex") {
                             SettingsBackupRestoreSection(
                                 expanded = true,
@@ -2328,13 +2321,17 @@ fun SettingsScreen(
                                 highlightTargetId = settingsHighlightTargetId,
                                 highlightPulse = settingsHighlightPulse,
                                 onHighlightFinished = onSettingsHighlightFinished,
-                                forceExpandAdvanced = showMovDevicesDialog,
+                                forceExpandAdvanced = showMovDevicesDialog || settingsHighlightTargetId == "manual:backup_history",
+                                forceExpandAltSync = settingsHighlightTargetId in altSyncHighlightTargets,
                                 advancedSecurityContent = if (cardIndex == 3 && movAccountBindingState.isMovLoggedIn) {
-                                    {
+                                    { encryptionTagRes, encryptionActionLabelRes, onRequestEnableEncryption ->
                                         MovAccountBindingSyncAndSecurityCards(
                                             vm = movAccountBindingVm,
                                             showDevicesDialog = showMovDevicesDialog,
-                                            onShowDevicesDialogChange = { showMovDevicesDialog = it }
+                                            onShowDevicesDialogChange = { showMovDevicesDialog = it },
+                                            encryptionTagRes = encryptionTagRes,
+                                            encryptionActionLabelRes = encryptionActionLabelRes,
+                                            onRequestEnableEncryption = onRequestEnableEncryption
                                         )
                                     }
                                 } else {
@@ -2357,6 +2354,18 @@ fun SettingsScreen(
                                 ) == true,
                             isInRoom = !listenTogetherSessionState.roomId.isNullOrBlank(),
                             nickname = listenTogetherNickname,
+                            allowMemberControl = listenTogetherAllowMemberControl,
+                            autoPauseOnMemberChange = listenTogetherAutoPauseOnMemberChange,
+                            shareAudioLinks = listenTogetherShareAudioLinks,
+                            onAllowMemberControlChange = { enabled ->
+                                scope.launch { listenTogetherPreferences.setAllowMemberControl(enabled) }
+                            },
+                            onAutoPauseOnMemberChangeChange = { enabled ->
+                                scope.launch { listenTogetherPreferences.setAutoPauseOnMemberChange(enabled) }
+                            },
+                            onShareAudioLinksChange = { enabled ->
+                                scope.launch { listenTogetherPreferences.setShareAudioLinks(enabled) }
+                            },
                             onOpenJoinRoomDialog = {
                                 if (listenTogetherSessionState.roomId.isNullOrBlank()) {
                                     val clipboardText = runCatching {
@@ -4071,6 +4080,42 @@ private fun PlaybackControlLayoutSettings(
 }
 
 @Composable
+private fun BiliTranslateSetting(
+    onToggle: (Boolean) -> Unit,
+    highlightTargetId: String?,
+    highlightPulse: Int,
+    onHighlightFinished: (() -> Unit)?,
+) {
+    val enabled by AppContainer.settingsRepo.biliTranslateEnabledFlow
+        .collectAsStateWithLifecycle(initialValue = true)
+    ListItem(
+        modifier = Modifier.settingsHighlightTarget(
+            targetId = "manual:bili_translate_enabled",
+            highlightTargetId = highlightTargetId,
+            highlightPulse = highlightPulse,
+            onHighlightFinished = onHighlightFinished
+        ),
+        leadingContent = {
+            Icon(
+                imageVector = Icons.Outlined.Translate,
+                contentDescription = stringResource(R.string.settings_bili_translate),
+                modifier = Modifier.size(24.dp),
+                tint = MaterialTheme.colorScheme.onSurface
+            )
+        },
+        headlineContent = { Text(stringResource(R.string.settings_bili_translate)) },
+        supportingContent = { Text(stringResource(R.string.settings_bili_translate_desc)) },
+        trailingContent = {
+            MiuixSettingsSwitch(
+                checked = enabled,
+                onCheckedChange = onToggle
+            )
+        },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+    )
+}
+
+@Composable
 private fun ClassicalMetadataLanguageSetting(
     onChange: (ClassicalMetadataLanguage) -> Unit,
     highlightTargetId: String?,
@@ -4362,6 +4407,12 @@ private fun ListenTogetherSettingsSection(
     isUsingDefaultServer: Boolean,
     isInRoom: Boolean,
     nickname: String,
+    allowMemberControl: Boolean,
+    autoPauseOnMemberChange: Boolean,
+    shareAudioLinks: Boolean,
+    onAllowMemberControlChange: (Boolean) -> Unit,
+    onAutoPauseOnMemberChangeChange: (Boolean) -> Unit,
+    onShareAudioLinksChange: (Boolean) -> Unit,
     onOpenJoinRoomDialog: () -> Unit,
     onOpenServerDialog: () -> Unit,
     onResetIdentity: () -> Unit,
@@ -4384,8 +4435,12 @@ private fun ListenTogetherSettingsSection(
     }
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
+        MiuixSettingsSectionIntro(
+            title = stringResource(R.string.settings_listen_together_expand),
+            description = stringResource(R.string.mov_listen_together_settings_intro)
+        )
         ListItem(
             modifier = joinRoomItemModifier,
             leadingContent = {
@@ -4421,15 +4476,13 @@ private fun ListenTogetherSettingsSection(
             },
             headlineContent = { Text(stringResource(R.string.settings_listen_together_server_title)) },
             supportingContent = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        if (isUsingDefaultServer) {
-                            stringResource(R.string.settings_listen_together_server_default_desc)
-                        } else {
-                            stringResource(R.string.settings_listen_together_server_custom_desc)
-                        }
-                    )
-                }
+                Text(
+                    if (isUsingDefaultServer) {
+                        stringResource(R.string.settings_listen_together_server_default_desc)
+                    } else {
+                        stringResource(R.string.settings_listen_together_server_custom_desc)
+                    }
+                )
             },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent)
         )
@@ -4456,6 +4509,69 @@ private fun ListenTogetherSettingsSection(
                     } else nickname.ifBlank {
                         stringResource(R.string.settings_listen_together_default_nickname_unset)
                     }
+                )
+            },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+        )
+
+        ListItem(
+            modifier = Modifier.settingsItemClickable { onAllowMemberControlChange(!allowMemberControl) },
+            leadingContent = {
+                Icon(
+                    imageVector = Icons.Outlined.Tune,
+                    contentDescription = stringResource(R.string.listen_together_setting_member_control_title),
+                    modifier = Modifier.size(24.dp),
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            headlineContent = { Text(stringResource(R.string.listen_together_setting_member_control_title)) },
+            supportingContent = { Text(stringResource(R.string.listen_together_setting_member_control_desc)) },
+            trailingContent = {
+                MiuixSettingsSwitch(
+                    checked = allowMemberControl,
+                    onCheckedChange = onAllowMemberControlChange
+                )
+            },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+        )
+
+        ListItem(
+            modifier = Modifier.settingsItemClickable { onAutoPauseOnMemberChangeChange(!autoPauseOnMemberChange) },
+            leadingContent = {
+                Icon(
+                    imageVector = Icons.Outlined.PauseCircleOutline,
+                    contentDescription = stringResource(R.string.listen_together_setting_auto_pause_title),
+                    modifier = Modifier.size(24.dp),
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            headlineContent = { Text(stringResource(R.string.listen_together_setting_auto_pause_title)) },
+            supportingContent = { Text(stringResource(R.string.listen_together_setting_auto_pause_desc)) },
+            trailingContent = {
+                MiuixSettingsSwitch(
+                    checked = autoPauseOnMemberChange,
+                    onCheckedChange = onAutoPauseOnMemberChangeChange
+                )
+            },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+        )
+
+        ListItem(
+            modifier = Modifier.settingsItemClickable { onShareAudioLinksChange(!shareAudioLinks) },
+            leadingContent = {
+                Icon(
+                    imageVector = Icons.Outlined.Share,
+                    contentDescription = stringResource(R.string.listen_together_setting_share_audio_links_title),
+                    modifier = Modifier.size(24.dp),
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            headlineContent = { Text(stringResource(R.string.listen_together_setting_share_audio_links_title)) },
+            supportingContent = { Text(stringResource(R.string.listen_together_setting_share_audio_links_desc)) },
+            trailingContent = {
+                MiuixSettingsSwitch(
+                    checked = shareAudioLinks,
+                    onCheckedChange = onShareAudioLinksChange
                 )
             },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent)
@@ -4533,7 +4649,7 @@ private fun SettingsLoginExpandedContent(
     }
 
     val isDemoStub = moe.ouom.neriplayer.core.demo.MovDemoStub.enabled
-    val demoConnectedStatus = "已连接 · 云端已同步"
+    val demoConnectedStatus = stringResource(R.string.mov_demo_connected_status)
 
     val qqStatusText = if (isDemoStub) demoConnectedStatus else when {
         qqAccountChecking -> stringResource(R.string.qq_loading)
@@ -4705,14 +4821,14 @@ private fun SettingsLoginExpandedContent(
         ListItem(
             headlineContent = {
                 Text(
-                    "高级选项 · YouTube 账号（可选）",
+                    stringResource(R.string.settings_youtube_advanced_optional),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             },
             supportingContent = {
                 Text(
-                    "公开搜索、播放与公开歌单无需登录；仅私人歌单需要连接账号。",
+                    stringResource(R.string.settings_youtube_advanced_optional_desc),
                     style = MaterialTheme.typography.bodySmall,
                 )
             },
@@ -4777,8 +4893,8 @@ private fun EnabledSourcesSettingsCard(scope: kotlinx.coroutines.CoroutineScope)
             .padding(horizontal = 4.dp, vertical = 4.dp)
     ) {
         moe.ouom.neriplayer.ui.screen.tab.settings.page.MiuixSettingsSectionIntro(
-            title = "启用的音源",
-            description = "关闭不使用的平台后，搜索、聚合、媒体库、账号登录等处将隐藏该音源（至少保留 1 个）"
+            title = stringResource(R.string.settings_enabled_sources_title),
+            description = stringResource(R.string.settings_enabled_sources_desc)
         )
         items.forEach { (platform, labelRes, iconRes) ->
             val checked = enabledSources.isEnabled(platform)
@@ -4794,7 +4910,7 @@ private fun EnabledSourcesSettingsCard(scope: kotlinx.coroutines.CoroutineScope)
                 },
                 headlineContent = { Text(stringResource(labelRes)) },
                 supportingContent = if (!canToggle) {
-                    { Text("至少保留一个音源") }
+                    { Text(stringResource(R.string.settings_enabled_sources_min_one)) }
                 } else null,
                 trailingContent = {
                     moe.ouom.neriplayer.ui.screen.tab.settings.miuix.MiuixSettingsSwitch(
@@ -4832,11 +4948,14 @@ private fun NeteaseRealIpNetworkCard(scope: kotlinx.coroutines.CoroutineScope) {
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
-            text = "网易云海外兼容 (X-Real-IP)",
+            text = stringResource(R.string.settings_netease_real_ip_title),
             style = MaterialTheme.typography.titleMedium
         )
         Text(
-            text = "为网易云请求附带 X-Real-IP / X-Forwarded-For，用于改善海外网络兼容。当前会话 IP: ${currentIp.ifBlank { "未启用" }}",
+            text = stringResource(
+                R.string.settings_netease_real_ip_desc,
+                currentIp.ifBlank { stringResource(R.string.settings_netease_real_ip_disabled_state) }
+            ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -4851,7 +4970,8 @@ private fun NeteaseRealIpNetworkCard(scope: kotlinx.coroutines.CoroutineScope) {
                         AppContainer.settingsRepo.setNeteaseRealIpMode(NeteaseRealIpMode.AUTO_CN)
                     }
                 },
-                label = { Text("自动国内 IP") }
+                label = { Text(stringResource(R.string.settings_netease_real_ip_auto_cn)) },
+                shape = MovShapes.Pill
             )
             FilterChip(
                 selected = realIpMode == NeteaseRealIpMode.CUSTOM,
@@ -4860,7 +4980,8 @@ private fun NeteaseRealIpNetworkCard(scope: kotlinx.coroutines.CoroutineScope) {
                         AppContainer.settingsRepo.setNeteaseRealIpMode(NeteaseRealIpMode.CUSTOM)
                     }
                 },
-                label = { Text("自定义 IP") }
+                label = { Text(stringResource(R.string.settings_netease_real_ip_custom)) },
+                shape = MovShapes.Pill
             )
             FilterChip(
                 selected = realIpMode == NeteaseRealIpMode.DISABLED,
@@ -4869,7 +4990,8 @@ private fun NeteaseRealIpNetworkCard(scope: kotlinx.coroutines.CoroutineScope) {
                         AppContainer.settingsRepo.setNeteaseRealIpMode(NeteaseRealIpMode.DISABLED)
                     }
                 },
-                label = { Text("关闭") }
+                label = { Text(stringResource(R.string.settings_netease_real_ip_off)) },
+                shape = MovShapes.Pill
             )
         }
         if (realIpMode == NeteaseRealIpMode.AUTO_CN) {
@@ -4879,15 +5001,15 @@ private fun NeteaseRealIpNetworkCard(scope: kotlinx.coroutines.CoroutineScope) {
                     AppContainer.neteaseClient.evictConnections()
                 }
             ) {
-                Text("刷新会话 IP")
+                Text(stringResource(R.string.settings_netease_real_ip_rotate))
             }
         }
         if (realIpMode == NeteaseRealIpMode.CUSTOM) {
             OutlinedTextField(
                 value = customIpInput,
                 onValueChange = { customIpInput = it },
-                label = { Text("自定义国内 IPv4 / IPv6") },
-                placeholder = { Text("例如 114.80.166.240") },
+                label = { Text(stringResource(R.string.settings_netease_real_ip_custom_label)) },
+                placeholder = { Text(stringResource(R.string.settings_netease_real_ip_custom_placeholder)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -4898,7 +5020,7 @@ private fun NeteaseRealIpNetworkCard(scope: kotlinx.coroutines.CoroutineScope) {
                     }
                 }
             ) {
-                Text("保存 IP")
+                Text(stringResource(R.string.settings_netease_real_ip_save))
             }
         }
     }

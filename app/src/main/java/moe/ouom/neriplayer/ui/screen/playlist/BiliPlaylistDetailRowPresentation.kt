@@ -32,7 +32,7 @@ internal fun splitBiliPlaylistDisplayTitle(original: String): BiliPlaylistDispla
         val (conductor, composer, work, year) = m.destructured
         return BiliPlaylistDisplayTitle(
             title = "${composer.trim()} · $work",
-            credit = "${conductor.trim()} 指挥",
+            credit = moe.ouom.neriplayer.data.sync.webdav.movLocaleText("${conductor.trim()} 指挥", "cond. ${conductor.trim()}"),
             recordingNote = year.ifEmpty { null }
         )
     }

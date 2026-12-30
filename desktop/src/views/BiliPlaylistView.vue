@@ -127,6 +127,11 @@ function toBiliThumbUrl(url?: string | null, suffix = '@200w_125h_1c.webp'): str
   return `${raw}${suffix}`
 }
 
+function pickBiliTranslatedTitle(item: any): string {
+  const translated = typeof item?.translated_title === 'string' ? item.translated_title.trim() : ''
+  return translated || item?.title || ''
+}
+
 function mapBiliFavItems(items: any[]): TrackInfo[] {
   return items
     .filter((item: any) => item.type === 2) // 仅视频
@@ -138,7 +143,7 @@ function mapBiliFavItems(items: any[]): TrackInfo[] {
       const durationMs = rawDuration > 100_000 ? rawDuration : rawDuration * 1000
       return {
         id: `bilibili:${bvid || item.bvid || item.bv_id || item.id || item.aid || ''}`,
-        title: item.title || '',
+        title: pickBiliTranslatedTitle(item),
         artist: item.upper?.name || '',
         // Keep CID and BVID with the materialized track so marker identity is
         // isolated per Bilibili page rather than per video only.
@@ -174,7 +179,8 @@ async function loadDetail() {
     // 第 1 页直接带回 data.info（收藏夹标题/封面/总数），省去一次多余的 folder/info 请求并立刻首屏渲染
     const firstPage = await invoke<any>('get_bili_favorite_items', { mediaId, page: 1 })
     const info = firstPage?.data?.info || {}
-    if (info.title) folderName.value = info.title
+    const infoTitle = pickBiliTranslatedTitle(info)
+    if (infoTitle) folderName.value = infoTitle
     if (info.cover) coverUrl.value = info.cover
     if (typeof info.media_count === 'number') mediaCount.value = info.media_count
 
@@ -213,7 +219,7 @@ async function loadDetail() {
       try {
         const infoData = await invoke<any>('get_bili_fav_folder_info', { mediaId })
         const fallbackInfo = infoData?.data || {}
-        folderName.value = fallbackInfo.title || ''
+        folderName.value = pickBiliTranslatedTitle(fallbackInfo)
         coverUrl.value = fallbackInfo.cover || coverUrl.value
         mediaCount.value = fallbackInfo.media_count || tracks.value.length
       } catch { /* non-fatal */ }
@@ -225,7 +231,7 @@ async function loadDetail() {
         key: `bili:${mediaId}`,
         title: folderName.value,
         coverUrl: coverUrl.value || tracks.value[0]?.coverUrl || '',
-        subtitle: `B 站收藏 · ${mediaCount.value || tracks.value.length} 项`,
+        subtitle: t('home.bili_fav_count', { count: mediaCount.value || tracks.value.length }),
         route: { name: 'bili-playlist', params: { mediaId } },
       })
     }
@@ -347,7 +353,7 @@ const trackMenuItems = computed<ContextMenuItem[]>(() => {
   const track = trackMenu.value.track
   return [
     createContextMenuItem(t('common.multi_select'), { id: 'select', icon: 'checklist' }),
-    ...(hasOriginal(trackMenu.value.track) ? [createContextMenuItem('打开 B 站原视频', {id:'original',icon:'open_in_new'})] : []),
+    ...(hasOriginal(trackMenu.value.track) ? [createContextMenuItem(t('mov.open_bili_video'), {id:'original',icon:'open_in_new'})] : []),
     createContextMenuItem(t('player.play_next'), { id: 'play-next', icon: 'queue_play_next' }),
     createContextMenuItem(t('player.add_to_queue'), { id: 'add-to-queue', icon: 'add_to_queue' }),
     createContextMenuItem(t('player.add_to_playlist'), { id: 'add-to-playlist', icon: 'playlist_add' }),

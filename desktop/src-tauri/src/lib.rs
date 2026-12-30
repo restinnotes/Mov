@@ -5,6 +5,7 @@ pub mod classical;
 pub mod commands;
 pub mod error;
 pub mod fsutil;
+pub mod i18n;
 pub mod library;
 pub mod listen_together;
 pub mod logging;

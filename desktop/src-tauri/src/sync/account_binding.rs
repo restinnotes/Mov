@@ -77,7 +77,13 @@ impl ProviderToggles {
             "netease" => self.netease = enabled,
             "qq" => self.qq = enabled,
             "youtube" => self.youtube = enabled,
-            _ => return Err(AppError::Api(format!("不支持的平台: {provider}"))),
+            _ => {
+                return Err(AppError::Api(if crate::i18n::is_zh() {
+                    format!("不支持的平台: {provider}")
+                } else {
+                    format!("Unsupported platform: {provider}")
+                }))
+            }
         }
         Ok(())
     }
@@ -100,7 +106,11 @@ fn validate_provider(provider: &str) -> AppResult<&'static str> {
         "netease" => Ok("netease"),
         "qq" => Ok("qq"),
         "youtube" => Ok("youtube"),
-        _ => Err(AppError::Api(format!("不支持的平台: {provider}"))),
+        _ => Err(AppError::Api(if crate::i18n::is_zh() {
+            format!("不支持的平台: {provider}")
+        } else {
+            format!("Unsupported platform: {provider}")
+        })),
     }
 }
 
@@ -112,7 +122,9 @@ fn validate_session_id(session_id: &str) -> AppResult<&str> {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
     {
-        return Err(AppError::Api("设备编号无效".into()));
+        return Err(AppError::Api(
+            crate::i18n::msg("设备编号无效", "Invalid device session ID.").into(),
+        ));
     }
     Ok(trimmed)
 }
@@ -125,7 +137,13 @@ fn read_mov_cloud_auth(app: &AppHandle) -> AppResult<(String, String)> {
         .and_then(|v| serde_json::from_value(v.clone()).ok())
         .unwrap_or_default();
     if !mov::official(&config.server_url) {
-        return Err(AppError::Other("请先登录 Mov. 云同步账号".into()));
+        return Err(AppError::Other(
+            crate::i18n::msg(
+                "请先登录 Mov. 云同步账号",
+                "Please sign in to your Mov. Cloud Sync account first.",
+            )
+            .into(),
+        ));
     }
     let account = config.username.trim().to_ascii_lowercase();
     let token = security::get_secret(security::WEBDAV_PASSWORD_KEY)
@@ -133,7 +151,13 @@ fn read_mov_cloud_auth(app: &AppHandle) -> AppResult<(String, String)> {
         .trim()
         .to_string();
     if account.is_empty() || token.is_empty() {
-        return Err(AppError::Other("请先登录 Mov. 云同步账号".into()));
+        return Err(AppError::Other(
+            crate::i18n::msg(
+                "请先登录 Mov. 云同步账号",
+                "Please sign in to your Mov. Cloud Sync account first.",
+            )
+            .into(),
+        ));
     }
     Ok((account, token))
 }
@@ -203,7 +227,13 @@ async fn mov_json_request(
             .as_str()
             .filter(|s| !s.trim().is_empty())
             .map(String::from)
-            .unwrap_or_else(|| format!("请求失败 (HTTP {})", status.as_u16()));
+            .unwrap_or_else(|| {
+                if crate::i18n::is_zh() {
+                    format!("请求失败 (HTTP {})", status.as_u16())
+                } else {
+                    format!("Request failed (HTTP {})", status.as_u16())
+                }
+            });
         return Err(AppError::Api(msg));
     }
     Ok(parsed)
@@ -266,7 +296,7 @@ fn export_local_credential(state: &AppState, provider: &str) -> Option<Value> {
             let account_label = netease
                 .nickname
                 .filter(|s| !s.trim().is_empty())
-                .unwrap_or_else(|| "网易云账号".into());
+                .unwrap_or_else(|| crate::i18n::msg("网易云账号", "NetEase Account").into());
             Some(json!({
                 "v": 1,
                 "provider": "netease",
@@ -652,8 +682,15 @@ pub async fn mov_cred_unlock(
     let (account, token) = read_mov_cloud_auth(&app)?;
     let trimmed = recovery_code.trim();
     let (vault, is_custom) = if trimmed.is_empty() {
-        let mv = Vault::load(&account)?
-            .ok_or_else(|| AppError::Crypto("请先开启「端到端加密」并保存总恢复码，再开启平台登录态同步".into()))?;
+        let mv = Vault::load(&account)?.ok_or_else(|| {
+            AppError::Crypto(
+                crate::i18n::msg(
+                    "请先开启「端到端加密」并保存总恢复码，再开启平台登录态同步",
+                    "Please enable End-to-End Encryption and save your master recovery code before enabling platform credential sync.",
+                )
+                .into(),
+            )
+        })?;
         (mv, false)
     } else {
         (Vault::parse(&account, trimmed)?, true)
@@ -746,8 +783,15 @@ pub async fn mov_cred_sync_now(app: AppHandle, state: State<'_, AppState>) -> Ap
     let http = state.http();
     let cred_res = mov_json_request(&http, &token, reqwest::Method::GET, "/v1/credentials", None).await?;
     let cloud_key_id = cred_res["keyId"].as_str().filter(|s| !s.is_empty());
-    let vault = resolve_cred_vault(&account, cloud_key_id)?
-        .ok_or_else(|| AppError::Crypto("请先开启「端到端加密」并保存总恢复码".into()))?;
+    let vault = resolve_cred_vault(&account, cloud_key_id)?.ok_or_else(|| {
+        AppError::Crypto(
+            crate::i18n::msg(
+                "请先开启「端到端加密」并保存总恢复码",
+                "Please enable End-to-End Encryption and save your master recovery code first.",
+            )
+            .into(),
+        )
+    })?;
     if cloud_key_id.is_none() || !cred_res["currentDeviceTrusted"].as_bool().unwrap_or(false) {
         mov_json_request(
             &http,
@@ -800,8 +844,15 @@ pub async fn mov_cred_restore(
 
     let mut cred_res = mov_json_request(&http, &token, reqwest::Method::GET, "/v1/credentials", None).await?;
     let cloud_key_id = cred_res["keyId"].as_str().filter(|s| !s.is_empty());
-    let vault = resolve_cred_vault(&account, cloud_key_id)?
-        .ok_or_else(|| AppError::Crypto("请先在「端到端加密」中输入总恢复码".into()))?;
+    let vault = resolve_cred_vault(&account, cloud_key_id)?.ok_or_else(|| {
+        AppError::Crypto(
+            crate::i18n::msg(
+                "请先在「端到端加密」中输入总恢复码",
+                "Please enter your master recovery code under End-to-End Encryption first.",
+            )
+            .into(),
+        )
+    })?;
     if !cred_res["canReadSecrets"].as_bool().unwrap_or(false) {
         mov_json_request(
             &http,
@@ -817,7 +868,13 @@ pub async fn mov_cred_restore(
         cred_res = mov_json_request(&http, &token, reqwest::Method::GET, "/v1/credentials", None).await?;
     }
     if !cred_res["canReadSecrets"].as_bool().unwrap_or(false) {
-        return Err(AppError::Api("当前设备尚未解锁凭据库，请检查总恢复码是否匹配".into()));
+        return Err(AppError::Api(
+            crate::i18n::msg(
+                "当前设备尚未解锁凭据库，请检查总恢复码是否匹配",
+                "This device has not unlocked the credential vault. Please check that your master recovery code matches.",
+            )
+            .into(),
+        ));
     }
 
     let mut restored: Vec<String> = Vec::new();
@@ -846,7 +903,11 @@ pub async fn mov_cred_restore(
             let decoded = match STANDARD.decode(sealed_b64.trim()) {
                 Ok(b) => b,
                 Err(_) => {
-                    failed.insert(provider.to_string(), "云端凭据编码无效".into());
+                    failed.insert(
+                        provider.to_string(),
+                        crate::i18n::msg("云端凭据编码无效", "Invalid cloud credential encoding.")
+                            .into(),
+                    );
                     continue;
                 }
             };
@@ -860,14 +921,28 @@ pub async fn mov_cred_restore(
             let envelope: Value = match serde_json::from_slice(&plain) {
                 Ok(v) => v,
                 Err(_) => {
-                    failed.insert(provider.to_string(), "云端凭据 JSON 格式无效".into());
+                    failed.insert(
+                        provider.to_string(),
+                        crate::i18n::msg(
+                            "云端凭据 JSON 格式无效",
+                            "Invalid cloud credential JSON format.",
+                        )
+                        .into(),
+                    );
                     continue;
                 }
             };
             match import_local_credential(&app, &state, provider, &envelope).await {
                 Ok(true) => restored.push(provider.to_string()),
                 Ok(false) => {
-                    failed.insert(provider.to_string(), "凭据已失效或格式不支持".into());
+                    failed.insert(
+                        provider.to_string(),
+                        crate::i18n::msg(
+                            "凭据已失效或格式不支持",
+                            "Credential is expired or unsupported.",
+                        )
+                        .into(),
+                    );
                 }
                 Err(e) => {
                     failed.insert(provider.to_string(), e.to_string());
@@ -979,7 +1054,15 @@ pub async fn mov_cred_poll_approval(
             let private_key = pending_approval_key()
                 .lock()
                 .take()
-                .ok_or_else(|| AppError::Crypto("本机临时密钥已重置，请重新发起设备确认".into()))?;
+                .ok_or_else(|| {
+                    AppError::Crypto(
+                        crate::i18n::msg(
+                            "本机临时密钥已重置，请重新发起设备确认",
+                            "Local ephemeral key was reset. Please initiate device approval again.",
+                        )
+                        .into(),
+                    )
+                })?;
             let recovered = mov::unwrap_key_from_approver(
                 &account,
                 private_key,
@@ -989,7 +1072,10 @@ pub async fn mov_cred_poll_approval(
             let vault = Vault::parse(&account, &recovered)?;
             if let Some(expected_key_id) = res["keyId"].as_str().filter(|s| !s.is_empty()) {
                 if vault.fingerprint() != expected_key_id {
-                    return Err(AppError::Crypto("恢复码校验失败".into()));
+                    return Err(AppError::Crypto(
+                        crate::i18n::msg("恢复码校验失败", "Recovery code verification failed.")
+                            .into(),
+                    ));
                 }
             }
             vault.save_cred()?;
@@ -1025,8 +1111,15 @@ pub async fn mov_cred_approve_device(
 ) -> AppResult<Value> {
     let session_id = validate_session_id(&session_id)?;
     let (account, token) = read_mov_cloud_auth(&app)?;
-    let vault = Vault::load_cred(&account)?
-        .ok_or_else(|| AppError::Crypto("当前设备未持有凭据恢复码，无法确认新设备".into()))?;
+    let vault = Vault::load_cred(&account)?.ok_or_else(|| {
+        AppError::Crypto(
+            crate::i18n::msg(
+                "当前设备未持有凭据恢复码，无法确认新设备",
+                "This device does not hold the credential recovery code and cannot approve a new device.",
+            )
+            .into(),
+        )
+    })?;
     let (approver_pub, wrapped_key) =
         mov::wrap_key_for_device(&account, &vault.recovery_code_hex(), &target_public_key)?;
     let http = state.http();

@@ -19,10 +19,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.data.sync.webdav.MovEnvelope
 import moe.ouom.neriplayer.ui.viewmodel.WebDavSyncUiState
 import moe.ouom.neriplayer.ui.viewmodel.WebDavSyncViewModel
@@ -61,7 +63,10 @@ private fun RecoveryText(code: String) {
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                 shape = RoundedCornerShape(10.dp)
             ) {
-                Text(if (copied) "已复制" else "复制", style = MaterialTheme.typography.labelMedium)
+                Text(
+                    stringResource(if (copied) R.string.mov_common_copied else R.string.mov_common_copy),
+                    style = MaterialTheme.typography.labelMedium
+                )
             }
         }
     }
@@ -71,14 +76,14 @@ private fun RecoveryText(code: String) {
 internal fun RecoveryConfirmation(code: String, saved: Boolean, confirm: (Boolean) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            text = "换设备或退出重登需输入此恢复码；恢复码和已解锁设备同时丢失时，云端数据无法找回。",
+            text = stringResource(R.string.mov_recovery_confirm_warn),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         RecoveryText(code)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(saved, confirm)
-            TextButton(onClick = { confirm(!saved) }) { Text("我已保存恢复码") }
+            TextButton(onClick = { confirm(!saved) }) { Text(stringResource(R.string.mov_recovery_confirm_check)) }
         }
     }
 }
@@ -90,8 +95,8 @@ internal fun MovProtection(
     showEncryption: Boolean = true
 ) {
     ListItem(
-        headlineContent = { Text("跨设备续听") },
-        supportingContent = { Text("单独同步曲目与进度，播放时约每分钟一次。") },
+        headlineContent = { Text(stringResource(R.string.mov_handoff_title)) },
+        supportingContent = { Text(stringResource(R.string.mov_handoff_desc)) },
         trailingContent = { Switch(state.handoff, vm::toggleHandoff) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent)
     )
@@ -100,56 +105,133 @@ internal fun MovProtection(
     }
 }
 
+internal fun movEncryptionStatusTagRes(state: WebDavSyncUiState): Int = when {
+    state.requiresRecovery -> R.string.mov_e2ee_tag_locked
+    state.authMode == "e2ee-v2" -> R.string.mov_e2ee_tag_on
+    state.hasRecovery -> R.string.mov_e2ee_tag_v1
+    else -> R.string.mov_e2ee_tag_off
+}
+
+internal fun movEncryptionActionLabelRes(state: WebDavSyncUiState): Int = when {
+    state.requiresRecovery -> R.string.mov_e2ee_action_unlock
+    state.authMode == "e2ee-v2" -> R.string.mov_e2ee_action_backup_code
+    state.hasRecovery -> R.string.mov_e2ee_action_bind
+    else -> R.string.mov_e2ee_action_enable
+}
+
 @Composable
-internal fun MovEncryptionSetting(vm: WebDavSyncViewModel, state: WebDavSyncUiState) {
-    val context = LocalContext.current
-    var open by remember { mutableStateOf(false) }
+internal fun MovEncryptionSetting(
+    vm: WebDavSyncViewModel,
+    state: WebDavSyncUiState,
+    externalOpen: Boolean? = null,
+    onExternalOpenChange: ((Boolean) -> Unit)? = null
+) {
+    var internalOpen by remember { mutableStateOf(false) }
+    val open = externalOpen ?: internalOpen
+    val setOpen: (Boolean) -> Unit = { value ->
+        if (onExternalOpenChange != null) onExternalOpenChange(value) else internalOpen = value
+    }
+    val isPasswordE2ee = state.authMode == "e2ee-v2"
     ListItem(
-        headlineContent = { Text("加密与恢复") },
-        supportingContent = { Text(when {
-            state.requiresRecovery -> "云端已加密，输入 64 位恢复码解锁后才能继续同步和续听"
-            state.hasRecovery && state.locked -> "等待首次加密同步完成，期间暂不同步续听进度"
-            state.hasRecovery -> "已开启：歌单、听歌记录与续听在本机加密后上传，服务器无法解密"
-            else -> "当前未加密：歌单、听歌记录和续听进度在服务器可读（不含平台登录态）；开启后不可退回未加密，换设备需输入 64 位恢复码"
-        }) },
-        trailingContent = { TextButton(onClick = { open = true }, enabled = !state.isSyncing) { Text("管理") } },
+        headlineContent = { Text(stringResource(R.string.mov_e2ee_title)) },
+        supportingContent = { Text(stringResource(when {
+            state.requiresRecovery -> R.string.mov_e2ee_desc_requires_recovery
+            isPasswordE2ee && state.locked -> R.string.mov_e2ee_desc_v2_pending
+            isPasswordE2ee -> R.string.mov_e2ee_desc_v2_active
+            state.hasRecovery && state.locked -> R.string.mov_e2ee_desc_v1_pending
+            state.hasRecovery -> R.string.mov_e2ee_desc_v1_active
+            else -> R.string.mov_e2ee_desc_off
+        })) },
+        trailingContent = {
+            TextButton(
+                onClick = { setOpen(true) },
+                enabled = !state.isSyncing && !state.isValidating
+            ) {
+                Text(stringResource(movEncryptionActionLabelRes(state)))
+            }
+        },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent)
     )
+    MovEncryptionDialog(vm = vm, state = state, open = open, onDismiss = { setOpen(false) })
+}
+
+@Composable
+internal fun MovEncryptionDialog(
+    vm: WebDavSyncViewModel,
+    state: WebDavSyncUiState,
+    open: Boolean,
+    onDismiss: () -> Unit
+) {
     if (!open) return
-    val code = remember { vm.recoveryCode() ?: MovEnvelope.generate() }
-    var saved by remember { mutableStateOf(false) }
-    var restore by remember { mutableStateOf(state.requiresRecovery) }
+    val context = LocalContext.current
+    val isPasswordE2ee = state.authMode == "e2ee-v2"
+    val existingCode = remember(state.hasRecovery) { vm.recoveryCode() }
+    var upgradePassword by remember { mutableStateOf("") }
+    var upgradeError by remember { mutableStateOf<String?>(null) }
     var input by remember { mutableStateOf("") }
     var error by remember { mutableStateOf(false) }
+    val showRestore = state.requiresRecovery
+    val showUpgrade = !showRestore && !isPasswordE2ee
     AlertDialog(
-        onDismissRequest = { open = false },
-        title = { Text("加密与恢复") },
+        onDismissRequest = onDismiss,
+        title = {
+            Text(stringResource(when {
+                showRestore -> R.string.mov_e2ee_dialog_restore
+                isPasswordE2ee -> R.string.mov_e2ee_dialog_v2
+                state.hasRecovery -> R.string.mov_e2ee_dialog_bind
+                else -> R.string.mov_e2ee_dialog_enable
+            }))
+        },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (restore) {
-                    Text("粘贴另一设备保存的 64 位恢复码。恢复码只在本机解密，不会发送给服务器。")
-                    OutlinedTextField(input, { input = it; error = false }, label = { Text("恢复码") },
+                if (showRestore) {
+                    Text(stringResource(R.string.mov_e2ee_restore_hint))
+                    OutlinedTextField(input, { input = it; error = false }, label = { Text(stringResource(R.string.mov_e2ee_recovery_label)) },
                         visualTransformation = PasswordVisualTransformation(), isError = error)
-                } else if (state.hasRecovery) {
-                    Text("这是你的恢复码。请长按复制并妥善保存，不要发给其他人。")
-                    RecoveryText(code)
-                } else {
-                    Text("同步前会先在本机合并并加密已有云端数据。开启后不可退回未加密状态，账号密码不能解密，只有持有 64 位恢复码的设备可读取。")
-                    RecoveryConfirmation(code, saved) { saved = it }
+                    if (error) Text(stringResource(R.string.mov_e2ee_recovery_mismatch), color = MaterialTheme.colorScheme.error)
+                } else if (isPasswordE2ee) {
+                    Text(stringResource(R.string.mov_e2ee_v2_info))
+                    if (existingCode != null) {
+                        Text(stringResource(R.string.mov_e2ee_backup_code_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        RecoveryText(existingCode)
+                    }
+                } else if (showUpgrade) {
+                    Text(
+                        stringResource(
+                            if (state.hasRecovery) R.string.mov_e2ee_bind_hint else R.string.mov_e2ee_enable_hint
+                        )
+                    )
+                    OutlinedTextField(
+                        value = upgradePassword,
+                        onValueChange = { upgradePassword = it; upgradeError = null },
+                        label = { Text(stringResource(R.string.mov_e2ee_current_password)) },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        isError = upgradeError != null
+                    )
+                    upgradeError?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (existingCode != null) {
+                        Text(stringResource(R.string.mov_e2ee_current_backup_code), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        RecoveryText(existingCode)
+                    }
                 }
-                if (state.locked && !state.requiresRecovery) {
-                    TextButton(onClick = { restore = !restore }) { Text(if (restore) "返回" else "使用已有恢复码") }
-                }
-                if (error) Text("恢复码与账号不匹配，请检查后重试。", color = MaterialTheme.colorScheme.error)
             }
         },
         confirmButton = {
-            if (!state.hasRecovery || restore) {
-                TextButton(enabled = if (restore) input.isNotBlank() else saved, onClick = {
-                    if (vm.setRecovery(context, if (restore) input else code)) open = false else error = true
-                }) { Text(if (restore) "解锁并同步" else "开启并同步") }
+            if (showRestore) {
+                TextButton(enabled = input.isNotBlank() && !state.isSyncing, onClick = {
+                    if (vm.setRecovery(context, input)) onDismiss() else error = true
+                }) { Text(stringResource(R.string.mov_e2ee_unlock_and_sync)) }
+            } else if (showUpgrade) {
+                TextButton(enabled = upgradePassword.length >= 8 && !state.isValidating, onClick = {
+                    vm.upgradeToPasswordE2ee(context, upgradePassword) { ok, err ->
+                        if (ok) onDismiss() else upgradeError = err
+                    }
+                }) { Text(stringResource(if (state.hasRecovery) R.string.mov_e2ee_bind_and_sync else R.string.mov_e2ee_enable_and_sync)) }
             }
         },
-        dismissButton = { TextButton(onClick = { open = false }) { Text("关闭") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.mov_common_close)) } }
     )
 }

@@ -50,6 +50,7 @@ import moe.ouom.neriplayer.core.api.youtube.YouTubeMusicSearchFilter
 import moe.ouom.neriplayer.core.api.youtube.YouTubeMusicSearchResult
 import moe.ouom.neriplayer.core.api.youtube.YouTubeMusicSearchResultType
 import moe.ouom.neriplayer.core.classical.ClassicalLowPower
+import moe.ouom.neriplayer.core.classical.catalog.CatalogKeys
 import moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog
 import moe.ouom.neriplayer.core.classical.catalog.ClassicalSearchExpansion
 import moe.ouom.neriplayer.core.classical.catalog.ClassicalSearchPlan
@@ -368,7 +369,8 @@ private data class ExploreSearchFetchResult(
     val items: List<ExploreSearchResult>,
     val page: Int,
     val hasMore: Boolean,
-    val expandedQueries: List<String> = emptyList()
+    val expandedQueries: List<String> = emptyList(),
+    val originalQueryKeys: Set<String> = emptySet(),
 ) {
     val songs: List<SongItem> = searchSongItems(items)
 }
@@ -788,16 +790,19 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
                 }
                 updateSearchStateIfCurrent(requestVersion, source) {
                     val merged = mergeExploreSearchResults(it.searchItems, result.items)
+                    val ordered = if (source == SearchSource.NETEASE && neteaseType == NeteaseExploreSearchType.SONG) {
+                        sortExploreResultsByPlayability(merged, SearchEntitlements(netease = cachedNeteaseEntitlement()))
+                    } else merged
                     it.copy(
                         searching = false,
                         searchLoadingMore = false,
                         searchLoadMoreError = null,
                         searchError = null,
-                        searchItems = merged,
-                        searchResults = searchSongItems(merged),
+                        searchItems = ordered,
+                        searchResults = searchSongItems(ordered),
                         searchPage = result.page,
                         searchHasMore = result.hasMore &&
-                            (source != SearchSource.NETEASE || merged.size > it.searchItems.size)
+                            (source != SearchSource.NETEASE || ordered.size > it.searchItems.size)
                     )
                 }
             } catch (e: CancellationException) {
@@ -900,7 +905,8 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
         val plan = precomputedPlan ?: ClassicalCatalog.buildSearchPlan(app, keyword)
         val queries = plan.queriesFor(ClassicalSearchPlatform.BILIBILI)
         if (!plan.isClassical || queries.size <= 1) {
-            return fetchBilibiliSearchPageSingle(keyword, matchQuery, page)
+            val single = fetchBilibiliSearchPageSingle(keyword, matchQuery, page)
+            return single.copy(originalQueryKeys = single.items.mapTo(HashSet()) { it.stableKey })
         }
         val primary = fetchBilibiliSearchPageSingle(queries[0], queries[0], page = 1)
         val lists = mutableListOf(primary.items)
@@ -918,8 +924,10 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
             completed += queries[i]
             if (extra.isNotEmpty()) lists += extra
         }
-        val merged = if (lists.size == 1) primary.items else mergeClassicalVariantResults(lists, plan)
-        return primary.copy(items = merged, expandedQueries = completed)
+        val origIdx = queries.indexOfFirst { CatalogKeys.normalize(it) == CatalogKeys.normalize(plan.original) }
+        val merged = if (lists.size == 1) primary.items else mergeClassicalVariantResults(lists, plan, origIdx)
+        val origKeys = if (origIdx == 0) primary.items.mapTo(HashSet()) { it.stableKey } else emptySet()
+        return primary.copy(items = merged, expandedQueries = completed, originalQueryKeys = origKeys)
     }
 
     private fun searchAggregate(keyword: String, matchQuery: String, requestVersion: Long) {
@@ -946,20 +954,12 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
                 )
             }
             supervisorScope {
-                // Load entitlements & cached multi-part hits in parallel without blocking remote search.
+                // Load entitlements in parallel without blocking remote search.
                 launch {
                     val entitlements = fetchSearchEntitlements(toFetch)
                     if (requestVersion == searchRequestVersion && _uiState.value.aggregateEnabled) {
                         _uiState.value = _uiState.value.copy(
                             aggregate = _uiState.value.aggregate.copy(entitlements = entitlements)
-                        )
-                    }
-                }
-                if (ClassicalAggregateSource.BILIBILI in sources) launch {
-                    val localHits = ClassicalCatalog.searchObservedBiliParts(app, keyword)
-                    if (localHits.isNotEmpty() && requestVersion == searchRequestVersion && _uiState.value.aggregateEnabled) {
-                        _uiState.value = _uiState.value.copy(
-                            aggregate = _uiState.value.aggregate.copy(localPartHits = localHits)
                         )
                     }
                 }
@@ -993,12 +993,42 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private suspend fun fetchSearchEntitlements(sources: Collection<ClassicalAggregateSource>): SearchEntitlements = withContext(Dispatchers.IO) {
-        val qqStatus = if (ClassicalAggregateSource.QQ in sources) QqMusic.vipEntitlement() else QqEntitlementStatus.UNKNOWN
-        val neteaseStatus = if (ClassicalAggregateSource.NETEASE in sources) runCatching {
+    @Volatile
+    private var neteaseEntitlementCache: Triple<Long, NeteaseEntitlementStatus, Long>? = null
+
+    private fun cachedNeteaseEntitlement(): NeteaseEntitlementStatus {
+        val health = neteaseRepo.getAuthHealthOnce()
+        if (health.state == SavedCookieAuthState.Missing) return NeteaseEntitlementStatus.ANONYMOUS
+        val cached = neteaseEntitlementCache
+        if (cached != null && cached.first == health.savedAt && System.currentTimeMillis() - cached.third < 10 * 60 * 1000L) {
+            return cached.second
+        }
+        return NeteaseEntitlementStatus.UNKNOWN
+    }
+
+    private suspend fun fetchNeteaseEntitlement(): NeteaseEntitlementStatus = withContext(Dispatchers.IO) {
+        val health = neteaseRepo.getAuthHealthOnce()
+        if (health.state == SavedCookieAuthState.Missing) {
+            neteaseEntitlementCache = null
+            return@withContext NeteaseEntitlementStatus.ANONYMOUS
+        }
+        val now = System.currentTimeMillis()
+        neteaseEntitlementCache?.let { (savedAt, status, at) ->
+            if (savedAt == health.savedAt && now - at < 10 * 60 * 1000L) return@withContext status
+        }
+        val status = runCatching {
             val raw = neteaseClient.getCurrentUserAccount()
             parseNeteaseEntitlementJson(org.json.JSONObject(raw))
-        }.getOrDefault(NeteaseEntitlementStatus.UNKNOWN) else NeteaseEntitlementStatus.UNKNOWN
+        }.getOrDefault(NeteaseEntitlementStatus.UNKNOWN)
+        if (status != NeteaseEntitlementStatus.UNKNOWN) {
+            neteaseEntitlementCache = Triple(health.savedAt, status, now)
+        }
+        status
+    }
+
+    private suspend fun fetchSearchEntitlements(sources: Collection<ClassicalAggregateSource>): SearchEntitlements = withContext(Dispatchers.IO) {
+        val qqStatus = if (ClassicalAggregateSource.QQ in sources) QqMusic.vipEntitlement() else QqEntitlementStatus.UNKNOWN
+        val neteaseStatus = if (ClassicalAggregateSource.NETEASE in sources) fetchNeteaseEntitlement() else NeteaseEntitlementStatus.UNKNOWN
         SearchEntitlements(qq = qqStatus, netease = neteaseStatus)
     }
 
@@ -1042,7 +1072,7 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
             )
             SourceAvailabilityTracker.recordSearchSuccess(source)
             updateAggregateProvider(requestVersion, source) {
-                it.acceptPage(page, result.items, result.hasMore, result.expandedQueries)
+                it.acceptPage(page, result.items, result.hasMore, result.expandedQueries, result.originalQueryKeys)
             }
         } catch (e: CancellationException) {
             throw e
@@ -1220,23 +1250,30 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
                     clearNeteaseSearchForAuthRequired()
                     return@launch
                 }
+                val neteaseEntDeferred = if (type == NeteaseExploreSearchType.SONG) {
+                    async { fetchNeteaseEntitlement() }
+                } else null
                 val result = fetchNeteaseSearchPage(keyword, matchQuery, page = 1, type = type)
+                val neteaseEnt = neteaseEntDeferred?.await() ?: NeteaseEntitlementStatus.UNKNOWN
                 if (!isSearchRequestCurrent(requestVersion, SearchSource.NETEASE)) return@launch
                 if (!isNeteaseSearchAllowed()) {
                     clearNeteaseSearchForAuthRequired()
                     return@launch
                 }
+                val orderedItems = if (type == NeteaseExploreSearchType.SONG) {
+                    sortExploreResultsByPlayability(result.items, SearchEntitlements(netease = neteaseEnt))
+                } else result.items
                 NPLogger.d(
                     TAG,
-                    "search Netease success: request=$requestVersion, keyword=$keyword, type=$type, count=${result.items.size}, hasMore=${result.hasMore}"
+                    "search Netease success: request=$requestVersion, keyword=$keyword, type=$type, count=${orderedItems.size}, hasMore=${result.hasMore}"
                 )
                 updateSearchStateIfCurrent(requestVersion, SearchSource.NETEASE) {
                     it.copy(
                         searching = false,
                         searchError = null,
                         searchLoadMoreError = null,
-                        searchResults = result.songs,
-                        searchItems = result.items,
+                        searchResults = searchSongItems(orderedItems),
+                        searchItems = orderedItems,
                         expandedQueries = result.expandedQueries,
                         searchPage = result.page,
                         searchHasMore = result.hasMore
@@ -1724,12 +1761,14 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
         precomputedPlan: ClassicalSearchPlan? = null,
     ): ExploreSearchFetchResult {
         if (!ClassicalLowPower.enabled || page != 1 || type != NeteaseExploreSearchType.SONG) {
-            return fetchNeteaseSearchPageSingle(keyword, matchQuery, page, type)
+            val single = fetchNeteaseSearchPageSingle(keyword, matchQuery, page, type)
+            return single.copy(originalQueryKeys = single.items.mapTo(HashSet()) { it.stableKey })
         }
         val plan = precomputedPlan ?: ClassicalCatalog.buildSearchPlan(app, keyword)
         val queries = plan.queriesFor(ClassicalSearchPlatform.NETEASE)
         if (!plan.isClassical || queries.size <= 1) {
-            return fetchNeteaseSearchPageSingle(keyword, matchQuery, page, type)
+            val single = fetchNeteaseSearchPageSingle(keyword, matchQuery, page, type)
+            return single.copy(originalQueryKeys = single.items.mapTo(HashSet()) { it.stableKey })
         }
         val outcomes = supervisorScope {
             queries.map { q ->
@@ -1744,21 +1783,25 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
                 }
             }.awaitAll()
         }
-        val succeeded = outcomes.mapNotNull { it.getOrNull() }
-        if (succeeded.isEmpty()) {
+        val succeededPairs = queries.zip(outcomes).mapNotNull { (q, r) -> r.getOrNull()?.let { q to it } }
+        if (succeededPairs.isEmpty()) {
             throw outcomes.firstNotNullOfOrNull { it.exceptionOrNull() }
                 ?: IllegalStateException("Netease search failed")
         }
+        val origIdx = succeededPairs.indexOfFirst { (q, _) -> CatalogKeys.normalize(q) == CatalogKeys.normalize(plan.original) }
+        val succeeded = succeededPairs.map { it.second }
         val merged = if (succeeded.size == 1) {
             succeeded.first().items
         } else {
-            mergeClassicalVariantResults(succeeded.map { it.items }, plan)
+            mergeClassicalVariantResults(succeeded.map { it.items }, plan, origIdx)
         }
+        val origKeys = if (origIdx >= 0) succeeded[origIdx].items.mapTo(HashSet()) { it.stableKey } else emptySet()
         return ExploreSearchFetchResult(
             items = merged,
             page = 1,
             hasMore = succeeded.first().hasMore,
-            expandedQueries = queries.filterIndexed { i, _ -> outcomes[i].isSuccess }
+            expandedQueries = succeededPairs.map { it.first },
+            originalQueryKeys = origKeys,
         )
     }
 
@@ -1853,12 +1896,14 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
         precomputedPlan: ClassicalSearchPlan? = null
     ): ExploreSearchFetchResult {
         if (!ClassicalLowPower.enabled || page != 1) {
-            return fetchQqSearchPageSingle(keyword, page)
+            val single = fetchQqSearchPageSingle(keyword, page)
+            return single.copy(originalQueryKeys = single.items.mapTo(HashSet()) { it.stableKey })
         }
         val plan = precomputedPlan ?: ClassicalCatalog.buildSearchPlan(app, keyword)
         val queries = plan.queriesFor(ClassicalSearchPlatform.QQ)
         if (!plan.isClassical || queries.size <= 1) {
-            return fetchQqSearchPageSingle(keyword, page)
+            val single = fetchQqSearchPageSingle(keyword, page)
+            return single.copy(originalQueryKeys = single.items.mapTo(HashSet()) { it.stableKey })
         }
         val outcomes = supervisorScope {
             queries.map { q ->
@@ -1873,21 +1918,25 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
                 }
             }.awaitAll()
         }
-        val succeeded = outcomes.mapNotNull { it.getOrNull() }
-        if (succeeded.isEmpty()) {
+        val succeededPairs = queries.zip(outcomes).mapNotNull { (q, r) -> r.getOrNull()?.let { q to it } }
+        if (succeededPairs.isEmpty()) {
             throw outcomes.firstNotNullOfOrNull { it.exceptionOrNull() }
                 ?: IllegalStateException("QQ Music search failed")
         }
+        val origIdx = succeededPairs.indexOfFirst { (q, _) -> CatalogKeys.normalize(q) == CatalogKeys.normalize(plan.original) }
+        val succeeded = succeededPairs.map { it.second }
         val merged = if (succeeded.size == 1) {
             succeeded.first().items
         } else {
-            mergeClassicalVariantResults(succeeded.map { it.items }, plan)
+            mergeClassicalVariantResults(succeeded.map { it.items }, plan, origIdx)
         }
+        val origKeys = if (origIdx >= 0) succeeded[origIdx].items.mapTo(HashSet()) { it.stableKey } else emptySet()
         return ExploreSearchFetchResult(
             items = merged,
             page = 1,
             hasMore = succeeded.first().hasMore,
-            expandedQueries = queries.filterIndexed { i, _ -> outcomes[i].isSuccess }
+            expandedQueries = succeededPairs.map { it.first },
+            originalQueryKeys = origKeys,
         )
     }
 
@@ -1937,9 +1986,15 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
         searchType: YouTubeExploreSearchType = _uiState.value.selectedYouTubeMusicSearchType,
         precomputedPlan: ClassicalSearchPlan? = null,
     ): ExploreSearchFetchResult {
-        suspend fun single() = ExploreSearchFetchResult(
-            fetchYouTubeSearchItemsSingle(keyword, matchQuery, searchType, maxWebPages = 2), page = 1, hasMore = false
-        )
+        suspend fun single(): ExploreSearchFetchResult {
+            val items = fetchYouTubeSearchItemsSingle(keyword, matchQuery, searchType, maxWebPages = 2)
+            return ExploreSearchFetchResult(
+                items = items,
+                page = 1,
+                hasMore = false,
+                originalQueryKeys = items.mapTo(HashSet()) { it.stableKey },
+            )
+        }
         if (!ClassicalLowPower.enabled || searchType == YouTubeExploreSearchType.CREATOR) {
             return single()
         }
@@ -1961,16 +2016,20 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
                 }
             }.awaitAll()
         }
-        val succeeded = outcomes.mapNotNull { it.getOrNull() }
-        if (succeeded.isEmpty()) {
+        val succeededPairs = queries.zip(outcomes).mapNotNull { (q, r) -> r.getOrNull()?.let { q to it } }
+        if (succeededPairs.isEmpty()) {
             throw outcomes.firstNotNullOfOrNull { it.exceptionOrNull() }
                 ?: IllegalStateException("YouTube search failed")
         }
+        val origIdx = succeededPairs.indexOfFirst { (q, _) -> CatalogKeys.normalize(q) == CatalogKeys.normalize(plan.original) }
+        val succeeded = succeededPairs.map { it.second }
+        val origKeys = if (origIdx >= 0) succeeded[origIdx].mapTo(HashSet()) { it.stableKey } else emptySet()
         return ExploreSearchFetchResult(
-            items = if (succeeded.size == 1) succeeded.first() else mergeClassicalVariantResults(succeeded, plan),
+            items = if (succeeded.size == 1) succeeded.first() else mergeClassicalVariantResults(succeeded, plan, origIdx),
             page = 1,
             hasMore = false,
-            expandedQueries = queries.filterIndexed { i, _ -> outcomes[i].isSuccess }
+            expandedQueries = succeededPairs.map { it.first },
+            originalQueryKeys = origKeys,
         )
     }
 
@@ -2110,7 +2169,7 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
 private fun BiliClient.SearchVideoItem.toSongItem(): SongItem {
     return SongItem(
         id = this.aid, // 使用 avid 作为唯一ID
-        name = this.titlePlain,
+        name = this.originalTitle?.takeIf { it.isNotBlank() } ?: this.titlePlain,
         artist = this.author,
         album = buildBiliSongAlbum(bvid = this.bvid), // 标记来源
         albumId = 0L,
@@ -2124,7 +2183,7 @@ private fun BiliClient.SearchVideoItem.toSongItem(): SongItem {
 private fun BiliClient.VideoBasicInfo.toSongItem(): SongItem {
     return SongItem(
         id = aid,
-        name = title,
+        name = originalTitle?.takeIf { it.isNotBlank() } ?: title,
         artist = ownerName,
         album = buildBiliSongAlbum(bvid = bvid),
         albumId = 0L,

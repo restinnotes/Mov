@@ -10,7 +10,7 @@ use tokio::sync::Mutex as TokioMutex;
 
 use crate::error::{AppError, AppResult};
 use crate::api::transport::{parse_json_response, FallbackHttp};
-use super::wbi;
+use super::{locale, wbi};
 
 mod radar;
 mod uploader;
@@ -78,6 +78,8 @@ pub struct BiliVideoPageItem {
     pub cid: u64,
     pub part: String,
     pub duration: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_part: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -108,6 +110,8 @@ pub struct BiliSourceInfo {
     pub stat_coin: u64,
     pub stat_share: u64,
     pub stat_like: u64,
+    #[serde(default)]
+    pub is_translated: bool,
 }
 
 /// Source Inspector 用：单条评论（楼中楼只按需拉取，不在此嵌套）。
@@ -122,6 +126,8 @@ pub struct BiliCommentItem {
     pub message: String,
     pub like: u64,
     pub rcount: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_message: Option<String>,
 }
 
 /// Source Inspector 用：评论分页结果。调用方不得用 items.isEmpty 推断状态。
@@ -144,13 +150,16 @@ fn parse_comment_item(item: &Value) -> Option<BiliCommentItem> {
     } else {
         item.get("rpid").and_then(|v| v.as_str()).unwrap_or("").trim().to_string()
     };
-    let message = item
+    let raw_message = item
         .get("content")
         .and_then(|c| c.get("message"))
         .and_then(|m| m.as_str())
-        .unwrap_or("")
-        .trim()
-        .to_string();
+        .unwrap_or("");
+    let translated_message = item
+        .get("translated_content")
+        .and_then(|c| c.get("message"))
+        .and_then(|m| m.as_str());
+    let (message, original_message) = locale::prefer_translated(translated_message, raw_message);
     if rpid.is_empty() || message.is_empty() {
         return None;
     }
@@ -173,6 +182,7 @@ fn parse_comment_item(item: &Value) -> Option<BiliCommentItem> {
         message,
         like: item.get("like").and_then(|v| v.as_u64()).unwrap_or(0),
         rcount: item.get("rcount").and_then(|v| v.as_u64()).unwrap_or(0),
+        original_message,
     })
 }
 
@@ -202,6 +212,81 @@ fn parse_comment_page(resp: &Value, page_num: u64, page_size: u64) -> BiliCommen
         total,
         has_more,
         next_cursor: 0,
+    }
+}
+
+fn map_bili_send_error(code: i64, msg: &str) -> String {
+    match code {
+        -101 | 1020 => crate::i18n::msg(
+            "账号未登录，请在设置中登录 Bilibili 账号",
+            "Not signed in. Please sign in to your Bilibili account in Settings.",
+        )
+        .into(),
+        -111 => crate::i18n::msg(
+            "登录校验失败 (csrf)，请在设置中重新登录 Bilibili 账号",
+            "Login verification failed (csrf). Please sign in to your Bilibili account again in Settings.",
+        )
+        .into(),
+        12002 => crate::i18n::msg(
+            "评论区已关闭或无法评论",
+            "Comments are disabled or unavailable for this video.",
+        )
+        .into(),
+        12015 => crate::i18n::msg(
+            "发言过于频繁，请稍后再试",
+            "Posting too frequently. Please try again later.",
+        )
+        .into(),
+        12025 => crate::i18n::msg(
+            "评论字数超出限制",
+            "Comment exceeds the maximum length.",
+        )
+        .into(),
+        _ => {
+            let trimmed = msg.trim();
+            if trimmed.is_empty() {
+                if crate::i18n::is_zh() {
+                    format!("评论发送失败 (code={code})")
+                } else {
+                    format!("Failed to post comment (code={code})")
+                }
+            } else {
+                trimmed.to_string()
+            }
+        }
+    }
+}
+
+fn parse_send_comment_response(resp: &Value, fallback_message: &str) -> BiliCommentItem {
+    let data = &resp["data"];
+    if let Some(reply) = data.get("reply") {
+        if let Some(item) = parse_comment_item(reply) {
+            return item;
+        }
+    }
+    let rpid = data
+        .get("rpid_str")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            data.get("rpid")
+                .and_then(|v| v.as_u64())
+                .filter(|id| *id > 0)
+                .map(|id| id.to_string())
+        })
+        .unwrap_or_else(|| format!("local-{}", chrono::Utc::now().timestamp_millis()));
+    BiliCommentItem {
+        rpid,
+        mid: 0,
+        uname: crate::i18n::msg("我", "Me").into(),
+        avatar: String::new(),
+        ctime: chrono::Utc::now().timestamp(),
+        message: fallback_message.to_string(),
+        like: 0,
+        rcount: 0,
+        original_message: None,
     }
 }
 
@@ -364,6 +449,21 @@ impl BiliClient {
 
     /// 带 Wbi 签名的 GET 请求（遇瞬时 403/412/网络抖动自动退避重试，最多 3 次）
     async fn wbi_get(&self, url: &str, params: BTreeMap<String, String>) -> AppResult<Value> {
+        self.wbi_get_with_locale(url, params, false).await
+    }
+
+    async fn wbi_get_with_locale(
+        &self,
+        url: &str,
+        mut params: BTreeMap<String, String>,
+        apply_locale: bool,
+    ) -> AppResult<Value> {
+        let target_lang = if apply_locale {
+            locale::apply_locale_param(&mut params)
+        } else {
+            None
+        };
+        let referer = locale::localize_referer("https://www.bilibili.com/", target_lang);
         let mut last_err = None;
         for attempt in 0..3 {
             if attempt > 0 {
@@ -395,7 +495,7 @@ impl BiliClient {
                     let req = client
                         .get(&full_url)
                         .header("User-Agent", USER_AGENT)
-                        .header("Referer", "https://www.bilibili.com/")
+                        .header("Referer", &referer)
                         .header("Origin", "https://www.bilibili.com");
                     if let Some(ref cookie) = guest_buvid {
                         req.header("Cookie", cookie)
@@ -449,6 +549,24 @@ impl BiliClient {
     /// 普通 GET 请求（收藏夹类接口对齐 Android BiliClient，不走冗余 WBI，减少风控 403/412）
     async fn plain_get(&self, url: &str, params: &BTreeMap<String, String>, referer: &str) -> AppResult<Value> {
         self.plain_get_with_origin(url, params, referer, "https://space.bilibili.com").await
+    }
+
+    async fn plain_get_localized(&self, url: &str, mut params: BTreeMap<String, String>, referer: &str) -> AppResult<Value> {
+        let target_lang = locale::apply_locale_param(&mut params);
+        let eff_referer = locale::localize_referer(referer, target_lang);
+        self.plain_get_with_origin(url, &params, &eff_referer, "https://space.bilibili.com").await
+    }
+
+    async fn plain_get_with_origin_localized(
+        &self,
+        url: &str,
+        mut params: BTreeMap<String, String>,
+        referer: &str,
+        origin: &str,
+    ) -> AppResult<Value> {
+        let target_lang = locale::apply_locale_param(&mut params);
+        let eff_referer = locale::localize_referer(referer, target_lang);
+        self.plain_get_with_origin(url, &params, &eff_referer, origin).await
     }
 
     /// 可指定 Origin 的普通 GET 请求（供无需 WBI 签名的接口如 archive/related 使用）
@@ -507,13 +625,19 @@ impl BiliClient {
         let mut params = BTreeMap::new();
         params.insert("bvid".into(), bvid.into());
 
-        let resp = self.wbi_get("https://api.bilibili.com/x/web-interface/wbi/view", params).await?;
+        let resp = self
+            .wbi_get_with_locale("https://api.bilibili.com/x/web-interface/wbi/view", params, true)
+            .await?;
         let data = &resp["data"];
+        let (title, _) = locale::prefer_translated(
+            data["translated_title"].as_str(),
+            data["title"].as_str().unwrap_or(""),
+        );
 
         Ok(BiliVideoInfo {
             bvid: bvid.to_string(),
             avid: data["aid"].as_u64().unwrap_or(0),
-            title: data["title"].as_str().unwrap_or("").to_string(),
+            title,
             owner: data["owner"]["name"].as_str().unwrap_or("").to_string(),
             cover: data["pic"].as_str().unwrap_or("").to_string(),
             cid: data["cid"].as_u64().unwrap_or(0),
@@ -716,18 +840,22 @@ impl BiliClient {
         params.insert("sort".into(), "2".into());
         params.insert("pn".into(), "1".into());
         params.insert("ps".into(), "20".into());
+        let target_lang = locale::apply_locale_param(&mut params);
+        let referer = locale::localize_referer("https://www.bilibili.com", target_lang);
         let resp: Value = self.http.send(|client| {
             client.get("https://api.bilibili.com/x/v2/reply")
                 .query(&params)
                 .header("User-Agent", USER_AGENT)
-                .header("Referer", "https://www.bilibili.com")
+                .header("Referer", &referer)
         }).await.map(|response| parse_json_response::<Value>(response, "bilibili comments"))?.await?;
         if resp["code"].as_i64() != Some(0) {
             return Err(AppError::Api(format!("Bili API error: {}", resp["message"])));
         }
         Ok(resp["data"]["replies"].as_array().map(|items| items.iter().filter_map(|item| {
             let rpid = item["rpid"].to_string().trim_matches('"').trim().to_string();
-            let message = item["content"]["message"].as_str()?.trim().to_string();
+            let raw_msg = item["content"]["message"].as_str()?;
+            let trans_msg = item["translated_content"]["message"].as_str();
+            let (message, _) = locale::prefer_translated(trans_msg, raw_msg);
             (!rpid.is_empty() && !message.is_empty()).then_some(BiliComment { rpid, message })
         }).collect()).unwrap_or_default())
     }
@@ -739,7 +867,12 @@ impl BiliClient {
         params.insert("keyword".into(), keyword.into());
         params.insert("page".into(), page.to_string());
 
-        self.wbi_get("https://api.bilibili.com/x/web-interface/wbi/search/type", params).await
+        self.wbi_get_with_locale(
+            "https://api.bilibili.com/x/web-interface/wbi/search/type",
+            params,
+            true,
+        )
+        .await
     }
 
     // 需要登录的 API
@@ -764,7 +897,7 @@ impl BiliClient {
         params.insert("pn".into(), "1".into());
         params.insert("ps".into(), "50".into());
         let referer = format!("https://space.bilibili.com/{mid}/favlist");
-        self.plain_get("https://api.bilibili.com/x/v3/fav/folder/created/list", &params, &referer).await
+        self.plain_get_localized("https://api.bilibili.com/x/v3/fav/folder/created/list", params, &referer).await
     }
 
     /// 获取收藏夹内容（对齐 Android，普通 GET + order=mtime + 403/412 退避重试）
@@ -776,9 +909,9 @@ impl BiliClient {
         params.insert("order".into(), "mtime".into());
         params.insert("type".into(), "0".into());
         params.insert("platform".into(), "web".into());
-        self.plain_get(
+        self.plain_get_localized(
             "https://api.bilibili.com/x/v3/fav/resource/list",
-            &params,
+            params,
             "https://space.bilibili.com/",
         ).await
     }
@@ -795,9 +928,9 @@ impl BiliClient {
     pub async fn get_fav_folder_info(&self, media_id: u64) -> AppResult<Value> {
         let mut params = BTreeMap::new();
         params.insert("media_id".into(), media_id.to_string());
-        self.plain_get(
+        self.plain_get_localized(
             "https://api.bilibili.com/x/v3/fav/folder/info",
-            &params,
+            params,
             "https://space.bilibili.com/",
         ).await
     }
@@ -807,6 +940,7 @@ impl BiliClient {
         &self,
         bvid: Option<&str>,
         avid: Option<u64>,
+        bypass_translation: bool,
     ) -> AppResult<BiliSourceInfo> {
         let mut params = BTreeMap::new();
         if let Some(bvid) = bvid.map(str::trim).filter(|v| !v.is_empty()) {
@@ -818,14 +952,26 @@ impl BiliClient {
         }
 
         let resp = self
-            .wbi_get("https://api.bilibili.com/x/web-interface/wbi/view", params)
+            .wbi_get_with_locale(
+                "https://api.bilibili.com/x/web-interface/wbi/view",
+                params,
+                !bypass_translation,
+            )
             .await?;
         let data = &resp["data"];
         let stat = &data["stat"];
+        let translated_title = data["translated_title"].as_str();
+        let (title, _) = locale::prefer_translated(
+            translated_title,
+            data["title"].as_str().unwrap_or(""),
+        );
+        let is_translated = !bypass_translation
+            && (data["translate_status"].as_str() == Some("translated")
+                || translated_title.is_some_and(|t| !t.trim().is_empty()));
         Ok(BiliSourceInfo {
             bvid: data["bvid"].as_str().unwrap_or("").to_string(),
             avid: data["aid"].as_u64().unwrap_or(0),
-            title: data["title"].as_str().unwrap_or("").to_string(),
+            title,
             owner: data["owner"]["name"].as_str().unwrap_or("").to_string(),
             owner_mid: data["owner"]["mid"].as_u64().unwrap_or(0),
             pubdate: data["pubdate"].as_i64().unwrap_or(0),
@@ -841,6 +987,7 @@ impl BiliClient {
             stat_coin: stat["coin"].as_u64().unwrap_or(0),
             stat_share: stat["share"].as_u64().unwrap_or(0),
             stat_like: stat["like"].as_u64().unwrap_or(0),
+            is_translated,
         })
     }
 
@@ -871,11 +1018,13 @@ impl BiliClient {
         if cursor > 0 {
             params.insert("next".into(), cursor.to_string());
         }
+        let target_lang = locale::apply_locale_param(&mut params);
+        let referer = locale::localize_referer("https://www.bilibili.com", target_lang);
         let resp: Value = self.http.send(|client| {
             client.get("https://api.bilibili.com/x/v2/reply/main")
                 .query(&params)
                 .header("User-Agent", USER_AGENT)
-                .header("Referer", "https://www.bilibili.com")
+                .header("Referer", &referer)
         }).await.map(|response| parse_json_response::<Value>(response, "bilibili comments"))?.await?;
         if resp["code"].as_i64() != Some(0) {
             return Err(AppError::Api(format!("Bili API error: {}", resp["message"])));
@@ -903,11 +1052,13 @@ impl BiliClient {
         params.insert("root".into(), root.to_string());
         params.insert("pn".into(), page_num.to_string());
         params.insert("ps".into(), page_size.to_string());
+        let target_lang = locale::apply_locale_param(&mut params);
+        let referer = locale::localize_referer("https://www.bilibili.com", target_lang);
         let resp: Value = self.http.send(|client| {
             client.get("https://api.bilibili.com/x/v2/reply/reply")
                 .query(&params)
                 .header("User-Agent", USER_AGENT)
-                .header("Referer", "https://www.bilibili.com")
+                .header("Referer", &referer)
         }).await.map(|response| parse_json_response::<Value>(response, "bilibili comment replies"))?.await?;
         if resp["code"].as_i64() != Some(0) {
             return Err(AppError::Api(format!("Bili API error: {}", resp["message"])));
@@ -915,18 +1066,103 @@ impl BiliClient {
         Ok(parse_comment_page(&resp, page_num, page_size))
     }
 
+    /// Source Inspector 用：发送视频评论或回复（x/v2/reply/add，需要 SESSDATA + bili_jct）。
+    pub async fn send_comment(
+        &self,
+        oid: u64,
+        message: &str,
+        root_rpid: Option<&str>,
+        parent_rpid: Option<&str>,
+    ) -> AppResult<BiliCommentItem> {
+        if oid == 0 {
+            return Err(AppError::Api(
+                crate::i18n::msg(
+                    "未获取到视频信息，暂无法评论",
+                    "Video info unavailable; cannot post a comment right now.",
+                )
+                .into(),
+            ));
+        }
+        let trimmed = message.trim();
+        if trimmed.is_empty() {
+            return Err(AppError::Api(
+                crate::i18n::msg("评论内容不能为空", "Comment cannot be empty.").into(),
+            ));
+        }
+        let csrf = self
+            .cookie_jar
+            .as_ref()
+            .map(crate::auth::cookies::read_bili_csrf)
+            .unwrap_or_default();
+        if csrf.is_empty() {
+            return Err(AppError::Api(
+                crate::i18n::msg(
+                    "账号未登录或缺少 bili_jct，请在设置中重新登录 Bilibili 账号",
+                    "Not signed in or missing bili_jct. Please sign in to your Bilibili account again in Settings.",
+                )
+                .into(),
+            ));
+        }
+        let _ = self.ensure_guest_buvid().await;
+
+        let mut form: Vec<(&str, String)> = vec![
+            ("type", "1".into()),
+            ("oid", oid.to_string()),
+            ("message", trimmed.to_string()),
+            ("plat", "1".into()),
+            ("csrf", csrf),
+        ];
+        if let Some(root) = root_rpid.map(str::trim).filter(|s| !s.is_empty()) {
+            form.push(("root", root.to_string()));
+        }
+        if let Some(parent) = parent_rpid.map(str::trim).filter(|s| !s.is_empty()) {
+            form.push(("parent", parent.to_string()));
+        }
+
+        let resp: Value = self
+            .http
+            .send(|client| {
+                client
+                    .post("https://api.bilibili.com/x/v2/reply/add")
+                    .header("User-Agent", USER_AGENT)
+                    .header("Referer", "https://www.bilibili.com/")
+                    .header("Origin", "https://www.bilibili.com")
+                    .form(&form)
+            })
+            .await
+            .map(|response| parse_json_response::<Value>(response, "bilibili send comment"))?
+            .await?;
+
+        let code = resp["code"].as_i64().unwrap_or(-1);
+        if code != 0 {
+            let msg = resp["message"]
+                .as_str()
+                .or_else(|| resp["msg"].as_str())
+                .unwrap_or("");
+            return Err(AppError::Api(map_bili_send_error(code, msg)));
+        }
+
+        Ok(parse_send_comment_response(&resp, trimmed))
+    }
+
     /// 按 avid 获取视频信息
     pub async fn get_video_info_by_avid(&self, avid: u64) -> AppResult<BiliVideoInfo> {
         let mut params = BTreeMap::new();
         params.insert("aid".into(), avid.to_string());
 
-        let resp = self.wbi_get("https://api.bilibili.com/x/web-interface/wbi/view", params).await?;
+        let resp = self
+            .wbi_get_with_locale("https://api.bilibili.com/x/web-interface/wbi/view", params, true)
+            .await?;
         let data = &resp["data"];
+        let (title, _) = locale::prefer_translated(
+            data["translated_title"].as_str(),
+            data["title"].as_str().unwrap_or(""),
+        );
 
         Ok(BiliVideoInfo {
             bvid: data["bvid"].as_str().unwrap_or("").to_string(),
             avid: data["aid"].as_u64().unwrap_or(avid),
-            title: data["title"].as_str().unwrap_or("").to_string(),
+            title,
             owner: data["owner"]["name"].as_str().unwrap_or("").to_string(),
             cover: data["pic"].as_str().unwrap_or("").to_string(),
             cid: data["cid"].as_u64().unwrap_or(0),
@@ -948,7 +1184,11 @@ impl BiliClient {
     pub async fn get_parsed_video_pages(&self, bvid: &str) -> AppResult<Vec<BiliVideoPageItem>> {
         let mut params = BTreeMap::new();
         params.insert("bvid".into(), bvid.into());
-        let view = self.wbi_get("https://api.bilibili.com/x/web-interface/wbi/view", params);
+        let view = self.wbi_get_with_locale(
+            "https://api.bilibili.com/x/web-interface/wbi/view",
+            params,
+            true,
+        );
         if let Ok(Ok(resp)) = tokio::time::timeout(Duration::from_secs(4), view).await {
             let pages = parse_video_pages_value(&resp);
             if !pages.is_empty() {
@@ -995,6 +1235,7 @@ impl BiliClient {
             if !offset.is_empty() {
                 params.insert("offset".into(), offset.clone());
             }
+            locale::apply_locale_param(&mut params);
 
             let resp = self
                 .http
@@ -1049,10 +1290,14 @@ impl BiliClient {
                     } else {
                         avatar_raw.replace("http://", "https://")
                     };
+                    let (title, original_title) = locale::prefer_translated(
+                        archive["translated_title"].as_str(),
+                        archive["title"].as_str().unwrap_or(""),
+                    );
                     candidates.push(BiliMusicUpdateItem {
                         bvid: bvid.to_string(),
                         aid,
-                        title: archive["title"].as_str().unwrap_or("").trim().to_string(),
+                        title,
                         author: author["name"].as_str().unwrap_or("").trim().to_string(),
                         author_mid: author["mid"].as_u64().unwrap_or(0),
                         author_avatar,
@@ -1060,6 +1305,7 @@ impl BiliClient {
                         duration_ms: parse_duration_text_ms(archive["duration_text"].as_str().unwrap_or("")),
                         pubdate: author["pub_ts"].as_i64().unwrap_or(0),
                         partition_name: String::new(),
+                        original_title,
                     });
                 }
             }
@@ -1123,7 +1369,13 @@ impl BiliClient {
         }
 
         if total_candidates > 0 && accepted.is_empty() && total_partition_failures >= total_candidates {
-            return Err(AppError::Api("无法校验视频分区，请稍后重试".into()));
+            return Err(AppError::Api(
+                crate::i18n::msg(
+                    "无法校验视频分区，请稍后重试",
+                    "Unable to verify video partition. Please try again later.",
+                )
+                .into(),
+            ));
         }
 
         accepted.sort_by_key(|item| std::cmp::Reverse(item.pubdate));
@@ -1149,6 +1401,8 @@ pub struct BiliMusicUpdateItem {
     pub duration_ms: u64,
     pub pubdate: i64,
     pub partition_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_title: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1214,11 +1468,16 @@ fn parse_video_pages_value(response: &Value) -> Vec<BiliVideoPageItem> {
             .iter()
             .filter_map(|item| {
                 let cid = item["cid"].as_u64()?;
+                let (part, original_part) = locale::prefer_translated(
+                    item["translated_part"].as_str(),
+                    item["part"].as_str().unwrap_or(""),
+                );
                 Some(BiliVideoPageItem {
                     page: item["page"].as_u64().unwrap_or(1),
                     cid,
-                    part: item["part"].as_str().unwrap_or("").trim().to_string(),
+                    part,
                     duration: item["duration"].as_u64().unwrap_or(0),
+                    original_part,
                 })
             })
             .collect()
@@ -1283,6 +1542,35 @@ mod tests {
         assert_eq!(parsed.message, "01:23 intro");
         assert_eq!(parsed.like, 42);
         assert_eq!(parsed.rcount, 3);
+        assert_eq!(parsed.original_message, None);
+    }
+
+    #[test]
+    fn parses_translated_comment_and_page_while_preserving_original() {
+        let item = json!({
+            "rpid": 654321,
+            "member": { "uname": "listener", "avatar": "" },
+            "content": { "message": "第一乐章太棒了" },
+            "translated_content": { "message": "The first movement is wonderful" }
+        });
+        let parsed = parse_comment_item(&item).expect("translated comment");
+        assert_eq!(parsed.message, "The first movement is wonderful");
+        assert_eq!(parsed.original_message.as_deref(), Some("第一乐章太棒了"));
+
+        let view = json!({
+            "data": {
+                "pages": [{
+                    "page": 1,
+                    "cid": 1001,
+                    "part": "夜曲-李云迪",
+                    "translated_part": "Nocturne-Yundi Li",
+                    "duration": 200
+                }]
+            }
+        });
+        let pages = parse_video_pages_value(&view);
+        assert_eq!(pages[0].part, "Nocturne-Yundi Li");
+        assert_eq!(pages[0].original_part.as_deref(), Some("夜曲-李云迪"));
     }
 
     #[test]
@@ -1388,5 +1676,66 @@ mod tests {
         assert!(text.contains("SESSDATA=secret_session"));
         assert!(text.contains("buvid3=test_b3"));
         assert!(text.contains("buvid4=test_b4"));
+    }
+
+    #[test]
+    fn maps_bili_send_comment_errors() {
+        crate::i18n::with_locale_for_test("zh-CN", || {
+            assert!(super::map_bili_send_error(-101, "").contains("未登录"));
+            assert!(super::map_bili_send_error(-111, "").contains("csrf"));
+            assert!(super::map_bili_send_error(12002, "").contains("关闭"));
+            assert!(super::map_bili_send_error(12015, "").contains("频繁"));
+            assert_eq!(super::map_bili_send_error(99999, "custom error"), "custom error");
+            assert_eq!(super::map_bili_send_error(99999, "  "), "评论发送失败 (code=99999)");
+        });
+        crate::i18n::with_locale_for_test("en", || {
+            assert!(super::map_bili_send_error(-101, "").contains("Not signed in"));
+            assert!(super::map_bili_send_error(-111, "").contains("csrf"));
+            assert!(super::map_bili_send_error(12002, "").contains("disabled"));
+            assert!(super::map_bili_send_error(12015, "").contains("too frequently"));
+            assert_eq!(super::map_bili_send_error(99999, "custom error"), "custom error");
+            assert_eq!(super::map_bili_send_error(99999, "  "), "Failed to post comment (code=99999)");
+        });
+    }
+
+    #[test]
+    fn parses_send_comment_response_with_and_without_reply_object() {
+        let full = json!({
+            "code": 0,
+            "data": {
+                "rpid": 987654321,
+                "reply": {
+                    "rpid": 987654321,
+                    "mid": 42,
+                    "ctime": 1700000100,
+                    "like": 0,
+                    "rcount": 0,
+                    "member": { "uname": "Alice", "avatar": "https://example.com/a.jpg" },
+                    "content": { "message": "好听" }
+                }
+            }
+        });
+        let item = super::parse_send_comment_response(&full, "fallback");
+        assert_eq!(item.rpid, "987654321");
+        assert_eq!(item.uname, "Alice");
+        assert_eq!(item.message, "好听");
+
+        let minimal = json!({
+            "code": 0,
+            "data": {
+                "rpid_str": "1234567890123456789"
+            }
+        });
+        let fallback_item = crate::i18n::with_locale_for_test("zh-CN", || {
+            super::parse_send_comment_response(&minimal, "测试评论")
+        });
+        assert_eq!(fallback_item.rpid, "1234567890123456789");
+        assert_eq!(fallback_item.uname, "我");
+        assert_eq!(fallback_item.message, "测试评论");
+
+        let fallback_en = crate::i18n::with_locale_for_test("en", || {
+            super::parse_send_comment_response(&minimal, "test comment")
+        });
+        assert_eq!(fallback_en.uname, "Me");
     }
 }

@@ -136,7 +136,7 @@ const brandStyle = computed(() => {
   bottom: 3px;
   width: 18px;
   height: 18px;
-  border-radius: 5px;
+  border-radius: var(--mov-radius-badge, 4px);
   background: rgba(0, 0, 0, 0.66);
   color: rgba(255, 255, 255, 0.94);
   display: inline-flex;

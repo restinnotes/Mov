@@ -49,9 +49,14 @@ pub async fn record_playback_session(
     state: State<'_, AppState>,
 ) -> AppResult<()> {
     let device_id = manager::get_or_create_device_id_pub(&app);
-    let mut store = state.stats.lock();
-    store.record(&to_session(&session), &device_id, now_ms());
-    stats::save(&store);
+    let serialized = {
+        let mut store = state.stats.lock();
+        store.record(&to_session(&session), &device_id, now_ms());
+        stats::serialize(&store)
+    };
+    if let Some(content) = serialized {
+        let _ = tokio::task::spawn_blocking(move || stats::write_serialized(content)).await;
+    }
     Ok(())
 }
 
@@ -67,11 +72,16 @@ pub async fn record_playback_sessions(
     }
     let device_id = manager::get_or_create_device_id_pub(&app);
     let played_at = now_ms();
-    let mut store = state.stats.lock();
-    for session in &sessions {
-        store.record(&to_session(session), &device_id, played_at);
+    let serialized = {
+        let mut store = state.stats.lock();
+        for session in &sessions {
+            store.record(&to_session(session), &device_id, played_at);
+        }
+        stats::serialize(&store)
+    };
+    if let Some(content) = serialized {
+        let _ = tokio::task::spawn_blocking(move || stats::write_serialized(content)).await;
     }
-    stats::save(&store);
     Ok(())
 }
 
@@ -105,9 +115,14 @@ pub async fn get_playback_stats_overview(
 
 #[tauri::command]
 pub async fn clear_playback_stats(state: State<'_, AppState>) -> AppResult<()> {
-    let mut store = state.stats.lock();
-    store.clear(now_ms());
-    stats::save(&store);
+    let serialized = {
+        let mut store = state.stats.lock();
+        store.clear(now_ms());
+        stats::serialize(&store)
+    };
+    if let Some(content) = serialized {
+        let _ = tokio::task::spawn_blocking(move || stats::write_serialized(content)).await;
+    }
     Ok(())
 }
 
@@ -116,9 +131,14 @@ pub async fn remove_playback_stats(
     identity_keys: Vec<String>,
     state: State<'_, AppState>,
 ) -> AppResult<()> {
-    let mut store = state.stats.lock();
-    store.remove_tracks(&identity_keys);
-    stats::save(&store);
+    let serialized = {
+        let mut store = state.stats.lock();
+        store.remove_tracks(&identity_keys);
+        stats::serialize(&store)
+    };
+    if let Some(content) = serialized {
+        let _ = tokio::task::spawn_blocking(move || stats::write_serialized(content)).await;
+    }
     Ok(())
 }
 

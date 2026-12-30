@@ -17,7 +17,97 @@ const MAX_PAYLOAD_BYTES = 8 * 1024 * 1024 // 8 MB ceiling (GZIP ProtoBuf snapsho
 const CHUNK_SIZE_BYTES = 512 * 1024 // 512 KB per D1 row (well under D1's 2 MB row limit)
 const PBKDF2_ITERATIONS = 100_000
 const USERNAME_RE = /^[a-zA-Z0-9._@-]{3,48}$/
+const HEX64_RE = /^[a-f0-9]{64}$/
+const HEX32_RE = /^[a-f0-9]{32}$/
 const DEFAULT_ORIGIN = 'https://mov-cloud-sync.restinnotes.workers.dev'
+const E2EE_AUTH_MODE = 'e2ee-v2'
+const E2EE_KDF_ALG = 'argon2id-v1'
+const DEFAULT_KDF_PARAMS = { m: 19456, t: 2, p: 1 } as const
+
+interface KdfParams {
+  m: number
+  t: number
+  p: number
+}
+
+function parseKdfParams(raw: unknown): KdfParams | null {
+  if (!raw || typeof raw !== 'object') return null
+  const obj = raw as Record<string, unknown>
+  const m = Number(obj.m)
+  const t = Number(obj.t)
+  const p = Number(obj.p)
+  if (!Number.isInteger(m) || !Number.isInteger(t) || !Number.isInteger(p)) return null
+  if (m < 16384 || m > 262144) return null
+  if (t < 2 || t > 10) return null
+  if (p < 1 || p > 4) return null
+  return { m, t, p }
+}
+
+function parseWrappedDek(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  const trimmed = raw.trim()
+  if (!trimmed || trimmed.length > 160) return null
+  try {
+    const bin = atob(trimmed)
+    // MOVK (4) | nonce (12) | DEK (32) | GCM tag (16) = 64 bytes
+    if (bin.length !== 64) return null
+    if (bin.charCodeAt(0) !== 77 || bin.charCodeAt(1) !== 79 || bin.charCodeAt(2) !== 86 || bin.charCodeAt(3) !== 75) {
+      return null
+    }
+    return trimmed
+  } catch {
+    return null
+  }
+}
+
+function parseStoredKdfParams(raw: string | null): KdfParams | null {
+  if (!raw) return null
+  try {
+    return parseKdfParams(JSON.parse(raw))
+  } catch {
+    return null
+  }
+}
+
+interface E2eeRegisterFields {
+  authKey: string
+  kdfAlg: string
+  kdfParams: KdfParams
+  kdfSalt: string
+  dekKeyId: string
+  wrappedDek: string
+}
+
+function validateE2eePayload(body: any): { ok: true; data: E2eeRegisterFields } | { ok: false; error: string } {
+  if (body?.password !== undefined || body?.newPassword !== undefined) {
+    return { ok: false, error: '端到端加密模式下禁止上传明文密码' }
+  }
+  const authKey = typeof body?.authKey === 'string' ? body.authKey.trim().toLowerCase() : ''
+  if (!HEX64_RE.test(authKey)) {
+    return { ok: false, error: '认证密钥格式无效' }
+  }
+  const kdfAlg = typeof body?.kdfAlg === 'string' ? body.kdfAlg.trim() : ''
+  if (kdfAlg !== E2EE_KDF_ALG) {
+    return { ok: false, error: '不支持的密钥派生算法' }
+  }
+  const kdfParams = parseKdfParams(body?.kdfParams)
+  if (!kdfParams) {
+    return { ok: false, error: '密钥派生参数无效' }
+  }
+  const kdfSalt = typeof body?.kdfSalt === 'string' ? body.kdfSalt.trim().toLowerCase() : ''
+  if (!HEX32_RE.test(kdfSalt)) {
+    return { ok: false, error: '密钥盐值格式无效' }
+  }
+  const dekKeyId = typeof body?.dekKeyId === 'string' ? body.dekKeyId.trim().toLowerCase() : ''
+  if (!HEX64_RE.test(dekKeyId)) {
+    return { ok: false, error: '数据密钥指纹格式无效' }
+  }
+  const wrappedDek = parseWrappedDek(body?.wrappedDek)
+  if (!wrappedDek) {
+    return { ok: false, error: '数据密钥密文格式无效' }
+  }
+  return { ok: true, data: { authKey, kdfAlg, kdfParams, kdfSalt, dekKeyId, wrappedDek } }
+}
 
 function corsHeaders(request: Request): Record<string, string> {
   const origin = request.headers.get('Origin') || '*'
@@ -183,6 +273,59 @@ async function authenticateRequest(request: Request, env: Env): Promise<AuthSess
   }
 }
 
+async function handlePrelogin(request: Request, env: Env): Promise<Response> {
+  let body: any
+  try {
+    body = await request.json()
+  } catch {
+    return jsonResponse(request, 400, { error: '请求格式错误' })
+  }
+  const rawUsername = String(body?.username ?? '').trim()
+  if (!USERNAME_RE.test(rawUsername)) {
+    return jsonResponse(request, 400, {
+      error: '用户名需为 3–48 位字母、数字、点、下划线、连字符或邮箱格式',
+    })
+  }
+  const normalizedUsername = rawUsername.toLowerCase()
+  const row = await env.DB.prepare(
+    'SELECT auth_mode, kdf_alg, kdf_params, kdf_salt FROM users WHERE username = ?',
+  )
+    .bind(normalizedUsername)
+    .first<{
+      auth_mode: string | null
+      kdf_alg: string | null
+      kdf_params: string | null
+      kdf_salt: string | null
+    }>()
+
+  if (!row) {
+    // Return deterministic fake KDF salt so prelogin does not leak account existence.
+    const fakeSalt = (await sha256Hex(`mov:prelogin-fake-salt:v2:${normalizedUsername}`)).slice(0, 32)
+    return jsonResponse(request, 200, {
+      authMode: E2EE_AUTH_MODE,
+      kdfAlg: E2EE_KDF_ALG,
+      kdfParams: DEFAULT_KDF_PARAMS,
+      kdfSalt: fakeSalt,
+    })
+  }
+
+  if (row.auth_mode === E2EE_AUTH_MODE && row.kdf_alg && row.kdf_salt) {
+    return jsonResponse(request, 200, {
+      authMode: E2EE_AUTH_MODE,
+      kdfAlg: row.kdf_alg,
+      kdfParams: parseStoredKdfParams(row.kdf_params) || DEFAULT_KDF_PARAMS,
+      kdfSalt: row.kdf_salt,
+    })
+  }
+
+  return jsonResponse(request, 200, {
+    authMode: 'legacy',
+    kdfAlg: null,
+    kdfParams: null,
+    kdfSalt: null,
+  })
+}
+
 async function handleRegister(request: Request, env: Env): Promise<Response> {
   let body: any
   try {
@@ -192,16 +335,13 @@ async function handleRegister(request: Request, env: Env): Promise<Response> {
   }
 
   const rawUsername = String(body?.username ?? '').trim()
-  const password = String(body?.password ?? '')
   const deviceName = String(body?.deviceName ?? 'Mov.').trim().slice(0, 80)
+  const requestedMode = String(body?.authMode ?? 'legacy').trim()
 
   if (!USERNAME_RE.test(rawUsername)) {
     return jsonResponse(request, 400, {
       error: '用户名需为 3–48 位字母、数字、点、下划线、连字符或邮箱格式',
     })
-  }
-  if (password.length < 6 || password.length > 128) {
-    return jsonResponse(request, 400, { error: '密码长度需在 6–128 位之间' })
   }
 
   const normalizedUsername = rawUsername.toLowerCase()
@@ -215,16 +355,61 @@ async function handleRegister(request: Request, env: Env): Promise<Response> {
   const saltBytes = new Uint8Array(16)
   crypto.getRandomValues(saltBytes)
   const saltHex = bytesToHex(saltBytes)
-  const passwordHash = await hashPassword(password, saltHex)
   const userId = crypto.randomUUID()
   const now = Date.now()
 
+  let authMode = 'legacy'
+  let verifierSecret = ''
+  let kdfAlg: string | null = null
+  let kdfParamsJson: string | null = null
+  let kdfSalt: string | null = null
+  let dekKeyId: string | null = null
+  let wrappedDek: string | null = null
+
+  if (requestedMode === E2EE_AUTH_MODE) {
+    const validated = validateE2eePayload(body)
+    if (!validated.ok) return jsonResponse(request, 400, { error: validated.error })
+    authMode = E2EE_AUTH_MODE
+    verifierSecret = validated.data.authKey
+    kdfAlg = validated.data.kdfAlg
+    kdfParamsJson = JSON.stringify(validated.data.kdfParams)
+    kdfSalt = validated.data.kdfSalt
+    dekKeyId = validated.data.dekKeyId
+    wrappedDek = validated.data.wrappedDek
+  } else if (requestedMode === 'legacy') {
+    const password = String(body?.password ?? '')
+    if (password.length < 6 || password.length > 128) {
+      return jsonResponse(request, 400, { error: '密码长度需在 6–128 位之间' })
+    }
+    verifierSecret = password
+  } else {
+    return jsonResponse(request, 400, { error: '不支持的认证模式' })
+  }
+
+  const passwordHash = await hashPassword(verifierSecret, saltHex)
+
   try {
     await env.DB.prepare(
-      `INSERT INTO users (id, username, display_name, password_salt, password_hash, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO users (
+         id, username, display_name, password_salt, password_hash, created_at, updated_at,
+         auth_mode, kdf_alg, kdf_params, kdf_salt, dek_key_id, wrapped_dek
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-      .bind(userId, normalizedUsername, rawUsername, saltHex, passwordHash, now, now)
+      .bind(
+        userId,
+        normalizedUsername,
+        rawUsername,
+        saltHex,
+        passwordHash,
+        now,
+        now,
+        authMode,
+        kdfAlg,
+        kdfParamsJson,
+        kdfSalt,
+        dekKeyId,
+        wrappedDek,
+      )
       .run()
   } catch {
     return jsonResponse(request, 409, { error: '该用户名已被注册，请直接登录' })
@@ -244,6 +429,9 @@ async function handleRegister(request: Request, env: Env): Promise<Response> {
   return jsonResponse(request, 201, {
     userId,
     sessionId,
+    authMode,
+    dekKeyId,
+    wrappedDek,
     keyId: null,
     credKeyId: null,
     username: rawUsername,
@@ -263,16 +451,17 @@ async function handleLogin(request: Request, env: Env): Promise<Response> {
   }
 
   const rawUsername = String(body?.username ?? '').trim()
-  const password = String(body?.password ?? '')
   const deviceName = String(body?.deviceName ?? 'Mov.').trim().slice(0, 80)
 
-  if (!rawUsername || !password) {
+  if (!rawUsername) {
     return jsonResponse(request, 400, { error: '请输入用户名和密码' })
   }
 
   const normalizedUsername = rawUsername.toLowerCase()
   const user = await env.DB.prepare(
-    'SELECT id, username, display_name, password_salt, password_hash FROM users WHERE username = ?',
+    `SELECT id, username, display_name, password_salt, password_hash,
+            auth_mode, kdf_alg, kdf_params, kdf_salt, dek_key_id, wrapped_dek
+     FROM users WHERE username = ?`,
   )
     .bind(normalizedUsername)
     .first<{
@@ -281,13 +470,38 @@ async function handleLogin(request: Request, env: Env): Promise<Response> {
       display_name: string
       password_salt: string
       password_hash: string
+      auth_mode: string | null
+      kdf_alg: string | null
+      kdf_params: string | null
+      kdf_salt: string | null
+      dek_key_id: string | null
+      wrapped_dek: string | null
     }>()
 
   if (!user) {
     return jsonResponse(request, 401, { error: '用户名或密码错误' })
   }
 
-  const computed = await hashPassword(password, user.password_salt)
+  const isE2eeV2 = user.auth_mode === E2EE_AUTH_MODE
+  let verifierSecret = ''
+  if (isE2eeV2) {
+    if (body?.password !== undefined) {
+      return jsonResponse(request, 400, { error: '请升级客户端后再登录该加密账号' })
+    }
+    const authKey = typeof body?.authKey === 'string' ? body.authKey.trim().toLowerCase() : ''
+    if (!HEX64_RE.test(authKey)) {
+      return jsonResponse(request, 401, { error: '用户名或密码错误' })
+    }
+    verifierSecret = authKey
+  } else {
+    const password = String(body?.password ?? '')
+    if (!password) {
+      return jsonResponse(request, 400, { error: '请输入用户名和密码' })
+    }
+    verifierSecret = password
+  }
+
+  const computed = await hashPassword(verifierSecret, user.password_salt)
   if (!constantTimeEqualHex(computed, user.password_hash)) {
     return jsonResponse(request, 401, { error: '用户名或密码错误' })
   }
@@ -308,6 +522,19 @@ async function handleLogin(request: Request, env: Env): Promise<Response> {
   return jsonResponse(request, 200, {
     userId: user.id,
     sessionId,
+    authMode: isE2eeV2 ? E2EE_AUTH_MODE : 'legacy',
+    ...(isE2eeV2
+      ? {
+          kdfAlg: user.kdf_alg,
+          kdfParams: parseStoredKdfParams(user.kdf_params),
+          kdfSalt: user.kdf_salt,
+          dekKeyId: user.dek_key_id,
+          wrappedDek: user.wrapped_dek,
+        }
+      : {
+          dekKeyId: null,
+          wrappedDek: null,
+        }),
     keyId: await keyFor(env, user.id),
     credKeyId: vault.credKeyId,
     username: user.display_name,
@@ -315,6 +542,90 @@ async function handleLogin(request: Request, env: Env): Promise<Response> {
     token,
     serverUrl: env.PUBLIC_ORIGIN || DEFAULT_ORIGIN,
     basePath: 'dav',
+  })
+}
+
+async function handleUpgradeE2ee(request: Request, env: Env): Promise<Response> {
+  const session = await authenticateRequest(request, env)
+  if (!session) {
+    return jsonResponse(request, 401, { error: '未登录或会话已失效' })
+  }
+  let body: any
+  try {
+    body = await request.json()
+  } catch {
+    return jsonResponse(request, 400, { error: '请求格式错误' })
+  }
+
+  const user = await env.DB.prepare(
+    'SELECT id, password_salt, password_hash, auth_mode FROM users WHERE id = ?',
+  )
+    .bind(session.userId)
+    .first<{ id: string; password_salt: string; password_hash: string; auth_mode: string | null }>()
+  if (!user) return jsonResponse(request, 404, { error: '账号不存在' })
+  if (user.auth_mode === E2EE_AUTH_MODE) {
+    return jsonResponse(request, 409, { error: '该账号已启用密码端到端加密' })
+  }
+
+  const currentPassword = String(body?.currentPassword ?? '')
+  if (!currentPassword) {
+    return jsonResponse(request, 400, { error: '请输入当前 Mov. 账号密码' })
+  }
+  const computed = await hashPassword(currentPassword, user.password_salt)
+  if (!constantTimeEqualHex(computed, user.password_hash)) {
+    return jsonResponse(request, 401, { error: '当前账号密码不正确' })
+  }
+
+  const validated = validateE2eePayload(body)
+  if (!validated.ok) return jsonResponse(request, 400, { error: validated.error })
+
+  const syncMeta = await env.DB.prepare('SELECT key_id FROM sync_meta WHERE user_id = ?')
+    .bind(session.userId)
+    .first<{ key_id: string | null }>()
+  if (syncMeta?.key_id && syncMeta.key_id !== validated.data.dekKeyId) {
+    return jsonResponse(request, 409, { error: '数据密钥与云端已加密快照不匹配，请先解锁原有密钥' })
+  }
+  const credVault = await env.DB.prepare('SELECT key_id FROM credential_vault WHERE user_id = ?')
+    .bind(session.userId)
+    .first<{ key_id: string }>()
+  if (credVault?.key_id && credVault.key_id !== validated.data.dekKeyId) {
+    return jsonResponse(request, 409, { error: '数据密钥与云端平台凭据库不匹配' })
+  }
+
+  const newSaltBytes = new Uint8Array(16)
+  crypto.getRandomValues(newSaltBytes)
+  const newSaltHex = bytesToHex(newSaltBytes)
+  const newHash = await hashPassword(validated.data.authKey, newSaltHex)
+  const now = Date.now()
+
+  const updated = await env.DB.prepare(
+    `UPDATE users
+     SET password_salt = ?, password_hash = ?, updated_at = ?,
+         auth_mode = ?, kdf_alg = ?, kdf_params = ?, kdf_salt = ?, dek_key_id = ?, wrapped_dek = ?
+     WHERE id = ? AND auth_mode = 'legacy'`,
+  )
+    .bind(
+      newSaltHex,
+      newHash,
+      now,
+      E2EE_AUTH_MODE,
+      validated.data.kdfAlg,
+      JSON.stringify(validated.data.kdfParams),
+      validated.data.kdfSalt,
+      validated.data.dekKeyId,
+      validated.data.wrappedDek,
+      session.userId,
+    )
+    .run()
+
+  if (!updated.meta.changes) {
+    return jsonResponse(request, 409, { error: '账号状态已变更，请重试' })
+  }
+
+  return jsonResponse(request, 200, {
+    ok: true,
+    authMode: E2EE_AUTH_MODE,
+    dekKeyId: validated.data.dekKeyId,
   })
 }
 
@@ -341,12 +652,20 @@ async function handleMe(request: Request, env: Env): Promise<Response> {
     .bind(session.userId)
     .first<{ revision: number; etag: string; byte_length: number; updated_at: number; key_id: string | null }>()
 
+  const userKeyMeta = await env.DB.prepare(
+    'SELECT auth_mode, dek_key_id FROM users WHERE id = ?',
+  )
+    .bind(session.userId)
+    .first<{ auth_mode: string | null; dek_key_id: string | null }>()
+
   const vault = await getVaultSummary(env.DB, session.userId)
   return jsonResponse(request, 200, {
     userId: session.userId,
     sessionId: session.sessionId,
     username: session.displayName,
     account: session.username,
+    authMode: userKeyMeta?.auth_mode === E2EE_AUTH_MODE ? E2EE_AUTH_MODE : 'legacy',
+    dekKeyId: userKeyMeta?.dek_key_id ?? null,
     keyId: meta?.key_id ?? null,
     hasSnapshot: Boolean(meta),
     byteLength: meta?.byte_length ?? 0,
@@ -486,6 +805,12 @@ async function handleSyncPut(request: Request, env: Env): Promise<Response> {
 
   const keyId = envelopeKey(data)
   if (keyId === '' || !data.length) return jsonResponse(request, 400, { error: 'Invalid snapshot' })
+  const ownerKey = await env.DB.prepare('SELECT auth_mode, dek_key_id FROM users WHERE id = ?')
+    .bind(session.userId)
+    .first<{ auth_mode: string | null; dek_key_id: string | null }>()
+  if (ownerKey?.auth_mode === E2EE_AUTH_MODE && ownerKey.dek_key_id && keyId !== ownerKey.dek_key_id) {
+    return jsonResponse(request, 409, { error: 'Encrypted snapshot required' })
+  }
   if (current?.key_id && keyId !== current.key_id)
     return jsonResponse(request, 409, { error: 'Encrypted snapshot required' })
   if (keyId && (current ? ifMatch !== current.etag : ifNoneMatch !== '*'))
@@ -630,11 +955,17 @@ export default {
     if (path === '/' || path === '/health') {
       return jsonResponse(request, 200, { ok: true, service: 'mov-cloud-sync' })
     }
+    if (path === '/v1/auth/prelogin' && request.method === 'POST') {
+      return handlePrelogin(request, env)
+    }
     if (path === '/v1/auth/register' && request.method === 'POST') {
       return handleRegister(request, env)
     }
     if (path === '/v1/auth/login' && request.method === 'POST') {
       return handleLogin(request, env)
+    }
+    if (path === '/v1/auth/upgrade-e2ee' && request.method === 'POST') {
+      return handleUpgradeE2ee(request, env)
     }
     if (path === '/v1/auth/logout' && request.method === 'POST') {
       return handleLogout(request, env)

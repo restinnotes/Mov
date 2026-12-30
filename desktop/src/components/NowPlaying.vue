@@ -51,6 +51,7 @@ import SourceInspector from './SourceInspector.vue'
 import { ClassicalLowPower } from '@/classical'
 import { THEME_COLORS } from '@/utils/themeColor'
 import AddToPlaylistDialog from './AddToPlaylistDialog.vue'
+import BiliPartsDialog from './BiliPartsDialog.vue'
 import ListenTogetherPanel from './ListenTogetherPanel.vue'
 import CustomSelect from './ui/CustomSelect.vue'
 import EditableRangeValue from './ui/EditableRangeValue.vue'
@@ -68,6 +69,7 @@ import {
   type PlaybackMarkerTrack,
 } from '@/modules/markers'
 import {
+  buildBiliPartTracks,
   fetchBiliVideoPages,
   extractTrackBvid,
   extractTrackCid,
@@ -138,12 +140,12 @@ function setCurrentCoverFullMode(full: boolean) {
     localStorage.setItem(COVER_FULL_KEYS_STORAGE, JSON.stringify([...next]))
   } catch { /* ignore */ }
   showCoverPreviewMenu.value = false
-  toast.show(full ? '已设为完整显示，将记住此录音的封面样式' : '已设为方形裁剪，将记住此录音的封面样式', 'info')
+  toast.show(full ? t('player.cover_full_set') : t('player.cover_square_set'), 'info')
 }
 
 function openCoverPreview() {
   if (!coverUrl.value) {
-    toast.show('暂无封面原图', 'info')
+    toast.show(t('player.cover_none'), 'info')
     return
   }
   showMoreSheet.value = false
@@ -256,6 +258,26 @@ function selectBiliPart(page: BiliVideoPageItem) {
     },
   })
   showBiliPartsSheet.value = false
+}
+
+function handleBiliPartsPlayAll(allPages: BiliVideoPageItem[]) {
+  const track = player.currentTrack
+  if (!track) return
+  const bvid = extractTrackBvid(track)
+  if (!bvid) return
+  const parts = buildBiliPartTracks(bvid, track, allPages)
+  if (parts.length > 0) {
+    void player.playAll(parts, parts[0].id, undefined, allPages[0]?.cid ?? null)
+  }
+}
+
+function handleBiliPartsAddToPlaylist(chosenPages: BiliVideoPageItem[]) {
+  const track = player.currentTrack
+  if (!track) return
+  const bvid = extractTrackBvid(track)
+  if (!bvid) return
+  const parts = buildBiliPartTracks(bvid, track, chosenPages)
+  if (parts.length > 0) ws.openSaveDialog(parts)
 }
 watch(() => player.interpolatedPositionMs, position => playbackMarkers.setPosition(position))
 watch(() => player.hasPlaybackSession, hasSession => {
@@ -1281,8 +1303,8 @@ const contextMenuItems = computed(() => {
     return [{ id: 'copy-artist', label: t('player.copy_artist'), icon: 'content_copy' }]
   }
   return [
-    { id: 'view-cover', label: '查看封面原图', icon: 'image' },
-    { id: 'toggle-cover-mode', label: coverFullMode.value ? '播放页封面：切回方形裁剪' : '播放页封面：设为完整显示', icon: coverFullMode.value ? 'crop_square' : 'aspect_ratio' },
+    { id: 'view-cover', label: t('player.view_cover'), icon: 'image' },
+    { id: 'toggle-cover-mode', label: coverFullMode.value ? t('player.cover_mode_to_square') : t('player.cover_mode_to_full'), icon: coverFullMode.value ? 'crop_square' : 'aspect_ratio' },
     { id: 'save-cover', label: t('player.save_cover'), icon: 'save' },
   ]
 })
@@ -2178,7 +2200,7 @@ const sliderActiveColor = computed(() => {
       <button
         v-if="player.hasPlaybackSession && ClassicalLowPower.lyricsDisabled"
         class="np-icon-btn"
-        :title="isCoverCompact ? '展开大封面' : '精简封面居顶'"
+        :title="isCoverCompact ? t('player.cover_expand') : t('player.cover_compact')"
         @click.stop="isCoverCompact = !isCoverCompact"
       >
         <span class="material-symbols-rounded">{{ isCoverCompact ? 'aspect_ratio' : 'vertical_align_top' }}</span>
@@ -2283,7 +2305,7 @@ const sliderActiveColor = computed(() => {
               <p
                 class="np-artist"
                 :class="{ 'np-artist--clickable': canViewNeteaseArtist }"
-                :title="canViewNeteaseArtist ? '查看歌手' : undefined"
+                :title="canViewNeteaseArtist ? t('player.view_artist_plain') : undefined"
                 @click="canViewNeteaseArtist && openCurrentArtist()"
                 @contextmenu="openContextMenu($event, 'artist')"
               >{{ player.currentTrack?.artist || '' }}</p>
@@ -2300,7 +2322,7 @@ const sliderActiveColor = computed(() => {
           >
             <MovSourceMark source="bilibili" :size="15" class="np-parts-icon" />
             <span class="np-parts-text">
-              选集：P{{ currentPartIndex + 1 }}/{{ currentBiliPages.length }} {{ currentPartTitle }}
+              {{ t('player.parts_chip', { index: currentPartIndex + 1, total: currentBiliPages.length, title: currentPartTitle }) }}
             </span>
             <span class="material-symbols-rounded np-parts-arrow">chevron_right</span>
           </button>
@@ -2648,36 +2670,14 @@ const sliderActiveColor = computed(() => {
     <ListenTogetherPanel v-if="player.hasPlaybackSession" v-model:open="showLtPanel" />
 
     <!-- B站分P选集面板 -->
-    <Teleport to="body">
-      <Transition name="more-sheet">
-        <div v-if="showBiliPartsSheet" class="np-more-overlay" @click="showBiliPartsSheet = false">
-          <div class="np-more-sheet np-parts-sheet" @click.stop>
-            <div class="np-parts-sheet-header">
-              <div class="np-parts-sheet-title">
-                <MovSourceMark source="bilibili" :size="20" colored />
-                <span>选集 (共 {{ currentBiliPages.length }} 个分P)</span>
-              </div>
-              <button class="np-parts-sheet-close" @click="showBiliPartsSheet = false">
-                <span class="material-symbols-rounded">close</span>
-              </button>
-            </div>
-            <div class="np-parts-sheet-list">
-              <div
-                v-for="(page, idx) in currentBiliPages"
-                :key="page.cid"
-                class="np-part-sheet-item"
-                :class="{ active: idx === currentPartIndex }"
-                @click="selectBiliPart(page)"
-              >
-                <span class="np-part-sheet-num">P{{ page.page }}</span>
-                <span class="np-part-sheet-name">{{ page.part || `第 ${page.page} 部分` }}</span>
-                <span class="np-part-sheet-dur">{{ formatDurationMs(page.duration * 1000) }}</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </Transition>
-    </Teleport>
+    <BiliPartsDialog
+      v-if="player.hasPlaybackSession"
+      v-model:open="showBiliPartsSheet"
+      :video="player.currentTrack"
+      @play-part="selectBiliPart"
+      @play-all="handleBiliPartsPlayAll"
+      @add-to-playlist="handleBiliPartsAddToPlaylist"
+    />
 
     <!-- 更多选项面板（对齐 Android MoreOptionsSheet） -->
     <Teleport to="body">
@@ -2690,38 +2690,38 @@ const sliderActiveColor = computed(() => {
           @keydown.esc="showCoverPreview = false"
         >
           <div class="np-cover-preview-bar" @click.stop>
-            <div class="np-cover-preview-title">{{ player.currentTrack?.title || '封面原图' }}</div>
+            <div class="np-cover-preview-title">{{ player.currentTrack?.title || t('player.view_cover') }}</div>
             <div class="np-cover-preview-actions">
               <div class="np-cover-preview-menu-wrap">
                 <button
                   type="button"
                   class="np-cover-preview-btn"
-                  title="播放页封面设置"
+                  :title="t('player.cover_settings')"
                   @click.stop="showCoverPreviewMenu = !showCoverPreviewMenu"
                 >
                   <span class="material-symbols-rounded">more_vert</span>
                 </button>
                 <div v-if="showCoverPreviewMenu" class="np-cover-preview-menu" @click.stop>
-                  <div class="np-cover-preview-menu-label">播放页封面</div>
+                  <div class="np-cover-preview-menu-label">{{ t('player.cover_style_label') }}</div>
                   <button type="button" class="np-cover-preview-menu-item" @click="setCurrentCoverFullMode(false)">
                     <span class="material-symbols-rounded">{{ !coverFullMode ? 'check' : '' }}</span>
-                    <span>方形裁剪</span>
+                    <span>{{ t('player.cover_square') }}</span>
                   </button>
                   <button type="button" class="np-cover-preview-menu-item" @click="setCurrentCoverFullMode(true)">
                     <span class="material-symbols-rounded">{{ coverFullMode ? 'check' : '' }}</span>
-                    <span>完整显示</span>
+                    <span>{{ t('player.cover_full') }}</span>
                   </button>
                   <div class="np-cover-preview-menu-sep" />
                   <button type="button" class="np-cover-preview-menu-item" @click="showCoverPreviewMenu = false; saveCoverArt()">
                     <span class="material-symbols-rounded">download</span>
-                    <span>保存封面</span>
+                    <span>{{ t('player.save_cover') }}</span>
                   </button>
                 </div>
               </div>
               <button
                 type="button"
                 class="np-cover-preview-btn"
-                title="关闭"
+                :title="t('common.close')"
                 @click="showCoverPreviewMenu = false; showCoverPreview = false"
               >
                 <span class="material-symbols-rounded">close</span>
@@ -2749,8 +2749,8 @@ const sliderActiveColor = computed(() => {
             <button v-if="markerTrack" class="np-more-list-item" @click="showMarkersSheet = true; showMoreSheet = false">
               <span class="material-symbols-rounded">bookmark</span>
               <div class="np-more-list-info">
-                <span class="np-more-list-headline">播放坐标</span>
-                <span class="np-more-list-desc">{{ playbackMarkers.markers.length }} 个坐标 · 点击进度条竖线跳转</span>
+                <span class="np-more-list-headline">{{ t('player.markers_title') }}</span>
+                <span class="np-more-list-desc">{{ t('player.markers_desc', { count: playbackMarkers.markers.length }) }}</span>
               </div>
               <span class="material-symbols-rounded np-more-chevron">chevron_right</span>
             </button>
@@ -2777,8 +2777,8 @@ const sliderActiveColor = computed(() => {
             <button class="np-more-list-item" @click="goToSubView('track-detail')">
               <span class="material-symbols-rounded">article</span>
               <div class="np-more-list-info">
-                <span class="np-more-list-headline">歌曲详情</span>
-                <span class="np-more-list-desc">来源、ID、音频与下载状态</span>
+                <span class="np-more-list-headline">{{ t('player.track_detail') }}</span>
+                <span class="np-more-list-desc">{{ t('player.track_detail_desc') }}</span>
               </div>
               <span class="material-symbols-rounded np-more-chevron">chevron_right</span>
             </button>
@@ -2787,7 +2787,7 @@ const sliderActiveColor = computed(() => {
             <button v-if="canViewNeteaseAlbum" class="np-more-list-item" @click="openCurrentAlbum">
               <span class="material-symbols-rounded">library_music</span>
               <div class="np-more-list-info">
-                <span class="np-more-list-headline">{{ albumName ? t('player.view_album', { name: albumName }) : '查看专辑' }}</span>
+                <span class="np-more-list-headline">{{ albumName ? t('player.view_album', { name: albumName }) : t('player.view_album_plain') }}</span>
               </div>
             </button>
 
@@ -2795,7 +2795,7 @@ const sliderActiveColor = computed(() => {
             <button v-if="canViewNeteaseArtist" class="np-more-list-item" @click="openCurrentArtist">
               <span class="material-symbols-rounded">artist</span>
               <div class="np-more-list-info">
-                <span class="np-more-list-headline">{{ primaryArtistName ? t('player.view_artist', { name: primaryArtistName }) : '查看歌手' }}</span>
+                <span class="np-more-list-headline">{{ primaryArtistName ? t('player.view_artist', { name: primaryArtistName }) : t('player.view_artist_plain') }}</span>
               </div>
             </button>
 
@@ -2862,8 +2862,8 @@ const sliderActiveColor = computed(() => {
             <button v-if="coverUrl" class="np-more-list-item" @click="openCoverPreview">
               <span class="material-symbols-rounded">image</span>
               <div class="np-more-list-info">
-                <span class="np-more-list-headline">查看封面原图</span>
-                <span class="np-more-list-desc">可切换此录音为方形裁剪或完整显示</span>
+                <span class="np-more-list-headline">{{ t('player.view_cover') }}</span>
+                <span class="np-more-list-desc">{{ t('player.view_cover_desc') }}</span>
               </div>
               <span class="material-symbols-rounded np-more-chevron">chevron_right</span>
             </button>
@@ -2880,7 +2880,7 @@ const sliderActiveColor = computed(() => {
               <span class="material-symbols-rounded">headphones</span>
               <div class="np-more-list-info">
                 <span class="np-more-list-headline">{{ t('listen_together.title') }}</span>
-                <span class="np-more-list-desc">创建或加入同步播放房间</span>
+                <span class="np-more-list-desc">{{ t('player.listen_together_desc') }}</span>
               </div>
               <span class="material-symbols-rounded np-more-chevron">chevron_right</span>
             </button>
@@ -3036,13 +3036,13 @@ const sliderActiveColor = computed(() => {
                 :class="{ active: infoSearchPlatform === 'netease' }"
                 @click="infoSearchPlatform = 'netease'; searchResults = []; infoApplyCandidate = null"
               >
-                网易云
+                {{ t('player.source_netease') }}
               </button>
               <button
                 :class="{ active: infoSearchPlatform === 'qq' }"
                 @click="infoSearchPlatform = 'qq'; searchResults = []; infoApplyCandidate = null"
               >
-                QQ 音乐
+                {{ t('player.source_qq') }}
               </button>
               <button
                 :class="{ active: infoSearchPlatform === 'bilibili' }"
@@ -3087,32 +3087,32 @@ const sliderActiveColor = computed(() => {
                   <span class="np-more-search-artist">{{ infoApplyCandidate.artist }}</span>
                 </div>
               </div>
-              <div class="np-more-field-title">选择要填充的字段</div>
+              <div class="np-more-field-title">{{ t('player.fill_fields_title') }}</div>
               <div class="np-more-field-options">
                 <label class="np-more-chip">
                   <input v-model="applyInfoFields.title" type="checkbox" />
-                  <span>歌曲名</span>
+                  <span>{{ t('player.fill_field_title') }}</span>
                 </label>
                 <label class="np-more-chip">
                   <input v-model="applyInfoFields.artist" type="checkbox" />
-                  <span>歌手</span>
+                  <span>{{ t('player.fill_field_artist') }}</span>
                 </label>
                 <label class="np-more-chip">
                   <input v-model="applyInfoFields.cover" type="checkbox" />
-                  <span>封面</span>
+                  <span>{{ t('player.fill_field_cover') }}</span>
                 </label>
                 <label class="np-more-chip">
                   <input v-model="applyInfoFields.lyrics" type="checkbox" />
-                  <span>歌词</span>
+                  <span>{{ t('player.fill_field_lyrics') }}</span>
                 </label>
               </div>
               <div class="np-more-form-actions compact">
                 <button class="np-more-form-btn primary" @click="confirmApplySearchResult">
                   <span class="material-symbols-rounded">check</span>
-                  应用选择
+                  {{ t('player.fill_apply_selection') }}
                 </button>
                 <button class="np-more-form-btn" @click="infoApplyCandidate = null">
-                  取消
+                  {{ t('common.cancel') }}
                 </button>
               </div>
             </div>
@@ -3155,7 +3155,7 @@ const sliderActiveColor = computed(() => {
               <button class="np-more-back" @click="goBackToMain()">
                 <span class="material-symbols-rounded">arrow_back</span>
               </button>
-              <h4 class="np-more-title">歌曲详情</h4>
+              <h4 class="np-more-title">{{ t('player.track_detail') }}</h4>
             </div>
             <div class="np-track-detail-card">
               <div class="np-track-detail-hero">
@@ -3172,23 +3172,23 @@ const sliderActiveColor = computed(() => {
               </div>
 
               <button class="np-track-detail-row copyable" @click="copyText(player.currentTrack?.id || '')">
-                <span>歌曲 ID</span>
+                <span>{{ t('player.track_detail_id') }}</span>
                 <strong>{{ player.currentTrack?.id || '-' }}</strong>
               </button>
               <button class="np-track-detail-row copyable" @click="copyText(player.currentTrack?.title || '')">
-                <span>标题</span>
+                <span>{{ t('player.track_detail_title') }}</span>
                 <strong>{{ player.currentTrack?.title || '-' }}</strong>
               </button>
               <button class="np-track-detail-row copyable" @click="copyText(player.currentTrack?.artist || '')">
-                <span>歌手</span>
+                <span>{{ t('player.track_detail_artist') }}</span>
                 <strong>{{ player.currentTrack?.artist || '-' }}</strong>
               </button>
               <div class="np-track-detail-row">
-                <span>专辑</span>
+                <span>{{ t('player.track_detail_album') }}</span>
                 <strong>{{ albumName || '-' }}</strong>
               </div>
               <div class="np-track-detail-row">
-                <span>来源</span>
+                <span>{{ t('player.track_detail_source') }}</span>
                 <strong>{{ playbackSourceLabel || currentSource }}</strong>
               </div>
               <div class="np-track-detail-row">
@@ -3277,13 +3277,13 @@ const sliderActiveColor = computed(() => {
                   :class="{ active: lyricsEditorTab === 'original' }"
                   @click="lyricsEditorTab = 'original'"
                 >
-                  原文
+                  {{ t('player.lyrics_tab_original') }}
                 </button>
                 <button
                   :class="{ active: lyricsEditorTab === 'translation' }"
                   @click="lyricsEditorTab = 'translation'"
                 >
-                  翻译
+                  {{ t('player.lyrics_tab_translation') }}
                 </button>
               </div>
               <textarea
@@ -3297,7 +3297,7 @@ const sliderActiveColor = computed(() => {
                 v-else
                 v-model="lyricsTranslationEditorText"
                 class="np-lyrics-textarea"
-                placeholder="[00:12.34]翻译歌词，可留空"
+                :placeholder="t('player.lyrics_translation_placeholder')"
                 spellcheck="false"
               />
               <div class="np-more-form-actions">
@@ -3337,13 +3337,13 @@ const sliderActiveColor = computed(() => {
                 :class="{ active: lyricFillPlatform === 'netease' }"
                 @click="lyricFillPlatform = 'netease'; lyricFillResults = []"
               >
-                网易云
+                {{ t('player.source_netease') }}
               </button>
               <button
                 :class="{ active: lyricFillPlatform === 'qq' }"
                 @click="lyricFillPlatform = 'qq'; lyricFillResults = []"
               >
-                QQ 音乐
+                {{ t('player.source_qq') }}
               </button>
               <button
                 :class="{ active: lyricFillPlatform === 'lrclib' }"
@@ -3381,44 +3381,44 @@ const sliderActiveColor = computed(() => {
 
     <Teleport to="body">
       <div v-if="showMarkersSheet && markerTrack" class="marker-sheet-overlay" @click.self="showMarkersSheet = false">
-        <section class="marker-sheet" role="dialog" aria-modal="true" aria-label="播放坐标">
+        <section class="marker-sheet" role="dialog" aria-modal="true" :aria-label="t('player.markers_title')">
           <header class="marker-sheet-header">
             <div>
-              <h3>播放坐标</h3>
-              <p>{{ playbackMarkers.markers.length }} 个坐标 · {{ markerTrack.trackKey }}</p>
+              <h3>{{ t('player.markers_title') }}</h3>
+              <p>{{ t('player.markers_header_sub', { count: playbackMarkers.markers.length, key: markerTrack.trackKey }) }}</p>
             </div>
             <button class="np-more-back" type="button" @click="showMarkersSheet = false"><span class="material-symbols-rounded">close</span></button>
           </header>
           <div class="marker-create-row">
-            <input v-model="markerLabelDraft" type="text" maxlength="256" placeholder="坐标名称（可选）" @keydown.enter="createMarker" />
-            <button class="np-more-form-btn primary" type="button" @click="createMarker"><span class="material-symbols-rounded">add</span>添加当前坐标</button>
+            <input v-model="markerLabelDraft" type="text" maxlength="256" :placeholder="t('player.markers_label_placeholder')" @keydown.enter="createMarker" />
+            <button class="np-more-form-btn primary" type="button" @click="createMarker"><span class="material-symbols-rounded">add</span>{{ t('player.markers_add_current') }}</button>
           </div>
           <div class="marker-actions">
-            <button class="np-more-form-btn" type="button" @click="loadMarkerMetadata"><span class="material-symbols-rounded">cloud_download</span>读取 Bilibili 分段</button>
-            <button class="np-more-form-btn" type="button" :disabled="playbackMarkers.isImportingComments" @click="loadMarkerComments"><span class="material-symbols-rounded">comment</span>扫描热门评论</button>
+            <button class="np-more-form-btn" type="button" @click="loadMarkerMetadata"><span class="material-symbols-rounded">cloud_download</span>{{ t('player.markers_load_bili') }}</button>
+            <button class="np-more-form-btn" type="button" :disabled="playbackMarkers.isImportingComments" @click="loadMarkerComments"><span class="material-symbols-rounded">comment</span>{{ t('player.markers_scan_comments') }}</button>
           </div>
           <div v-if="commentCandidates.length" class="marker-candidates">
             <div v-for="candidate in commentCandidates" :key="candidate.rpid" class="marker-candidate">
               <p>{{ candidate.message }}</p>
-              <button class="np-more-form-btn" type="button" @click="importCommentCandidate(candidate)">导入 {{ candidate.markers.length }} 个坐标</button>
+              <button class="np-more-form-btn" type="button" @click="importCommentCandidate(candidate)">{{ t('player.markers_import_count', { count: candidate.markers.length }) }}</button>
             </div>
           </div>
-          <div v-if="playbackMarkers.isLoading" class="np-more-status">正在读取坐标...</div>
-          <div v-else-if="!playbackMarkers.markers.length" class="np-more-status">还没有坐标。点击上方按钮添加。</div>
+          <div v-if="playbackMarkers.isLoading" class="np-more-status">{{ t('player.markers_loading') }}</div>
+          <div v-else-if="!playbackMarkers.markers.length" class="np-more-status">{{ t('player.markers_empty') }}</div>
           <div v-else class="marker-list">
             <article v-for="marker in playbackMarkers.markers" :key="marker.id" class="marker-row">
               <button class="marker-jump" type="button" @click="seekMarker(marker.positionMs)">
                 <strong>{{ formatMarkerTimestamp(marker.positionMs) }}</strong>
-                <span>{{ marker.label || '未命名坐标' }}</span>
+                <span>{{ marker.label || t('player.markers_unnamed') }}</span>
               </button>
               <template v-if="markerEditId === marker.id">
                 <input v-model="markerLabelDraft" class="marker-inline-input" type="text" maxlength="256" />
                 <input v-model.number="markerEditPosition" class="marker-position-input" type="number" min="0" :max="Math.max(0, player.durationMs - 1)" step="1000" />
-                <button class="marker-icon-btn" type="button" title="保存" @click="saveMarkerEdit(marker)"><span class="material-symbols-rounded">check</span></button>
+                <button class="marker-icon-btn" type="button" :title="t('common.save')" @click="saveMarkerEdit(marker)"><span class="material-symbols-rounded">check</span></button>
               </template>
               <template v-else>
-                <button class="marker-icon-btn" type="button" title="编辑" @click="beginMarkerEdit(marker)"><span class="material-symbols-rounded">edit</span></button>
-                <button class="marker-icon-btn danger" type="button" title="删除" @click="playbackMarkers.deleteMarker(marker)"><span class="material-symbols-rounded">delete</span></button>
+                <button class="marker-icon-btn" type="button" :title="t('common.edit')" @click="beginMarkerEdit(marker)"><span class="material-symbols-rounded">edit</span></button>
+                <button class="marker-icon-btn danger" type="button" :title="t('common.delete')" @click="playbackMarkers.deleteMarker(marker)"><span class="material-symbols-rounded">delete</span></button>
               </template>
             </article>
           </div>
@@ -5937,7 +5937,7 @@ const sliderActiveColor = computed(() => {
 .np-more-search-cover {
   width: 40px;
   height: 40px;
-  border-radius: 6px;
+  border-radius: var(--mov-radius-artwork, var(--radius-sm));
   object-fit: cover;
   flex-shrink: 0;
   background: rgba(255,255,255,0.06);
@@ -6048,7 +6048,7 @@ const sliderActiveColor = computed(() => {
 .np-more-candidate-cover {
   width: 46px;
   height: 46px;
-  border-radius: 10px;
+  border-radius: var(--mov-radius-artwork, var(--radius-sm));
   object-fit: cover;
   background: rgba(255,255,255,0.08);
   flex-shrink: 0;
@@ -6139,7 +6139,7 @@ const sliderActiveColor = computed(() => {
 .np-track-detail-cover {
   width: 58px;
   height: 58px;
-  border-radius: 14px;
+  border-radius: var(--mov-radius-card, var(--radius-md));
   object-fit: cover;
   background: rgba(255,255,255,0.08);
 }

@@ -6,4 +6,5 @@ pub mod webdav_api;
 pub mod merge;
 pub mod manager;
 pub mod mov;
+pub mod argon2id;
 pub mod account_binding;

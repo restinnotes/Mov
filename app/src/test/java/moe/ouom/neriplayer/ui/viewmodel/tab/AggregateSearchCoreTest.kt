@@ -19,10 +19,45 @@ class AggregateSearchCoreTest {
         assertEquals(QqEntitlementStatus.UNKNOWN, QqProtocol.parseVipEntitlement(JSONObject("""{"svip":0}""")))
         assertEquals(QqEntitlementStatus.UNKNOWN, QqProtocol.parseVipEntitlement(JSONObject("""{"identity":{}}""")))
         assertEquals(QqEntitlementStatus.NONE, QqProtocol.parseVipEntitlement(JSONObject("""{"identity":{"vip":0}}""")))
+        assertEquals(QqEntitlementStatus.NONE, QqProtocol.parseVipEntitlement(JSONObject("""{"identity":{"HugeVip":0}}""")))
+        assertEquals(QqEntitlementStatus.VIP, QqProtocol.parseVipEntitlement(JSONObject("""{"identity":{"SuperGreenVip":1}}""")))
         assertEquals(NeteaseEntitlementStatus.UNKNOWN, parseNeteaseEntitlementJson(JSONObject("""{"code":200,"profile":{}}""")))
         assertEquals(NeteaseEntitlementStatus.UNKNOWN, parseNeteaseEntitlementJson(JSONObject("""{"code":200}""")))
         assertEquals(NeteaseEntitlementStatus.ANONYMOUS, parseNeteaseEntitlementJson(JSONObject("""{"code":200,"account":null}""")))
         assertEquals(NeteaseEntitlementStatus.VIP, parseNeteaseEntitlementJson(JSONObject("""{"code":200,"profile":{"vipType":11}}""")))
+    }
+
+    @Test
+    fun `single platform and unified ranking put free tracks above VIP when not confirmed VIP`() {
+        val qqVip1 = SongItem(id = 1L, name = "Cortot Chopin Ballade", artist = "Alfred Cortot", album = "", albumId = 0L, durationMs = 1L, coverUrl = null, channelId = "qq", audioId = "v1", qqAccess = "vip")
+        val qqFree1 = SongItem(id = 2L, name = "Cortot Chopin Waltz", artist = "Alfred Cortot", album = "", albumId = 0L, durationMs = 1L, coverUrl = null, channelId = "qq", audioId = "f1", qqAccess = null)
+        val qqVip2 = SongItem(id = 3L, name = "Cortot Chopin Prelude", artist = "Alfred Cortot", album = "", albumId = 0L, durationMs = 1L, coverUrl = null, channelId = "qq", audioId = "v2", qqAccess = "vip")
+        val qqFree2 = SongItem(id = 4L, name = "Cortot Chopin Etude", artist = "Alfred Cortot", album = "", albumId = 0L, durationMs = 1L, coverUrl = null, channelId = "qq", audioId = "f2", qqAccess = null)
+        val items = listOf(qqVip1, qqFree1, qqVip2, qqFree2).map { ExploreSearchResult.Song(it) }
+
+        val nonVipOrder = sortExploreResultsByPlayability(items, SearchEntitlements(qq = QqEntitlementStatus.NONE))
+            .map { (it as ExploreSearchResult.Song).song.audioId }
+        assertEquals(listOf("f1", "f2", "v1", "v2"), nonVipOrder)
+
+        val unknownOrder = sortExploreResultsByPlayability(items, SearchEntitlements(qq = QqEntitlementStatus.UNKNOWN))
+            .map { (it as ExploreSearchResult.Song).song.audioId }
+        assertEquals(listOf("f1", "f2", "v1", "v2"), unknownOrder)
+
+        val vipOrder = sortExploreResultsByPlayability(items, SearchEntitlements(qq = QqEntitlementStatus.VIP))
+            .map { (it as ExploreSearchResult.Song).song.audioId }
+        assertEquals(listOf("v1", "f1", "v2", "f2"), vipOrder)
+
+        val unifiedUnknown = buildUnifiedAggregateResults(
+            providers = mapOf(ClassicalAggregateSource.QQ to AggregateProviderState(items = items)),
+            query = "Cortot",
+            plan = null,
+            entitlements = SearchEntitlements(qq = QqEntitlementStatus.UNKNOWN),
+        )
+        assertTrue(unifiedUnknown.restricted.isEmpty())
+        assertEquals(
+            listOf("f1", "f2", "v1", "v2"),
+            unifiedUnknown.items.map { (it.result as ExploreSearchResult.Song).song.audioId },
+        )
     }
 
     @Test
@@ -86,5 +121,26 @@ class AggregateSearchCoreTest {
 
         val lipatti = ClassicalSearchExpansion.buildPlan("李帕蒂 肖邦圆舞曲", null)
         assertTrue(lipatti.queriesFor(moe.ouom.neriplayer.core.classical.catalog.ClassicalSearchPlatform.YOUTUBE).any { it.contains("Lipatti") && it.contains("Chopin") && it.contains("Waltz") })
+    }
+
+    @Test
+    fun `unified aggregate ranking boosts items returned directly by pre-expansion original query`() {
+        val plan = ClassicalSearchExpansion.buildPlan("vegh quartet bartok", null)
+        val expandedHit = ExploreSearchResult.Song(
+            SongItem(id = 1L, name = "维格四重奏 巴托克", artist = "UP", album = "", albumId = 0L, durationMs = 1L, coverUrl = null, channelId = "bilibili", audioId = "b1")
+        )
+        val originalHit = ExploreSearchResult.Song(
+            SongItem(id = 2L, name = "维格四重奏 巴托克", artist = "UP", album = "", albumId = 0L, durationMs = 1L, coverUrl = null, channelId = "netease", audioId = "n1")
+        )
+        val unified = buildUnifiedAggregateResults(
+            providers = mapOf(
+                ClassicalAggregateSource.BILIBILI to AggregateProviderState(items = listOf(expandedHit), originalQueryKeys = emptySet()),
+                ClassicalAggregateSource.NETEASE to AggregateProviderState(items = listOf(originalHit), originalQueryKeys = setOf(originalHit.stableKey)),
+            ),
+            query = "vegh quartet bartok",
+            plan = plan,
+            entitlements = SearchEntitlements(netease = NeteaseEntitlementStatus.VIP),
+        )
+        assertEquals(originalHit.stableKey, unified.items.first().result.stableKey)
     }
 }

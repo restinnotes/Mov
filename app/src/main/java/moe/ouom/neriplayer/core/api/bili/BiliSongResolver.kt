@@ -103,7 +103,10 @@ fun buildBiliPartSong(
     coverUrl: String,
     videoTitle: String? = null
 ): SongItem {
-    return buildBiliPartSong(page, basicInfo.aid, basicInfo.bvid, videoTitle ?: basicInfo.title,
+    val canonicalTitle = videoTitle
+        ?: basicInfo.originalTitle?.takeIf { it.isNotBlank() }
+        ?: basicInfo.title
+    return buildBiliPartSong(page, basicInfo.aid, basicInfo.bvid, canonicalTitle,
         basicInfo.ownerName, coverUrl, pageCount = basicInfo.pages.size)
 }
 
@@ -117,8 +120,9 @@ internal fun buildBiliPartSong(
     pageCount: Int,
     preserveFullTitle: Boolean = false,
 ): SongItem {
+    val canonicalPart = page.originalPart?.takeIf { it.isNotBlank() } ?: page.part
     val (title, artist) = parseBiliPartMetadata(
-        biliPageTitle(videoTitle, page.part, pageCount),
+        biliPageTitle(videoTitle, canonicalPart, pageCount),
         ownerName,
         preserveFullClassicalTitle = preserveFullTitle || pageCount == 1 ||
             moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled,

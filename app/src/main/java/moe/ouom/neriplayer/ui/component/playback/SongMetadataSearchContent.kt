@@ -11,6 +11,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -32,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -51,6 +56,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.api.search.MusicPlatform
@@ -64,7 +70,9 @@ import moe.ouom.neriplayer.data.model.stableKey
 import moe.ouom.neriplayer.ui.component.sheet.bottomSheetScrollGuard
 import moe.ouom.neriplayer.ui.haptic.HapticIconButton
 import moe.ouom.neriplayer.ui.haptic.HapticTextButton
+import moe.ouom.neriplayer.ui.screen.classical.CLASSICAL_PAGER_SNAP_POSITIONAL_THRESHOLD
 import moe.ouom.neriplayer.ui.viewmodel.ManualSearchState
+import moe.ouom.neriplayer.ui.theme.MovShapes
 import moe.ouom.neriplayer.ui.viewmodel.NowPlayingViewModel
 import moe.ouom.neriplayer.util.media.offlineCachedImageRequest
 
@@ -88,6 +96,24 @@ fun SongMetadataSearchContent(
     val searchSessionId = remember(songKey) { mutableStateOf<Long?>(null) }
     var isWaitingForPlayback by remember(songKey) { mutableStateOf(true) }
     val searchState by viewModel.manualSearchState.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    val platformPagerState = rememberPagerState(
+        initialPage = searchState.selectedPlatform.ordinal,
+        pageCount = { MusicPlatform.entries.size }
+    )
+    LaunchedEffect(platformPagerState.settledPage) {
+        val settledPlatform = MusicPlatform.entries.getOrNull(platformPagerState.settledPage)
+            ?: return@LaunchedEffect
+        if (settledPlatform != searchState.selectedPlatform) {
+            viewModel.selectPlatform(settledPlatform)
+        }
+    }
+    LaunchedEffect(searchState.selectedPlatform) {
+        val targetIndex = searchState.selectedPlatform.ordinal
+        if (!platformPagerState.isScrollInProgress && platformPagerState.targetPage != targetIndex) {
+            platformPagerState.scrollToPage(targetIndex)
+        }
+    }
     val autoShowKeyboard by AppContainer.settingsRepo.autoShowKeyboardFlow
         .collectAsStateWithLifecycle(initialValue = false)
     val pendingMediaLoad = PlayerManager.pendingMediaLoadFlow.collectAsStateWithLifecycle()
@@ -166,11 +192,19 @@ fun SongMetadataSearchContent(
             }
         )
         MetadataSearchPlatformTabs(
+            selectedTabIndex = platformPagerState.currentPage,
             state = searchState,
             enabled = enabled && !isWaitingForPlayback,
-            onSelectPlatform = viewModel::selectPlatform
+            onSelectPlatform = { platform ->
+                viewModel.selectPlatform(platform)
+                val targetIndex = platform.ordinal
+                if (platformPagerState.currentPage != targetIndex) {
+                    scope.launch { platformPagerState.animateScrollToPage(targetIndex) }
+                }
+            }
         )
         MetadataSearchResults(
+            pagerState = platformPagerState,
             state = searchState,
             offlineMode = offlineMode,
             enabled = enabled,
@@ -238,18 +272,19 @@ private fun MetadataSearchInput(
 
 @Composable
 private fun MetadataSearchPlatformTabs(
+    selectedTabIndex: Int,
     state: ManualSearchState,
     enabled: Boolean,
     onSelectPlatform: (MusicPlatform) -> Unit
 ) {
     PrimaryTabRow(
-        selectedTabIndex = state.selectedPlatform.ordinal,
+        selectedTabIndex = selectedTabIndex,
         containerColor = androidx.compose.ui.graphics.Color.Transparent,
         contentColor = MaterialTheme.colorScheme.primary
     ) {
         MusicPlatform.entries.forEachIndexed { index, platform ->
             Tab(
-                selected = state.selectedPlatform.ordinal == index,
+                selected = selectedTabIndex == index,
                 onClick = { onSelectPlatform(platform) },
                 enabled = enabled && !state.isApplyingMetadata,
                 text = { Text(musicPlatformLabel(platform)) }
@@ -260,49 +295,65 @@ private fun MetadataSearchPlatformTabs(
 
 @Composable
 private fun MetadataSearchResults(
+    pagerState: PagerState,
     state: ManualSearchState,
     offlineMode: Boolean,
     enabled: Boolean,
     isWaitingForPlayback: Boolean,
     onSongSelected: (SongSearchInfo) -> Unit
 ) {
-    val listState = rememberLazyListState()
-    Box(Modifier.height(300.dp)) {
-        when {
-            isWaitingForPlayback || state.isLoading || state.isApplyingMetadata -> {
-                CircularProgressIndicator(Modifier.align(Alignment.Center))
-            }
-            state.searchResults.isNotEmpty() -> {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.bottomSheetScrollGuard {
-                        !listState.canScrollBackward
-                    }
-                ) {
-                    items(
-                        items = state.searchResults,
-                        key = { result -> "${result.source.name}:${result.id}" },
-                        contentType = { "search_result" }
-                    ) { result ->
-                        MetadataSearchResultItem(
-                            result = result,
-                            offlineMode = offlineMode,
-                            enabled = enabled && !state.isApplyingMetadata,
-                            onClick = { onSongSelected(result) }
-                        )
+    val flingBehavior = PagerDefaults.flingBehavior(
+        state = pagerState,
+        snapPositionalThreshold = CLASSICAL_PAGER_SNAP_POSITIONAL_THRESHOLD
+    )
+    HorizontalPager(
+        state = pagerState,
+        flingBehavior = flingBehavior,
+        userScrollEnabled = enabled && !isWaitingForPlayback && !state.isApplyingMetadata,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(300.dp)
+    ) { page ->
+        val platform = MusicPlatform.entries[page]
+        val listState = rememberLazyListState()
+        val isActivePlatform = platform == state.selectedPlatform
+        Box(modifier = Modifier.fillMaxWidth().height(300.dp)) {
+            when {
+                !isActivePlatform || isWaitingForPlayback || state.isLoading || state.isApplyingMetadata -> {
+                    CircularProgressIndicator(Modifier.align(Alignment.Center))
+                }
+                state.searchResults.isNotEmpty() -> {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.bottomSheetScrollGuard {
+                            !listState.canScrollBackward
+                        }
+                    ) {
+                        items(
+                            items = state.searchResults,
+                            key = { result -> "${result.source.name}:${result.id}" },
+                            contentType = { "search_result" }
+                        ) { result ->
+                            MetadataSearchResultItem(
+                                result = result,
+                                offlineMode = offlineMode,
+                                enabled = enabled && !state.isApplyingMetadata,
+                                onClick = { onSongSelected(result) }
+                            )
+                        }
                     }
                 }
-            }
-            else -> {
-                Text(
-                    text = state.error ?: stringResource(R.string.nowplaying_no_search_result),
-                    modifier = Modifier.align(Alignment.Center),
-                    color = if (state.error != null) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        LocalContentColor.current
-                    }
-                )
+                else -> {
+                    Text(
+                        text = state.error ?: stringResource(R.string.nowplaying_no_search_result),
+                        modifier = Modifier.align(Alignment.Center),
+                        color = if (state.error != null) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            LocalContentColor.current
+                        }
+                    )
+                }
             }
         }
     }
@@ -341,7 +392,7 @@ private fun MetadataSearchResultItem(
                 contentDescription = result.songName,
                 modifier = Modifier
                     .size(48.dp)
-                    .clip(RoundedCornerShape(8.dp)),
+                    .clip(MovShapes.RowArtwork),
                 contentScale = ContentScale.Crop
             )
         },

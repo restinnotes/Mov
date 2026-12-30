@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { usePlayerStore, displayAlbum } from '@/stores/player'
@@ -11,6 +12,8 @@ import { useToastStore } from '@/stores/toast'
 import { classicalPlayerTitle, classicalRecordingCredit } from '@/modules/classical/presentation'
 import { getTrackCoverUrl } from '@/utils/trackCover'
 import { hasOriginal, hasYouTubeOriginal, openExternalVideo } from '@/modules/sourceInspector/openOriginal'
+import { storedPart } from '@/modules/sourceInspector/originalVideo'
+import { extractTrackBvid } from '@/modules/playback/biliParts'
 import {
   isNeteaseTrack,
   openNeteaseTrackAlbum,
@@ -27,6 +30,7 @@ import NeteaseVipBadge from './NeteaseVipBadge.vue'
 
 const emit = defineEmits<{ close: [] }>()
 
+const { t } = useI18n()
 const router = useRouter()
 const player = usePlayerStore()
 const liked = useLikedSongsStore()
@@ -42,6 +46,7 @@ const appWindow = getCurrentWindow()
 
 const draggingSeek = ref<number | null>(null)
 const prevVolume = ref(0.68)
+const sourceInspectorRef = ref<InstanceType<typeof SourceInspector> | null>(null)
 
 const track = computed(() => player.currentTrack)
 const coverUrl = computed(() => getTrackCoverUrl(track.value))
@@ -73,8 +78,8 @@ const volumePct = computed(() => Math.round((player.volume || 0) * 100))
 const hasTimer = computed(() => player.isSleepTimerActive)
 const sleepBadgeText = computed(() => {
   if (!player.isSleepTimerActive) return ''
-  if (player.sleepTimerMode === 'end_of_track') return '曲末'
-  if (player.sleepTimerMode === 'end_of_queue') return '列末'
+  if (player.sleepTimerMode === 'end_of_track') return t('mov.sleep_end_of_track_short')
+  if (player.sleepTimerMode === 'end_of_queue') return t('mov.sleep_end_of_queue_short')
   const sec = Math.max(0, player.sleepRemainingSeconds)
   const h = Math.floor(sec / 3600)
   const m = Math.floor((sec % 3600) / 60)
@@ -122,9 +127,9 @@ const showSourceMarkOnPerformer = computed(() =>
   && Boolean(displayPerformer.value),
 )
 const fallbackSourceLabel = computed(() => {
-  if (currentSource.value === 'netease') return '网易云音乐'
-  if (currentSource.value === 'qq') return 'QQ 音乐'
-  if (currentSource.value === 'local') return '本地文件'
+  if (currentSource.value === 'netease') return t('source.netease')
+  if (currentSource.value === 'qq') return t('qq.source')
+  if (currentSource.value === 'local') return t('original_title.local_file')
   if (currentSource.value === 'youtube') return 'YouTube'
   if (currentSource.value === 'bilibili') return 'Bilibili'
   return ''
@@ -170,8 +175,17 @@ function openCurrentNeteaseArtist() {
 }
 
 const originText = computed(() => {
+  if (currentSource.value === 'bilibili') {
+    const partNo = storedPart(track.value)
+    const bvid = extractTrackBvid(track.value)
+    const sameBvidCount = bvid
+      ? player.queue.reduce((acc, item) => acc + (extractTrackBvid(item) === bvid ? 1 : 0), 0)
+      : 0
+    if (partNo && (partNo > 1 || sameBvidCount > 1)) return `P${partNo}`
+    return ''
+  }
   const alb = track.value?.album ? displayAlbum(track.value.album) : ''
-  return alb || track.value?.artist || '当前播放队列'
+  return alb || track.value?.artist || t('listen.current_queue')
 })
 
 function fmtMs(ms: number): string {
@@ -213,7 +227,7 @@ function closeWin() { appWindow.close().catch(() => {}) }
 </script>
 
 <template>
-  <section id="mov-listen" aria-label="播放页">
+  <section id="mov-listen" :aria-label="t('listen.page_label')">
     <!-- 封面动态氛围背景 -->
     <div
       class="listen-bg"
@@ -223,33 +237,33 @@ function closeWin() { appWindow.close().catch(() => {}) }
 
     <!-- 顶栏 -->
     <header class="listen-top" data-tauri-drag-region>
-      <button class="back-btn" title="返回主窗口 (Esc)" data-tauri-drag-region="false" @click="emit('close')">
+      <button class="back-btn" :title="t('listen.back_title')" data-tauri-drag-region="false" @click="emit('close')">
         <MovIcon name="down" :size="20" />
-        <span>收起播放页</span>
+        <span>{{ t('listen.collapse') }}</span>
       </button>
 
       <div class="origin mov-trunc" data-tauri-drag-region>
-        <span>正在播放</span>
+        <span>{{ t('mov.now_playing') }}</span>
         <button
           v-if="isNeteaseCurrent"
           type="button"
           class="origin-link"
-          title="查看网易云专辑"
+          :title="t('listen.view_netease_album')"
           data-tauri-drag-region="false"
           @click="openCurrentNeteaseAlbum"
         >{{ originText }}</button>
-        <template v-else>{{ originText }}</template>
+        <span v-else-if="originText" class="origin-text">{{ originText }}</span>
       </div>
 
       <div class="top-right" data-tauri-drag-region="false">
         <div v-if="!isMac" class="win-controls">
-          <button class="win-btn" type="button" title="最小化" @click="minimize">
+          <button class="win-btn" type="button" :title="t('mov.win_minimize')" @click="minimize">
             <svg width="11" height="11" viewBox="0 0 12 12"><rect x="1.5" y="5.5" width="9" height="1" fill="currentColor" /></svg>
           </button>
-          <button class="win-btn" type="button" title="最大化" @click="toggleMaximize">
+          <button class="win-btn" type="button" :title="t('mov.win_maximize')" @click="toggleMaximize">
             <svg width="11" height="11" viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1" /></svg>
           </button>
-          <button class="win-btn win-close" type="button" title="关闭" @click="closeWin">
+          <button class="win-btn win-close" type="button" :title="t('mov.win_close')" @click="closeWin">
             <svg width="11" height="11" viewBox="0 0 12 12">
               <line x1="2" y1="2" x2="10" y2="10" stroke="currentColor" stroke-width="1.1" />
               <line x1="10" y1="2" x2="2" y2="10" stroke="currentColor" stroke-width="1.1" />
@@ -278,11 +292,11 @@ function closeWin() { appWindow.close().catch(() => {}) }
               class="np-headline"
               :title="track?.title"
               @contextmenu.prevent="openOriginalTitle"
-            >{{ playerTitle?.headline || track?.title || '未在播放' }}</h1>
+            >{{ playerTitle?.headline || track?.title || t('mov.not_playing') }}</h1>
             <button
               class="icon-btn"
               :class="{ on: isLiked }"
-              title="喜欢"
+              :title="t('mov.like')"
               :disabled="!track"
               @click="track && liked.toggleTrack(track)"
             >
@@ -293,7 +307,7 @@ function closeWin() { appWindow.close().catch(() => {}) }
             v-if="displayPerformer"
             class="artist"
             :class="{ clickable: isNeteaseCurrent }"
-            :title="isNeteaseCurrent ? `查看歌手：${displayPerformer}` : displayPerformer"
+            :title="isNeteaseCurrent ? t('listen.view_artist_named', { name: displayPerformer }) : displayPerformer"
             @click="isNeteaseCurrent && openCurrentNeteaseArtist()"
           >
             <span class="artist-text">{{ displayPerformer }}</span>
@@ -305,7 +319,7 @@ function closeWin() { appWindow.close().catch(() => {}) }
             v-if="displaySecondaryByline"
             class="np-byline"
             :class="{ clickable: canOpenByline }"
-            :title="isNeteaseCurrent ? `查看歌手：${displaySecondaryByline}` : (canOpenYouTube ? '打开 YouTube 原视频' : (canOpenBili ? (inspector.info?.ownerMid ? `查看 UP 主：${displaySecondaryByline}` : '打开 B 站原视频') : displaySecondaryByline))"
+            :title="isNeteaseCurrent ? t('listen.view_artist_named', { name: displaySecondaryByline }) : (canOpenYouTube ? t('mov.open_youtube_video') : (canOpenBili ? (inspector.info?.ownerMid ? t('listen.view_uploader_named', { name: displaySecondaryByline }) : t('mov.open_bili_video')) : displaySecondaryByline))"
             @click="canOpenByline && openSourceExternal()"
           >
             <MovSourceMark v-if="currentSource !== 'unknown' && sourceMarkBeforeCredit" :source="currentSource" :size="14" class="credit-mark" />
@@ -317,7 +331,7 @@ function closeWin() { appWindow.close().catch(() => {}) }
             v-else-if="!showSourceMarkOnPerformer && currentSource !== 'unknown' && fallbackSourceLabel"
             class="np-byline"
             :class="{ clickable: canOpenByline }"
-            :title="canOpenYouTube ? '打开 YouTube 原视频' : (canOpenBili ? '打开 B 站原视频' : undefined)"
+            :title="canOpenYouTube ? t('mov.open_youtube_video') : (canOpenBili ? t('mov.open_bili_video') : undefined)"
             @click="canOpenByline && openSourceExternal()"
           >
             <MovSourceMark v-if="sourceMarkBeforeCredit" :source="currentSource" :size="14" class="credit-mark" />
@@ -333,7 +347,7 @@ function closeWin() { appWindow.close().catch(() => {}) }
               <input
                 type="range"
                 class="mov-range scrub-input"
-                aria-label="播放进度"
+                :aria-label="t('mov.seek_bar')"
                 :min="0"
                 :max="Math.max(1, durationMs)"
                 :value="displayPosMs"
@@ -353,26 +367,32 @@ function closeWin() { appWindow.close().catch(() => {}) }
               </div>
             </div>
             <span class="time left">{{ fmtMs(displayPosMs) }}</span>
-            <span v-if="currentChapterLabel" class="chapter-now mov-trunc" :title="currentChapterLabel">{{ currentChapterLabel }}</span>
+            <button
+              v-if="currentChapterLabel"
+              type="button"
+              class="chapter-now mov-trunc"
+              :title="currentChapterLabel"
+              @click="sourceInspectorRef?.locateCurrentChapter()"
+            >{{ currentChapterLabel }}</button>
             <span class="time right">{{ fmtMs(durationMs) }}</span>
           </div>
 
           <div class="controls">
             <MovPlaybackModeButton mode="shuffle" :size="21" />
-            <button class="icon-btn" title="上一首" @click="player.previous()">
+            <button class="icon-btn" :title="t('mov.prev_track')" @click="player.previous()">
               <MovIcon name="prev" :size="22" />
             </button>
             <button
               class="major-btn"
               :class="{ loading: player.isLoadingAudioSlow }"
-              :title="player.isLoadingAudio ? '正在加载音频…' : (player.isPlaying ? '暂停' : '播放')"
+              :title="player.isLoadingAudio ? t('mov.loading_audio') : (player.isPlaying ? t('mov.pause') : t('mov.play'))"
               :aria-busy="player.isLoadingAudio || undefined"
               @click="player.togglePlayPause()"
             >
               <span v-if="player.isLoadingAudioSlow" class="btn-spinner" aria-hidden="true" />
               <MovIcon v-else :name="player.isPlaying ? 'pause' : 'play'" :size="26" />
             </button>
-            <button class="icon-btn" title="下一首" @click="player.next()">
+            <button class="icon-btn" :title="t('mov.next_track')" @click="player.next()">
               <MovIcon name="next" :size="22" />
             </button>
             <MovPlaybackModeButton mode="repeat" :size="21" />
@@ -381,13 +401,13 @@ function closeWin() { appWindow.close().catch(() => {}) }
 
         <div class="np-tools">
           <div class="vol-group">
-            <button class="icon-btn" title="静音" @click="toggleMute">
+            <button class="icon-btn" :title="t('mov.mute')" @click="toggleMute">
               <MovIcon :name="volumePct > 0 ? 'volume' : 'mute'" :size="19" />
             </button>
             <input
               type="range"
               class="mov-range vol-range"
-              aria-label="音量"
+              :aria-label="t('mov.volume')"
               min="0"
               max="100"
               :value="volumePct"
@@ -400,7 +420,7 @@ function closeWin() { appWindow.close().catch(() => {}) }
             <button
               v-if="isNeteaseCurrent"
               class="icon-btn"
-              title="查看网易云专辑"
+              :title="t('listen.view_netease_album')"
               @click="openCurrentNeteaseAlbum"
             >
               <MovIcon name="album" :size="19" />
@@ -408,18 +428,18 @@ function closeWin() { appWindow.close().catch(() => {}) }
             <button
               v-if="isNeteaseCurrent"
               class="icon-btn"
-              title="查看网易云歌手"
+              :title="t('listen.view_netease_artist')"
               @click="openCurrentNeteaseArtist"
             >
               <MovIcon name="artist" :size="19" />
             </button>
-            <button class="icon-btn" title="收藏到歌单" :disabled="!track" @click="track && ws.openSaveDialog(track)">
+            <button class="icon-btn" :title="t('mov.action_save_playlist')" :disabled="!track" @click="track && ws.openSaveDialog(track)">
               <MovIcon name="addlist" :size="19" />
             </button>
             <button
               class="timer-btn"
               :class="{ on: hasTimer }"
-              title="睡眠定时器"
+              :title="t('mov.sleep_timer')"
               @click="ws.showSleepModal = true"
             >
               <MovIcon name="clock" :size="19" />
@@ -429,9 +449,9 @@ function closeWin() { appWindow.close().catch(() => {}) }
         </div>
       </div>
 
-      <!-- 右栏：投稿简介 + 独立滚动播放队列（同屏常驻，不切换） -->
+      <!-- 右栏：投稿简介 + 章节 + 独立滚动播放队列（同屏常驻，不切换） -->
       <div class="np-right">
-        <SourceInspector />
+        <SourceInspector ref="sourceInspectorRef" in-listen />
       </div>
     </div>
   </section>
@@ -451,6 +471,11 @@ function closeWin() { appWindow.close().catch(() => {}) }
   --mov-text: #fff5ea;
   --mov-low: #e4d8ca;
   --mov-sub: #c9b8a8;
+  --mov-base: #1b1613;
+  --mov-surface: #26201c;
+  --mov-hover: rgba(255, 255, 255, 0.068);
+  --mov-tint: color-mix(in srgb, var(--mov-cover-primary, #ffc18c) 14%, transparent);
+  --mov-listen-group-bg: color-mix(in srgb, var(--mov-cover-primary, #ffc18c) 8%, #201b17);
   --mov-line: rgba(255, 228, 202, 0.14);
   --mov-gold: var(--mov-cover-primary, #ffc18c);
   --mov-gold-ink: var(--mov-cover-on-primary, #351f0c);
@@ -458,8 +483,10 @@ function closeWin() { appWindow.close().catch(() => {}) }
   --md-on-surface: #fff5ea;
   --md-on-surface-variant: #c9b8a8;
   --md-outline-variant: rgba(255, 228, 202, 0.16);
-  --md-surface-container: rgba(30, 24, 20, 0.88);
-  --mov-panel-bg: rgba(26, 21, 18, 0.94);
+  --md-surface-container: rgba(30, 24, 20, 0.92);
+  --md-surface-container-high: #2d2722;
+  --md-surface-container-highest: #3a322c;
+  --mov-panel-bg: rgba(26, 21, 18, 0.96);
 }
 
 .listen-bg {
@@ -517,14 +544,21 @@ function closeWin() { appWindow.close().catch(() => {}) }
   font-size: 13.5px;
   color: #e7d6c7;
 
-  span {
+  > span:first-child {
     font-size: 12px;
-    margin-right: 10px;
     color: var(--mov-sub);
     letter-spacing: 0.8px;
   }
 
+  .origin-text {
+    margin-left: 10px;
+    font-size: 13.5px;
+    color: #e7d6c7;
+    letter-spacing: 0;
+  }
+
   .origin-link {
+    margin-left: 10px;
     background: none;
     border: 0;
     padding: 2px 6px;
@@ -774,10 +808,28 @@ function closeWin() { appWindow.close().catch(() => {}) }
 
   .chapter-now {
     grid-column: 2;
+    justify-self: center;
+    max-width: 100%;
     text-align: center;
     font-size: 12px;
     color: var(--mov-gold, #e5c38b);
     opacity: 0.92;
+    background: none;
+    border: 0;
+    padding: 0 4px;
+    border-radius: 4px;
+    cursor: pointer;
+
+    &:hover {
+      opacity: 1;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--mov-gold);
+      outline-offset: 1px;
+    }
   }
 
   .controls {
@@ -1028,7 +1080,7 @@ function closeWin() { appWindow.close().catch(() => {}) }
     width: 100%;
     height: auto;
     flex: 1 1 0%;
-    min-height: 140px;
+    min-height: 0;
   }
 }
 </style>

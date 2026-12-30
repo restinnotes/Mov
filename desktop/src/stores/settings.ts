@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, watch, type Ref } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
+import { clearBiliVideoPagesCache } from '@/modules/playback/biliParts'
 import { ClassicalLowPower } from '@/classical'
 
 export type ThemeMode = 'system' | 'dark' | 'light'
@@ -52,6 +53,7 @@ export interface AppSettings {
   biliQuality: string
   bypassProxy: boolean
   internationalizationEnabled: boolean
+  biliTranslateEnabled: boolean
   bilibiliEnabled: boolean
   neteaseEnabled: boolean
   qqEnabled: boolean
@@ -137,6 +139,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   biliQuality: 'high',
   bypassProxy: true,
   internationalizationEnabled: typeof navigator !== 'undefined' && !navigator.language.startsWith('zh'),
+  biliTranslateEnabled: true,
   bilibiliEnabled: true,
   neteaseEnabled: true,
   qqEnabled: true,
@@ -229,8 +232,8 @@ function detectLocale(): string {
     const stored = localStorage.getItem('locale')
     if (stored && ['zh-CN', 'zh-TW', 'en', 'ja'].includes(stored)) return stored
   }
-  const language = typeof navigator !== 'undefined' ? navigator.language : 'zh-CN'
-  if (language === 'zh-TW' || language === 'zh-Hant') return 'zh-TW'
+  const language = (typeof navigator !== 'undefined' ? navigator.language : 'zh-CN').toLowerCase()
+  if (language === 'zh-tw' || language.startsWith('zh-hant') || language === 'zh-hk' || language === 'zh-mo') return 'zh-TW'
   if (language.startsWith('zh')) return 'zh-CN'
   if (language.startsWith('ja')) return 'ja'
   return 'en'
@@ -414,6 +417,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const biliQuality = ref(initial.biliQuality)
   const bypassProxy = ref(initial.bypassProxy)
   const internationalizationEnabled = ref(initial.internationalizationEnabled)
+  const biliTranslateEnabled = ref(initial.biliTranslateEnabled)
   const bilibiliEnabled = ref(initial.bilibiliEnabled)
   const neteaseEnabled = ref(initial.neteaseEnabled)
   const qqEnabled = ref(initial.qqEnabled)
@@ -449,6 +453,7 @@ export const useSettingsStore = defineStore('settings', () => {
     advancedLyrics, dynamicBackground, dynamicColor, audioReactive, coverBlurBg,
     coverBlurAmount, coverBlurDarken, neteaseQuality, qqMusicQuality,
     youtubeQuality, biliQuality, bypassProxy, internationalizationEnabled,
+    biliTranslateEnabled,
     bilibiliEnabled, neteaseEnabled, qqEnabled, youtubeEnabled,
     backgroundImageUri, backgroundImageBlur, backgroundImageAlpha, devModeEnabled,
     logToFile, logLevel,
@@ -523,6 +528,9 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   watch(Object.values(settingRefs), schedulePersist, { deep: true })
+  watch([locale, biliTranslateEnabled], () => {
+    clearBiliVideoPagesCache()
+  })
 
   function isSourceEnabled(source: string): boolean {
     switch (source) {
@@ -558,7 +566,7 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   return {
-    isHydrated, hydrate, snapshot, applySnapshot,
+    isHydrated, hydrate, persistNow, snapshot, applySnapshot,
     isSourceEnabled, setSourceEnabled, enabledSourceCount,
     darkMode, themeColor, locale, classicalMetadataLanguage, coverStyle,
     defaultScreen, showCoverBadge, showNowPlayingTitle, showToolbarDock,
@@ -569,7 +577,7 @@ export const useSettingsStore = defineStore('settings', () => {
     cloudMusicOffset, qqMusicOffset, advancedLyrics, dynamicBackground,
     dynamicColor, audioReactive, coverBlurBg, coverBlurAmount, coverBlurDarken,
     neteaseQuality, qqMusicQuality, youtubeQuality, biliQuality, bypassProxy,
-    internationalizationEnabled, bilibiliEnabled, neteaseEnabled, qqEnabled, youtubeEnabled,
+    internationalizationEnabled, biliTranslateEnabled, bilibiliEnabled, neteaseEnabled, qqEnabled, youtubeEnabled,
     backgroundImageUri, backgroundImageBlur,
     backgroundImageAlpha, devModeEnabled, logToFile, logLevel, maxCacheSize, downloadNameTemplate,
     downloadDir, ltServerUrl, ltNickname, ltAllowMemberControl,

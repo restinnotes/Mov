@@ -240,6 +240,19 @@ function handleDialogPlayAll(allPages: BiliVideoPageItem[]) {
   }
 }
 
+function handleDialogAddToPlaylist(chosenPages: BiliVideoPageItem[]) {
+  if (!dialogVideo.value) return
+  const track = dialogVideo.value
+  const bvid = extractTrackBvid(track)
+  if (!bvid) return
+  const parts = buildBiliPartTracks(bvid, track, chosenPages)
+  if (parts.length > 0) {
+    addToPlaylistTarget.value = null
+    addToPlaylistTargets.value = parts
+    showAddToPlaylist.value = true
+  }
+}
+
 function clearHistory() {
   history.clear()
   leaveSelectionMode()
@@ -275,13 +288,13 @@ function closeTrackMenu() {
 function addToQueueNext(track: TrackInfo) {
   closeTrackMenu()
   player.addToQueueNext(track)
-  toast.show('已加入下一首播放')
+  toast.show(t('mov.toast_added_play_next'))
 }
 
 function addToQueueEnd(track: TrackInfo) {
   closeTrackMenu()
   player.addToQueueEnd(track)
-  toast.show('已加入播放队列')
+  toast.show(t('recent.added_to_queue'))
 }
 
 function openAddToPlaylist(track: TrackInfo) {
@@ -323,8 +336,8 @@ const trackMenuItems = computed<ContextMenuItem[]>(() => {
     createContextMenuItem(t('common.multi_select'), { id: 'select', icon: 'checklist' }),
     ...(isNeteaseTrack(track)
       ? [
-          createContextMenuItem('查看专辑', { id: 'view-album', icon: 'album' }),
-          createContextMenuItem('查看歌手', { id: 'view-artist', icon: 'person' }),
+          createContextMenuItem(t('source.viewAlbum'), { id: 'view-album', icon: 'album' }),
+          createContextMenuItem(t('source.viewArtist'), { id: 'view-artist', icon: 'person' }),
         ]
       : []),
     ...(hasExternalVideo(track) ? [createContextMenuItem(externalVideoLabel(track), { id: 'original', icon: 'open_in_new' })] : []),
@@ -332,7 +345,7 @@ const trackMenuItems = computed<ContextMenuItem[]>(() => {
     createContextMenuItem(t('player.add_to_queue'), { id: 'add-to-queue', icon: 'add_to_queue' }),
     ...trackDownload.menuItems(track),
     createContextMenuItem(t('player.add_to_playlist'), { id: 'add-to-playlist', icon: 'playlist_add' }),
-    createContextMenuItem('移除播放记录', { id: 'remove', icon: 'delete', danger: true }),
+    createContextMenuItem(t('recent.remove_entry'), { id: 'remove', icon: 'delete', danger: true }),
   ]
 })
 
@@ -455,7 +468,7 @@ function handleTrackMenuClick(item: ContextMenuActionItem) {
             </div>
             <div class="track-meta">
               {{ entry.subtitle }}
-              <template v-if="entry.resumePositionMs >= 5000"> · 续播 {{ formatDuration(entry.resumePositionMs) }}</template>
+              <template v-if="entry.resumePositionMs >= 5000">{{ t('home.resume_at', { time: formatDuration(entry.resumePositionMs) }) }}</template>
             </div>
           </div>
           <div class="track-time-ago">{{ formatRelativeTime(entry.playedAt) }}</div>
@@ -501,6 +514,7 @@ function handleTrackMenuClick(item: ContextMenuActionItem) {
       :video="dialogVideo"
       @play-part="handleDialogPlayPart"
       @play-all="handleDialogPlayAll"
+      @add-to-playlist="handleDialogAddToPlaylist"
     />
   </div>
 </template>
@@ -512,7 +526,7 @@ function handleTrackMenuClick(item: ContextMenuActionItem) {
   flex: 1 1 200px;
   min-width: 0;
   margin-left: auto;
-  border-radius: 8px;
+  border-radius: var(--mov-radius-control);
   border: 1px solid var(--mov-line);
   height: 36px;
 

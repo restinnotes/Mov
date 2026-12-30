@@ -49,6 +49,10 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -76,12 +80,15 @@ import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.automirrored.outlined.Sort
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
@@ -92,6 +99,8 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Sync
+import moe.ouom.neriplayer.core.classical.queue.BiliQueueRow
+import moe.ouom.neriplayer.core.classical.queue.groupConsecutiveBiliRuns
 import moe.ouom.neriplayer.ui.component.classical.rememberSingleBiliTitle
 import moe.ouom.neriplayer.ui.component.overlay.DensityScaledAlertDialog as AlertDialog
 import androidx.compose.material3.Checkbox
@@ -258,6 +267,7 @@ import moe.ouom.neriplayer.ui.screen.tab.settings.miuix.MiuixSettingsButton
 import moe.ouom.neriplayer.ui.screen.tab.settings.miuix.MiuixSettingsDialog
 import moe.ouom.neriplayer.ui.screen.tab.settings.miuix.MiuixSettingsDialogContent
 import moe.ouom.neriplayer.ui.screen.tab.settings.miuix.MiuixSettingsTextButton
+import moe.ouom.neriplayer.ui.theme.MovShapes
 import moe.ouom.neriplayer.ui.screen.tab.settings.miuix.MiuixSettingsTextField
 import org.burnoutcrew.reorderable.ItemPosition
 import org.burnoutcrew.reorderable.ReorderableItem
@@ -756,7 +766,7 @@ fun LocalPlaylistDetailScreen(
                 if (!persistGranted) {
                     scope.launch {
                         snackbarHostState.showNeriSnackbar(
-                            "目录持久授权失败，导入的歌曲在应用重启后可能无法访问"
+                            context.getString(R.string.mov_local_folder_persist_warn)
                         )
                     }
                 }
@@ -1109,14 +1119,14 @@ fun LocalPlaylistDetailScreen(
                                     },
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Text("更换封面")
+                                    Text(stringResource(R.string.mov_playlist_change_cover))
                                 }
                                 if (!playlist.customCoverUrl.isNullOrBlank()) {
                                     HapticOutlinedButton(
                                         onClick = { vm.updateCustomCover(null) },
                                         modifier = Modifier.weight(1f)
                                     ) {
-                                        Text("恢复默认")
+                                        Text(stringResource(R.string.mov_playlist_reset_cover))
                                     }
                                 }
                             }
@@ -1148,7 +1158,8 @@ fun LocalPlaylistDetailScreen(
                 },
                 canDragOver = { _, over ->
                     canReorderCurrentSongsState.value &&
-                        (over.key as? String) !in LOCAL_PLAYLIST_FIXED_ITEM_KEYS
+                        (over.key as? String) !in LOCAL_PLAYLIST_FIXED_ITEM_KEYS &&
+                        (over.key as? String)?.startsWith("bili_group:") != true
                 },
                 onDragEnd = { _, _ ->
                     if (!canReorderCurrentSongsState.value) {
@@ -1225,6 +1236,25 @@ fun LocalPlaylistDetailScreen(
                     query = searchQuery
                 )
             )
+            // B 站连续多 P 分组（默认展开；搜索、多选或下载视图下回退平铺）
+            var collapsedBiliGroups by remember(playlistId) { mutableStateOf(emptySet<String>()) }
+            val canGroupBili = searchQuery.isBlank() && !selectionMode && !showingDownloads
+            val groupedPlaylistRows = remember(displayedSongs, canGroupBili) {
+                if (canGroupBili) {
+                    groupConsecutiveBiliRuns(displayedSongs)
+                } else {
+                    displayedSongs.mapIndexed { idx, song ->
+                        BiliQueueRow.Song(song = song, queueIndex = idx, groupKey = null)
+                    }
+                }
+            }
+            val visiblePlaylistRows = remember(groupedPlaylistRows, collapsedBiliGroups) {
+                groupedPlaylistRows.filter { row ->
+                    row !is BiliQueueRow.Song ||
+                        row.groupKey == null ||
+                        row.groupKey !in collapsedBiliGroups
+                }
+            }
 
             LaunchedEffect(listState) {
                 snapshotFlow {
@@ -1252,7 +1282,9 @@ fun LocalPlaylistDetailScreen(
                             if (metadataProcessingVisible) 2 else null
                         }
                         else -> {
-                            val idx = displayedSongs.indexOfFirst { rowKey(it) == key }
+                            val idx = visiblePlaylistRows.indexOfFirst {
+                                it is BiliQueueRow.Song && rowKey(it.song) == key
+                            }
                             if (idx >= 0) {
                                 resolveLocalPlaylistSongListIndex(
                                     songIndex = idx,
@@ -1998,7 +2030,34 @@ fun LocalPlaylistDetailScreen(
                             }
                         }
                     }
-                    Box(Modifier.fillMaxSize()) {
+                    val localFilesSwipeEnabled = isLocalFilesPlaylist && fixedFolder == null && !selectionMode
+                    val localFilesSwipeOffset = remember(playlistId) { androidx.compose.animation.core.Animatable(0f) }
+                    val localFilesViewportWidthPx = remember { floatArrayOf(0f) }
+                    val localFilesDraggableState = rememberDraggableState { delta ->
+                        val width = localFilesViewportWidthPx[0].coerceAtLeast(1f)
+                        val atStart = selectedLocalFilesTabIndex == LocalFilesSongTab.MANUALLY_ADDED.ordinal
+                        val atEnd = selectedLocalFilesTabIndex == LocalFilesSongTab.DOWNLOADED.ordinal
+                        val resistance = when {
+                            atStart && delta > 0f -> 0.3f
+                            atEnd && delta < 0f -> 0.3f
+                            else -> 1f
+                        }
+                        val next = (localFilesSwipeOffset.value + delta * resistance)
+                            .coerceIn(-width * 0.45f, width * 0.45f)
+                        scope.launch { localFilesSwipeOffset.snapTo(next) }
+                    }
+                    fun localFilesRowAlpha(): Float {
+                        val width = localFilesViewportWidthPx[0]
+                        if (width <= 0f) return 1f
+                        val fraction = (kotlin.math.abs(localFilesSwipeOffset.value) / (width * 0.65f))
+                            .coerceIn(0f, 0.45f)
+                        return 1f - fraction
+                    }
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .onSizeChanged { localFilesViewportWidthPx[0] = it.width.toFloat() }
+                    ) {
                         key(playlistId) {
                             PlaylistModernVisualColorsProvider(
                                 coverUrl = headerCover,
@@ -2009,6 +2068,50 @@ fun LocalPlaylistDetailScreen(
 	                                    contentPadding = PaddingValues(bottom = 24.dp + miniPlayerHeight),
 	                                    modifier = Modifier
 	                                        .fillMaxSize()
+	                                        .draggable(
+	                                            state = localFilesDraggableState,
+	                                            orientation = Orientation.Horizontal,
+	                                            enabled = localFilesSwipeEnabled,
+	                                            onDragStopped = { velocity ->
+	                                                val width = localFilesViewportWidthPx[0].coerceAtLeast(1f)
+	                                                val current = localFilesSwipeOffset.value
+	                                                val threshold = width * 0.22f
+	                                                val goNext = selectedLocalFilesTabIndex == LocalFilesSongTab.MANUALLY_ADDED.ordinal &&
+	                                                    (current < -threshold || velocity < -900f)
+	                                                val goPrev = selectedLocalFilesTabIndex == LocalFilesSongTab.DOWNLOADED.ordinal &&
+	                                                    (current > threshold || velocity > 900f)
+	                                                scope.launch {
+	                                                    if (goNext || goPrev) {
+	                                                        val exitTarget = if (goNext) -width * 0.35f else width * 0.35f
+	                                                        localFilesSwipeOffset.animateTo(
+	                                                            exitTarget,
+	                                                            tween(durationMillis = 120)
+	                                                        )
+	                                                        selectedLocalFilesTabIndex = if (goNext) {
+	                                                            LocalFilesSongTab.DOWNLOADED.ordinal
+	                                                        } else {
+	                                                            LocalFilesSongTab.MANUALLY_ADDED.ordinal
+	                                                        }
+	                                                        localFilesSwipeOffset.snapTo(if (goNext) width * 0.28f else -width * 0.28f)
+	                                                        localFilesSwipeOffset.animateTo(
+	                                                            0f,
+	                                                            spring(
+	                                                                dampingRatio = Spring.DampingRatioNoBouncy,
+	                                                                stiffness = Spring.StiffnessMediumLow
+	                                                            )
+	                                                        )
+	                                                    } else {
+	                                                        localFilesSwipeOffset.animateTo(
+	                                                            0f,
+	                                                            spring(
+	                                                                dampingRatio = Spring.DampingRatioNoBouncy,
+	                                                                stiffness = Spring.StiffnessMedium
+	                                                            )
+	                                                        )
+	                                                    }
+	                                                }
+	                                            }
+	                                        )
 	                                        .reorderable(reorderState)
 	                                ) {
                                 item(
@@ -2063,7 +2166,7 @@ fun LocalPlaylistDetailScreen(
                                             if (ClassicalLowPower.enabled && tabSongs.size > 1) {
                                                 moe.ouom.neriplayer.ui.component.classical.MovCoachHintBanner(
                                                     hintKey = "playlist_long_press_v1",
-                                                    text = "长按一首曲目，就能批量选择。",
+                                                    text = stringResource(R.string.mov_playlist_long_press_hint),
                                                     active = !selectionMode,
                                                     modifier = Modifier.padding(horizontal = 16.dp)
                                                 )
@@ -2163,12 +2266,163 @@ fun LocalPlaylistDetailScreen(
                                     }
                                 }
 
-                                // 列表
+                                // 列表（连续多 P 稿件默认展开成组，可手动折叠）
                                 itemsIndexed(
-                                    items = displayedSongs,
-                                    key = { _, song -> rowKey(song) },
-                                    contentType = { _, _ -> "local_playlist_song" }
-                                ) { revIndex, song ->
+                                    items = visiblePlaylistRows,
+                                    key = { _, row ->
+                                        when (row) {
+                                            is BiliQueueRow.GroupHeader -> "bili_group:${row.groupKey}"
+                                            is BiliQueueRow.Song -> rowKey(row.song)
+                                        }
+                                    },
+                                    contentType = { _, row ->
+                                        when (row) {
+                                            is BiliQueueRow.GroupHeader -> "bili_playlist_group"
+                                            is BiliQueueRow.Song -> "local_playlist_song"
+                                        }
+                                    }
+                                ) { _, row ->
+                                if (row is BiliQueueRow.GroupHeader) {
+                                    val groupSongs = remember(displayedSongs, row.firstQueueIndex, row.count) {
+                                        val end = (row.firstQueueIndex + row.count).coerceAtMost(displayedSongs.size)
+                                        if (row.firstQueueIndex in 0..end) displayedSongs.subList(row.firstQueueIndex, end)
+                                        else emptyList()
+                                    }
+                                    val expanded = row.groupKey !in collapsedBiliGroups
+                                    val marksCurrent = currentSong != null && groupSongs.any { it.sameIdentityAs(currentSong) }
+                                    val groupCover = groupSongs.firstOrNull()?.let { rememberSongDisplayCoverUrl(it) }
+                                    var showGroupMenu by remember(row.groupKey) { mutableStateOf(false) }
+                                    PlaylistModernListItemSurface(
+                                        coverUrl = headerCover,
+                                        offlineMode = offlineMode,
+                                        modifier = if (isLocalFilesPlaylist && fixedFolder == null) {
+                                            Modifier.graphicsLayer {
+                                                translationX = localFilesSwipeOffset.value
+                                                alpha = localFilesRowAlpha()
+                                            }
+                                        } else {
+                                            Modifier
+                                        }
+                                    ) {
+                                        Surface(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 4.dp)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .clickable {
+                                                    collapsedBiliGroups = if (expanded) {
+                                                        collapsedBiliGroups + row.groupKey
+                                                    } else {
+                                                        collapsedBiliGroups - row.groupKey
+                                                    }
+                                                },
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainer,
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                MovRecordingLeadingColumn(
+                                                    cover = groupCover,
+                                                    offlineMode = offlineMode,
+                                                    durationMs = row.totalDurationMs,
+                                                    current = marksCurrent,
+                                                )
+                                                Spacer(Modifier.width(10.dp))
+                                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        if (marksCurrent) {
+                                                            Box(
+                                                                Modifier
+                                                                    .size(7.dp)
+                                                                    .background(MaterialTheme.colorScheme.primary, CircleShape)
+                                                            )
+                                                            Spacer(Modifier.width(6.dp))
+                                                        }
+                                                        Text(
+                                                            text = row.title,
+                                                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
+                                                            color = if (marksCurrent) MaterialTheme.colorScheme.primary
+                                                            else MaterialTheme.colorScheme.onSurface,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f),
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = pluralStringResource(
+                                                            R.plurals.classical_queue_part_count,
+                                                            row.count,
+                                                            row.count,
+                                                        ),
+                                                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                    )
+                                                }
+                                                Box {
+                                                    HapticIconButton(onClick = { showGroupMenu = true }) {
+                                                        Icon(
+                                                            imageVector = Icons.Filled.MoreVert,
+                                                            contentDescription = stringResource(R.string.common_more_actions),
+                                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        )
+                                                    }
+                                                    DropdownMenu(
+                                                        expanded = showGroupMenu,
+                                                        onDismissRequest = { showGroupMenu = false },
+                                                    ) {
+                                                        DropdownMenuItem(
+                                                            text = { Text(stringResource(R.string.mov_playlist_play_from_p1)) },
+                                                            onClick = {
+                                                                showGroupMenu = false
+                                                                val first = groupSongs.firstOrNull()
+                                                                val pos = first?.let { queueIndexBySongKey[rowKey(it)] } ?: -1
+                                                                if (pos >= 0) playAt(pos, fromRow = true)
+                                                            },
+                                                        )
+                                                        DropdownMenuItem(
+                                                            text = { Text(stringResource(R.string.action_multi_select)) },
+                                                            onClick = {
+                                                                showGroupMenu = false
+                                                                selectionMode = true
+                                                                selectedKeysState.value = groupSongs.map(::rowKey).toSet()
+                                                            },
+                                                        )
+                                                        if (!isLocalFilesPlaylist || selectedLocalFilesTab == LocalFilesSongTab.MANUALLY_ADDED) {
+                                                            DropdownMenuItem(
+                                                                text = {
+                                                                    Text(
+                                                                        text = stringResource(R.string.mov_playlist_remove_group),
+                                                                        color = MaterialTheme.colorScheme.error,
+                                                                    )
+                                                                },
+                                                                onClick = {
+                                                                    showGroupMenu = false
+                                                                    selectionMode = true
+                                                                    selectedKeysState.value = groupSongs.map(::rowKey).toSet()
+                                                                    showDeleteMultiConfirm = true
+                                                                },
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                                Icon(
+                                                    imageVector = if (expanded) Icons.Filled.ExpandMore else Icons.Filled.ChevronRight,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.padding(end = 6.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                    return@itemsIndexed
+                                }
+                                val songRow = row as BiliQueueRow.Song
+                                val revIndex = songRow.queueIndex
+                                val song = songRow.song
+                                val isGroupedSong = songRow.groupKey != null
                                 ReorderableItem(state = reorderState, key = rowKey(song)) { isDragging ->
                                     val rowScale by animateFloatAsState(
                                         targetValue = if (isDragging) 1.02f else 1f,
@@ -2189,8 +2443,14 @@ fun LocalPlaylistDetailScreen(
                                     PlaylistModernListItemSurface(
                                         coverUrl = headerCover,
                                         offlineMode = offlineMode,
-                                        modifier = Modifier
-                                            .graphicsLayer { scaleX = rowScale; scaleY = rowScale }
+                                        modifier = Modifier.graphicsLayer {
+                                            scaleX = rowScale
+                                            scaleY = rowScale
+                                            if (isLocalFilesPlaylist && fixedFolder == null) {
+                                                translationX = localFilesSwipeOffset.value
+                                                alpha = localFilesRowAlpha()
+                                            }
+                                        }
                                     ) {
                                         val classicalRowLayout = ClassicalLowPower.enabled
                                         Row(
@@ -2217,7 +2477,12 @@ fun LocalPlaylistDetailScreen(
                                                     }
                                                 )
                                                 .padding(
-                                                    start = if (classicalRowLayout) 12.dp else 16.dp,
+                                                    start = when {
+                                                        isGroupedSong && classicalRowLayout -> 28.dp
+                                                        isGroupedSong -> 32.dp
+                                                        classicalRowLayout -> 12.dp
+                                                        else -> 16.dp
+                                                    },
                                                     end = if (classicalRowLayout) 4.dp else 16.dp,
                                                     top = if (classicalRowLayout) 10.dp else 12.dp,
                                                     bottom = if (classicalRowLayout) 10.dp else 12.dp,
@@ -2287,7 +2552,7 @@ fun LocalPlaylistDetailScreen(
                                                         contentScale = ContentScale.Crop,
                                                         modifier = Modifier
                                                             .size(48.dp)
-                                                            .clip(RoundedCornerShape(10.dp))
+                                                            .clip(MovShapes.RowArtwork)
                                                     )
                                                 } else {
                                                     Spacer(Modifier.size(48.dp))
@@ -2657,21 +2922,42 @@ fun LocalPlaylistDetailScreen(
                         }
                         }
                         }
-                        // 定位到正在播放
+                        // 定位到正在播放（若在已折叠分组中，先展开该分组）
+                        val currentGroupRow = if (currentIndexInSource >= 0) {
+                            groupedPlaylistRows.firstOrNull {
+                                it is BiliQueueRow.Song && it.song.sameIdentityAs(currentSong)
+                            } as? BiliQueueRow.Song
+                        } else null
                         val currentIndexInDisplay = if (currentIndexInSource >= 0) {
-                            displayedSongs.indexOfFirst { it.sameIdentityAs(currentSong) }
+                            visiblePlaylistRows.indexOfFirst {
+                                it is BiliQueueRow.Song && it.song.sameIdentityAs(currentSong)
+                            }
                         } else -1
 
-                        if (currentIndexInDisplay >= 0) {
+                        if (currentGroupRow != null) {
                             HapticFloatingActionButton(
                                 onClick = {
                                     scope.launch {
-                                        reorderState.listState.animateScrollToItem(
-                                            resolveLocalPlaylistPlayingItemIndex(
-                                                songIndex = currentIndexInDisplay,
-                                                metadataProcessingVisible = metadataProcessingVisible
+                                        val groupKey = currentGroupRow.groupKey
+                                        val targetRowIndex = if (groupKey != null && groupKey in collapsedBiliGroups) {
+                                            val nextCollapsed = collapsedBiliGroups - groupKey
+                                            collapsedBiliGroups = nextCollapsed
+                                            groupedPlaylistRows.filter { r ->
+                                                r !is BiliQueueRow.Song || r.groupKey == null || r.groupKey !in nextCollapsed
+                                            }.indexOfFirst {
+                                                it is BiliQueueRow.Song && it.song.sameIdentityAs(currentSong)
+                                            }.coerceAtLeast(0)
+                                        } else {
+                                            currentIndexInDisplay
+                                        }
+                                        if (targetRowIndex >= 0) {
+                                            reorderState.listState.animateScrollToItem(
+                                                resolveLocalPlaylistPlayingItemIndex(
+                                                    songIndex = targetRowIndex,
+                                                    metadataProcessingVisible = metadataProcessingVisible
+                                                )
                                             )
-                                        )
+                                        }
                                     }
                                 },
                                 modifier = Modifier

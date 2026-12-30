@@ -1,4 +1,5 @@
 import { onBeforeUnmount, onDeactivated, ref } from 'vue'
+import { t } from '@/i18n'
 import { fetchBiliVideoPagesDetailed } from '@/modules/playback/biliParts'
 import { useToastStore } from '@/stores/toast'
 
@@ -26,7 +27,7 @@ export function useBiliPartsActivation() {
     if (generation !== token) return null
     pending.value = null
     if (result.status !== 'ok' || !result.pages.length) {
-      toast.error('分 P 加载失败，请双击重试')
+      toast.error(t('bili_parts.load_failed_dblclick'))
       return null
     }
     return result.pages

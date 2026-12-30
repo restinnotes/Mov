@@ -26,11 +26,18 @@ object CoverArtColorCache {
     private val cacheLock = Any()
     private val inFlightLoads = mutableMapOf<String, CompletableDeferred<CoverArtColorSample?>>()
 
-    fun peek(coverUrl: String?): CoverArtColorSample? {
+    fun peek(
+        coverUrl: String?,
+        recordMetrics: Boolean = false
+    ): CoverArtColorSample? {
         val cacheKey = normalizeCoverArtColorCacheKey(coverUrl) ?: return null
-        return synchronized(cacheLock) {
+        val sample = synchronized(cacheLock) {
             cache.get(cacheKey)
         }
+        if (recordMetrics && sample != null) {
+            moe.ouom.neriplayer.core.classical.MovPerfDiagnostics.onCoverColorLookup(hit = true)
+        }
+        return sample
     }
 
     fun clear() {
@@ -54,13 +61,17 @@ object CoverArtColorCache {
         offlineMode: Boolean = context.isOfflineModeNow()
     ): CoverArtColorSample? {
         val cacheKey = normalizeCoverArtColorCacheKey(coverUrl) ?: return null
-        peek(coverUrl)?.let { return it }
+        peek(coverUrl)?.let {
+            moe.ouom.neriplayer.core.classical.MovPerfDiagnostics.onCoverColorLookup(hit = true)
+            return it
+        }
 
         var pendingLoad: CompletableDeferred<CoverArtColorSample?>? = null
         var ownsLoad = false
         synchronized(cacheLock) {
             val cached = cache.get(cacheKey)
             if (cached != null) {
+                moe.ouom.neriplayer.core.classical.MovPerfDiagnostics.onCoverColorLookup(hit = true)
                 return cached
             }
             pendingLoad = inFlightLoads[cacheKey]
@@ -75,6 +86,7 @@ object CoverArtColorCache {
         if (!ownsLoad) {
             return deferred.await()
         }
+        moe.ouom.neriplayer.core.classical.MovPerfDiagnostics.onCoverColorLookup(hit = false)
 
         val sample = runCatching {
             loadSample(context, normalizeCoverArtRequestUrl(coverUrl), offlineMode)

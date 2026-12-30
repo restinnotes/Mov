@@ -109,11 +109,12 @@ import moe.ouom.neriplayer.ui.viewmodel.tab.BiliPlaylist
 import moe.ouom.neriplayer.ui.viewmodel.tab.LibraryUiState
 import moe.ouom.neriplayer.ui.viewmodel.tab.PlaylistSummary
 import moe.ouom.neriplayer.ui.viewmodel.tab.YouTubeMusicPlaylist
+import moe.ouom.neriplayer.ui.theme.MovShapes
 import moe.ouom.neriplayer.ui.viewmodel.tab.toBiliPlaylist
 import moe.ouom.neriplayer.util.format.formatFileSize
 import moe.ouom.neriplayer.util.media.fastScrollableImageRequest
 
-private val ShelfCardShape = RoundedCornerShape(12.dp)
+private val ShelfCardShape = MovShapes.Row
 
 private data class ShelfRow(
     val key: String,
@@ -154,13 +155,13 @@ private fun CollectionRow(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(56.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(MovShapes.RowArtwork)
                     )
                 } else {
                     Box(
                         modifier = Modifier
                             .size(56.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(MovShapes.RowArtwork)
                             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                         contentAlignment = Alignment.Center
                     ) {
@@ -492,13 +493,13 @@ private fun OfflineSongRow(
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .size(52.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(MovShapes.RowArtwork)
                         )
                     } else {
                         Box(
                             modifier = Modifier
                                 .size(52.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(MovShapes.RowArtwork)
                                 .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                             contentAlignment = Alignment.Center
                         ) {
@@ -650,9 +651,33 @@ internal fun MovOfflineShelf(
     val imports = remember(context, playlists) { LocalFilesPlaylist.firstOrNull(playlists, context)?.songs.orEmpty() }
     val importIds = remember(imports) { imports.mapTo(mutableSetOf(), SongItem::stableKey) }
     val orderedDownloadPairs = remember(downloads) {
-        downloads.orEmpty()
-            .sortedByDescending { it.downloadTime }
-            .map { dl -> dl to dl.toPlaybackSongItem() }
+        val rawPairs = downloads.orEmpty().map { dl -> dl to dl.toPlaybackSongItem() }
+        if (rawPairs.size <= 1) {
+            rawPairs
+        } else {
+            // 同一专辑/多P视频的并发下载可能乱序完成：按组内最新下载时间排序，组内按乐章/曲目号自然排列
+            val groups = LinkedHashMap<String, MutableList<Pair<DownloadedSong, SongItem>>>()
+            for (pair in rawPairs) {
+                val groupLabel = LocalTrackOrganizer.albumOrFolderGroupLabel(pair.second)
+                val key = if (!groupLabel.isNullOrBlank()) {
+                    "g:${groupLabel.lowercase()}"
+                } else {
+                    "s:${pair.first.deletionIdentity()}"
+                }
+                groups.getOrPut(key) { mutableListOf() }.add(pair)
+            }
+            groups.values
+                .sortedByDescending { group -> group.maxOf { it.first.downloadTime } }
+                .flatMap { group ->
+                    if (group.size <= 1) {
+                        group
+                    } else {
+                        val byKey = group.associateBy { it.second.stableKey() }
+                        LocalTrackOrganizer.sortByAlbumAndTrack(group.map { it.second })
+                            .mapNotNull { sortedSong -> byKey[sortedSong.stableKey()] }
+                    }
+                }
+        }
     }
     val sourceRows = remember(imports, orderedDownloadPairs) {
         orderedDownloadPairs.map { it.second } + imports
@@ -702,44 +727,21 @@ internal fun MovOfflineShelf(
         }
     }
 
-    var sourceFilter by rememberSaveable { mutableStateOf(OfflineSourceFilter.ALL) }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedKeys by remember { mutableStateOf(setOf<String>()) }
     var pendingExport by remember { mutableStateOf<PendingOfflinePlaylistExport?>(null) }
     var pendingDeleteEntries by remember { mutableStateOf<List<OfflineShelfEntry>>(emptyList()) }
 
-    val sourceCounts = remember(allEntries) {
-        val counts = LinkedHashMap<OfflineSourceFilter, Int>()
-        for (entry in allEntries) {
-            counts[entry.source] = (counts[entry.source] ?: 0) + 1
-        }
-        counts
-    }
-    val availableSources = remember(sourceCounts) {
-        listOf(
-            OfflineSourceFilter.BILIBILI,
-            OfflineSourceFilter.NETEASE,
-            OfflineSourceFilter.QQ,
-            OfflineSourceFilter.YOUTUBE,
-            OfflineSourceFilter.LOCAL,
-            OfflineSourceFilter.OTHER
-        ).filter { (sourceCounts[it] ?: 0) > 0 }
-    }
-
-    LaunchedEffect(availableSources, sourceFilter) {
-        if (sourceFilter != OfflineSourceFilter.ALL && sourceFilter !in availableSources) {
-            sourceFilter = OfflineSourceFilter.ALL
-        }
-    }
-
-    val filteredEntries = remember(allEntries, sourceFilter, query) {
+    val filteredEntries = remember(allEntries, query) {
         val trimmed = query.trim()
-        allEntries.filter { entry ->
-            (sourceFilter == OfflineSourceFilter.ALL || entry.source == sourceFilter) &&
-                (trimmed.isBlank() ||
-                    entry.song.displayName().contains(trimmed, ignoreCase = true) ||
+        if (trimmed.isBlank()) {
+            allEntries
+        } else {
+            allEntries.filter { entry ->
+                entry.song.displayName().contains(trimmed, ignoreCase = true) ||
                     entry.song.displayArtist().contains(trimmed, ignoreCase = true) ||
-                    LocalTrackOrganizer.albumOrFolderGroupLabel(entry.song)?.contains(trimmed, ignoreCase = true) == true)
+                    LocalTrackOrganizer.albumOrFolderGroupLabel(entry.song)?.contains(trimmed, ignoreCase = true) == true
+            }
         }
     }
 
@@ -893,85 +895,6 @@ internal fun MovOfflineShelf(
                     HapticIconButton(onClick = { exitSelectionMode() }) {
                         Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.cd_exit_select))
                     }
-                }
-            }
-        } else {
-            if (availableSources.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 12.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    FilterChip(
-                        selected = sourceFilter == OfflineSourceFilter.ALL,
-                        onClick = { sourceFilter = OfflineSourceFilter.ALL },
-                        label = { Text("${stringResource(R.string.mov_library_all)} (${allEntries.size})") }
-                    )
-                    availableSources.forEach { source ->
-                        val count = sourceCounts[source] ?: 0
-                        FilterChip(
-                            selected = sourceFilter == source,
-                            onClick = { sourceFilter = source },
-                            label = { Text("${offlineSourceLabel(source)} ($count)") }
-                        )
-                    }
-                }
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 14.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val countLabel = pluralStringResource(
-                    R.plurals.library_song_count,
-                    filteredEntries.size,
-                    filteredEntries.size
-                )
-                val summary = if (totalBytes > 0L) {
-                    "$countLabel · ${formatFileSize(totalBytes)}"
-                } else {
-                    countLabel
-                }
-                Text(
-                    text = summary,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                HapticIconButton(
-                    onClick = { GlobalDownloadManager.refreshDownloadedSongsForManager(context) }
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Refresh,
-                        contentDescription = stringResource(R.string.action_refresh)
-                    )
-                }
-                if (filteredEntries.isNotEmpty()) {
-                    HapticIconButton(
-                        onClick = {
-                            pendingExport = PendingOfflinePlaylistExport(songs = playQueue)
-                        }
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Outlined.PlaylistAdd,
-                            contentDescription = stringResource(R.string.mov_offline_save_playlist)
-                        )
-                    }
-                    HapticIconButton(onClick = { selectionMode = true }) {
-                        Icon(
-                            Icons.Filled.CheckBoxOutlineBlank,
-                            contentDescription = stringResource(R.string.action_multi_select)
-                        )
-                    }
-                }
-                HapticIconButton(onClick = onImport) {
-                    Icon(Icons.Outlined.Add, stringResource(R.string.mov_import_audio))
                 }
             }
         }

@@ -46,11 +46,13 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.VideoLibrary
@@ -70,6 +72,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -94,6 +97,7 @@ import moe.ouom.neriplayer.core.api.bili.buildBiliThumbnailUrl
 import moe.ouom.neriplayer.data.model.BiliUploaderSummary
 import moe.ouom.neriplayer.ui.BlurTransformation
 import moe.ouom.neriplayer.ui.LocalMiniPlayerHeight
+import moe.ouom.neriplayer.ui.component.common.CollapsibleHeaderTabPager
 import moe.ouom.neriplayer.ui.effect.glass.AdvancedGlassRole
 import moe.ouom.neriplayer.ui.effect.glass.AdvancedGlassSurface
 import moe.ouom.neriplayer.ui.haptic.HapticIconButton
@@ -105,6 +109,7 @@ import moe.ouom.neriplayer.ui.screen.playlist.preloadBiliPlaylistDetailVisuals
 import moe.ouom.neriplayer.ui.viewmodel.tab.BiliPlaylist
 import moe.ouom.neriplayer.ui.viewmodel.tab.BiliPlaylistKind
 import moe.ouom.neriplayer.ui.viewmodel.playlist.BiliVideoItem
+import moe.ouom.neriplayer.ui.theme.MovShapes
 import moe.ouom.neriplayer.ui.util.currentWindowWidthDp
 import moe.ouom.neriplayer.util.format.formatDurationSec
 import moe.ouom.neriplayer.util.format.formatPlayCount
@@ -151,11 +156,22 @@ fun BiliUploaderDetailScreen(
         }
     )
     val ui by viewModel.uiState.collectAsState()
+    val localPlaylistRepo = remember(context) {
+        moe.ouom.neriplayer.data.local.playlist.LocalPlaylistRepository.getInstance(context.applicationContext)
+    }
+    val allLocalPlaylists by localPlaylistRepo.playlists.collectAsState()
+    var collectVideoSong by remember { mutableStateOf<moe.ouom.neriplayer.data.model.SongItem?>(null) }
     val biliExternalApp = rememberBiliExternalAppPreference()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    var selectedTab by rememberSaveable(uploader.mid) { mutableIntStateOf(0) }
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
     val isTabletLayout = currentWindowWidthDp() >= 720.dp
-    val listState = rememberSaveable(uploader.mid, saver = LazyListState.Saver) {
+    val videosListState = rememberSaveable(uploader.mid, "videos", saver = LazyListState.Saver) {
+        LazyListState(firstVisibleItemIndex = 0, firstVisibleItemScrollOffset = 0)
+    }
+    val collectionsListState = rememberSaveable(uploader.mid, "collections", saver = LazyListState.Saver) {
+        LazyListState(firstVisibleItemIndex = 0, firstVisibleItemScrollOffset = 0)
+    }
+    val seriesListState = rememberSaveable(uploader.mid, "series", saver = LazyListState.Saver) {
         LazyListState(firstVisibleItemIndex = 0, firstVisibleItemScrollOffset = 0)
     }
 
@@ -205,9 +221,15 @@ fun BiliUploaderDetailScreen(
             )
             BiliUploaderContent(
                 ui = ui,
-                listState = listState,
-                selectedTab = selectedTab,
-                onTabSelected = { selectedTab = it },
+                pagerState = pagerState,
+                videosListState = videosListState,
+                collectionsListState = collectionsListState,
+                seriesListState = seriesListState,
+                onTabSelected = { targetPage ->
+                    if (targetPage != pagerState.currentPage) {
+                        scope.launch { pagerState.animateScrollToPage(targetPage) }
+                    }
+                },
                 onRetry = viewModel::retry,
                 onLoadMoreVideos = viewModel::loadMoreVideos,
                 onVideoQueryChange = viewModel::setVideoQuery,
@@ -225,6 +247,20 @@ fun BiliUploaderDetailScreen(
                             }
                     }
                 },
+                onCollectVideo = { video ->
+                    val item = video.toBiliVideoItem()
+                    collectVideoSong = moe.ouom.neriplayer.data.model.SongItem(
+                        id = item.id,
+                        name = item.title,
+                        artist = item.uploader,
+                        album = moe.ouom.neriplayer.core.api.bili.buildBiliSongAlbum(bvid = item.bvid),
+                        albumId = 0L,
+                        durationMs = item.durationSec * 1000L,
+                        coverUrl = item.coverUrl,
+                        channelId = "bilibili",
+                        audioId = item.id.toString(),
+                    )
+                },
                 onContentClick = { content ->
                     val playlist = content.toBiliPlaylist(
                         uploaderName = ui.header?.name ?: uploader.name
@@ -241,13 +277,26 @@ fun BiliUploaderDetailScreen(
             )
         }
     }
+
+    collectVideoSong?.let { targetSong ->
+        moe.ouom.neriplayer.ui.component.classical.BiliCollectToPlaylistSheet(
+            song = targetSong,
+            playlists = allLocalPlaylists.filterNot {
+                moe.ouom.neriplayer.data.local.playlist.system.LocalFilesPlaylist.isSystemPlaylist(it, context)
+            },
+            repository = localPlaylistRepo,
+            onDismissRequest = { collectVideoSong = null },
+        )
+    }
 }
 
 @Composable
 private fun BiliUploaderContent(
     ui: BiliUploaderDetailUiState,
-    listState: LazyListState,
-    selectedTab: Int,
+    pagerState: androidx.compose.foundation.pager.PagerState,
+    videosListState: LazyListState,
+    collectionsListState: LazyListState,
+    seriesListState: LazyListState,
     onTabSelected: (Int) -> Unit,
     onRetry: () -> Unit,
     onLoadMoreVideos: () -> Unit,
@@ -255,143 +304,204 @@ private fun BiliUploaderContent(
     onRetryVideos: () -> Unit,
     onLoadMoreContents: () -> Unit,
     onVideoClick: (BiliClient.UploaderVideo, Int) -> Unit,
+    onCollectVideo: (BiliClient.UploaderVideo) -> Unit,
     onContentClick: (BiliClient.UploaderContent) -> Unit,
     offlineMode: Boolean,
     isTabletLayout: Boolean
 ) {
     val miniPlayerHeight = LocalMiniPlayerHeight.current
+    val horizontalPadding = if (isTabletLayout) 36.dp else 20.dp
     val collectionsEmptyText = stringResource(R.string.bili_uploader_collections_empty)
     val seriesEmptyText = stringResource(R.string.bili_uploader_series_empty)
+    val initialLoading = ui.loading && ui.videos.isEmpty() && ui.collections.isEmpty() && ui.series.isEmpty()
+    val initialError = ui.error != null && ui.videos.isEmpty() && ui.collections.isEmpty() && ui.series.isEmpty()
     Box(
         modifier = Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.navigationBars),
         contentAlignment = Alignment.TopCenter
     ) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .widthIn(max = 1080.dp)
-                .fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = if (isTabletLayout) 36.dp else 20.dp,
-                end = if (isTabletLayout) 36.dp else 20.dp,
-                top = 4.dp,
-                bottom = 40.dp + miniPlayerHeight
-            ),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            item {
-                BiliUploaderHeaderCard(
-                    header = ui.header,
-                    videoCount = ui.videos.size,
-                    collectionCount = ui.collections.size,
-                    seriesCount = ui.series.size,
-                    offlineMode = offlineMode,
-                    isTabletLayout = isTabletLayout
-                )
-            }
-
-            if (ui.error != null && !ui.loading) {
+        if (initialLoading || initialError) {
+            LazyColumn(
+                modifier = Modifier
+                    .widthIn(max = 1080.dp)
+                    .fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = horizontalPadding,
+                    end = horizontalPadding,
+                    top = 4.dp,
+                    bottom = 40.dp + miniPlayerHeight
+                ),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 item {
-                    Text(
-                        text = ui.error,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(vertical = 8.dp)
+                    BiliUploaderHeaderCard(
+                        header = ui.header,
+                        videoCount = ui.videos.size,
+                        collectionCount = ui.collections.size,
+                        seriesCount = ui.series.size,
+                        offlineMode = offlineMode,
+                        isTabletLayout = isTabletLayout
                     )
                 }
+                if (initialLoading) {
+                    item { LoadingBlock() }
+                } else if (ui.error != null) {
+                    item { ErrorBlock(error = ui.error, onRetry = onRetry) }
+                }
             }
+            return@Box
+        }
 
-            if (ui.loading && ui.videos.isEmpty() && ui.collections.isEmpty() && ui.series.isEmpty()) {
-                item { LoadingBlock() }
-                return@LazyColumn
-            }
-
-            if (ui.error != null && ui.videos.isEmpty() && ui.collections.isEmpty() && ui.series.isEmpty()) {
-                item { ErrorBlock(error = ui.error, onRetry = onRetry) }
-                return@LazyColumn
-            }
-
-            item {
-                BiliUploaderTabs(
-                    selectedTab = selectedTab,
-                    onTabSelected = onTabSelected
-                )
-            }
-
-            when (selectedTab) {
-                0 -> {
-                    item(key = "uploader_video_search") {
-                        androidx.compose.material3.OutlinedTextField(
-                            value = ui.videoQuery,
-                            onValueChange = onVideoQueryChange,
-                            placeholder = { Text(stringResource(R.string.bili_uploader_search_hint)) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                            trailingIcon = {
-                                if (ui.videoQuery.isNotEmpty()) androidx.compose.material3.TextButton(onClick = { onVideoQueryChange("") }) {
-                                    Text(stringResource(R.string.action_clear))
-                                }
-                            }
+        CollapsibleHeaderTabPager(
+            pagerState = pagerState,
+            modifier = Modifier.fillMaxSize(),
+            header = {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = 1080.dp)
+                            .fillMaxWidth()
+                            .padding(start = horizontalPadding, end = horizontalPadding, top = 4.dp)
+                    ) {
+                        BiliUploaderHeaderCard(
+                            header = ui.header,
+                            videoCount = ui.videos.size,
+                            collectionCount = ui.collections.size,
+                            seriesCount = ui.series.size,
+                            offlineMode = offlineMode,
+                            isTabletLayout = isTabletLayout
+                        )
+                        if (ui.error != null && !ui.loading) {
+                            Text(
+                                text = ui.error,
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(vertical = 8.dp)
+                            )
+                        }
+                    }
+                }
+            },
+            tabs = {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .widthIn(max = 1080.dp)
+                            .fillMaxWidth()
+                            .padding(horizontal = horizontalPadding)
+                    ) {
+                        BiliUploaderTabs(
+                            selectedTab = pagerState.currentPage,
+                            onTabSelected = onTabSelected
                         )
                     }
-                    if (ui.videosSearching) {
-                        item { LoadingBlock() }
-                    } else if (ui.videosError != null) {
-                        item { ErrorBlock(ui.videosError, onRetryVideos) }
-                    }
-                    if (!ui.videosSearching && ui.videosError == null && ui.videos.isEmpty()) {
-                        item { EmptyBlock(stringResource(if (ui.videoQuery.isBlank()) R.string.bili_uploader_videos_empty else R.string.bili_uploader_search_empty)) }
-                    } else {
-                        itemsIndexed(ui.videos, key = { _, video -> video.bvid }) { index, video ->
-                            BiliUploaderVideoRow(
-                                video = video,
-                                onClick = { onVideoClick(video, index) },
+                }
+            }
+        ) { page ->
+            val pageListState = when (page) {
+                0 -> videosListState
+                1 -> collectionsListState
+                else -> seriesListState
+            }
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                LazyColumn(
+                    state = pageListState,
+                    modifier = Modifier
+                        .widthIn(max = 1080.dp)
+                        .fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = horizontalPadding,
+                        end = horizontalPadding,
+                        top = 4.dp,
+                        bottom = 40.dp + miniPlayerHeight
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    when (page) {
+                        0 -> {
+                            item(key = "uploader_video_search") {
+                                androidx.compose.material3.OutlinedTextField(
+                                    value = ui.videoQuery,
+                                    onValueChange = onVideoQueryChange,
+                                    placeholder = { Text(stringResource(R.string.bili_uploader_search_hint)) },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                    trailingIcon = {
+                                        if (ui.videoQuery.isNotEmpty()) androidx.compose.material3.TextButton(onClick = { onVideoQueryChange("") }) {
+                                            Text(stringResource(R.string.action_clear))
+                                        }
+                                    }
+                                )
+                            }
+                            if (ui.videosSearching) {
+                                item { LoadingBlock() }
+                            } else if (ui.videosError != null) {
+                                item { ErrorBlock(ui.videosError, onRetryVideos) }
+                            }
+                            if (!ui.videosSearching && ui.videosError == null && ui.videos.isEmpty()) {
+                                item { EmptyBlock(stringResource(if (ui.videoQuery.isBlank()) R.string.bili_uploader_videos_empty else R.string.bili_uploader_search_empty)) }
+                            } else {
+                                itemsIndexed(ui.videos, key = { _, video -> video.bvid }) { index, video ->
+                                    BiliUploaderVideoRow(
+                                        video = video,
+                                        onClick = { onVideoClick(video, index) },
+                                        onCollect = { onCollectVideo(video) },
+                                        offlineMode = offlineMode
+                                    )
+                                }
+                            }
+                            if (ui.videosHasMore) {
+                                item {
+                                    BiliUploaderLoadMoreButton(
+                                        loading = ui.videosLoadingMore,
+                                        onClick = onLoadMoreVideos
+                                    )
+                                }
+                            }
+                        }
+
+                        1 -> {
+                            BiliUploaderContentRows(
+                                items = ui.collections,
+                                emptyText = collectionsEmptyText,
+                                onContentClick = onContentClick,
                                 offlineMode = offlineMode
                             )
+                            if (ui.contentsHasMore) {
+                                item {
+                                    BiliUploaderLoadMoreButton(
+                                        loading = ui.contentsLoadingMore,
+                                        onClick = onLoadMoreContents
+                                    )
+                                }
+                            }
                         }
-                    }
-                    if (ui.videosHasMore) {
-                        item {
-                            BiliUploaderLoadMoreButton(
-                                loading = ui.videosLoadingMore,
-                                onClick = onLoadMoreVideos
-                            )
-                        }
-                    }
-                }
 
-                1 -> {
-                    BiliUploaderContentRows(
-                        items = ui.collections,
-                        emptyText = collectionsEmptyText,
-                        onContentClick = onContentClick,
-                        offlineMode = offlineMode
-                    )
-                    if (ui.contentsHasMore) {
-                        item {
-                            BiliUploaderLoadMoreButton(
-                                loading = ui.contentsLoadingMore,
-                                onClick = onLoadMoreContents
+                        else -> {
+                            BiliUploaderContentRows(
+                                items = ui.series,
+                                emptyText = seriesEmptyText,
+                                onContentClick = onContentClick,
+                                offlineMode = offlineMode
                             )
-                        }
-                    }
-                }
-
-                else -> {
-                    BiliUploaderContentRows(
-                        items = ui.series,
-                        emptyText = seriesEmptyText,
-                        onContentClick = onContentClick,
-                        offlineMode = offlineMode
-                    )
-                    if (ui.contentsHasMore) {
-                        item {
-                            BiliUploaderLoadMoreButton(
-                                loading = ui.contentsLoadingMore,
-                                onClick = onLoadMoreContents
-                            )
+                            if (ui.contentsHasMore) {
+                                item {
+                                    BiliUploaderLoadMoreButton(
+                                        loading = ui.contentsLoadingMore,
+                                        onClick = onLoadMoreContents
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -647,6 +757,7 @@ private fun BiliUploaderTabs(
 private fun BiliUploaderVideoRow(
     video: BiliClient.UploaderVideo,
     onClick: () -> Unit,
+    onCollect: () -> Unit,
     offlineMode: Boolean
 ) {
     val context = LocalContext.current
@@ -679,7 +790,7 @@ private fun BiliUploaderVideoRow(
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .size(width = 100.dp, height = 60.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(MovShapes.RowArtwork)
                 .background(MaterialTheme.colorScheme.surfaceVariant)
         )
         Spacer(Modifier.width(12.dp))
@@ -698,6 +809,13 @@ private fun BiliUploaderVideoRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
+            )
+        }
+        HapticIconButton(onClick = onCollect) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.PlaylistAdd,
+                contentDescription = stringResource(R.string.classical_collect_to),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
@@ -739,7 +857,7 @@ private fun BiliUploaderContentRow(
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .size(58.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(MovShapes.RowArtwork)
                 .background(MaterialTheme.colorScheme.surfaceVariant)
         )
         Spacer(Modifier.width(14.dp))

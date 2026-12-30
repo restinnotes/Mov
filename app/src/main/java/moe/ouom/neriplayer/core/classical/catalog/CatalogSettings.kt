@@ -14,7 +14,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
+import moe.ouom.neriplayer.R
 
 @Composable
 internal fun CatalogNetworkSetting() {
@@ -26,8 +28,8 @@ internal fun CatalogNetworkSetting() {
     var invalid by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     ListItem(
-        headlineContent = { Text("古典录音目录") },
-        supportingContent = { Text(status ?: if (current.isBlank()) "内置词典 · 离线" else current) },
+        headlineContent = { Text(stringResource(R.string.mov_catalog_title)) },
+        supportingContent = { Text(status ?: if (current.isBlank()) stringResource(R.string.mov_catalog_builtin_offline) else current) },
         modifier =
             Modifier.clickable {
                 draft = current
@@ -37,7 +39,7 @@ internal fun CatalogNetworkSetting() {
     if (draft != null)
         AlertDialog(
             onDismissRequest = { draft = null },
-            title = { Text("古典录音目录") },
+            title = { Text(stringResource(R.string.mov_catalog_title)) },
             text = {
                 OutlinedTextField(
                     value = draft.orEmpty(),
@@ -45,11 +47,11 @@ internal fun CatalogNetworkSetting() {
                         draft = it
                         invalid = false
                     },
-                    label = { Text("静态目录网址") },
+                    label = { Text(stringResource(R.string.mov_catalog_url_label)) },
                     singleLine = true,
                     isError = invalid,
                     supportingText = {
-                        Text(if (invalid) "请输入 HTTPS 网址，或留空使用离线词典。" else "留空只用内置词典。填入后，听歌时才按需缓存资料。")
+                        Text(stringResource(if (invalid) R.string.mov_catalog_url_invalid else R.string.mov_catalog_url_hint))
                     },
                 )
             },
@@ -66,15 +68,15 @@ internal fun CatalogNetworkSetting() {
                                 scope.launch {
                                     val ok = ClassicalCatalog.refreshDirectory(context)
                                     if (target == current)
-                                        status = if (ok) "目录已就绪" else "暂时连不上，仍可使用离线资料"
+                                        status = context.getString(if (ok) R.string.mov_catalog_ready else R.string.mov_catalog_offline_fallback)
                                 }
                             }
                         } else invalid = true
                     }
                 ) {
-                    Text("保存")
+                    Text(stringResource(R.string.mov_common_save))
                 }
             },
-            dismissButton = { TextButton(onClick = { draft = null }) { Text("取消") } },
+            dismissButton = { TextButton(onClick = { draft = null }) { Text(stringResource(R.string.mov_common_cancel)) } },
         )
 }

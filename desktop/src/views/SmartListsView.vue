@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { trackRowBindings } from '@/modules/playback/trackRow'
 import { computed, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { returnToParent } from '@/utils/returnToParent'
 import { invoke } from '@tauri-apps/api/core'
@@ -42,6 +43,7 @@ import ClassicalReview from '@/components/ClassicalReview.vue'
 import MovCoachHint from '@/components/mov/MovCoachHint.vue'
 import MovSourceMark from '@/components/mov/MovSourceMark.vue'
 
+const { t } = useI18n()
 const stats = usePlaybackStatsStore()
 const history = useHistoryStore()
 const player = usePlayerStore()
@@ -60,10 +62,12 @@ const listSearch = ref('')
 const detailSearch = ref('')
 const savingKeys = ref<Set<string>>(new Set())
 
-const DIMENSION_LABELS: Record<SmartTopicDimension, string> = {
-  composer: '作曲家',
-  performer: '演奏者',
-  work: '作品',
+function dimensionLabel(dim: SmartTopicDimension): string {
+  switch (dim) {
+    case 'composer': return t('home.dim_composer')
+    case 'performer': return t('home.dim_performer')
+    case 'work': return t('home.dim_work')
+  }
 }
 
 onMounted(async () => {
@@ -104,7 +108,7 @@ const allTopics = computed<SmartPlaylistTopic[]>(() => {
       key: 'fallback:frequent',
       dimension: 'work',
       entityId: 'frequent',
-      name: '经常重听',
+      name: t('smart.frequently_replayed'),
       totalListenMs: frequent.reduce((sum, s) => sum + s.listenMs, 0),
       totalPlays: frequent.reduce((sum, s) => sum + s.playCount, 0),
       tracks: [...frequent].sort((a, b) => b.listenMs - a.listenMs || b.playCount - a.playCount),
@@ -116,7 +120,7 @@ const allTopics = computed<SmartPlaylistTopic[]>(() => {
       key: 'fallback:heard',
       dimension: 'work',
       entityId: 'heard',
-      name: '全部听过',
+      name: t('home.all_heard'),
       totalListenMs: sources.reduce((sum, s) => sum + s.listenMs, 0),
       totalPlays: sources.reduce((sum, s) => sum + s.playCount, 0),
       tracks: [...sources].sort((a, b) => b.lastPlayedAt - a.lastPlayedAt || b.listenMs - a.listenMs),
@@ -154,8 +158,8 @@ function smartTrackDisplay(item: ListeningTrackItem) {
   }
   if (!row.performer && row.uploader) parts.push(row.uploader)
   const dur = formatListenDuration(item.listenMs)
-  if (dur) parts.push(`已听 ${dur}`)
-  if (item.playCount > 0) parts.push(`${item.playCount} 次`)
+  if (dur) parts.push(t('smart.listened_duration', { dur }))
+  if (item.playCount > 0) parts.push(t('smart.play_count_short', { count: item.playCount }))
   return {
     title: row.title || item.track.title,
     meta: parts.join(' · '),
@@ -237,14 +241,14 @@ function topicMonogram(topic: SmartPlaylistTopic): string {
 }
 
 function topicSubtitle(topic: SmartPlaylistTopic): string {
-  const parts: string[] = [DIMENSION_LABELS[topic.dimension]]
+  const parts: string[] = [dimensionLabel(topic.dimension)]
   if (topic.dimension === 'work' && topic.composerName) {
     parts.push(topic.composerName)
   }
-  parts.push(`${topic.tracks.length} 首`)
+  parts.push(t('mov.track_count_short', { count: topic.tracks.length }))
   const dur = formatListenDuration(topic.totalListenMs)
   if (dur) parts.push(dur)
-  if (topic.totalPlays > 0) parts.push(`${topic.totalPlays} 次播放`)
+  if (topic.totalPlays > 0) parts.push(t('open_stats.plays_count', { count: topic.totalPlays }))
   return parts.join(' · ')
 }
 
@@ -304,9 +308,9 @@ async function saveTopicAsPlaylist(topic: SmartPlaylistTopic) {
     try {
       await invoke('delete_playlist', { id: existing.id })
       await ws.refreshRailPlaylists()
-      toast.show(`已取消收藏歌单「${existing.name}」`)
+      toast.show(t('smart.unsaved_toast', { name: existing.name }))
     } catch (e: any) {
-      toast.error(e?.toString() || '取消收藏失败')
+      toast.error(e?.toString() || t('smart.unsave_failed'))
     } finally {
       const cleaned = new Set(savingKeys.value)
       cleaned.delete(topic.key)
@@ -327,9 +331,9 @@ async function saveTopicAsPlaylist(topic: SmartPlaylistTopic) {
       tracks: tracks.map(toBackendTrack),
     })
     await ws.refreshRailPlaylists()
-    toast.show(`已保存为歌单「${created.name}」（${tracks.length} 首）`)
+    toast.show(t('smart.saved_toast', { name: created.name, count: tracks.length }))
   } catch (e: any) {
-    toast.error(e?.toString() || '保存歌单失败')
+    toast.error(e?.toString() || t('smart.save_failed'))
   } finally {
     const cleaned = new Set(savingKeys.value)
     cleaned.delete(topic.key)
@@ -343,8 +347,8 @@ function trackMetaLine(item: ListeningTrackItem): string {
   if (item.track.artist) parts.push(item.track.artist)
   if (subTitle && subTitle !== item.track.title) parts.push(subTitle)
   const dur = formatListenDuration(item.listenMs)
-  if (dur) parts.push(`已听 ${dur}`)
-  if (item.playCount > 0) parts.push(`${item.playCount} 次`)
+  if (dur) parts.push(t('smart.listened_duration', { dur }))
+  if (item.playCount > 0) parts.push(t('smart.play_count_short', { count: item.playCount }))
   return parts.join(' · ')
 }
 
@@ -357,7 +361,7 @@ const isBusy = computed(() => (stats.loading || catalogLoading.value) && allTopi
     <template v-if="selectedTopic">
       <button class="back-link" @click="returnToParent(router, 'smart')">
         <MovIcon name="left" :size="15" />
-        <span>返回智能歌单</span>
+        <span>{{ t('smart.back_to_smart') }}</span>
       </button>
 
       <header class="detail-hero">
@@ -369,32 +373,32 @@ const isBusy = computed(() => (stats.loading || catalogLoading.value) && allTopi
         </div>
 
         <div class="hero-copy">
-          <span class="dim-pill">{{ DIMENSION_LABELS[selectedTopic.dimension] }}</span>
+          <span class="dim-pill">{{ dimensionLabel(selectedTopic.dimension) }}</span>
           <h1 class="detail-title">{{ topicLabel(selectedTopic) }}</h1>
           <p class="detail-meta">{{ topicSubtitle(selectedTopic) }}</p>
 
           <div class="detail-actions">
             <button class="primary-btn" @click="playDetailList(false)">
               <MovIcon name="play" :size="15" />
-              <span>全部播放</span>
+              <span>{{ t('feed.play_all') }}</span>
             </button>
             <button class="ghost-btn" @click="playDetailList(true)">
               <MovIcon name="shuffle" :size="15" />
-              <span>随机播放</span>
+              <span>{{ t('mov.shuffle') }}</span>
             </button>
             <button
               class="ghost-btn"
               :class="{ saved: isTopicSaved(selectedTopic) }"
-              :title="isTopicSaved(selectedTopic) ? '点击取消收藏并移除该Mov. 歌单' : '保存为Mov. 歌单'"
+              :title="isTopicSaved(selectedTopic) ? t('smart.unsave_playlist_title') : t('smart.save_playlist_title')"
               :disabled="savingKeys.has(selectedTopic.key)"
               @click="saveTopicAsPlaylist(selectedTopic)"
             >
               <MovIcon name="bookmark" :filled="isTopicSaved(selectedTopic)" :size="15" />
-              <span>{{ isTopicSaved(selectedTopic) ? '已收藏到歌单' : '保存为歌单' }}</span>
+              <span>{{ isTopicSaved(selectedTopic) ? t('smart.saved_to_playlist') : t('smart.save_as_playlist') }}</span>
             </button>
             <button class="ghost-btn" @click="searchTopicInExplore(selectedTopic)">
               <MovIcon name="search" :size="15" />
-              <span>探索更多</span>
+              <span>{{ t('smart.explore_more') }}</span>
             </button>
           </div>
         </div>
@@ -402,14 +406,14 @@ const isBusy = computed(() => (stats.loading || catalogLoading.value) && allTopi
 
       <div class="detail-search">
         <MovIcon name="search" :size="15" />
-        <input v-model="detailSearch" type="search" placeholder="在当前智能歌单中筛选曲目" aria-label="筛选曲目" />
+        <input v-model="detailSearch" type="search" :placeholder="t('smart.filter_tracks_placeholder')" :aria-label="t('smart.filter_tracks_aria')" />
         <button v-if="detailSearch" class="clear-btn" @click="detailSearch = ''">
           <MovIcon name="close" :size="14" />
         </button>
       </div>
 
       <div v-if="!detailTracks.length" class="empty-box">
-        <p>没有匹配的曲目。</p>
+        <p>{{ t('smart.no_matching_tracks') }}</p>
       </div>
 
       <div v-else class="track-list">
@@ -444,7 +448,7 @@ const isBusy = computed(() => (stats.loading || catalogLoading.value) && allTopi
             <button
               v-if="isNeteaseTrack(item.track)"
               class="op-btn"
-              title="查看专辑"
+              :title="t('source.viewAlbum')"
               @click.stop="openNeteaseTrackAlbum(item.track, router, ws, toast)"
             >
               <MovIcon name="album" :size="15" />
@@ -452,7 +456,7 @@ const isBusy = computed(() => (stats.loading || catalogLoading.value) && allTopi
             <button
               v-if="isNeteaseTrack(item.track)"
               class="op-btn"
-              title="查看歌手"
+              :title="t('source.viewArtist')"
               @click.stop="openNeteaseTrackArtist(item.track, router, ws, toast)"
             >
               <MovIcon name="artist" :size="15" />
@@ -462,7 +466,7 @@ const isBusy = computed(() => (stats.loading || catalogLoading.value) && allTopi
             <button
               class="op-btn"
               :class="{ on: likes.isTrackLiked(item.track) }"
-              title="喜欢"
+              :title="t('mov.like')"
               @click.stop="likes.toggleTrack(item.track)"
             >
               <MovIcon name="heart" :filled="likes.isTrackLiked(item.track)" :size="15" />
@@ -476,37 +480,37 @@ const isBusy = computed(() => (stats.loading || catalogLoading.value) && allTopi
     <template v-else>
       <header class="mov-page-head smart-head">
         <div>
-          <h1 class="mov-page-title">智能歌单</h1>
-          <p class="page-sub">听过就能找回来，不用先收藏。</p>
+          <h1 class="mov-page-title">{{ t('mov.nav_smart') }}</h1>
+          <p class="page-sub">{{ t('smart.subtitle') }}</p>
         </div>
         <ClassicalReview />
-        <div class="sort-pills" role="group" aria-label="排序方式">
+        <div class="sort-pills" role="group" :aria-label="t('smart.sort_aria')">
           <button
             class="sort-pill"
             :class="{ on: sortMode === 'listenTime' }"
             @click="sortMode = 'listenTime'"
-          >按收听时长</button>
+          >{{ t('smart.sort_listen_time') }}</button>
           <button
             class="sort-pill"
             :class="{ on: sortMode === 'playCount' }"
             @click="sortMode = 'playCount'"
-          >按播放次数</button>
+          >{{ t('smart.sort_play_count') }}</button>
         </div>
       </header>
       <MovCoachHint
         hint-key="smart_review_v1"
         :active="allTopics.length > 0"
-        text="演奏者分错了？用「AI 整理」校对，原标题会保留。"
+        :text="t('smart.coach_review_hint')"
       />
 
       <div class="toolbar">
         <div class="dim-tabs" role="tablist">
           <button
             v-for="tab in ([
-              { key: 'all', label: '全部' },
-              { key: 'composer', label: '作曲家' },
-              { key: 'performer', label: '演奏者' },
-              { key: 'work', label: '作品' },
+              { key: 'all', label: t('home.view_all') },
+              { key: 'composer', label: t('home.dim_composer') },
+              { key: 'performer', label: t('home.dim_performer') },
+              { key: 'work', label: t('home.dim_work') },
             ] as const)"
             :key="tab.key"
             class="dim-tab"
@@ -522,7 +526,7 @@ const isBusy = computed(() => (stats.loading || catalogLoading.value) && allTopi
 
         <div class="list-search">
           <MovIcon name="search" :size="15" />
-          <input v-model="listSearch" type="search" placeholder="搜索作曲家、演奏者或作品…" aria-label="搜索智能歌单" />
+          <input v-model="listSearch" type="search" :placeholder="t('smart.search_placeholder')" :aria-label="t('smart.search_aria')" />
           <button v-if="listSearch" class="clear-btn" @click="listSearch = ''">
             <MovIcon name="close" :size="14" />
           </button>
@@ -530,11 +534,11 @@ const isBusy = computed(() => (stats.loading || catalogLoading.value) && allTopi
       </div>
 
       <div v-if="isBusy" class="empty-box">
-        <p>正在分析你的听歌记录…</p>
+        <p>{{ t('smart.analyzing_history') }}</p>
       </div>
 
       <div v-else-if="!visibleTopics.length" class="empty-box">
-        <p>{{ allTopics.length ? '没有符合筛选条件的智能歌单。' : '还没有足够的可整理听歌记录，多听几首录音后这里会自动生成作曲家、演奏者与作品专题。' }}</p>
+        <p>{{ allTopics.length ? t('smart.no_matching_topics') : t('smart.empty_history') }}</p>
       </div>
 
       <div v-else class="topic-list">
@@ -559,7 +563,7 @@ const isBusy = computed(() => (stats.loading || catalogLoading.value) && allTopi
           <div class="topic-ops">
             <button
               class="op-btn"
-              title="直接播放"
+              :title="t('smart.play_directly')"
               @click.stop="playTopic(topic, false)"
             >
               <MovIcon name="play" :size="14" />
@@ -567,7 +571,7 @@ const isBusy = computed(() => (stats.loading || catalogLoading.value) && allTopi
             <button
               class="op-btn"
               :class="{ on: isTopicSaved(topic) }"
-              :title="isTopicSaved(topic) ? '取消收藏歌单' : '保存为Mov. 歌单'"
+              :title="isTopicSaved(topic) ? t('smart.unsave_short') : t('smart.save_playlist_title')"
               :disabled="savingKeys.has(topic.key)"
               @click.stop="saveTopicAsPlaylist(topic)"
             >
@@ -600,7 +604,7 @@ const isBusy = computed(() => (stats.loading || catalogLoading.value) && allTopi
 .sort-pills {
   display: inline-flex;
   padding: 3px;
-  border-radius: 9px;
+  border-radius: var(--mov-radius-control);
   background: var(--mov-surface);
   border: 1px solid var(--mov-line);
 }
@@ -648,7 +652,7 @@ const isBusy = computed(() => (stats.loading || catalogLoading.value) && allTopi
   gap: 6px;
   height: 34px;
   padding: 0 13px;
-  border-radius: 8px;
+  border-radius: var(--mov-radius-control);
   border: 1px solid var(--mov-line);
   background: var(--mov-surface);
   color: var(--mov-low);
@@ -686,7 +690,7 @@ const isBusy = computed(() => (stats.loading || catalogLoading.value) && allTopi
   gap: 8px;
   height: 36px;
   padding: 0 12px;
-  border-radius: 8px;
+  border-radius: var(--mov-radius-control);
   background: var(--mov-surface);
   border: 1px solid var(--mov-line);
   color: var(--mov-sub);
@@ -761,7 +765,7 @@ const isBusy = computed(() => (stats.loading || catalogLoading.value) && allTopi
   position: relative;
   width: 44px;
   height: 44px;
-  border-radius: 6px;
+  border-radius: var(--mov-radius-artwork);
   overflow: hidden;
   flex: none;
   background: var(--mov-surface);
@@ -826,7 +830,7 @@ const isBusy = computed(() => (stats.loading || catalogLoading.value) && allTopi
 .op-btn {
   width: 30px;
   height: 30px;
-  border-radius: 6px;
+  border-radius: var(--mov-radius-control);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -863,7 +867,7 @@ const isBusy = computed(() => (stats.loading || catalogLoading.value) && allTopi
   gap: 5px;
   margin-bottom: 16px;
   padding: 5px 10px 5px 4px;
-  border-radius: 7px;
+  border-radius: var(--mov-radius-control);
   background: none;
   border: 0;
   color: var(--mov-gold);
@@ -885,7 +889,7 @@ const isBusy = computed(() => (stats.loading || catalogLoading.value) && allTopi
 .hero-cover {
   width: 124px;
   height: 124px;
-  border-radius: 10px;
+  border-radius: var(--mov-radius-card);
   overflow: hidden;
   flex: none;
   background: var(--mov-surface);
@@ -910,7 +914,7 @@ const isBusy = computed(() => (stats.loading || catalogLoading.value) && allTopi
 .dim-pill {
   display: inline-block;
   padding: 2px 9px;
-  border-radius: 999px;
+  border-radius: var(--mov-radius-pill);
   background: var(--mov-tint);
   color: var(--mov-gold);
   font-size: var(--mov-row-meta-size);
@@ -1011,7 +1015,7 @@ const isBusy = computed(() => (stats.loading || catalogLoading.value) && allTopi
   text-align: center;
   color: var(--mov-sub);
   font-size: 13.5px;
-  border-radius: 10px;
+  border-radius: var(--mov-radius-card);
   background: var(--mov-surface);
   border: 1px solid var(--mov-line);
 }

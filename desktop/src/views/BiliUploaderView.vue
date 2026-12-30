@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { invoke } from '@tauri-apps/api/core'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import type { BiliMusicUpdateItem } from '@/stores/movWorkspace'
 import { usePlayerStore, type TrackInfo } from '@/stores/player'
 import { useClassicalCatalogStore } from '@/stores/classicalCatalog'
+import { useToastStore } from '@/stores/toast'
 import { biliNormalizedPlaylistRow } from '@/modules/classical/presentation'
 import { formatTrackDuration } from '@/utils/timeFormat'
 import BilibiliCoverImage from '@/components/BilibiliCoverImage.vue'
@@ -30,10 +32,12 @@ interface BiliUploaderVideoPage {
   items: BiliMusicUpdateItem[]
 }
 
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const player = usePlayerStore()
 const classical = useClassicalCatalogStore()
+const toast = useToastStore()
 const recordingActions = ref<InstanceType<typeof MovRecordingActions> | null>(null)
 
 const mid = computed(() => Number(route.params.mid || 0))
@@ -135,7 +139,7 @@ async function loadVideos(reset: boolean) {
     }
   } catch (err) {
     if (reqId !== videosRequestId) return
-    error.value = String(err || '加载 UP 主投稿失败')
+    error.value = String(err || t('uploader.load_failed'))
   } finally {
     if (reqId === videosRequestId) {
       loading.value = false
@@ -149,9 +153,13 @@ function submitKeywordSearch() {
   void loadVideos(true)
 }
 
-function openExternalSpace() {
-  if (!mid.value) return
-  void openUrl(`https://space.bilibili.com/${mid.value}`)
+async function openExternalSpace() {
+  if (!Number.isInteger(mid.value) || mid.value <= 0) return
+  try {
+    await openUrl(`https://space.bilibili.com/${mid.value}`)
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : t('uploader.open_space_failed'))
+  }
 }
 
 watch(mid, () => {
@@ -171,7 +179,7 @@ watch(order, () => {
     <div class="uploader-head">
       <button class="back-link" type="button" @click="router.back()">
         <MovIcon name="left" :size="16" />
-        <span>返回</span>
+        <span>{{ t('qq.back') }}</span>
       </button>
       <div class="profile-row">
         <div class="avatar">
@@ -183,15 +191,15 @@ watch(order, () => {
         <div class="profile-meta">
           <h1>{{ displayName }}</h1>
           <p v-if="profile?.sign" class="sign">{{ profile.sign }}</p>
-          <p v-else class="sign">共 {{ total || items.length }} 条投稿</p>
+          <p v-else class="sign">{{ t('uploader.total_uploads', { count: total || items.length }) }}</p>
         </div>
         <div class="profile-actions">
           <button v-if="items.length" type="button" class="gold-btn" @click="player.playAll(items.map(toTrack))">
-            全部播放
+            {{ t('feed.play_all') }}
           </button>
           <button type="button" class="pill-btn" @click="openExternalSpace">
             <MovIcon name="out" :size="14" />
-            <span>B 站主页</span>
+            <span>{{ t('uploader.bili_space') }}</span>
           </button>
         </div>
       </div>
@@ -199,21 +207,21 @@ watch(order, () => {
 
     <div class="toolbar">
       <div class="order-tabs">
-        <button type="button" :class="{ active: order === 'pubdate' }" @click="order = 'pubdate'">最新发布</button>
-        <button type="button" :class="{ active: order === 'click' }" @click="order = 'click'">最多播放</button>
-        <button type="button" :class="{ active: order === 'stow' }" @click="order = 'stow'">最多收藏</button>
+        <button type="button" :class="{ active: order === 'pubdate' }" @click="order = 'pubdate'">{{ t('uploader.sort_latest') }}</button>
+        <button type="button" :class="{ active: order === 'click' }" @click="order = 'click'">{{ t('uploader.sort_views') }}</button>
+        <button type="button" :class="{ active: order === 'stow' }" @click="order = 'stow'">{{ t('uploader.sort_favs') }}</button>
       </div>
       <form class="search-box" @submit.prevent="submitKeywordSearch">
-        <input v-model="keyword" type="search" data-shortcut-local placeholder="搜该 UP 主的投稿…" />
+        <input v-model="keyword" type="search" data-shortcut-local :placeholder="t('uploader.search_placeholder')" />
       </form>
     </div>
 
-    <div v-if="loading" class="state-box">正在加载投稿…</div>
+    <div v-if="loading" class="state-box">{{ t('uploader.loading_uploads') }}</div>
     <div v-else-if="error && !items.length" class="state-box">
       <p>{{ error }}</p>
-      <button type="button" class="gold-btn" @click="loadVideos(true)">重试</button>
+      <button type="button" class="gold-btn" @click="loadVideos(true)">{{ t('settings.retry') }}</button>
     </div>
-    <div v-else-if="!items.length" class="state-box">没有找到相关投稿</div>
+    <div v-else-if="!items.length" class="state-box">{{ t('uploader.empty_uploads') }}</div>
 
     <div v-else class="video-list">
       <div
@@ -226,7 +234,7 @@ watch(order, () => {
       >
         <div class="thumb">
           <BilibiliCoverImage v-if="item.cover" :src="`${item.cover}@220w_138h_1c.webp`" loading="lazy">
-            <MovIcon name="equal" :size="18" />
+            <MovIcon name="equal" :size="16" />
           </BilibiliCoverImage>
           <span v-if="item.durationMs > 0" class="dur">{{ formatTrackDuration(item.durationMs) }}</span>
         </div>
@@ -243,7 +251,7 @@ watch(order, () => {
 
       <div v-if="hasMore" class="more-wrap">
         <button type="button" class="pill-btn" :disabled="loadingMore" @click="loadVideos(false)">
-          {{ loadingMore ? '加载中…' : '加载更多投稿' }}
+          {{ loadingMore ? t('feed.loading_more') : t('feed.load_more_uploads') }}
         </button>
       </div>
     </div>
@@ -254,30 +262,31 @@ watch(order, () => {
 
 <style scoped lang="scss">
 .uploader-page {
-  padding: 20px var(--mov-side-pad) 48px;
+  padding: 16px var(--mov-side-pad) 40px;
+  max-width: 1080px;
 }
 .back-link {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   color: var(--mov-low);
-  font-size: 13px;
+  font-size: 12.5px;
   background: transparent;
   border: 0;
   padding: 0;
   cursor: pointer;
-  margin-bottom: 14px;
+  margin-bottom: 10px;
   &:hover { color: var(--mov-high); }
 }
 .profile-row {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   flex-wrap: wrap;
 }
 .avatar {
-  width: 64px;
-  height: 64px;
+  width: 52px;
+  height: 52px;
   border-radius: 50%;
   overflow: hidden;
   flex: none;
@@ -291,19 +300,19 @@ watch(order, () => {
   min-width: 180px;
   h1 {
     margin: 0;
-    font: 600 var(--mov-page-title-size)/1.2 var(--mov-serif);
+    font: 600 var(--mov-page-title-size)/1.18 var(--mov-serif);
     color: var(--mov-text);
   }
-  .sign { margin-top: 4px; color: var(--mov-low); font-size: var(--mov-sub-size); }
+  .sign { margin: 2px 0 0; color: var(--mov-low); font-size: var(--mov-sub-size); }
 }
-.profile-actions { display: flex; gap: 10px; }
+.profile-actions { display: flex; gap: 8px; }
 .gold-btn, .pill-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 8px 14px;
-  border-radius: 999px;
-  font-size: 13px;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: var(--mov-radius-control);
+  font-size: 12.5px;
   cursor: pointer;
 }
 .gold-btn {
@@ -321,20 +330,20 @@ watch(order, () => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin: 20px 0 14px;
+  gap: 10px;
+  margin: 14px 0 8px;
   flex-wrap: wrap;
 }
 .order-tabs {
   display: inline-flex;
-  gap: 6px;
+  gap: 5px;
   button {
-    padding: 6px 12px;
+    padding: 4px 10px;
     border-radius: 999px;
     border: 1px solid var(--mov-line);
     background: transparent;
     color: var(--mov-low);
-    font-size: 12.5px;
+    font-size: 12px;
     cursor: pointer;
     &.active {
       color: var(--mov-gold);
@@ -344,56 +353,57 @@ watch(order, () => {
   }
 }
 .search-box input {
-  width: 220px;
-  padding: 7px 12px;
+  width: 200px;
+  padding: 5px 11px;
   border-radius: 999px;
   border: 1px solid var(--mov-line);
   background: var(--mov-tint);
   color: var(--mov-high);
-  font-size: 13px;
+  font-size: 12.5px;
 }
 .state-box {
-  padding: 48px 16px;
+  padding: 36px 16px;
   text-align: center;
   color: var(--mov-low);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
 }
 .video-list { display: flex; flex-direction: column; }
 .video-row {
   display: grid;
-  grid-template-columns: 124px minmax(0, 1fr) 28px;
-  gap: 14px;
+  grid-template-columns: 96px minmax(0, 1fr) 28px;
+  gap: 12px;
   align-items: center;
-  padding: 10px 8px;
+  padding: 6px 6px;
   border-bottom: 1px solid var(--mov-line);
   cursor: pointer;
-  border-radius: 7px;
+  border-radius: var(--mov-radius-row);
   &:hover { background: var(--mov-tint); }
 }
 .thumb {
   position: relative;
-  width: 124px;
+  width: 96px;
   aspect-ratio: 16 / 10;
-  border-radius: 6px;
+  border-radius: var(--mov-radius-artwork);
   overflow: hidden;
   background: var(--mov-tint);
   :deep(img) { width: 100%; height: 100%; object-fit: cover; }
 }
 .dur {
   position: absolute;
-  right: 5px;
-  bottom: 5px;
-  padding: 1px 5px;
-  border-radius: 4px;
+  right: 4px;
+  bottom: 4px;
+  padding: 1px 4px;
+  border-radius: var(--mov-radius-badge);
   background: rgba(0, 0, 0, 0.72);
   color: #fff;
-  font-size: 11px;
+  font-size: 10.5px;
+  line-height: 1.25;
 }
 .body { min-width: 0; }
-.title { font-size: var(--mov-row-title-size); font-weight: 500; color: var(--mov-high); }
-.meta { margin-top: 4px; font-size: var(--mov-row-meta-size); color: var(--mov-low); }
-.more-wrap { display: flex; justify-content: center; margin-top: 18px; }
+.title { font-size: var(--mov-row-title-size); font-weight: 500; line-height: 1.32; color: var(--mov-high); }
+.meta { margin-top: 2px; font-size: var(--mov-row-meta-size); color: var(--mov-low); }
+.more-wrap { display: flex; justify-content: center; margin-top: 14px; }
 </style>

@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "wrangler dev",
-    "test": "node --test test/playback.mjs test/credentials.mjs",
+    "test": "node --test test/playback.mjs test/credentials.mjs test/password-e2ee.mjs",
     "deploy": "wrangler deploy",
     "db:migrate": "wrangler d1 migrations apply mov-sync-db --remote"
   },

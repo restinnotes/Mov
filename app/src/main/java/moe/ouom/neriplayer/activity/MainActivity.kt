@@ -328,6 +328,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         window.decorView.post {
             AppContainer.markFirstFrameRendered()
+            moe.ouom.neriplayer.core.classical.MovPerfDiagnostics.onFirstFrameRendered()
         }
         applyWindowBackground(
             StartupThemeResolver.resolveSnapshotUseDark(

@@ -84,7 +84,6 @@ import moe.ouom.neriplayer.core.player.lifecycle.initializeImpl
 import moe.ouom.neriplayer.core.player.lifecycle.releaseImpl
 import moe.ouom.neriplayer.core.player.lifecycle.scheduleUsbAudioSinkReconfiguration
 import moe.ouom.neriplayer.core.player.lifecycle.updateAudioOffloadPreferences
-import moe.ouom.neriplayer.core.player.lyrics.syncExternalBluetoothLyrics
 import moe.ouom.neriplayer.core.player.model.AudioDevice
 import moe.ouom.neriplayer.core.player.model.DEFAULT_PLAYBACK_LOUDNESS_GAIN_MB
 import moe.ouom.neriplayer.core.player.model.DEFAULT_PLAYBACK_PITCH
@@ -107,9 +106,6 @@ import moe.ouom.neriplayer.core.player.model.buildPlayerQueueDisplayState
 import moe.ouom.neriplayer.core.player.policy.progress.LONG_FORM_PLAYBACK_MIN_DURATION_MS
 import moe.ouom.neriplayer.core.player.policy.progress.resolveLongFormPlaybackPositionForPersistence
 import moe.ouom.neriplayer.core.player.policy.progress.resolveLongFormPlaybackResumePosition
-import moe.ouom.neriplayer.core.player.metadata.ExternalBluetoothLyricPayload
-import moe.ouom.neriplayer.core.player.metadata.NeteaseLyricsCacheEntry
-import moe.ouom.neriplayer.core.player.metadata.YouTubeMusicLyricsCacheEntry
 import moe.ouom.neriplayer.core.player.model.normalizePlaybackLoudnessGainMb
 import moe.ouom.neriplayer.core.player.model.normalizePlaybackPitch
 import moe.ouom.neriplayer.core.player.model.normalizePlaybackSpeed
@@ -180,14 +176,6 @@ import moe.ouom.neriplayer.core.player.persistence.addToQueueNextImpl
 import moe.ouom.neriplayer.core.player.persistence.enqueueSelectionImpl
 import moe.ouom.neriplayer.core.player.persistence.playSongAppendingToQueueImpl
 import moe.ouom.neriplayer.core.player.persistence.applyRemoteQueueUpdateImpl
-import moe.ouom.neriplayer.core.player.persistence.getLyricsImpl
-import moe.ouom.neriplayer.core.player.persistence.getNeteaseLyricsImpl
-import moe.ouom.neriplayer.core.player.persistence.getNeteaseRomanizedLyricsImpl
-import moe.ouom.neriplayer.core.player.persistence.getNeteaseTranslatedLyricsImpl
-import moe.ouom.neriplayer.core.player.persistence.getPreferredNeteaseLyricContentImpl
-import moe.ouom.neriplayer.core.player.persistence.getPreferredNeteaseRomanizedLyricContentImpl
-import moe.ouom.neriplayer.core.player.persistence.getRomanizedLyricsImpl
-import moe.ouom.neriplayer.core.player.persistence.getTranslatedLyricsImpl
 import moe.ouom.neriplayer.core.player.persistence.hasItemsImpl
 import moe.ouom.neriplayer.core.player.persistence.hydrateSongMetadataImpl
 import moe.ouom.neriplayer.core.player.persistence.persistStateImpl
@@ -246,7 +234,6 @@ import moe.ouom.neriplayer.listentogether.playback.shouldHoldListenTogetherPlayb
 import moe.ouom.neriplayer.listentogether.playback.shouldMuteListenTogetherListenerForAudioRouteLoss
 import moe.ouom.neriplayer.listentogether.protocol.ListenTogetherChannels
 import moe.ouom.neriplayer.listentogether.session.resolveListenTogetherSessionRole
-import moe.ouom.neriplayer.ui.component.lyrics.LyricEntry
 import moe.ouom.neriplayer.ui.viewmodel.playlist.BiliVideoItem
 import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.core.logging.NPLogger
@@ -449,17 +436,6 @@ object PlayerManager {
     @Volatile
     internal var playbackSoundConfig = PlaybackSoundConfig()
     internal var playbackHighResolutionOutputEnabled = false
-    internal var lyriconEnabled = false
-    @Volatile
-    internal var amllLyricsEnabled = false
-    internal var statusBarLyricsEnable = false
-    internal var externalBluetoothLyricsEnabled = false
-    internal var externalBluetoothTranslationEnabled = false
-    internal var dynamicIslandLyricsEnabled = false
-    internal var floatingLyricsEnabled = false
-    internal var floatingLyricsShowTranslation = true
-    internal var cloudMusicLyricDefaultOffsetMs = DEFAULT_CLOUD_MUSIC_LYRIC_OFFSET_MS
-    internal var qqMusicLyricDefaultOffsetMs = DEFAULT_QQ_MUSIC_LYRIC_OFFSET_MS
     @Volatile
     internal var biliSkipSegmentPromptEnabled = false
     internal var keepLastPlaybackProgressEnabled = true
@@ -618,23 +594,6 @@ object PlayerManager {
     val currentAudioDeviceFlow: StateFlow<AudioDevice?> = _currentAudioDevice
     internal var audioDeviceCallback: AudioDeviceCallback? = null
 
-    @Volatile
-    internal var externalBluetoothLyricsSongKey: String? = null
-    @Volatile
-    internal var externalBluetoothLyrics: List<LyricEntry> = emptyList()
-    @Volatile
-    internal var floatingTranslatedLyrics: List<LyricEntry> = emptyList()
-    @Volatile
-    internal var floatingTranslationMatchesByIndex: Map<Int, LyricEntry> = emptyMap()
-    internal val _externalBluetoothLyricLineFlow = MutableStateFlow<String?>(null)
-    val externalBluetoothLyricLineFlow: StateFlow<String?> = _externalBluetoothLyricLineFlow
-    internal val _floatingTranslatedLyricLineFlow = MutableStateFlow<String?>(null)
-    val floatingTranslatedLyricLineFlow: StateFlow<String?> = _floatingTranslatedLyricLineFlow
-    internal val _externalBluetoothLyricPayloadFlow =
-        MutableStateFlow(ExternalBluetoothLyricPayload())
-    internal val externalBluetoothLyricPayloadFlow: StateFlow<ExternalBluetoothLyricPayload> =
-        _externalBluetoothLyricPayloadFlow
-
     internal val _playerEventFlow = MutableSharedFlow<PlayerEvent>()
     val playerEventFlow: SharedFlow<PlayerEvent> = _playerEventFlow.asSharedFlow()
 
@@ -716,14 +675,6 @@ object PlayerManager {
 
     val cloudMusicSearchApi by lazy { AppContainer.cloudMusicSearchApi }
     val qqMusicSearchApi by lazy { AppContainer.qqMusicSearchApi }
-    val lrcLibClient by lazy { AppContainer.lrcLibClient }
-    val amllTtmlClient by lazy { AppContainer.amllTtmlClient }
-
-    // YouTube Music 歌词缓存, 避免短时间内重复请求
-    internal val ytMusicLyricsCache = android.util.LruCache<String, YouTubeMusicLyricsCacheEntry>(20)
-    // 网易云歌词缓存, 避免原文/翻译和编辑器回退重复打接口
-    internal val neteaseLyricsCache = android.util.LruCache<Long, NeteaseLyricsCacheEntry>(20)
-
     // 当前缓存上限, 设置变化后会据此重建缓存
     internal var currentCacheSize: Long = ClassicalLowPower.effectiveDefaultCacheBytes()
 
@@ -760,7 +711,6 @@ object PlayerManager {
         if (previousSong === song) return
         @Suppress("UNUSED_EXPRESSION")
         syncLyricon
-        syncExternalBluetoothLyrics(song)
         persistPlaybackStatsSnapshotAsync(
             synchronized(playbackStatsTracker) {
                 playbackStatsTracker.onSongChanged(
@@ -1503,6 +1453,10 @@ object PlayerManager {
             playlist = currentPlaylist,
             currentIndex = currentIndex
         )
+    }
+
+    fun currentQueueDisplayIndex(): Int {
+        return currentIndex.takeIf { it in currentPlaylist.indices } ?: -1
     }
 
     internal fun bumpCurrentQueueDisplayRevision() {
@@ -2727,32 +2681,6 @@ object PlayerManager {
 
     fun playBiliVideoAsAudio(videos: List<BiliVideoItem>, startIndex: Int) =
         playBiliVideoAsAudioImpl(videos, startIndex)
-
-    @Suppress("unused")
-    suspend fun getNeteaseLyrics(songId: Long): List<LyricEntry> =
-        getNeteaseLyricsImpl(songId)
-
-    @Suppress("unused")
-    suspend fun getNeteaseTranslatedLyrics(songId: Long): List<LyricEntry> =
-        getNeteaseTranslatedLyricsImpl(songId)
-
-    @Suppress("unused")
-    suspend fun getNeteaseRomanizedLyrics(songId: Long): List<LyricEntry> =
-        getNeteaseRomanizedLyricsImpl(songId)
-
-    suspend fun getPreferredNeteaseLyricContent(songId: Long): String =
-        getPreferredNeteaseLyricContentImpl(songId)
-
-    suspend fun getPreferredNeteaseRomanizedLyricContent(songId: Long): String =
-        getPreferredNeteaseRomanizedLyricContentImpl(songId)
-
-    suspend fun getTranslatedLyrics(song: SongItem): List<LyricEntry> =
-        getTranslatedLyricsImpl(song)
-
-    suspend fun getRomanizedLyrics(song: SongItem): List<LyricEntry> =
-        getRomanizedLyricsImpl(song)
-
-    suspend fun getLyrics(song: SongItem): List<LyricEntry> = getLyricsImpl(song)
 
     fun playFromQueue(
         index: Int,

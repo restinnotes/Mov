@@ -3,6 +3,7 @@ import { ref, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { useToastStore } from './toast'
+import { t } from '@/i18n'
 
 interface Manifest { current: string; latest: { build: number; version: string; notes: string } }
 
@@ -15,7 +16,7 @@ export const useReleasesStore = defineStore('releases', () => {
 
   async function download() {
     try { await openUrl('https://mov-download.pages.dev/') }
-    catch { useToastStore().error('无法打开下载页') }
+    catch { useToastStore().error(t('releases.open_failed')) }
   }
 
   async function check(manual = false) {
@@ -29,15 +30,15 @@ export const useReleasesStore = defineStore('releases', () => {
       localStorage.setItem('mov:last-check', String(Date.now()))
       available.value = latest.build > Number(current)
       status.value = available.value
-        ? '发现新版本 ' + latest.version + ' · ' + (latest.notes || '').slice(0, 350)
-        : '已是最新版本'
+        ? t('releases.new_version', { version: latest.version, notes: (latest.notes || '').slice(0, 350) })
+        : t('releases.up_to_date')
       if (available.value && (manual || automatic.value)) {
-        useToastStore().show('Mov. ' + latest.version + ' 已可下载', 'info', {
-          duration: 9000, action: { label: '打开官网', handler: download },
+        useToastStore().show(t('releases.download_toast', { version: latest.version }), 'info', {
+          duration: 9000, action: { label: t('releases.open_website'), handler: download },
         })
       }
     } catch {
-      if (manual) status.value = '暂时无法获取版本信息，请稍后重试'
+      if (manual) status.value = t('releases.check_failed')
     } finally { busy.value = false }
   }
   return { automatic, busy, status, available, check, download }

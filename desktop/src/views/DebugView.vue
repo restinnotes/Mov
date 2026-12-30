@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { invoke } from '@tauri-apps/api/core'
@@ -257,36 +257,36 @@ const probeResults = ref<Record<string, ProbeResult>>({})
 const expandedProbePlatform = ref('')
 
 // 采样参数与 Android 探针一致：网易 33894312（歌词样例曲）、B站 BV1GJ411x7h7
-const probeGroups: Array<{ platform: string; label: string; actions: ProbeAction[] }> = [
+const probeGroups = computed<Array<{ platform: string; label: string; actions: ProbeAction[] }>>(() => [
   {
-    platform: 'netease', label: '网易云',
+    platform: 'netease', label: t('player.source_netease'),
     actions: [
-      { id: 'account', label: '账号信息', run: () => invoke('get_user_account', { platform: 'netease' }) },
-      { id: 'playlists', label: '用户歌单', run: () => invoke('get_user_playlists', { platform: 'netease' }) },
-      { id: 'detail', label: '歌曲详情 33894312', run: () => invoke('get_netease_song_detail', { songId: 33894312 }) },
-      { id: 'url', label: '播放地址 33894312', run: () => invoke('get_netease_song_url', { songId: 33894312, quality: 'exhigh' }) },
-      { id: 'search', label: '搜索「鹿乃」', run: () => invoke('search', { query: '鹿乃', platform: 'netease' }) },
+      { id: 'account', label: t('debug.probe_account'), run: () => invoke('get_user_account', { platform: 'netease' }) },
+      { id: 'playlists', label: t('debug.probe_playlists'), run: () => invoke('get_user_playlists', { platform: 'netease' }) },
+      { id: 'detail', label: t('debug.probe_detail', { id: '33894312' }), run: () => invoke('get_netease_song_detail', { songId: 33894312 }) },
+      { id: 'url', label: t('debug.probe_url', { id: '33894312' }), run: () => invoke('get_netease_song_url', { songId: 33894312, quality: 'exhigh' }) },
+      { id: 'search', label: t('debug.probe_search', { query: '鹿乃' }), run: () => invoke('search', { query: '鹿乃', platform: 'netease' }) },
     ],
   },
   {
-    platform: 'bilibili', label: '哔哩哔哩',
+    platform: 'bilibili', label: t('player.source_bilibili'),
     actions: [
-      { id: 'account', label: '账号信息', run: () => invoke('get_user_account', { platform: 'bilibili' }) },
-      { id: 'favs', label: '收藏夹列表', run: () => invoke('get_user_playlists', { platform: 'bilibili' }) },
-      { id: 'audio', label: '音频流 BV1GJ411x7h7', run: () => invoke('get_bili_audio_url', { bvid: 'BV1GJ411x7h7', avid: null, cid: null }) },
-      { id: 'search', label: '搜索「鹿乃」', run: () => invoke('search', { query: '鹿乃', platform: 'bilibili' }) },
+      { id: 'account', label: t('debug.probe_account'), run: () => invoke('get_user_account', { platform: 'bilibili' }) },
+      { id: 'favs', label: t('debug.probe_favs'), run: () => invoke('get_user_playlists', { platform: 'bilibili' }) },
+      { id: 'audio', label: t('debug.probe_audio', { id: 'BV1GJ411x7h7' }), run: () => invoke('get_bili_audio_url', { bvid: 'BV1GJ411x7h7', avid: null, cid: null }) },
+      { id: 'search', label: t('debug.probe_search', { query: '鹿乃' }), run: () => invoke('search', { query: '鹿乃', platform: 'bilibili' }) },
     ],
   },
   {
-    platform: 'youtube', label: 'YouTube',
+    platform: 'youtube', label: t('player.source_youtube'),
     actions: [
-      { id: 'account', label: '账号信息', run: () => invoke('refresh_youtube_profile') },
-      { id: 'library', label: '云端歌单', run: () => invoke('get_user_playlists', { platform: 'youtube' }) },
-      { id: 'player', label: '播放解析 dQw4w9WgXcQ', run: () => invoke('get_youtube_audio_url', { videoId: 'dQw4w9WgXcQ' }) },
-      { id: 'search', label: '搜索「kano」', run: () => invoke('search', { query: 'kano', platform: 'youtube' }) },
+      { id: 'account', label: t('debug.probe_account'), run: () => invoke('refresh_youtube_profile') },
+      { id: 'library', label: t('debug.probe_library'), run: () => invoke('get_user_playlists', { platform: 'youtube' }) },
+      { id: 'player', label: t('debug.probe_player', { id: 'dQw4w9WgXcQ' }), run: () => invoke('get_youtube_audio_url', { videoId: 'dQw4w9WgXcQ' }) },
+      { id: 'search', label: t('debug.probe_search', { query: 'kano' }), run: () => invoke('search', { query: 'kano', platform: 'youtube' }) },
     ],
   },
-]
+])
 
 function probeKey(platform: string, id: string): string { return `${platform}:${id}` }
 function probeState(platform: string, id: string): ProbeResult {

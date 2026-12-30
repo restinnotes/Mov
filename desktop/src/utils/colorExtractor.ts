@@ -18,13 +18,49 @@ const log = createLogger('dynamic-color')
 
 type RGB = [number, number, number]
 
-// 采样尺寸与 LRU 容量对齐 Android CoverArtColorCache
+// 采样尺寸与 LRU 容量对齐 Android CoverArtColorCache（持久化 256 条种子，重启零 IPC/零解码）
 const SAMPLE_SIZE = 96
-const SEED_CACHE_LIMIT = 64
+const SEED_CACHE_LIMIT = 256
+const SEED_CACHE_STORAGE_KEY = 'mov.cover-seed-cache.v1'
 const NEUTRAL_FALLBACK_SEED: RGB = [128, 128, 128]
 const seedCache = new Map<string, RGB>()
+let seedPersistTimer: ReturnType<typeof setTimeout> | null = null
 
-function cacheSeed(key: string, seed: RGB) {
+function hydrateSeedCache() {
+  if (typeof localStorage === 'undefined') return
+  try {
+    const raw = localStorage.getItem(SEED_CACHE_STORAGE_KEY)
+    if (!raw) return
+    const entries = JSON.parse(raw)
+    if (!Array.isArray(entries)) return
+    for (const item of entries.slice(-SEED_CACHE_LIMIT)) {
+      if (
+        Array.isArray(item)
+        && typeof item[0] === 'string'
+        && Array.isArray(item[1])
+        && item[1].length === 3
+        && item[1].every((v: unknown) => typeof v === 'number' && Number.isFinite(v))
+      ) {
+        seedCache.set(item[0], [item[1][0], item[1][1], item[1][2]])
+      }
+    }
+  } catch { /* ignore corrupted cache */ }
+}
+
+function schedulePersistSeedCache() {
+  if (typeof localStorage === 'undefined') return
+  if (seedPersistTimer !== null) return
+  seedPersistTimer = setTimeout(() => {
+    seedPersistTimer = null
+    try {
+      localStorage.setItem(SEED_CACHE_STORAGE_KEY, JSON.stringify(Array.from(seedCache.entries())))
+    } catch { /* ignore quota error */ }
+  }, 1500)
+}
+
+hydrateSeedCache()
+
+function cacheSeed(key: string, seed: RGB, persist = true) {
   seedCache.delete(key)
   seedCache.set(key, seed)
   while (seedCache.size > SEED_CACHE_LIMIT) {
@@ -32,6 +68,7 @@ function cacheSeed(key: string, seed: RGB) {
     if (oldest !== undefined) seedCache.delete(oldest)
     else break
   }
+  if (persist) schedulePersistSeedCache()
 }
 
 function rgbToHsl(r: number, g: number, b: number): [number, number, number] {

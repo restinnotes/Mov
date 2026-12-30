@@ -1,6 +1,8 @@
 import { computed, ref, watch, type Ref } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import type { SearchResult } from '@/stores/search'
+import type { QqEntitlementStatus, SearchEntitlements } from '@/modules/search/entitlement'
+import { sortItemsByPlayability } from '@/modules/search/aggregateRanking'
 
 export const qqKinds = ['song', 'album', 'singer', 'playlist', 'mine'] as const
 export interface QqCollection {
@@ -17,7 +19,8 @@ export interface QqCollection {
 export function useQqBrowser(tab: Ref<string>, query: Ref<string>) {
   const kind = ref<typeof qqKinds[number]>('song')
   const albums = ref<QqCollection[]>([])
-  const tracks = ref<SearchResult[]>([])
+  const rawTracks = ref<SearchResult[]>([])
+  const qqEntitlement = ref<QqEntitlementStatus>('unknown')
   const selected = ref<QqCollection | null>(null)
   const parentSinger = ref<QqCollection | null>(null)
   const singerTab = ref<'songs' | 'albums'>('songs')
@@ -28,9 +31,24 @@ export function useQqBrowser(tab: Ref<string>, query: Ref<string>) {
   const more = ref(false)
   const enabled = computed(() => tab.value === 'qq')
   const isViewingSinger = computed(() => selected.value?.kind === 'singer')
+  const tracks = computed<SearchResult[]>(() => {
+    if (selected.value || kind.value !== 'song') return rawTracks.value
+    return sortItemsByPlayability(rawTracks.value, { qq: qqEntitlement.value, netease: 'unknown' })
+  })
   let version = 0
   let page = 0
   let suppressNextReset = false
+
+  async function refreshQqEntitlement(force = false) {
+    try {
+      const res = await invoke<SearchEntitlements>('get_search_entitlements', { force, sources: ['qq'] })
+      if (res && typeof res.qq === 'string') {
+        qqEntitlement.value = res.qq
+      }
+    } catch {
+      qqEntitlement.value = 'unknown'
+    }
+  }
 
   async function load() {
     const detail = selected.value
@@ -76,25 +94,25 @@ export function useQqBrowser(tab: Ref<string>, query: Ref<string>) {
             page++
             more.value = data.more && singerAlbums.value.length > before
           } else {
-            const seen = new Set(tracks.value.map(t => t.id))
-            const before = tracks.value.length
+            const seen = new Set(rawTracks.value.map(t => t.id))
+            const before = rawTracks.value.length
             for (const item of data.items as SearchResult[]) {
               if (!seen.has(item.id)) {
                 seen.add(item.id)
-                tracks.value.push(item)
+                rawTracks.value.push(item)
               }
             }
             page++
-            more.value = data.more && tracks.value.length > before
+            more.value = data.more && rawTracks.value.length > before
           }
           return
         }
-        tracks.value = data.items as SearchResult[]
+        rawTracks.value = data.items as SearchResult[]
         more.value = false
         return
       }
-      const before = tracks.value.length + albums.value.length
-      const ids = new Set(tracks.value.map(t => t.id))
+      const before = rawTracks.value.length + albums.value.length
+      const ids = new Set(rawTracks.value.map(t => t.id))
       const mids = new Set(albums.value.map(a => a.key))
       const numeric = new Set(albums.value.map(a => a.numeric))
       for (const item of data.items) {
@@ -105,11 +123,11 @@ export function useQqBrowser(tab: Ref<string>, query: Ref<string>) {
           albums.value.push({ ...item, kind: item.kind ?? (kind.value === 'song' ? undefined : kind.value) })
         } else if (!ids.has(item.id)) {
           ids.add(item.id)
-          tracks.value.push(item)
+          rawTracks.value.push(item)
         }
       }
       page++
-      more.value = data.more && tracks.value.length + albums.value.length > before
+      more.value = data.more && rawTracks.value.length + albums.value.length > before
     } catch (e) {
       if (request === version) error.value = String(e).includes('qq_expired') ? 'expired' : 'error'
     } finally {
@@ -124,7 +142,7 @@ export function useQqBrowser(tab: Ref<string>, query: Ref<string>) {
       const backSinger = parentSinger.value
       parentSinger.value = null
       selected.value = backSinger
-      tracks.value = []
+      rawTracks.value = []
       singerAlbums.value = []
       page = 0
       more.value = false
@@ -139,7 +157,7 @@ export function useQqBrowser(tab: Ref<string>, query: Ref<string>) {
       parentSinger.value = null
     }
     selected.value = item
-    tracks.value = []
+    rawTracks.value = []
     singerAlbums.value = []
     if (item?.kind === 'singer') {
       singerTab.value = 'songs'
@@ -155,7 +173,7 @@ export function useQqBrowser(tab: Ref<string>, query: Ref<string>) {
     if (singerTab.value === nextTab) return
     singerTab.value = nextTab
     version++
-    tracks.value = []
+    rawTracks.value = []
     singerAlbums.value = []
     page = 0
     more.value = false
@@ -188,6 +206,7 @@ export function useQqBrowser(tab: Ref<string>, query: Ref<string>) {
     const request = version
     try {
       await invoke<string>('login_qq')
+      void refreshQqEntitlement(true)
       if (!enabled.value || (request !== version && kind.value !== 'mine')) return
       open(null)
       albums.value = []
@@ -214,6 +233,7 @@ export function useQqBrowser(tab: Ref<string>, query: Ref<string>) {
     page = 0
     more.value = false
     if (!enabled.value) return
+    void refreshQqEntitlement(false)
     const timer = setTimeout(load, 240)
     cleanup(() => clearTimeout(timer))
   }, { immediate: true })

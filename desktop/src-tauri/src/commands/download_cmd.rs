@@ -269,8 +269,15 @@ async fn write_download_sidecars(
         .unwrap_or_default();
 
     if let Some(lrc_text) = build_lrc_text(&lyrics) {
-        let lrc_path = download_sidecar_path(file_path, "lrc")
-            .ok_or_else(|| AppError::Other("下载文件名无效，无法写入歌词".into()))?;
+        let lrc_path = download_sidecar_path(file_path, "lrc").ok_or_else(|| {
+            AppError::Other(
+                crate::i18n::msg(
+                    "下载文件名无效，无法写入歌词",
+                    "Invalid download filename; cannot write lyrics.",
+                )
+                .into(),
+            )
+        })?;
         // 原子写：sidecar 是 load_local_sidecar_lyrics 的最高优先级本地源，
         // 半截写入会被读回成损坏歌词（LY-6）
         crate::fsutil::atomic_write(&lrc_path, lrc_text.as_bytes())?;
@@ -278,8 +285,15 @@ async fn write_download_sidecars(
     }
 
     if let Some(tlrc_text) = build_translation_lrc_text(&lyrics) {
-        let tlrc_path = download_sidecar_path(file_path, "tlrc")
-            .ok_or_else(|| AppError::Other("下载文件名无效，无法写入翻译歌词".into()))?;
+        let tlrc_path = download_sidecar_path(file_path, "tlrc").ok_or_else(|| {
+            AppError::Other(
+                crate::i18n::msg(
+                    "下载文件名无效，无法写入翻译歌词",
+                    "Invalid download filename; cannot write translated lyrics.",
+                )
+                .into(),
+            )
+        })?;
         crate::fsutil::atomic_write(&tlrc_path, tlrc_text.as_bytes())?;
         written_files.push(tlrc_path);
     }
@@ -311,7 +325,13 @@ async fn write_download_sidecars(
                                 let ext = ext_from_image_content_type(&content_type);
                                 let cover_path = download_sidecar_path(file_path, ext)
                                     .ok_or_else(|| {
-                                        AppError::Other("下载文件名无效，无法写入封面".into())
+                                        AppError::Other(
+                                            crate::i18n::msg(
+                                                "下载文件名无效，无法写入封面",
+                                                "Invalid download filename; cannot write cover art.",
+                                            )
+                                            .into(),
+                                        )
                                     })?;
                                 // 原子写封面 sidecar（DL-4）
                                 crate::fsutil::atomic_write(&cover_path, &bytes)?;
@@ -454,7 +474,13 @@ fn reserve_download_path(
             continue;
         }
         let Some(candidate_reserve) = reserve_path_for(&file_path) else {
-            return Err(AppError::Other("无法为下载文件创建保留标记".into()));
+            return Err(AppError::Other(
+                crate::i18n::msg(
+                    "无法为下载文件创建保留标记",
+                    "Unable to create reservation marker for the download file.",
+                )
+                .into(),
+            ));
         };
         match std::fs::OpenOptions::new()
             .write(true)
@@ -518,7 +544,11 @@ fn read_manifest(app: &AppHandle) -> AppResult<Vec<DownloadedTrack>> {
             // 全部历史下载记录永久丢失。隔离损坏文件后返回错误，保留磁盘上的原始现场（DL-6）
             log::error!(target: "download", "manifest 解析失败, 已隔离: {e}");
             let _ = crate::fsutil::quarantine_corrupt_file(&path);
-            Err(AppError::Other(format!("下载清单损坏，已隔离原文件: {e}")))
+            Err(AppError::Other(if crate::i18n::is_zh() {
+                format!("下载清单损坏，已隔离原文件: {e}")
+            } else {
+                format!("Download manifest is corrupted; original file was quarantined: {e}")
+            }))
         }
     }
 }
@@ -1031,9 +1061,11 @@ async fn perform_download(
         // （DL-1）。音频直链不启用压缩, 正常情况 file_size 应等于 total
         if let Some(total) = total_bytes {
             if total > 0 && file_size != total {
-                return Err(AppError::Audio(format!(
-                    "下载文件不完整: 期望 {total} 字节, 实际 {file_size} 字节"
-                )));
+                return Err(AppError::Audio(if crate::i18n::is_zh() {
+                    format!("下载文件不完整: 期望 {total} 字节, 实际 {file_size} 字节")
+                } else {
+                    format!("Incomplete download: expected {total} bytes, got {file_size} bytes")
+                }));
             }
         }
         Ok(file_size)
@@ -1058,7 +1090,13 @@ async fn perform_download(
     if path_exists_including_broken_symlink(&file_path) {
         let _ = tokio::fs::remove_file(&part_path).await;
         let _ = tokio::fs::remove_file(&reserve_path).await;
-        return Err(AppError::Other("下载文件名在传输期间发生冲突".into()));
+        return Err(AppError::Other(
+            crate::i18n::msg(
+                "下载文件名在传输期间发生冲突",
+                "Download filename conflicted during transfer.",
+            )
+            .into(),
+        ));
     }
     // 目标文件尚未存在，rename 只提交完整的 .part，不覆盖其它曲目的成品
     if let Err(error) = tokio::fs::rename(&part_path, &file_path).await {

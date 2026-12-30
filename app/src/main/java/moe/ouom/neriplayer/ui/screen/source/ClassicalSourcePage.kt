@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -89,7 +90,9 @@ import moe.ouom.neriplayer.core.api.bili.BiliPartChapters
 import moe.ouom.neriplayer.ui.component.classical.biliChapterItems
 import moe.ouom.neriplayer.ui.component.classical.sourceTimestampLinkStyle
 import moe.ouom.neriplayer.core.classical.source.BiliSourceIntro
+import moe.ouom.neriplayer.core.classical.source.SourceCommentProvider
 import moe.ouom.neriplayer.core.player.PlayerManager
+import moe.ouom.neriplayer.ui.theme.MovShapes
 import moe.ouom.neriplayer.ui.viewmodel.source.ClassicalSourceViewModel
 import moe.ouom.neriplayer.util.platform.BiliExternalNavigator
 import moe.ouom.neriplayer.util.platform.BiliExternalTarget
@@ -126,7 +129,9 @@ internal fun ClassicalCommentsScreen(
     onBack: () -> Unit,
     embedded: Boolean = false,
     isActivePage: Boolean = true,
-    modifier: Modifier = Modifier
+    isNearPage: Boolean = isActivePage,
+    modifier: Modifier = Modifier,
+    expectedSourceKey: String? = expectedBvid?.let { "bilibili:$it" }
 ) {
     Column(
         modifier = modifier
@@ -135,6 +140,11 @@ internal fun ClassicalCommentsScreen(
             .then(if (embedded) Modifier else Modifier.windowInsetsPadding(WindowInsets.statusBars)
                 .windowInsetsPadding(WindowInsets.navigationBars))
     ) {
+        if (embedded && !isNearPage) {
+            // 用户停留在主播放页时，保持离屏评论页零订阅、零列表重建与零离屏绘制；
+            // 手指左滑 1px 进入附近区域时立刻挂载已由 ViewModel 预热完毕的评论状态。
+            return@Column
+        }
         if (unsupportedComments) {
             if (!embedded) IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back))
@@ -146,13 +156,14 @@ internal fun ClassicalCommentsScreen(
             }
             return@Column
         }
-        // The VM preloads by BV asynchronously. Don't present the last video's timestamp
+        // The VM preloads asynchronously. Don't present the last track's timestamp
         // as a link into a new song during the frame before onSongChanged takes effect.
         val loadedState by viewModel.uiState.collectAsStateWithLifecycle()
-        val state = if (loadedState.bvid == expectedBvid.orEmpty()) loadedState else remember(expectedBvid) {
+        val state = if (loadedState.sourceKey == expectedSourceKey.orEmpty()) loadedState else remember(expectedBvid, expectedSourceKey) {
             ClassicalSourceViewModel.SourceUiState(
                 bvid = expectedBvid.orEmpty(),
-                intro = if (expectedBvid == null) ClassicalSourceViewModel.IntroState.Empty
+                sourceKey = expectedSourceKey.orEmpty(),
+                intro = if (expectedSourceKey == null) ClassicalSourceViewModel.IntroState.Empty
                     else ClassicalSourceViewModel.IntroState.Loading
             )
         }
@@ -191,6 +202,8 @@ internal fun ClassicalCommentsScreen(
             onToggleReplies = viewModel::toggleReplies,
             onLoadMoreReplies = viewModel::loadMoreReplies,
             onReplyTarget = viewModel::setReplyTarget,
+            onToggleOriginalIntro = viewModel::toggleOriginalIntro,
+            onToggleCommentOriginal = viewModel::toggleCommentOriginal,
             onSeekTo = onSeekTo,
             isActivePage = isActivePage,
             modifier = Modifier.weight(1f)
@@ -216,13 +229,13 @@ internal fun ClassicalCommentsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "回复 @${target.targetUserName}",
+                            text = stringResource(R.string.source_reply_to_user, target.targetUserName),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.weight(1f)
                         )
                         Text(
-                            text = "取消",
+                            text = stringResource(R.string.action_cancel),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.outline,
                             modifier = Modifier
@@ -252,7 +265,13 @@ internal fun ClassicalCommentsScreen(
                         decorationBox = { innerTextField ->
                             if (commentInputText.isBlank()) {
                                 Text(
-                                    text = if (target != null) "回复 @${target.targetUserName}..." else "发条友善的评论...",
+                                    text = if (target != null) {
+                                        stringResource(R.string.source_reply_to_user_hint, target.targetUserName)
+                                    } else when (state.provider) {
+                                        SourceCommentProvider.NETEASE -> stringResource(R.string.source_comment_hint_netease)
+                                        SourceCommentProvider.QQ -> stringResource(R.string.source_comment_hint_qq)
+                                        else -> stringResource(R.string.source_comment_hint_default)
+                                    },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -277,7 +296,7 @@ internal fun ClassicalCommentsScreen(
                         } else {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.Send,
-                                contentDescription = "发送",
+                                contentDescription = stringResource(R.string.source_comment_send),
                                 tint = if (commentInputText.isNotBlank()) {
                                     MaterialTheme.colorScheme.primary
                                 } else {
@@ -306,16 +325,29 @@ internal fun SourceIntroContent(
         ClassicalSourceViewModel.IntroState.Empty -> {
             Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    text = "当前歌曲暂无 Bilibili 来源信息",
+                    text = stringResource(R.string.source_comments_empty_for_song),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
+        is ClassicalSourceViewModel.IntroState.ExternalReady -> {
+            val target = introState.target
+            val providerLabel = when (target.provider) {
+                SourceCommentProvider.NETEASE -> stringResource(R.string.platform_netease)
+                SourceCommentProvider.QQ -> stringResource(R.string.qq_source)
+                SourceCommentProvider.BILIBILI -> stringResource(R.string.platform_bilibili)
+            }
+            Column(modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(providerLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                if (target.title.isNotBlank()) Text(target.title, style = MaterialTheme.typography.titleMedium)
+                if (target.subtitle.isNotBlank()) Text(target.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         ClassicalSourceViewModel.IntroState.Error -> {
             Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    text = "简介加载失败",
+                    text = stringResource(R.string.source_intro_load_failed),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error
                 )
@@ -338,7 +370,7 @@ internal fun SourceIntroContent(
                                 contentDescription = null,
                                 modifier = Modifier
                                     .size(112.dp)
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(MovShapes.CardArtwork)
                             )
                             Spacer(Modifier.width(12.dp))
                         }
@@ -349,7 +381,7 @@ internal fun SourceIntroContent(
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                text = intro.uploaderName.ifBlank { "UP 主未知" },
+                                text = intro.uploaderName.ifBlank { stringResource(R.string.source_uploader_unknown) },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -425,6 +457,8 @@ private fun SourceCommentsContent(
     onToggleReplies: (String) -> Unit,
     onLoadMoreReplies: (String) -> Unit,
     onReplyTarget: (ClassicalSourceViewModel.ReplyTarget) -> Unit,
+    onToggleOriginalIntro: () -> Unit,
+    onToggleCommentOriginal: (String) -> Unit,
     onSeekTo: (Long) -> Unit,
     isActivePage: Boolean = true,
     modifier: Modifier = Modifier
@@ -433,7 +467,7 @@ private fun SourceCommentsContent(
     if (state.intro == ClassicalSourceViewModel.IntroState.Empty && chapters?.chapters.isNullOrEmpty()) {
         Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
-                text = "当前歌曲暂无 Bilibili 评论",
+                text = stringResource(R.string.source_comments_empty_for_song),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -496,25 +530,65 @@ private fun SourceCommentsContent(
         // late chapters appear below it. After a scroll, the list keeps the reader's
         // own visible item's key instead, so new chapters don't pull them back up.
         val introObj = (state.intro as? ClassicalSourceViewModel.IntroState.Ready)?.intro
+        val externalObj = (state.intro as? ClassicalSourceViewModel.IntroState.ExternalReady)?.target
         item(key = "source-start") {
-            if (introObj == null) {
+            if (externalObj != null) {
+                val providerLabel = when (externalObj.provider) {
+                    SourceCommentProvider.NETEASE -> stringResource(R.string.platform_netease)
+                    SourceCommentProvider.QQ -> stringResource(R.string.qq_source)
+                    SourceCommentProvider.BILIBILI -> stringResource(R.string.platform_bilibili)
+                }
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = providerLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    if (externalObj.title.isNotBlank()) {
+                        Text(externalObj.title, style = MaterialTheme.typography.titleMedium)
+                    }
+                    if (externalObj.subtitle.isNotBlank()) {
+                        Text(
+                            text = externalObj.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            } else if (introObj == null) {
                 Spacer(Modifier.height(4.dp))
             } else {
                 val context = LocalContext.current
                 val biliExternalApp = rememberBiliExternalAppPreference()
                 val part = sourcePartCid?.let { introObj.partsByCid[it] }?.takeIf { introObj.partsByCid.size > 1 }
+                val originalPartTitle = part?.originalTitle
+                    ?: sourcePartCid?.let { state.originalIntro?.partsByCid?.get(it)?.title }
+                val displayTitle = if (state.showOriginalIntro && state.originalIntro != null) {
+                    state.originalIntro.title.ifBlank { introObj.title }
+                } else {
+                    introObj.title
+                }
+                val displayPartTitle = if (state.showOriginalIntro && !originalPartTitle.isNullOrBlank()) {
+                    originalPartTitle
+                } else {
+                    part?.title
+                }
+                val canToggleOriginal = introObj.isTranslated || !part?.originalTitle.isNullOrBlank()
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     SelectionContainer {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            if (introObj.title.isNotBlank()) {
-                                Text(introObj.title, style = MaterialTheme.typography.titleMedium)
+                            if (displayTitle.isNotBlank()) {
+                                Text(displayTitle, style = MaterialTheme.typography.titleMedium)
                             }
-                            if (part != null && part.title != introObj.title) {
+                            if (part != null && !displayPartTitle.isNullOrBlank() && displayPartTitle != displayTitle) {
                                 Text(
-                                    text = "P${part.page} · ${part.title}",
+                                    text = "P${part.page} · $displayPartTitle",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -522,9 +596,12 @@ private fun SourceCommentsContent(
                         }
                     }
                     Row(
-                        modifier = Modifier
-                            .padding(top = 4.dp)
-                            .clickable {
+                        modifier = Modifier.padding(top = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.clickable {
                                 val progressMs = if (seekEnabled) {
                                     PlayerManager.playbackPositionFlow.value
                                 } else {
@@ -542,19 +619,59 @@ private fun SourceCommentsContent(
                                     preference = biliExternalApp
                                 )
                             },
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = biliOpenActionLabel(biliExternalApp),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        if (canToggleOriginal) {
+                            Row(
+                                modifier = Modifier.clickable(enabled = !state.loadingOriginalIntro) {
+                                    onToggleOriginalIntro()
+                                },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                if (state.loadingOriginalIntro) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(14.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Translate,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Text(
+                                    text = when {
+                                        state.loadingOriginalIntro -> stringResource(R.string.bili_loading_original)
+                                        state.showOriginalIntro -> stringResource(R.string.bili_show_translation)
+                                        else -> stringResource(R.string.bili_view_original)
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                    if (state.originalIntroError) {
                         Text(
-                            text = biliOpenActionLabel(biliExternalApp),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary
+                            text = stringResource(R.string.bili_load_original_failed),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error
                         )
                     }
                 }
@@ -564,7 +681,7 @@ private fun SourceCommentsContent(
         // Some legacy Bilibili items have a known aid/CID (and chapters) but no BV for comments.
         if (state.intro == ClassicalSourceViewModel.IntroState.Empty) {
             item(key = "comments-unavailable") {
-                Text("当前歌曲暂无 Bilibili 评论", modifier = Modifier.padding(16.dp),
+                Text(stringResource(R.string.source_comments_empty_for_song), modifier = Modifier.padding(16.dp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             return@LazyColumn
@@ -577,14 +694,20 @@ private fun SourceCommentsContent(
             }
         } else if (state.intro == ClassicalSourceViewModel.IntroState.Error) {
             item(key = "intro-error") {
-                Text("简介加载失败", modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
+                Text(stringResource(R.string.source_intro_load_failed), modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
             }
         }
         if (introObj != null) {
             item(key = "intro-as-comment") {
+                val displayDesc = if (state.showOriginalIntro && state.originalIntro != null) {
+                    state.originalIntro.desc
+                } else {
+                    introObj.desc
+                }
                 Column {
                     IntroCommentRow(
                         intro = introObj,
+                        displayDesc = displayDesc,
                         nowMs = nowMs,
                         onSeekTo = onSeekTo.takeIf { seekEnabled }
                     )
@@ -598,13 +721,13 @@ private fun SourceCommentsContent(
 
         item(key = "comment-sort") {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("评论", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Text(stringResource(R.string.source_comments_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 TextButton(onClick = { onSortChange(ClassicalSourceViewModel.CommentSort.FEATURED) }) {
-                    Text("精选", color = if (state.commentSort == ClassicalSourceViewModel.CommentSort.FEATURED)
+                    Text(stringResource(R.string.source_comments_sort_featured), color = if (state.commentSort == ClassicalSourceViewModel.CommentSort.FEATURED)
                         MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 TextButton(onClick = { onSortChange(ClassicalSourceViewModel.CommentSort.LATEST) }) {
-                    Text("最新", color = if (state.commentSort == ClassicalSourceViewModel.CommentSort.LATEST)
+                    Text(stringResource(R.string.source_comments_sort_latest), color = if (state.commentSort == ClassicalSourceViewModel.CommentSort.LATEST)
                         MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -618,6 +741,8 @@ private fun SourceCommentsContent(
                     comment = comment,
                     nowMs = nowMs,
                     thread = state.replies[comment.rpid],
+                    showingOriginalIds = state.showingOriginalCommentIds,
+                    onToggleCommentOriginal = onToggleCommentOriginal,
                     onToggleReplies = { onToggleReplies(comment.rpid) },
                     onLoadMoreReplies = { onLoadMoreReplies(comment.rpid) },
                     onReplyTarget = onReplyTarget,
@@ -649,7 +774,7 @@ private fun SourceCommentsContent(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = if (comments.items.isEmpty()) "暂无评论" else "到底了",
+                                text = if (comments.items.isEmpty()) stringResource(R.string.source_comments_none) else stringResource(R.string.source_comments_end),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -662,11 +787,11 @@ private fun SourceCommentsContent(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = comments.pageError ?: "加载失败",
+                                text = comments.pageError ?: stringResource(R.string.source_load_failed),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error
                             )
-                            TextButton(onClick = onRetry) { Text("重试") }
+                            TextButton(onClick = onRetry) { Text(stringResource(R.string.action_retry)) }
                         }
                     }
                     else -> Unit
@@ -678,6 +803,7 @@ private fun SourceCommentsContent(
 @Composable
 private fun IntroCommentRow(
     intro: BiliSourceIntro,
+    displayDesc: String,
     nowMs: Long,
     onSeekTo: ((Long) -> Unit)?,
     modifier: Modifier = Modifier
@@ -720,7 +846,7 @@ private fun IntroCommentRow(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = intro.uploaderName.ifBlank { "UP主" },
+                        text = intro.uploaderName.ifBlank { stringResource(R.string.source_uploader_label) },
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp
@@ -731,11 +857,11 @@ private fun IntroCommentRow(
                     )
                     Spacer(Modifier.width(6.dp))
                     Surface(
-                        shape = RoundedCornerShape(4.dp),
+                        shape = MovShapes.Badge,
                         color = MaterialTheme.colorScheme.primaryContainer
                     ) {
                         Text(
-                            text = "UP主 · 简介",
+                            text = stringResource(R.string.source_uploader_intro_badge),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -755,7 +881,7 @@ private fun IntroCommentRow(
                 }
                 Spacer(Modifier.height(8.dp))
                 RichCommentText(
-                    message = intro.desc,
+                    message = displayDesc,
                     emotes = emptyMap(),
                     onSeekTo = onSeekTo
                 )
@@ -769,6 +895,8 @@ private fun CommentRow(
     comment: BiliClient.BiliRichComment,
     nowMs: Long,
     thread: ClassicalSourceViewModel.ReplyThreadState?,
+    showingOriginalIds: Set<String>,
+    onToggleCommentOriginal: (String) -> Unit,
     onToggleReplies: () -> Unit,
     onLoadMoreReplies: () -> Unit,
     onReplyTarget: (ClassicalSourceViewModel.ReplyTarget) -> Unit,
@@ -776,6 +904,10 @@ private fun CommentRow(
     onPictureClick: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val anonymousName = stringResource(R.string.source_user_anonymous)
+    val originalMsg = comment.originalMessage?.takeIf { it.isNotBlank() && it != comment.message }
+    val showOriginal = originalMsg != null && comment.rpid in showingOriginalIds
+    val displayedMessage = if (showOriginal) originalMsg!! else comment.message
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -799,7 +931,7 @@ private fun CommentRow(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = comment.userName.ifBlank { "匿名" },
+                        text = comment.userName.ifBlank { anonymousName },
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp
@@ -818,7 +950,7 @@ private fun CommentRow(
                 }
                 Spacer(Modifier.height(4.dp))
                 RichCommentText(
-                    message = comment.message,
+                    message = displayedMessage,
                     emotes = comment.emotes,
                     onSeekTo = onSeekTo
                 )
@@ -847,7 +979,7 @@ private fun CommentRow(
                         text = if (comment.likeCount > 0L) {
                             comment.likeCount.toString()
                         } else {
-                            "点赞"
+                            stringResource(R.string.source_comment_like)
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.outline
@@ -871,7 +1003,7 @@ private fun CommentRow(
                     }
                     Spacer(Modifier.width(12.dp))
                     Text(
-                        text = "回复",
+                        text = stringResource(R.string.source_comment_reply),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.outline,
                         modifier = Modifier
@@ -880,12 +1012,25 @@ private fun CommentRow(
                                     ClassicalSourceViewModel.ReplyTarget(
                                         rootRpid = comment.rpid,
                                         parentRpid = comment.rpid,
-                                        targetUserName = comment.userName.ifBlank { "匿名" }
+                                        targetUserName = comment.userName.ifBlank { anonymousName }
                                     )
                                 )
                             }
                             .padding(horizontal = 4.dp, vertical = 2.dp)
                     )
+                    if (originalMsg != null) {
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            text = stringResource(
+                                if (showOriginal) R.string.bili_show_translation else R.string.bili_view_original
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .clickable { onToggleCommentOriginal(comment.rpid) }
+                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                        )
+                    }
                 }
             }
         }
@@ -900,11 +1045,13 @@ private fun CommentRow(
             ) {
                 Column(modifier = Modifier.padding(8.dp)) {
                     comment.repliesPreview.forEach { preview ->
+                        val previewOriginal = preview.originalMessage?.takeIf { it.isNotBlank() && it != preview.message }
+                        val previewShowOriginal = previewOriginal != null && preview.rpid in showingOriginalIds
                         RichCommentText(
-                            message = preview.message,
+                            message = if (previewShowOriginal) previewOriginal!! else preview.message,
                             emotes = preview.emotes,
                             onSeekTo = onSeekTo,
-                            author = preview.userName.ifBlank { "匿名" },
+                            author = preview.userName.ifBlank { anonymousName },
                             textStyle = MaterialTheme.typography.bodySmall.copy(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             ),
@@ -915,7 +1062,7 @@ private fun CommentRow(
                     }
                     // Expansion has its own target so timestamp taps don't toggle the thread.
                     TextButton(onClick = onToggleReplies) {
-                        Text("查看回复(${maxOf(comment.replyCount, comment.repliesPreview.size)})")
+                        Text(stringResource(R.string.source_comment_view_replies, maxOf(comment.replyCount, comment.repliesPreview.size)))
                     }
                 }
             }
@@ -931,6 +1078,8 @@ private fun CommentRow(
                     ReplyRow(
                         reply = reply,
                         nowMs = nowMs,
+                        showingOriginalIds = showingOriginalIds,
+                        onToggleCommentOriginal = onToggleCommentOriginal,
                         onReplyTarget = onReplyTarget,
                         onSeekTo = onSeekTo,
                         onPictureClick = onPictureClick
@@ -956,14 +1105,14 @@ private fun CommentRow(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error
                             )
-                            TextButton(onClick = onToggleReplies) { Text("重试") }
+                            TextButton(onClick = onToggleReplies) { Text(stringResource(R.string.action_retry)) }
                         }
                     }
                     thread.hasMore -> {
-                        TextButton(onClick = onLoadMoreReplies) { Text("更多回复") }
+                        TextButton(onClick = onLoadMoreReplies) { Text(stringResource(R.string.source_comment_more_replies)) }
                     }
                     else -> {
-                        TextButton(onClick = onToggleReplies) { Text("收起回复") }
+                        TextButton(onClick = onToggleReplies) { Text(stringResource(R.string.source_comment_collapse_replies)) }
                     }
                 }
             }
@@ -971,7 +1120,7 @@ private fun CommentRow(
             TextButton(
                 onClick = onToggleReplies,
                 modifier = Modifier.padding(start = 44.dp)
-            ) { Text("查看回复(${comment.replyCount})") }
+            ) { Text(stringResource(R.string.source_comment_view_replies, comment.replyCount)) }
         }
     }
 }
@@ -980,11 +1129,17 @@ private fun CommentRow(
 private fun ReplyRow(
     reply: BiliClient.BiliRichComment,
     nowMs: Long,
+    showingOriginalIds: Set<String>,
+    onToggleCommentOriginal: (String) -> Unit,
     onReplyTarget: (ClassicalSourceViewModel.ReplyTarget) -> Unit,
     onSeekTo: ((Long) -> Unit)?,
     onPictureClick: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val anonymousName = stringResource(R.string.source_user_anonymous)
+    val originalMsg = reply.originalMessage?.takeIf { it.isNotBlank() && it != reply.message }
+    val showOriginal = originalMsg != null && reply.rpid in showingOriginalIds
+    val displayedMessage = if (showOriginal) originalMsg!! else reply.message
     Row(modifier = modifier.fillMaxWidth()) {
         if (reply.avatarUrl.isNotBlank()) {
             AsyncImage(
@@ -1003,7 +1158,7 @@ private fun ReplyRow(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = reply.userName.ifBlank { "匿名" },
+                    text = reply.userName.ifBlank { anonymousName },
                     style = MaterialTheme.typography.bodySmall.copy(
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp
@@ -1022,7 +1177,7 @@ private fun ReplyRow(
             }
             Spacer(Modifier.height(2.dp))
             RichCommentText(
-                message = reply.message,
+                message = displayedMessage,
                 emotes = reply.emotes,
                 onSeekTo = onSeekTo
             )
@@ -1036,7 +1191,7 @@ private fun ReplyRow(
             Spacer(Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "回复",
+                    text = stringResource(R.string.source_comment_reply),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.outline,
                     modifier = Modifier
@@ -1045,12 +1200,25 @@ private fun ReplyRow(
                                 ClassicalSourceViewModel.ReplyTarget(
                                     rootRpid = reply.root,
                                     parentRpid = reply.rpid,
-                                    targetUserName = reply.userName.ifBlank { "匿名" }
+                                    targetUserName = reply.userName.ifBlank { anonymousName }
                                 )
                             )
                         }
                         .padding(vertical = 2.dp)
                 )
+                if (originalMsg != null) {
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = stringResource(
+                            if (showOriginal) R.string.bili_show_translation else R.string.bili_view_original
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clickable { onToggleCommentOriginal(reply.rpid) }
+                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                    )
+                }
             }
         }
     }
@@ -1075,7 +1243,7 @@ private fun CommentPictureGrid(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .size(100.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(MovShapes.RowArtwork)
                     .clickable { onPictureClick(url) }
             )
         }
@@ -1122,7 +1290,8 @@ private fun RichCommentText(
     val onJump by rememberUpdatedState(onSeekTo)
     val linkStyle = sourceTimestampLinkStyle(linkBackground)
     val canJump = onSeekTo != null
-    val annotated = remember(segments, linkStyle, canJump, author) {
+    val emotePlaceholder = stringResource(R.string.source_comment_emote_placeholder)
+    val annotated = remember(segments, linkStyle, canJump, author, emotePlaceholder) {
         buildAnnotatedString {
             if (author != null) {
                 withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("$author: ") }
@@ -1133,7 +1302,7 @@ private fun RichCommentText(
                 when (segment) {
                     is RichCommentSegment.Text -> append(segment.text)
                     is RichCommentSegment.Emote -> {
-                        appendInlineContent("emote_${emoteIndex++}", "[表情]")
+                        appendInlineContent("emote_${emoteIndex++}", emotePlaceholder)
                     }
                     is RichCommentSegment.TimeLink -> if (!canJump) append(segment.text) else withLink(
                         LinkAnnotation.Clickable(tag = segment.positionMs.toString(), styles = styles) {

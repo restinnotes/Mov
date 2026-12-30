@@ -36,11 +36,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -436,7 +440,7 @@ private fun MovWelcomeOnboardingScreen(
                 }
                 HapticTextButton(onClick = onFinish) {
                     Text(
-                        text = "跳过",
+                        text = stringResource(R.string.mov_onboard_skip),
                         color = colors.onSurfaceVariant
                     )
                 }
@@ -597,7 +601,7 @@ private fun MovWelcomeOnboardingScreen(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(14.dp)
                     ) {
-                        Text("上一步")
+                        Text(stringResource(R.string.mov_onboard_prev))
                     }
                 } else {
                     Spacer(Modifier.weight(0.6f))
@@ -616,7 +620,7 @@ private fun MovWelcomeOnboardingScreen(
                     shape = RoundedCornerShape(14.dp)
                 ) {
                     Text(
-                        text = if (stepIndex == steps.lastIndex) "开始使用 Mov." else "下一步"
+                        text = stringResource(if (stepIndex == steps.lastIndex) R.string.mov_onboard_start else R.string.mov_onboard_next)
                     )
                 }
             }
@@ -773,8 +777,8 @@ private fun MovWelcomeAccountStep(
 ) {
     val colors = MaterialTheme.colorScheme
     MovStepHeading(
-        title = "Mov. 账号",
-        subtitle = "在手机和电脑间端到端加密同步歌单、听歌记录与平台登录态，两项均可单独开关。"
+        title = stringResource(R.string.mov_onboard_account_title),
+        subtitle = stringResource(R.string.mov_onboard_account_sub)
     )
     Spacer(Modifier.height(4.dp))
 
@@ -813,7 +817,7 @@ private fun MovWelcomeAccountStep(
                         }
                     }
                     Text(
-                        text = "已登录 · ${webDavState.username}",
+                        text = stringResource(R.string.mov_onboard_signed_in_as, webDavState.username),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = colors.primary,
@@ -827,7 +831,7 @@ private fun MovWelcomeAccountStep(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "同步歌单、听歌记录与跨设备续听",
+                        text = stringResource(R.string.mov_onboard_sync_library),
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.onSurface,
                         modifier = Modifier.weight(1f)
@@ -842,12 +846,20 @@ private fun MovWelcomeAccountStep(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "同步平台登录态（端到端加密）",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (webDavState.hasRecovery) colors.onSurface else colors.onSurfaceVariant,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.mov_onboard_sync_platforms),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (webDavState.hasRecovery) colors.onSurface else colors.onSurfaceVariant
+                        )
+                        if (!webDavState.hasRecovery && !webDavState.requiresRecovery) {
+                            Text(
+                                text = stringResource(R.string.mov_onboard_legacy_no_e2ee),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant
+                            )
+                        }
+                    }
                     Switch(
                         checked = platformCredSyncEnabled && webDavState.hasRecovery,
                         enabled = webDavState.hasRecovery,
@@ -867,27 +879,28 @@ private fun MovWelcomeAccountStep(
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text("注册账号")
+                    Text(stringResource(R.string.mov_onboard_register))
                 }
                 HapticOutlinedButton(
                     onClick = onLoginMovCloud,
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text("登录已有账号")
+                    Text(stringResource(R.string.mov_onboard_login))
                 }
             }
         }
     }
 
     Text(
-        text = "云同步走海外节点，直连失败请开代理，也可稍后在设置改用坚果云 WebDAV。",
+        text = stringResource(R.string.mov_onboard_proxy_hint),
         style = MaterialTheme.typography.bodySmall,
         color = colors.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 4.dp)
     )
 
     // Card 2: Compact Single-Row Open Stats Toggle
+    var showOpenStatsInfo by remember { mutableStateOf(false) }
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
@@ -918,14 +931,30 @@ private fun MovWelcomeAccountStep(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.mov_onboard_open_stats_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onSurface
+                    )
+                    IconButton(
+                        onClick = { showOpenStatsInfo = true },
+                        modifier = Modifier.size(22.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Info,
+                            contentDescription = stringResource(R.string.mov_onboard_open_stats_info_label),
+                            tint = colors.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
                 Text(
-                    text = "匿名开放统计（可随时关闭）",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.onSurface
-                )
-                Text(
-                    text = "上传独立随机编号、日期、来源、曲库标准 ID 与实听时长次数；不传账号、歌单、原标题或本地路径。完成引导后生效。",
+                    text = stringResource(R.string.mov_onboard_open_stats_desc),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant
                 )
@@ -935,6 +964,25 @@ private fun MovWelcomeAccountStep(
                 onCheckedChange = onOpenStatsChange
             )
         }
+    }
+
+    if (showOpenStatsInfo) {
+        AlertDialog(
+            onDismissRequest = { showOpenStatsInfo = false },
+            title = { Text(stringResource(R.string.mov_onboard_open_stats_info_title)) },
+            text = {
+                Text(
+                    text = stringResource(R.string.mov_onboard_open_stats_info_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showOpenStatsInfo = false }) {
+                    Text(stringResource(R.string.mov_common_close))
+                }
+            }
+        )
     }
 }
 
@@ -957,14 +1005,20 @@ private fun MovWelcomePlatformsStep(
     onJumpToAccount: () -> Unit
 ) {
     MovStepHeading(
-        title = "连接音乐平台",
-        subtitle = "跳过也能听本地和公开录音。"
+        title = stringResource(R.string.mov_onboard_platforms_title),
+        subtitle = stringResource(R.string.mov_onboard_platforms_sub)
     )
     Spacer(Modifier.height(4.dp))
 
     inlineMessage?.let {
         InlineMessage(text = it, onClose = onDismissInline)
     }
+
+    val statusConnected = stringResource(R.string.mov_onboard_status_connected)
+    val statusChecking = stringResource(R.string.mov_onboard_status_checking)
+    val statusExpired = stringResource(R.string.mov_onboard_status_expired)
+    val actionManage = stringResource(R.string.mov_onboard_action_manage)
+    val actionConnect = stringResource(R.string.mov_onboard_action_connect)
 
     val biliConnected = biliState == SavedCookieAuthState.Valid
     MovPlatformOnboardingRow(
@@ -973,11 +1027,11 @@ private fun MovWelcomePlatformsStep(
         connected = biliConnected,
         expired = false,
         statusText = when (biliState) {
-            SavedCookieAuthState.Valid -> "已连接"
-            SavedCookieAuthState.Checking -> "检查中…"
+            SavedCookieAuthState.Valid -> statusConnected
+            SavedCookieAuthState.Checking -> statusChecking
             SavedCookieAuthState.Missing -> null
         },
-        actionText = if (hasSavedBili) "管理" else "连接",
+        actionText = if (hasSavedBili) actionManage else actionConnect,
         onClick = onBiliClick
     )
 
@@ -988,11 +1042,11 @@ private fun MovWelcomePlatformsStep(
         connected = neteaseConnected,
         expired = false,
         statusText = when (neteaseState) {
-            SavedCookieAuthState.Valid -> "已连接"
-            SavedCookieAuthState.Checking -> "检查中…"
+            SavedCookieAuthState.Valid -> statusConnected
+            SavedCookieAuthState.Checking -> statusChecking
             SavedCookieAuthState.Missing -> null
         },
-        actionText = if (hasSavedNetease) "管理" else "连接",
+        actionText = if (hasSavedNetease) actionManage else actionConnect,
         onClick = onNeteaseClick
     )
 
@@ -1004,18 +1058,18 @@ private fun MovWelcomePlatformsStep(
         connected = qqConnected,
         expired = qqExpired,
         statusText = when {
-            qqChecking -> "检查中…"
-            qqExpired -> "已过期"
-            qqConnected -> "已连接"
+            qqChecking -> statusChecking
+            qqExpired -> statusExpired
+            qqConnected -> statusConnected
             else -> null
         },
-        actionText = if (qqAccountId.isNotEmpty()) "管理" else "连接",
+        actionText = if (qqAccountId.isNotEmpty()) actionManage else actionConnect,
         onClick = onQqClick
     )
 
     Spacer(Modifier.height(2.dp))
     Text(
-        text = "已有 Mov. 账号？直接登录 →",
+        text = stringResource(R.string.mov_onboard_have_account),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier

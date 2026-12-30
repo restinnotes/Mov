@@ -263,10 +263,12 @@ fn merge_single_playlist(
 ) -> SyncPlaylist {
     let local_changed = local.modified_at > last_sync_time;
     let remote_changed = remote.modified_at > last_sync_time;
+    // 系统歌单（我喜欢的音乐 / 本地文件）的名称属于本机界面语言，不应因对端切语言而互相改名。
+    let is_system_playlist = matches!(local.id.trim(), "-1001" | "-1002");
     // 仅远端单侧改名时取远端；双方都改（或都未改但名字不同）固定 local-wins，
     // 对齐 Android GitHubSyncManager 的 PLAYLIST_RENAMED_BOTH_SIDES 裁决。
     // 按 modified_at 较新者裁决会让快钟设备永远赢且双端结果不同，名字乒乓。
-    let name = if local.name == remote.name {
+    let name = if is_system_playlist || local.name == remote.name {
         local.name.clone()
     } else if remote_changed && !local_changed {
         remote.name.clone()

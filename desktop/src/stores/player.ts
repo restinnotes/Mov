@@ -36,7 +36,12 @@ import {
   PlaybackStartupWatchdog,
   resolvePlaybackFailureAdvanceAction,
 } from '@/modules/playback/playbackPolicy'
-import { planQueueInsertion, resolvePlaybackQueueStartIndex } from '@/modules/playback/playbackQueue'
+import {
+  planQueueInsertion,
+  remapIndexAfterMove,
+  reorderQueueItems,
+  resolvePlaybackQueueStartIndex,
+} from '@/modules/playback/playbackQueue'
 import {
   isPlaybackSeekCompletionCurrent,
   resolvePlaybackLoadStart,
@@ -182,58 +187,58 @@ export interface AudioInfo {
 
 
 // 纸面音质名: 与 NowPlaying 音质列表 / 设置页一致, 供缓存命中与 UI 共用
-const NETEASE_QUALITY_I18N: Record<string, string> = {
-  standard: '标准',
-  higher: '较高',
-  exhigh: '极高',
-  lossless: '无损',
-  hires: 'Hi-Res',
-  jyeffect: '高清环绕声',
-  sky: '沉浸环绕声',
-  jymaster: '超清母带',
+const NETEASE_QUALITY_KEYS: Record<string, string> = {
+  standard: 'quality.standard',
+  higher: 'quality.higher',
+  exhigh: 'quality.exhigh',
+  lossless: 'quality.lossless',
+  jyeffect: 'quality.jyeffect',
+  sky: 'quality.sky',
+  jymaster: 'quality.jymaster',
 }
-const QQ_QUALITY_I18N: Record<string, string> = {
-  standard: '标准',
-  high: '高',
-  lossless: '无损',
+const QQ_QUALITY_KEYS: Record<string, string> = {
+  standard: 'quality.standard',
+  high: 'quality.high',
+  lossless: 'quality.lossless',
 }
-const YOUTUBE_QUALITY_I18N: Record<string, string> = {
-  low: '低',
-  medium: '中',
-  high: '高',
-  very_high: '最高',
+const YOUTUBE_QUALITY_KEYS: Record<string, string> = {
+  low: 'quality.low',
+  medium: 'quality.medium',
+  high: 'quality.high',
+  very_high: 'quality.very_high',
 }
-const BILI_QUALITY_I18N: Record<string, string> = {
-  low: '流畅',
-  medium: '标准',
-  high: '较好',
-  lossless: '无损',
-  hires: 'Hi-Res',
-  dolby: '杜比全景声',
+const BILI_QUALITY_KEYS: Record<string, string> = {
+  low: 'quality.bili_low',
+  medium: 'quality.standard',
+  high: 'quality.bili_high',
+  lossless: 'quality.lossless',
+  dolby: 'quality.dolby',
 }
 
 function qualityLabelFromKey(source?: string | null, key?: string | null): string | undefined {
   if (!key) return undefined
   const k = key.trim().toLowerCase()
   if (!k) return undefined
+  if (k === 'hires') return 'Hi-Res'
   const map =
-    source === 'netease' ? NETEASE_QUALITY_I18N
-    : source === 'qq' ? QQ_QUALITY_I18N
-    : source === 'youtube' ? YOUTUBE_QUALITY_I18N
-    : source === 'bilibili' ? BILI_QUALITY_I18N
+    source === 'netease' ? NETEASE_QUALITY_KEYS
+    : source === 'qq' ? QQ_QUALITY_KEYS
+    : source === 'youtube' ? YOUTUBE_QUALITY_KEYS
+    : source === 'bilibili' ? BILI_QUALITY_KEYS
     : null
-  return map?.[k] ?? key
+  const i18nKey = map?.[k]
+  return i18nKey ? (i18n.global as any).t(i18nKey) : key
 }
 
 function qualityOptionsFromSource(source?: string | null): Array<{ key: string; label: string }> | undefined {
-  const map =
-    source === 'netease' ? NETEASE_QUALITY_I18N
-    : source === 'qq' ? QQ_QUALITY_I18N
-    : source === 'youtube' ? YOUTUBE_QUALITY_I18N
-    : source === 'bilibili' ? BILI_QUALITY_I18N
+  const keys =
+    source === 'netease' ? ['standard', 'higher', 'exhigh', 'lossless', 'hires', 'jyeffect', 'sky', 'jymaster']
+    : source === 'qq' ? ['standard', 'high', 'lossless']
+    : source === 'youtube' ? ['low', 'medium', 'high', 'very_high']
+    : source === 'bilibili' ? ['low', 'medium', 'high', 'lossless', 'hires', 'dolby']
     : null
-  if (!map) return undefined
-  return Object.entries(map).map(([key, label]) => ({ key, label }))
+  if (!keys) return undefined
+  return keys.map(key => ({ key, label: qualityLabelFromKey(source, key) ?? key }))
 }
 
 interface PendingSeekState {
@@ -332,6 +337,7 @@ const STARTUP_WATCHDOG_YOUTUBE_MS = 12_000
 
 // 状态持久化
 const PLAYER_STATE_KEY = 'neri:player-state'
+const PLAYER_PROGRESS_KEY = 'neri:player-progress'
 let _persistDebounceTimer: ReturnType<typeof setTimeout> | null = null
 let _progressPersistTime = 0
 const PERSIST_DEBOUNCE_MS = 250
@@ -604,7 +610,12 @@ export const usePlayerStore = defineStore('player', () => {
       { emitSync: false },
     )
     try {
-      localStorage.setItem(PLAYER_STATE_KEY, JSON.stringify(persistedPlayerState()))
+      const payload = persistedPlayerState()
+      payload.savedAt = Date.now()
+      localStorage.setItem(PLAYER_STATE_KEY, JSON.stringify(payload))
+      try {
+        localStorage.removeItem(PLAYER_PROGRESS_KEY)
+      } catch { /* ignore */ }
       uiLog.info('state persisted', {
         queueSize: queue.value.length,
         queueIndex: queueIndex.value,
@@ -663,8 +674,27 @@ export const usePlayerStore = defineStore('player', () => {
       // 恢复的是可见播放上下文；音频后端会在用户再次点击播放时装载
       hasPlaybackSession.value = restored.hasPlaybackSession
 
-      if (settings.keepProgress && typeof state.positionMs === 'number') {
-        setRenderedPosition(state.positionMs)
+      if (settings.keepProgress) {
+        let restoredPos = typeof state.positionMs === 'number' ? state.positionMs : null
+        try {
+          const progressRaw = localStorage.getItem(PLAYER_PROGRESS_KEY)
+          if (progressRaw && currentTrack.value) {
+            const progress = JSON.parse(progressRaw)
+            const stateSavedAt = typeof state.savedAt === 'number' ? state.savedAt : 0
+            if (
+              progress
+              && progress.trackId === currentTrack.value.id
+              && typeof progress.positionMs === 'number'
+              && Number.isFinite(progress.positionMs)
+              && (typeof progress.updatedAt !== 'number' || progress.updatedAt >= stateSavedAt)
+            ) {
+              restoredPos = progress.positionMs
+            }
+          }
+        } catch { /* ignore corrupted progress cache */ }
+        if (restoredPos !== null) {
+          setRenderedPosition(restoredPos)
+        }
       }
 
       if (settings.keepPlaybackMode) {
@@ -695,16 +725,26 @@ export const usePlayerStore = defineStore('player', () => {
     }
   }
 
-  /** 节流保存进度（每 15s，对齐 Android scheduleStatePersist） */
+  /** 节流保存进度（每 15s，仅写轻量进度键，避免周期性整份序列化大队列） */
   function maybePersistProgress() {
     const now = Date.now()
     if (now - _progressPersistTime >= PROGRESS_PERSIST_INTERVAL_MS) {
       _progressPersistTime = now
-      savePlayerState()
+      const track = currentTrack.value
+      const posMs = currentRenderedPosition()
+      const settings = useSettingsStore()
+      if (settings.keepProgress && track?.id) {
+        try {
+          localStorage.setItem(
+            PLAYER_PROGRESS_KEY,
+            JSON.stringify({ trackId: track.id, positionMs: posMs, updatedAt: now }),
+          )
+        } catch { /* ignore quota */ }
+      }
       persistTrackResumePosition(
-        currentTrack.value,
-        currentRenderedPosition(),
-        durationMs.value || currentTrack.value?.durationMs || 0,
+        track,
+        posMs,
+        durationMs.value || track?.durationMs || 0,
         { periodic: true },
       )
     }
@@ -2593,9 +2633,9 @@ export const usePlayerStore = defineStore('player', () => {
       const snapshot = snapshotQueue()
       previousQueue = snapshot
       canRestoreQueue.value = true
-      useToastStore().show('已切换播放队列', 'info', {
+      useToastStore().show((i18n.global as any).t('player.queue_switched'), 'info', {
         duration: 5000,
-        action: { label: '撤销', handler: () => {
+        action: { label: (i18n.global as any).t('player.undo'), handler: () => {
           if (previousQueue === snapshot) restorePreviousQueue()
         } },
       })
@@ -2803,6 +2843,23 @@ export const usePlayerStore = defineStore('player', () => {
     savePlayerState()
   }
 
+  // 拖动调整队列顺序，保持当前播放项与 shuffle 索引一致
+  function moveQueueItem(fromIndex: number, toIndex: number): boolean {
+    const result = reorderQueueItems(queue.value, fromIndex, toIndex, queueIndex.value)
+    if (!result) return false
+    queueRevision++
+    queue.value = result.items
+    queueIndex.value = result.currentIndex
+    if (shuffleEnabled.value) {
+      const remap = (i: number) => remapIndexAfterMove(i, fromIndex, toIndex)
+      shuffleBag = shuffleBag.map(remap)
+      shuffleHistory = shuffleHistory.map(remap)
+      shuffleFuture = shuffleFuture.map(remap)
+    }
+    savePlayerState()
+    return true
+  }
+
   function clearQueue() {
     queueRevision++
     claimManualPlaybackIntent()
@@ -2915,7 +2972,7 @@ export const usePlayerStore = defineStore('player', () => {
     startSleepTimer, extendSleepTimer, startSleepTimerEndOfTrack, startSleepTimerEndOfQueue,
     cancelSleepTimer, setSleepTimerFinishCurrentOnExpiry,
     playSourceList, playListRow, addTracksToQueueNext, jumpTo, canRestoreQueue, restorePreviousQueue,
-    playAll, playPreservingQueue, playSearchResult, shufflePlay, addToQueueNext, addToQueueEnd, addTracksToQueueEnd, removeFromQueue, clearQueue,
+    playAll, playPreservingQueue, playSearchResult, shufflePlay, addToQueueNext, addToQueueEnd, addTracksToQueueEnd, removeFromQueue, moveQueueItem, clearQueue,
     prefetchPlaybackTracks,
     updateCurrentTrackInfo, patchCurrentTrackSyncPayload, restoreOriginalTrackInfo, hasOriginalTrackInfo,
     handleDownloadedFileRemoved, replayWithQuality,

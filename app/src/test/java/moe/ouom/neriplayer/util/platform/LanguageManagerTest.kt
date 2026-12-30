@@ -67,4 +67,80 @@ class LanguageManagerTest {
         )
     }
 
+    @Test
+    fun nonChineseSystemLocalesFallBackToEnglishUi() {
+        val nonChineseLocales = listOf(
+            Locale.forLanguageTag("ja-JP"),
+            Locale.forLanguageTag("de-DE"),
+            Locale.forLanguageTag("fr-FR"),
+            Locale.forLanguageTag("es-ES")
+        )
+        for (systemLocale in nonChineseLocales) {
+            assertEquals(
+                Locale.ENGLISH,
+                LanguageManager.resolveApplicationLocale(
+                    language = LanguageManager.Language.SYSTEM,
+                    systemLocales = listOf(systemLocale),
+                    fallbackLocale = Locale.SIMPLIFIED_CHINESE
+                )
+            )
+        }
+    }
+
+    @Test
+    fun nonChineseFallbackLocaleFallsBackToEnglishUi() {
+        assertEquals(
+            Locale.ENGLISH,
+            LanguageManager.resolveApplicationLocale(
+                language = LanguageManager.Language.SYSTEM,
+                systemLocales = emptyList(),
+                fallbackLocale = Locale.JAPANESE
+            )
+        )
+    }
+
+    @Test
+    fun nonChineseSystemLocalesPreserveRealLanguageTagForBilibiliTranslation() {
+        assertEquals(
+            "ja-JP",
+            LanguageManager.resolveBiliLanguageTag(
+                language = LanguageManager.Language.SYSTEM,
+                systemLocales = listOf(Locale.forLanguageTag("ja-JP")),
+                fallbackLocale = Locale.ENGLISH
+            )
+        )
+        assertEquals(
+            "es-ES",
+            LanguageManager.resolveBiliLanguageTag(
+                language = LanguageManager.Language.SYSTEM,
+                systemLocales = listOf(Locale.forLanguageTag("es-ES")),
+                fallbackLocale = Locale.ENGLISH
+            )
+        )
+        assertEquals(
+            "zh-CN",
+            LanguageManager.resolveBiliLanguageTag(
+                language = LanguageManager.Language.SYSTEM,
+                systemLocales = listOf(Locale.SIMPLIFIED_CHINESE),
+                fallbackLocale = Locale.ENGLISH
+            )
+        )
+        assertEquals(
+            "zh",
+            LanguageManager.resolveBiliLanguageTag(
+                language = LanguageManager.Language.CHINESE,
+                systemLocales = listOf(Locale.forLanguageTag("ja-JP")),
+                fallbackLocale = Locale.ENGLISH
+            )
+        )
+        assertEquals(
+            "en",
+            LanguageManager.resolveBiliLanguageTag(
+                language = LanguageManager.Language.ENGLISH,
+                systemLocales = listOf(Locale.forLanguageTag("ja-JP")),
+                fallbackLocale = Locale.SIMPLIFIED_CHINESE
+            )
+        )
+    }
+
 }

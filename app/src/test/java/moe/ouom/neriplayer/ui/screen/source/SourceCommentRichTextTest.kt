@@ -52,10 +52,10 @@ class SourceCommentRichTextTest {
     @Test
     fun `relative time buckets`() {
         val now = 1_700_000_000_000L
-        assertEquals("刚刚", formatCommentRelativeTime(now - 30_000L, now))
-        assertEquals("5分钟前", formatCommentRelativeTime(now - 5 * 60_000L, now))
-        assertEquals("3小时前", formatCommentRelativeTime(now - 3 * 3_600_000L, now))
-        assertEquals("昨天", formatCommentRelativeTime(now - 30 * 3_600_000L, now))
+        assertEquals("Just now", formatCommentRelativeTime(now - 30_000L, now))
+        assertEquals("5m ago", formatCommentRelativeTime(now - 5 * 60_000L, now))
+        assertEquals("3h ago", formatCommentRelativeTime(now - 3 * 3_600_000L, now))
+        assertEquals("Yesterday", formatCommentRelativeTime(now - 30 * 3_600_000L, now))
         // Far past: absolute date (timezone-dependent day, assert shape only).
         assertTrue(
             Regex("\\d{4}-\\d{2}-\\d{2}").matches(

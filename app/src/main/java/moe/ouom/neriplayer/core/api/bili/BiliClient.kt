@@ -296,7 +296,10 @@ class BiliClient(
         val tid: Int = 0,
         val tname: String = "",
         val tidV2: Int = 0,
-        val tnameV2: String = ""
+        val tnameV2: String = "",
+        /** True when this response was served with Bilibili's native translation layer. */
+        val isTranslated: Boolean = false,
+        val originalTitle: String? = null
     )
 
     data class UgcSeason(
@@ -314,7 +317,8 @@ class BiliClient(
         val ownerName: String,
         val coverUrl: String,
         val durationSec: Int,
-        val pages: List<VideoPage>
+        val pages: List<VideoPage>,
+        val originalTitle: String? = null
     )
 
     data class VideoPage(
@@ -323,7 +327,8 @@ class BiliClient(
         val part: String,
         val durationSec: Int,
         val width: Int,
-        val height: Int
+        val height: Int,
+        val originalPart: String? = null
     )
 
     data class SearchVideoItem(
@@ -344,7 +349,8 @@ class BiliClient(
         val tag: String = "",
         val description: String = "",
         /** B 站标明的关键词命中字段（title/description/tag/author…），指导客户端排序权重。 */
-        val hitColumns: List<String> = emptyList()
+        val hitColumns: List<String> = emptyList(),
+        val originalTitle: String? = null
     )
 
     /**
@@ -379,7 +385,9 @@ class BiliClient(
         /** Attached picture urls (content.pictures[].img_src). */
         val pictures: List<String> = emptyList(),
         /** First embedded replies from the list payload (no extra request). */
-        val repliesPreview: List<BiliRichComment> = emptyList()
+        val repliesPreview: List<BiliRichComment> = emptyList(),
+        /** Original untranslated message when Bilibili returned `translated_content.message`. */
+        val originalMessage: String? = null
     )
 
     data class BiliCommentPage(
@@ -410,7 +418,8 @@ class BiliClient(
         val upperName: String = "",
         val attr: Int = 0,
         val state: Int = 0,
-        val itemType: Int = 11
+        val itemType: Int = 11,
+        val originalTitle: String? = null
     )
 
     data class FavResourceItem(
@@ -425,7 +434,8 @@ class BiliClient(
         val upperName: String,
         val play: Long?,
         val danmaku: Long?,
-        val favTime: Long?
+        val favTime: Long?,
+        val originalTitle: String? = null
     )
 
     data class FavResourcePage(
@@ -450,7 +460,8 @@ class BiliClient(
         val coverUrl: String,
         val durationSec: Int,
         val pubdate: Long?,
-        val play: Long?
+        val play: Long?,
+        val originalTitle: String? = null
     )
 
     data class CollectionArchivePage(
@@ -476,7 +487,8 @@ class BiliClient(
         val uploaderMid: Long,
         val uploaderName: String,
         val play: Long?,
-        val pubdate: Long?
+        val pubdate: Long?,
+        val originalTitle: String? = null
     )
 
     data class UploaderVideoPage(
@@ -595,8 +607,14 @@ class BiliClient(
     override suspend fun getVideoBasicInfoByBvid(bvid: String): VideoBasicInfo =
         fetchVideoBasicInfo(mapOf("bvid" to bvid))
 
+    override suspend fun getOriginalVideoBasicInfoByBvid(bvid: String): VideoBasicInfo =
+        fetchVideoBasicInfo(mapOf("bvid" to bvid), bypassTranslation = true)
+
     suspend fun getVideoBasicInfoByAvid(avid: Long): VideoBasicInfo =
         fetchVideoBasicInfo(mapOf("aid" to avid.toString()))
+
+    suspend fun getOriginalVideoBasicInfoByAvid(avid: Long): VideoBasicInfo =
+        fetchVideoBasicInfo(mapOf("aid" to avid.toString()), bypassTranslation = true)
 
     /** Search taps need the publisher's episode order. Ordinary view/playback requests keep only the season header. */
     internal suspend fun getSearchQueueVideo(bvid: String): VideoBasicInfo =
@@ -616,10 +634,12 @@ class BiliClient(
 
     private suspend fun fetchVideoBasicInfo(
         params: Map<String, String>,
-        includeEpisodes: Boolean = false
+        includeEpisodes: Boolean = false,
+        bypassTranslation: Boolean = false
     ): VideoBasicInfo =
         withContext(Dispatchers.IO) {
-            val cacheKey = "${params["bvid"].orEmpty()}|${params["aid"].orEmpty()}|$includeEpisodes"
+            val localeTag = if (bypassTranslation) "raw" else (BiliLocale.currentTargetLanguage() ?: "raw")
+            val cacheKey = "${params["bvid"].orEmpty()}|${params["aid"].orEmpty()}|$includeEpisodes|$localeTag"
             val nowMs = System.currentTimeMillis()
             synchronized(videoBasicInfoCacheLock) {
                 val cached = videoBasicInfoCache[cacheKey]
@@ -628,12 +648,15 @@ class BiliClient(
                 }
             }
             // 优先 WBI 版本
-            val jo = getJsonWbi(VIEW_URL, params)
+            val jo = getJsonWbi(VIEW_URL, params, applyLocale = !bypassTranslation)
             val data = jo.optJSONObject("data") ?: JSONObject()
 
             val aid = data.optLong("aid")
             val bvid = data.optString("bvid")
-            val title = data.optString("title")
+            val rawTitle = data.optString("title")
+            val translatedTitle = data.optString("translated_title").takeIf { it.isNotBlank() }
+            val (title, originalTitle) = BiliLocale.preferTranslated(translatedTitle, rawTitle)
+            val isTranslated = !bypassTranslation && BiliLocale.isTranslatedStatus(data, translatedTitle)
             val picRaw = data.optString("pic")
             val cover = ensureHttps(picRaw)
 
@@ -693,14 +716,16 @@ class BiliClient(
                 tid = data.optInt("tid", 0),
                 tname = data.optString("tname", "").trim(),
                 tidV2 = data.optInt("tid_v2", 0),
-                tnameV2 = data.optString("tname_v2", "").trim()
+                tnameV2 = data.optString("tname_v2", "").trim(),
+                isTranslated = isTranslated,
+                originalTitle = originalTitle
             ).also { info ->
                 if (info.bvid.isNotBlank() || info.aid > 0L) {
                     synchronized(videoBasicInfoCacheLock) {
                         videoBasicInfoCache[cacheKey] = CachedVideoBasicInfo(info, System.currentTimeMillis())
                     }
                 }
-                if (moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog.enabled && AppContainer.isInitialized) {
+                if (!info.isTranslated && moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog.enabled && AppContainer.isInitialized) {
                     moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog.observedBiliSource(AppContainer.applicationContext, info)
                 }
             }
@@ -744,7 +769,8 @@ class BiliClient(
                     "mode" to modeStr,
                     "next" to nextCursor,
                     "plat" to "1"
-                )
+                ),
+                applyLocale = true
             ).optJSONObject("data")
             data?.let { parseBiliCommentPage(it, page) }
         }.getOrNull()
@@ -762,7 +788,8 @@ class BiliClient(
                     "sort" to sort.toString(),
                     "pn" to page.coerceAtLeast(1).toString(),
                     "ps" to pageSize.coerceIn(1, 20).toString()
-                )
+                ),
+                applyLocale = true
             ).optJSONObject("data") ?: JSONObject()
         }.getOrDefault(JSONObject())
         parseBiliCommentPage(fallbackData, page)
@@ -786,7 +813,8 @@ class BiliClient(
                 "root" to rootRpid,
                 "pn" to page.coerceAtLeast(1).toString(),
                 "ps" to pageSize.coerceIn(1, 20).toString()
-            )
+            ),
+            applyLocale = true
         ).optJSONObject("data") ?: JSONObject()
         parseBiliCommentPage(data, page)
     }
@@ -817,10 +845,24 @@ class BiliClient(
         if (code != 0) {
             val msg = jo.optString("message").ifBlank { jo.optString("msg") }
             val errorHint = when (code) {
-                -101, 1020 -> "账号未登录，请在设置中登录 Bilibili 账号"
-                12002 -> "评论区已关闭或无法评论"
-                12015 -> "发言过于频繁，请稍后再试"
-                else -> msg.ifBlank { "评论发送失败 (code=$code)" }
+                -101, 1020 -> moe.ouom.neriplayer.data.sync.webdav.movLocaleText(
+                    "账号未登录，请在设置中登录 Bilibili 账号",
+                    "Not signed in; please sign in to Bilibili in Settings"
+                )
+                12002 -> moe.ouom.neriplayer.data.sync.webdav.movLocaleText(
+                    "评论区已关闭或无法评论",
+                    "Comments are disabled or unavailable"
+                )
+                12015 -> moe.ouom.neriplayer.data.sync.webdav.movLocaleText(
+                    "发言过于频繁，请稍后再试",
+                    "Posting too frequently; please try again later"
+                )
+                else -> msg.ifBlank {
+                    moe.ouom.neriplayer.data.sync.webdav.movLocaleText(
+                        "评论发送失败 (code=$code)",
+                        "Failed to post comment (code=$code)"
+                    )
+                }
             }
             throw IOException(errorHint)
         }
@@ -832,7 +874,7 @@ class BiliClient(
                 parent = parentRpid ?: "0",
                 root = rootRpid ?: "0",
                 userMid = 0L,
-                userName = "我",
+                userName = moe.ouom.neriplayer.data.sync.webdav.movLocaleText("我", "Me"),
                 avatarUrl = "",
                 message = message,
                 likeCount = 0L,
@@ -845,7 +887,7 @@ class BiliClient(
                 parent = parentRpid ?: "0",
                 root = rootRpid ?: "0",
                 userMid = 0L,
-                userName = "我",
+                userName = moe.ouom.neriplayer.data.sync.webdav.movLocaleText("我", "Me"),
                 avatarUrl = "",
                 message = message,
                 likeCount = 0L,
@@ -893,12 +935,17 @@ class BiliClient(
     private fun parseBiliRichComment(reply: JSONObject, depth: Int = 0): BiliRichComment? {
         val rpid = reply.opt("rpid")?.toString()?.trim().orEmpty()
         val content = reply.optJSONObject("content")
-        val message = content?.optString("message").orEmpty()
+        val rawMessage = content?.optString("message").orEmpty()
+        val translatedContent = reply.optJSONObject("translated_content")
+        val translatedMessage = translatedContent?.optString("message")?.takeIf { it.isNotBlank() }
+        val (message, originalMessage) = BiliLocale.preferTranslated(translatedMessage, rawMessage)
         if (rpid.isBlank() || message.isBlank()) return null
         val member = reply.optJSONObject("member") ?: JSONObject()
         // Inline emotes: content.emote maps placeholder text -> {url, meta.size}.
         val emotes = buildMap {
-            val emoteObj = content?.optJSONObject("emote") ?: return@buildMap
+            val emoteObj = translatedContent?.optJSONObject("emote")
+                ?: content?.optJSONObject("emote")
+                ?: return@buildMap
             val keys = emoteObj.keys()
             while (keys.hasNext()) {
                 val key = keys.next()
@@ -950,7 +997,8 @@ class BiliClient(
             liked = reply.optInt("action", 0) == 1,
             emotes = emotes,
             pictures = pictures,
-            repliesPreview = repliesPreview
+            repliesPreview = repliesPreview,
+            originalMessage = originalMessage
         )
     }
 
@@ -971,7 +1019,7 @@ class BiliClient(
             "tids" to tids.toString(),
             "page" to page.toString()
         )
-        val jo = getJsonWbi(SEARCH_TYPE_URL, params)
+        val jo = getJsonWbi(SEARCH_TYPE_URL, params, applyLocale = true)
         val data = jo.optJSONObject("data") ?: JSONObject()
         val itemsArr = data.optJSONArray("result") ?: JSONArray()
         val items = ArrayList<SearchVideoItem>(itemsArr.length())
@@ -980,8 +1028,12 @@ class BiliClient(
             if (it.optString("type") != "video") continue
             val aid = it.optLong("aid")
             val bvid = it.optString("bvid")
-            val titleHtml = it.optString("title")
-            val titlePlain = stripHtml(titleHtml)
+            val rawTitleHtml = it.optString("title")
+            val rawTitlePlain = stripHtml(rawTitleHtml)
+            val translatedTitle = it.optString("translated_title").takeIf { t -> t.isNotBlank() }
+                ?.let { t -> stripHtml(t) }
+            val (titlePlain, originalTitle) = BiliLocale.preferTranslated(translatedTitle, rawTitlePlain)
+            val titleHtml = translatedTitle ?: rawTitleHtml
             val author = it.optString("author")
             val mid = it.optLong("mid")
             val cover = ensureHttps(it.optString("pic"))
@@ -1009,7 +1061,8 @@ class BiliClient(
                 typename = it.optString("typename").orEmpty(),
                 tag = it.optString("tag").orEmpty(),
                 description = it.optString("description").orEmpty(),
-                hitColumns = hitColumns
+                hitColumns = hitColumns,
+                originalTitle = originalTitle
             )
         }
         SearchVideoPage(
@@ -1031,7 +1084,8 @@ class BiliClient(
                 "mid" to mid.toString(),
                 "platform" to "web",
                 "web_location" to "1550101"
-            )
+            ),
+            applyLocale = true
         ).requireSuccessfulData("uploader profile")
         parseBiliUploaderProfile(data, fallbackMid = mid)
     }
@@ -1082,6 +1136,7 @@ class BiliClient(
             params = params,
             referer = "https://space.bilibili.com/$upMid/dynamic",
             origin = SPACE_ORIGIN,
+            applyLocale = true,
         )
         if (response.optInt("code", -1) == -101) throw BiliLoginRequired()
         val data = response.requireSuccessfulData("space feed($upMid)")
@@ -1109,6 +1164,7 @@ class BiliClient(
                     "fetch_row" to fetchRow,
                     "web_location" to "1430650",
                 ),
+                applyLocale = true,
             )
             if (response.optInt("code", -1) == -101) throw BiliLoginRequired()
             val items = response.requireSuccessfulData("home feed").getJSONArray("item")
@@ -1126,6 +1182,7 @@ class BiliClient(
             val response = getJsonWbi(
                 "https://api.bilibili.com/x/web-interface/archive/related",
                 mapOf("bvid" to cleanBvid),
+                applyLocale = true,
             )
             if (response.optInt("code", -1) == -101) throw BiliLoginRequired()
             val code = response.optInt("code", -1)
@@ -1172,6 +1229,7 @@ class BiliClient(
             params = params,
             referer = DYNAMIC_REFERER,
             origin = DYNAMIC_ORIGIN,
+            applyLocale = true,
         )
         val code = response.optInt("code", -1)
         if (code == -101) throw BiliLoginRequired()
@@ -1212,7 +1270,8 @@ class BiliClient(
         if (tid > 0) params["tid"] = tid.toString()
         val data = getJsonWbi(
             SPACE_ARCHIVES_URL,
-            params
+            params,
+            applyLocale = true
         ).requireSuccessfulData("uploader videos")
         parseBiliUploaderVideoPage(
             data = data,
@@ -1237,7 +1296,8 @@ class BiliClient(
                 "page_num" to resolvedPage.toString(),
                 "page_size" to resolvedPageSize.toString(),
                 "web_location" to "333.999"
-            )
+            ),
+            applyLocale = true
         ).requireSuccessfulData("uploader collections and series")
         parseBiliUploaderContentPage(
             data = data,
@@ -1267,7 +1327,8 @@ class BiliClient(
                 "sort" to sort,
                 "pn" to resolvedPage.toString(),
                 "ps" to resolvedPageSize.toString()
-            )
+            ),
+            applyLocale = true
         ).requireSuccessfulData("series archives")
         parseBiliSeriesArchivePage(
             data = data,
@@ -1345,14 +1406,18 @@ class BiliClient(
     /** 获取收藏夹元信息 */
     suspend fun getFavFolderInfo(mediaId: Long): FavFolder =
         withContext(Dispatchers.IO) {
-            val jo = getJson(FAV_FOLDER_INFO, mapOf("media_id" to mediaId.toString()))
+            val jo = getJson(FAV_FOLDER_INFO, mapOf("media_id" to mediaId.toString()), applyLocale = true)
             val o = jo.optJSONObject("data") ?: JSONObject()
             val cnt = o.optJSONObject("cnt_info")
+            val (folderTitle, origFolderTitle) = BiliLocale.preferTranslated(
+                o.optString("translated_title").takeIf { it.isNotBlank() },
+                o.optString("title")
+            )
             FavFolder(
                 mediaId = o.optLong("id"),
                 fid = o.optLong("fid"),
                 mid = o.optLong("mid"),
-                title = o.optString("title"),
+                title = folderTitle,
                 coverUrl = ensureHttps(o.optString("cover")),
                 intro = o.optString("intro"),
                 count = o.optInt("media_count"),
@@ -1362,7 +1427,8 @@ class BiliClient(
                 upperName = o.optJSONObject("upper")?.optString("name").orEmpty(),
                 attr = o.optInt("attr"),
                 state = o.optInt("state"),
-                itemType = o.optInt("type", 11)
+                itemType = o.optInt("type", 11),
+                originalTitle = origFolderTitle
             )
         }
 
@@ -1387,15 +1453,19 @@ class BiliClient(
         tid?.let { params["tid"] = it.toString() }
         scopeType?.let { params["type"] = it.toString() }
 
-        val jo = getJson(FAV_RESOURCE_LIST, params)
+        val jo = getJson(FAV_RESOURCE_LIST, params, applyLocale = true)
         val data = jo.optJSONObject("data") ?: JSONObject()
         val info = data.optJSONObject("info") ?: JSONObject()
 
+        val (folderTitle, origFolderTitle) = BiliLocale.preferTranslated(
+            info.optString("translated_title").takeIf { it.isNotBlank() },
+            info.optString("title")
+        )
         val folder = FavFolder(
             mediaId = info.optLong("id"),
             fid = info.optLong("fid"),
             mid = info.optLong("mid"),
-            title = info.optString("title"),
+            title = folderTitle,
             coverUrl = ensureHttps(info.optString("cover")),
             intro = info.optString("intro"),
             count = info.optInt("media_count"),
@@ -1405,7 +1475,8 @@ class BiliClient(
             upperName = info.optJSONObject("upper")?.optString("name").orEmpty(),
             attr = info.optInt("attr"),
             state = info.optInt("state"),
-            itemType = info.optInt("type", 11)
+            itemType = info.optInt("type", 11),
+            originalTitle = origFolderTitle
         )
 
         val medias = data.optJSONArray("medias") ?: JSONArray()
@@ -1416,11 +1487,15 @@ class BiliClient(
             val cnt = m.optJSONObject("cnt_info") ?: JSONObject()
             val bvid = m.optString("bvid").takeIf { it.isNotBlank() }
                 ?: m.optString("bv_id").takeIf { it.isNotBlank() }
+            val (itemTitle, origItemTitle) = BiliLocale.preferTranslated(
+                m.optString("translated_title").takeIf { it.isNotBlank() },
+                m.optString("title")
+            )
             items += FavResourceItem(
                 type = m.optInt("type"),
                 id = m.optLong("id"),
                 bvid = bvid,
-                title = m.optString("title"),
+                title = itemTitle,
                 coverUrl = ensureHttps(m.optString("cover")),
                 intro = m.optString("intro"),
                 durationSec = m.optInt("duration"),
@@ -1428,7 +1503,8 @@ class BiliClient(
                 upperName = upper.optString("name"),
                 play = cnt.optLongOrNull("play"),
                 danmaku = cnt.optLongOrNull("danmaku"),
-                favTime = m.optLongOrNull("fav_time")
+                favTime = m.optLongOrNull("fav_time"),
+                originalTitle = origItemTitle
             )
         }
 
@@ -1488,7 +1564,7 @@ class BiliClient(
             "page_size" to pageSize.toString(),
             "web_location" to "333.999"
         )
-        val jo = getJsonWbi(COLLECTION_ARCHIVES_URL, params)
+        val jo = getJsonWbi(COLLECTION_ARCHIVES_URL, params, applyLocale = true)
         val data = jo.optJSONObject("data") ?: JSONObject()
         val metaObj = data.optJSONObject("meta") ?: JSONObject()
         val pageObj = data.optJSONObject("page") ?: JSONObject()
@@ -1507,14 +1583,19 @@ class BiliClient(
         for (i in 0 until archives.length()) {
             val archive = archives.optJSONObject(i) ?: continue
             val stat = archive.optJSONObject("stat") ?: JSONObject()
+            val (archiveTitle, origArchiveTitle) = BiliLocale.preferTranslated(
+                archive.optString("translated_title").takeIf { it.isNotBlank() },
+                archive.optString("title")
+            )
             items += CollectionArchiveItem(
                 aid = archive.optLong("aid"),
                 bvid = archive.optString("bvid"),
-                title = archive.optString("title"),
+                title = archiveTitle,
                 coverUrl = ensureHttps(archive.optString("pic")),
                 durationSec = archive.optInt("duration"),
                 pubdate = archive.optLongOrNull("pubdate"),
-                play = stat.optLongOrNull("view")
+                play = stat.optLongOrNull("view"),
+                originalTitle = origArchiveTitle
             )
         }
 
@@ -1556,7 +1637,8 @@ class BiliClient(
             mapOf(
                 "up_mid" to upMid.toString(),
                 "web_location" to "333.1387"
-            )
+            ),
+            applyLocale = true
         )
         val data = jo.optJSONObject("data") ?: JSONObject()
         return parseFavFolderListResult(data)
@@ -1575,7 +1657,8 @@ class BiliClient(
                     "pn" to page.toString(),
                     "ps" to FAV_FOLDER_PAGE_SIZE.toString(),
                     "web_location" to "333.1387"
-                )
+                ),
+                applyLocale = true
             )
             parseFavFolderListResult(jo.optJSONObject("data") ?: JSONObject()).folders
         }.flatten()
@@ -1597,7 +1680,8 @@ class BiliClient(
                     "pn" to page.toString(),
                     "ps" to FAV_FOLDER_PAGE_SIZE.toString(),
                     "platform" to "web"
-                )
+                ),
+                applyLocale = true
             )
             val data = if (requireComplete) {
                 jo.requireSuccessfulData("collected favorite folders").also {
@@ -1643,11 +1727,16 @@ class BiliClient(
         val collectionId = o.optLong("season_id", o.optLong("series_id", 0L))
         val mediaId = o.optLong("id", collectionId)
         val fallbackType = if (collectionId != 0L) 21 else 11
+        val rawTitle = o.optString("title").ifBlank { o.optString("name") }
+        val (folderTitle, origFolderTitle) = BiliLocale.preferTranslated(
+            o.optString("translated_title").takeIf { it.isNotBlank() },
+            rawTitle
+        )
         return FavFolder(
             mediaId = mediaId,
             fid = o.optLong("fid", collectionId),
             mid = o.optLong("mid").takeIf { it != 0L } ?: upper?.optLong("mid") ?: 0L,
-            title = o.optString("title").ifBlank { o.optString("name") },
+            title = folderTitle,
             coverUrl = ensureHttps(o.optString("cover")),
             intro = o.optString("intro", o.optString("description")),
             count = o.optInt("media_count", o.optInt("total")),
@@ -1657,7 +1746,8 @@ class BiliClient(
             upperName = upper?.optString("name").orEmpty(),
             attr = o.optInt("attr"),
             state = o.optInt("state"),
-            itemType = o.optInt("type", fallbackType)
+            itemType = o.optInt("type", fallbackType),
+            originalTitle = origFolderTitle
         )
     }
 
@@ -1845,9 +1935,17 @@ class BiliClient(
         params: Map<String, String>,
         referer: String = REFERER,
         origin: String? = null,
+        applyLocale: Boolean = false,
     ): JSONObject {
-        val signed = signWbiUrl(baseUrl, params)
-        val text = executeGetAsText(signed, referer = referer, origin = origin)
+        val targetLang = if (applyLocale) BiliLocale.currentTargetLanguage() else null
+        val effectiveParams = if (targetLang != null && !params.containsKey(BiliLocale.QUERY_PARAM)) {
+            params + (BiliLocale.QUERY_PARAM to BiliLocale.buildLocaleJson(targetLang))
+        } else {
+            params
+        }
+        val effectiveReferer = BiliLocale.localizeReferer(referer, targetLang)
+        val signed = signWbiUrl(baseUrl, effectiveParams)
+        val text = executeGetAsText(signed, referer = effectiveReferer, origin = origin)
         return JSONObject(text)
     }
 
@@ -1856,11 +1954,19 @@ class BiliClient(
         params: Map<String, String>,
         referer: String = REFERER,
         origin: String? = null,
+        applyLocale: Boolean = false,
     ): JSONObject {
+        val targetLang = if (applyLocale) BiliLocale.currentTargetLanguage() else null
+        val effectiveParams = if (targetLang != null && !params.containsKey(BiliLocale.QUERY_PARAM)) {
+            params + (BiliLocale.QUERY_PARAM to BiliLocale.buildLocaleJson(targetLang))
+        } else {
+            params
+        }
+        val effectiveReferer = BiliLocale.localizeReferer(referer, targetLang)
         val builder = baseUrl.toHttpUrl().newBuilder()
-        params.forEach { (k, v) -> builder.addQueryParameter(k, v) }
+        effectiveParams.forEach { (k, v) -> builder.addQueryParameter(k, v) }
         val url = builder.build()
-        val text = executeGetAsText(url, referer = referer, origin = origin)
+        val text = executeGetAsText(url, referer = effectiveReferer, origin = origin)
         return JSONObject(text)
     }
 
@@ -2339,7 +2445,9 @@ internal fun parseBiliUploaderVideoPage(
         val video = videos.optJSONObject(index) ?: continue
         val aid = video.optLong("aid")
         val bvid = video.optString("bvid")
-        val title = stripBiliHtml(video.optString("title"))
+        val rawTitle = stripBiliHtml(video.optString("title"))
+        val translatedTitle = video.optString("translated_title").takeIf { it.isNotBlank() }?.let(::stripBiliHtml)
+        val (title, originalTitle) = BiliLocale.preferTranslated(translatedTitle, rawTitle)
         if (aid <= 0L || bvid.isBlank() || title.isBlank()) continue
         items += BiliClient.UploaderVideo(
             aid = aid,
@@ -2351,6 +2459,7 @@ internal fun parseBiliUploaderVideoPage(
             uploaderName = video.optString("author"),
             play = video.optLongIfPresent("play"),
             pubdate = video.optLongIfPresent("created"),
+            originalTitle = originalTitle,
         )
     }
     val page = data.optJSONObject("page") ?: JSONObject()
@@ -2451,7 +2560,11 @@ private fun parseBiliUploaderContents(
 private fun parseBiliSpaceArchiveItem(item: JSONObject): BiliClient.CollectionArchiveItem? {
     val aid = item.optLong("aid")
     val bvid = item.optString("bvid")
-    val title = item.optString("title")
+    val rawTitle = item.optString("title")
+    val (title, originalTitle) = BiliLocale.preferTranslated(
+        item.optString("translated_title").takeIf { it.isNotBlank() },
+        rawTitle
+    )
     if (aid <= 0L || bvid.isBlank() || title.isBlank()) return null
     return BiliClient.CollectionArchiveItem(
         aid = aid,
@@ -2460,7 +2573,8 @@ private fun parseBiliSpaceArchiveItem(item: JSONObject): BiliClient.CollectionAr
         coverUrl = normalizeBiliImageUrl(item.optString("pic")),
         durationSec = item.optInt("duration"),
         pubdate = item.optLongIfPresent("pubdate"),
-        play = item.optJSONObject("stat")?.optLongIfPresent("view")
+        play = item.optJSONObject("stat")?.optLongIfPresent("view"),
+        originalTitle = originalTitle
     )
 }
 

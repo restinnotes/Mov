@@ -15,6 +15,7 @@ import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.DownloadDone
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FormatSize
 import androidx.compose.material.icons.outlined.Headphones
@@ -65,11 +66,13 @@ import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.core.download.DownloadStatus
 import moe.ouom.neriplayer.core.download.DownloadTask
 import moe.ouom.neriplayer.core.download.GlobalDownloadManager
-import moe.ouom.neriplayer.core.download.isDownloadTaskCancellable
+import moe.ouom.neriplayer.core.download.shouldHideRemoteDownloadAction
 import moe.ouom.neriplayer.core.logging.NPLogger
 import moe.ouom.neriplayer.core.player.PlayerManager
 import moe.ouom.neriplayer.core.player.download.AudioDownloadManager
 import moe.ouom.neriplayer.core.player.model.PlaybackAudioInfo
+import moe.ouom.neriplayer.data.library.LibraryDownloadEvidence
+import moe.ouom.neriplayer.data.library.localReferences
 import moe.ouom.neriplayer.data.local.media.LocalMediaSupport
 import moe.ouom.neriplayer.data.local.media.isLocalSong
 import moe.ouom.neriplayer.data.model.SongItem
@@ -101,8 +104,6 @@ internal fun MoreOptionsMainContent(
     originalSong: SongItem,
     queue: List<SongItem>,
     isLocalSong: Boolean,
-    lyricFontScale: Float,
-    translationFontScale: Float,
     currentPlaybackAudioInfo: PlaybackAudioInfo?,
     isDismissing: Boolean,
     snackbarHostState: SnackbarHostState,
@@ -110,8 +111,6 @@ internal fun MoreOptionsMainContent(
     onOpenEditInfo: () -> Unit,
     onOpenPlaybackSound: () -> Unit,
     onOpenNoiseMasking: () -> Unit,
-    onOpenLyricBehavior: () -> Unit,
-    onOpenFontSize: () -> Unit,
     onOpenBiliVideoSkip: () -> Unit,
     onOpenListenTogether: () -> Unit,
     onShowSongDetails: () -> Unit,
@@ -141,8 +140,8 @@ internal fun MoreOptionsMainContent(
         }
         if (onViewCover != null) {
             ListItem(
-                headlineContent = { Text("查看封面原图") },
-                supportingContent = { Text("可切换此录音的播放页封面为方形或完整显示") },
+                headlineContent = { Text(stringResource(R.string.mov_cover_view_original_title)) },
+                supportingContent = { Text(stringResource(R.string.mov_cover_view_original_desc)) },
                 leadingContent = { Icon(Icons.Outlined.Info, null) },
                 modifier = Modifier.clickable(onClick = { onDismissSheet(onViewCover) })
             )
@@ -161,18 +160,14 @@ internal fun MoreOptionsMainContent(
                 modifier = Modifier.clickable(onClick = onShowSongDetails)
             )
         }
-        if (!moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled || !isLocalSong) DownloadOrDetailsAction(
+        DownloadOrDetailsAction(
             viewModel = viewModel,
             song = originalSong,
             isLocalSong = isLocalSong,
             onShowSongDetails = onShowSongDetails
         )
-        LyricsAndAlbumActions(
+        AlbumAndArtistActions(
             song = originalSong,
-            lyricFontScale = lyricFontScale,
-            translationFontScale = translationFontScale,
-            onOpenLyricBehavior = onOpenLyricBehavior,
-            onOpenFontSize = onOpenFontSize,
             onEnterAlbum = onEnterAlbum,
             onOpenArtist = onOpenArtist,
             snackbarHostState = snackbarHostState
@@ -286,7 +281,7 @@ private fun DownloadOrDetailsAction(
     isLocalSong: Boolean,
     onShowSongDetails: () -> Unit
 ) {
-    if (isLocalSong) {
+    if (isLocalSong && !ClassicalLowPower.enabled) {
         ListItem(
             headlineContent = { Text(stringResource(R.string.local_song_open_details)) },
             leadingContent = { Icon(Icons.Outlined.Info, null) },
@@ -298,49 +293,82 @@ private fun DownloadOrDetailsAction(
     val context = LocalContext.current
     val downloadPresenceVersion by GlobalDownloadManager.downloadPresenceVersion
         .collectAsStateWithLifecycle()
-    val hasLocalDownload = remember(downloadPresenceVersion, song) {
-        hasCachedLocalDownload(song)
+    if (isLocalSong) {
+        // An imported file can share a recording identity with a different downloaded copy.
+        val copy = remember(downloadPresenceVersion, song) {
+            GlobalDownloadManager.findDownloadedSongCached(song)?.takeIf { download ->
+                song.localReferences().any { it == download.filePath || it == download.mediaUri }
+            }
+        } ?: return
+        val confirmed by produceState(false, copy, downloadPresenceVersion) {
+            value = withContext(Dispatchers.IO) { LibraryDownloadEvidence(context).confirmed(copy) }
+        }
+        if (confirmed) DownloadedStatus()
+        return
     }
+    val hasLocalDownload = remember(downloadPresenceVersion, song) { hasCachedLocalDownload(song) }
     val downloadSongKey = remember(song) { song.stableKey() }
     val currentTaskFlow = remember(downloadSongKey) {
         GlobalDownloadManager.downloadTasks
             .map { tasks -> tasks.firstOrNull { it.song.stableKey() == downloadSongKey } }
             .distinctUntilChanged()
     }
-    val currentTask by currentTaskFlow.collectAsStateWithLifecycle(initialValue = null)
-    if (shouldHideDownloadActionForSong(hasLocalDownload, currentTask)) return
+    val initialTask = remember(downloadSongKey) {
+        GlobalDownloadManager.downloadTasks.value.firstOrNull { it.song.stableKey() == downloadSongKey }
+    }
+    val currentTask by currentTaskFlow.collectAsStateWithLifecycle(initialValue = initialTask)
+    val action = songDownloadAction(hasLocalDownload, currentTask)
+    if (action == SongDownloadAction.DOWNLOADED) {
+        DownloadedStatus()
+        return
+    }
 
-    val canCancel = remember(currentTask) { isDownloadTaskCancellable(currentTask) }
-    val status = currentTask?.status
-    val canClick = (
-        status != DownloadStatus.QUEUED &&
-            status != DownloadStatus.DOWNLOADING &&
-            status != DownloadStatus.WAITING_NETWORK
-        ) || canCancel
     ListItem(
-        headlineContent = { Text(stringResource(downloadActionLabel(currentTask))) },
+        headlineContent = { Text(stringResource(action.label)) },
         leadingContent = { Icon(Icons.Outlined.Download, null) },
-        supportingContent = { DownloadProgressContent(currentTask) },
-        modifier = Modifier.clickable(enabled = canClick) {
-            when (currentTask?.status) {
-                DownloadStatus.QUEUED,
-                DownloadStatus.WAITING_NETWORK,
-                DownloadStatus.DOWNLOADING -> viewModel.cancelDownload(downloadSongKey)
-                DownloadStatus.CANCELLED -> viewModel.resumeDownload(context, downloadSongKey)
-                DownloadStatus.FAILED -> viewModel.retryDownload(context, song)
-                else -> viewModel.downloadSong(context, song)
+        supportingContent = {
+            if (action != SongDownloadAction.DOWNLOAD) DownloadProgressContent(currentTask)
+        },
+        modifier = Modifier.clickable {
+            when (action) {
+                SongDownloadAction.CANCEL -> viewModel.cancelDownload(downloadSongKey)
+                SongDownloadAction.RESUME -> viewModel.resumeDownload(context, downloadSongKey)
+                SongDownloadAction.RETRY -> viewModel.retryDownload(context, song)
+                SongDownloadAction.DOWNLOAD -> viewModel.downloadSong(context, song)
+                SongDownloadAction.DOWNLOADED -> Unit
             }
         }
     )
 }
 
-private fun downloadActionLabel(task: DownloadTask?): Int {
+@Composable
+private fun DownloadedStatus() {
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.downloaded)) },
+        leadingContent = { Icon(Icons.Outlined.DownloadDone, null) },
+        supportingContent = if (ClassicalLowPower.enabled) {
+            { Text(stringResource(R.string.nav_library) + " → " + stringResource(R.string.library_offline)) }
+        } else null
+    )
+}
+
+internal enum class SongDownloadAction(val label: Int) {
+    DOWNLOAD(R.string.download_to_local),
+    CANCEL(R.string.download_cancel_download),
+    RESUME(R.string.download_resume),
+    RETRY(R.string.action_retry),
+    DOWNLOADED(R.string.downloaded)
+}
+
+internal fun songDownloadAction(hasLocalDownload: Boolean, task: DownloadTask?): SongDownloadAction {
+    if (shouldHideRemoteDownloadAction(hasLocalDownload, task)) return SongDownloadAction.DOWNLOADED
     return when (task?.status) {
         DownloadStatus.QUEUED,
         DownloadStatus.DOWNLOADING,
-        DownloadStatus.WAITING_NETWORK -> R.string.download_cancel_download
-        DownloadStatus.FAILED -> R.string.action_retry
-        else -> R.string.download_to_local
+        DownloadStatus.WAITING_NETWORK -> SongDownloadAction.CANCEL
+        DownloadStatus.FAILED -> SongDownloadAction.RETRY
+        DownloadStatus.CANCELLED -> SongDownloadAction.RESUME
+        DownloadStatus.COMPLETED, null -> SongDownloadAction.DOWNLOAD
     }
 }
 
@@ -384,38 +412,12 @@ private fun DownloadProgressContent(task: DownloadTask?) {
 }
 
 @Composable
-private fun LyricsAndAlbumActions(
+private fun AlbumAndArtistActions(
     song: SongItem,
-    lyricFontScale: Float,
-    translationFontScale: Float,
-    onOpenLyricBehavior: () -> Unit,
-    onOpenFontSize: () -> Unit,
     onEnterAlbum: (AlbumSummary) -> Unit,
     onOpenArtist: (() -> Unit)?,
     snackbarHostState: SnackbarHostState
 ) {
-    // Classical 底层已禁歌词：只隐藏歌词行为/字号入口，保留专辑入口。
-    if (!moe.ouom.neriplayer.core.classical.ClassicalLowPower.lyricsDisabled) {
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.lyrics_adjust_behavior)) },
-            leadingContent = { Icon(Icons.Outlined.Timer, null) },
-            modifier = Modifier.clickable(onClick = onOpenLyricBehavior)
-        )
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.lyrics_font_size)) },
-            leadingContent = { Icon(Icons.Outlined.FormatSize, null) },
-            supportingContent = {
-                Text(
-                    stringResource(
-                        R.string.settings_lyrics_font_scale_pair_value,
-                        (lyricFontScale * 100).roundToInt(),
-                        (translationFontScale * 100).roundToInt()
-                    )
-                )
-            },
-            modifier = Modifier.clickable(onClick = onOpenFontSize)
-        )
-    }
     val showNeteaseAlbum = isNeteaseAlbumNavigationSource(song)
     val showNeteaseArtist = onOpenArtist != null && isNeteaseArtistNavigationSource(song)
     if (!showNeteaseAlbum && !showNeteaseArtist) return

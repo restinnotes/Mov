@@ -359,10 +359,12 @@ fn parse_bilibili_page(data: &serde_json::Value, page: u64) -> BilibiliSearchPag
         .iter()
         .filter_map(|item| {
             let bvid = item["bvid"].as_str()?;
-            // 清理 HTML 高亮标签
-            let title = item["title"]
-                .as_str()
-                .unwrap_or("")
+            // 清理 HTML 高亮标签；优先采用 B 站原生译文标题
+            let raw_title = item["title"].as_str().unwrap_or("");
+            let translated_title = item["translated_title"].as_str();
+            let (chosen_title, _) =
+                crate::api::bilibili::locale::prefer_translated(translated_title, raw_title);
+            let title = chosen_title
                 .replace("<em class=\"keyword\">", "")
                 .replace("</em>", "");
             let author = item["author"].as_str().unwrap_or("").to_string();
@@ -599,6 +601,25 @@ mod bilibili_search_tests {
         assert_eq!(parse_bilibili_page(&data, 1).next_page, Some(2));
         data["numResults"] = json!(4);
         assert_eq!(parse_bilibili_page(&data, 2).next_page, None);
+    }
+
+    #[test]
+    fn prefers_translated_title_and_strips_highlight_tags() {
+        let data = json!({
+            "page": 1,
+            "numPages": 1,
+            "result": [{
+                "bvid": "BV1abc",
+                "title": "<em class=\"keyword\">肖邦</em>夜曲全集",
+                "translated_title": "Complete Chopin Nocturnes"
+            }, {
+                "bvid": "BV2def",
+                "title": "<em class=\"keyword\">贝多芬</em>第五交响曲"
+            }]
+        });
+        let page = parse_bilibili_page(&data, 1);
+        assert_eq!(page.items[0].title, "Complete Chopin Nocturnes");
+        assert_eq!(page.items[1].title, "贝多芬第五交响曲");
     }
 }
 

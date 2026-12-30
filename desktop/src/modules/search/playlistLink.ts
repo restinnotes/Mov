@@ -1,3 +1,5 @@
+import { tr } from '../../i18n/translate.ts'
+
 // Unified playlist link recognizer for Desktop (mirrors Android ExploreLinkRecognizer.kt).
 // Extracts and classifies share URLs / share text for YouTube, YouTube Music, Bilibili, NetEase, and QQ Music.
 
@@ -99,10 +101,10 @@ export function recognizePlaylistLink(input: string): PlaylistLinkTarget | null 
 
 export function playlistLinkLabel(target: PlaylistLinkTarget): string {
   switch (target.kind) {
-    case 'youtube-playlist': return 'YouTube 公开歌单'
-    case 'netease-playlist': return '网易云歌单'
-    case 'bili-favorite': return 'B 站收藏夹'
-    case 'bili-video': return 'B 站视频 / 多 P 合集'
-    case 'qq-playlist': return 'QQ 音乐歌单'
+    case 'youtube-playlist': return tr('playlist_link.youtube_playlist', 'Public YouTube playlist')
+    case 'netease-playlist': return tr('playlist_link.netease_playlist', 'NetEase playlist')
+    case 'bili-favorite': return tr('playlist_link.bili_favorite', 'Bilibili collection')
+    case 'bili-video': return tr('playlist_link.bili_video', 'Bilibili video / multi-part')
+    case 'qq-playlist': return tr('playlist_link.qq_playlist', 'QQ Music playlist')
   }
 }

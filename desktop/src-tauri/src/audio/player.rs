@@ -35,8 +35,9 @@ const REBUFFER_TARGET: Duration = Duration::from_millis(1_500);
 const EFFECTS_RECOVER_TARGET: Duration = Duration::from_millis(120);
 // 提高 PCM 环形缓冲到 6 秒（48kHz 立体声 f32 仅约 2.3 MiB），在快起播的同时增强抗抖动余量
 const PCM_CAPACITY: Duration = Duration::from_secs(6);
-const DECODE_BATCH_FRAMES: usize = 256;
-const DECODE_IDLE_SLEEP: Duration = Duration::from_millis(8);
+const DECODE_BATCH_FRAMES: usize = 2_048;
+const DECODE_IDLE_SLEEP: Duration = Duration::from_millis(25);
+const DECODE_PAUSED_WAIT: Duration = Duration::from_millis(250);
 const READY_POLL: Duration = Duration::from_millis(15);
 const FADE_STEP: Duration = Duration::from_millis(10);
 // Windows WASAPI 共享模式目标设备缓冲（64ms 吸收调度抖动，同时保持暂停/切歌低延迟；
@@ -2833,18 +2834,16 @@ fn spawn_decode_worker(
                 let writable_frames = shared.ring.writable_samples() / channels;
                 if writable_frames == 0 {
                     if shared.paused.load(Ordering::Acquire) {
-                        // 暂停期间输出回调不消费 ring，改用 condvar 有界等待，
-                        // resume/stop 会 notify 立即唤醒。
+                        // 暂停期间输出回调不消费 ring，改用 condvar 有界长等，
+                        // resume/stop/cancel 均会 notify_all 立即唤醒（零恢复延迟）。
                         if let Ok(guard) = shared.wake_lock.lock() {
-                            let _ = shared
-                                .wake
-                                .wait_timeout(guard, Duration::from_millis(25));
+                            let _ = shared.wake.wait_timeout(guard, DECODE_PAUSED_WAIT);
                         } else {
                             thread::sleep(DECODE_IDLE_SLEEP);
                         }
                     } else {
-                        // 环形缓冲有 6 秒储备，满载时 8ms 休眠只消耗 ~0.13% 储备，
-                        // 比 2ms 忙眠减少 75% 线程唤醒
+                        // 环形缓冲有 6 秒储备，满载时 25ms 休眠只消耗 ~0.4% 储备，
+                        // 搭配 2048 帧大块解码显著降低播放期线程唤醒与锁竞争
                         thread::sleep(DECODE_IDLE_SLEEP);
                     }
                     continue;

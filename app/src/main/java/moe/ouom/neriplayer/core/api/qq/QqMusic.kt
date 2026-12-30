@@ -292,4 +292,114 @@ internal object QqMusic {
         }
         Playback(null, if (auth?.optBoolean("expired") == true) R.string.qq_expired else message)
     }
+
+    private val songIdCache = object : LinkedHashMap<String, Long>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>): Boolean = size > 32
+    }
+
+    suspend fun resolveSongId(songMid: String): Long = withContext(Dispatchers.IO) {
+        val mid = songMid.trim()
+        require(mid.isNotEmpty()) {
+            moe.ouom.neriplayer.data.sync.webdav.movLocaleText("无效的 QQ 音乐歌曲 MID", "Invalid QQ Music track MID")
+        }
+        lock.withLock { songIdCache[mid] }?.let { return@withContext it }
+        val info = rpc("music.pf_song_detail_svr", "get_song_detail_yqq", qqJson("song_mid" to mid))
+            .optJSONObject("track_info")
+            ?: error(moe.ouom.neriplayer.data.sync.webdav.movLocaleText("未找到 QQ 音乐歌曲信息", "QQ Music track details not found"))
+        val id = info.optLong("id", 0L)
+        check(id > 0L) {
+            moe.ouom.neriplayer.data.sync.webdav.movLocaleText("未获取到 QQ 音乐歌曲数字 ID", "Could not resolve numeric QQ Music track ID")
+        }
+        lock.withLock { songIdCache[mid] = id }
+        id
+    }
+
+    suspend fun getSongComments(
+        songMid: String,
+        featured: Boolean,
+        page: Int,
+        pageSize: Int = 20,
+        cursor: String = ""
+    ): moe.ouom.neriplayer.core.classical.source.SourceCommentPage = withContext(Dispatchers.IO) {
+        val songId = resolveSongId(songMid)
+        if (featured) {
+            val url = "https://c.y.qq.com/base/fcgi-bin/fcg_global_comment_h5.fcg" +
+                "?biztype=1&topid=$songId&cmd=8&pagenum=0&pagesize=25&domain=qq.com&ct=24&cv=10101010"
+            val req = Request.Builder()
+                .url(url)
+                .header("Referer", "https://y.qq.com/")
+                .header("User-Agent", "Mozilla/5.0")
+                .build()
+            val raw = AppContainer.sharedOkHttpClient.newCall(req).awaitResponse { response ->
+                check(response.isSuccessful) {
+                    moe.ouom.neriplayer.data.sync.webdav.movLocaleText(
+                        "QQ 音乐热评请求失败 (${response.code})",
+                        "Failed to load QQ Music top comments (${response.code})"
+                    )
+                }
+                response.body.string()
+            }
+            moe.ouom.neriplayer.core.classical.source.parseQqH5HotCommentsPage(raw)
+        } else {
+            val data = rpc(
+                "music.globalComment.CommentReadServer",
+                "GetNewCommentList",
+                qqJson(
+                    "BizType" to 1,
+                    "BizId" to songId.toString(),
+                    "LastCommentSeqNo" to (if (page > 1) cursor else ""),
+                    "PageSize" to pageSize.coerceIn(1, 30),
+                    "PageNum" to (page - 1).coerceAtLeast(0),
+                    "WithHot" to 0
+                )
+            )
+            moe.ouom.neriplayer.core.classical.source.parseQqNewCommentsPage(data, page)
+        }
+    }
+
+    suspend fun sendSongComment(
+        songMid: String,
+        message: String,
+        rootCommentId: String? = null,
+        parentCommentId: String? = null
+    ): moe.ouom.neriplayer.core.api.bili.BiliClient.BiliRichComment = withContext(Dispatchers.IO) {
+        val trimmed = message.trim()
+        require(trimmed.isNotEmpty()) {
+            moe.ouom.neriplayer.data.sync.webdav.movLocaleText("评论内容不能为空", "Comment cannot be empty")
+        }
+        val auth = checkedSession()?.takeUnless { it.optBoolean("expired") }
+            ?: error(moe.ouom.neriplayer.core.classical.source.mapQqSendError(1000, ""))
+        val songId = resolveSongId(songMid)
+        val params = qqJson(
+            "BizType" to 1,
+            "BizId" to songId.toString(),
+            "Content" to trimmed
+        )
+        if (!rootCommentId.isNullOrBlank()) params.put("RootCommentId", rootCommentId)
+        if (!parentCommentId.isNullOrBlank()) params.put("ParentCommentId", parentCommentId)
+        val data = try {
+            rpc("music.globalComment.CommentWriteServer", "AddComment", params, auth)
+        } catch (e: IllegalStateException) {
+            val msg = e.message.orEmpty()
+            if (msg == "qq_expired") {
+                throw java.io.IOException(moe.ouom.neriplayer.core.classical.source.mapQqSendError(1000, ""))
+            }
+            val code = Regex("\\((\\d+)\\)").find(msg)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: -1
+            throw java.io.IOException(moe.ouom.neriplayer.core.classical.source.mapQqSendError(code, msg))
+        }
+        val newId = data.text("CmId").ifBlank { data.text("CommentId") }
+            .ifBlank { "local-${System.currentTimeMillis()}" }
+        moe.ouom.neriplayer.core.api.bili.BiliClient.BiliRichComment(
+            rpid = newId,
+            parent = parentCommentId ?: "0",
+            root = rootCommentId ?: newId,
+            userMid = 0L,
+            userName = moe.ouom.neriplayer.data.sync.webdav.movLocaleText("我", "Me"),
+            avatarUrl = "",
+            message = trimmed,
+            likeCount = 0L,
+            replyCount = 0,
+            ctimeSec = System.currentTimeMillis() / 1000L
+        )
+    }
 }

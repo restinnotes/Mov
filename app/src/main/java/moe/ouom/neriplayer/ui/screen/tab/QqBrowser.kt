@@ -1,5 +1,6 @@
 package moe.ouom.neriplayer.ui.screen.tab
 
+import moe.ouom.neriplayer.core.classical.catalog.CatalogKeys
 import moe.ouom.neriplayer.core.player.PlayerManager
 import android.annotation.SuppressLint
 import android.webkit.CookieManager
@@ -17,7 +18,13 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -26,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -44,14 +52,23 @@ import kotlinx.coroutines.supervisorScope
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.api.qq.*
 import moe.ouom.neriplayer.core.classical.ClassicalLowPower
+import moe.ouom.neriplayer.core.classical.MovRecordingSource
 import moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog
 import moe.ouom.neriplayer.core.classical.catalog.ClassicalSearchExpansion
 import moe.ouom.neriplayer.core.classical.catalog.ClassicalSearchPlan
 import moe.ouom.neriplayer.core.classical.catalog.ClassicalSearchPlatform
 import moe.ouom.neriplayer.data.platform.netease.NeteaseAccessTag
 import moe.ouom.neriplayer.ui.component.NeteaseVipBadge
+import moe.ouom.neriplayer.ui.component.classical.MovRecordingArtwork
+import moe.ouom.neriplayer.ui.theme.MovShapes
+import moe.ouom.neriplayer.ui.viewmodel.tab.QqEntitlementStatus
+import moe.ouom.neriplayer.ui.viewmodel.tab.SearchEntitlements
+import moe.ouom.neriplayer.ui.viewmodel.tab.classifySongPlayability
+import moe.ouom.neriplayer.ui.viewmodel.tab.playabilitySortTier
 import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.data.model.stableKey
+import moe.ouom.neriplayer.ui.haptic.HapticIconButton
+import moe.ouom.neriplayer.ui.haptic.performHapticFeedback
 
 @Composable
 internal fun QqBadge(song: SongItem) {
@@ -71,9 +88,18 @@ internal fun QqBrowser(
     libraryPlaylist: QqCollection? = null, onClosePlaylist: () -> Unit = {},
     initialSinger: QqSingerRef? = null, onConsumeInitialSinger: () -> Unit = {},
     onSearchPlay: ((SongItem) -> Unit)? = null,
+    selectedKind: QqKind? = null,
+    onKindChange: ((QqKind) -> Unit)? = null,
+    showInlineKindBar: Boolean = true,
+    selectionMode: Boolean = false,
+    selectedKeys: Set<String> = emptySet(),
+    onToggleSelect: ((SongItem) -> Unit)? = null,
+    onLongPressSong: ((SongItem) -> Unit)? = null,
+    onCollectToPlaylist: ((SongItem) -> Unit)? = null,
+    onSelectableSongsChanged: ((List<SongItem>) -> Unit)? = null,
     emptyQueryContent: (@Composable () -> Unit)? = null
 ) {
-    var kind by rememberSaveable(libraryPlaylist) {
+    var localKind by rememberSaveable(libraryPlaylist) {
         mutableStateOf(
             when {
                 libraryPlaylist != null -> QqKind.MINE
@@ -82,11 +108,34 @@ internal fun QqBrowser(
             }
         )
     }
-    Column(modifier.padding(horizontal = 16.dp)) {
-        if (libraryPlaylist == null) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val labels = listOf(R.string.qq_song, R.string.qq_album, R.string.qq_singer, R.string.qq_playlist, R.string.qq_mine)
-            QqKind.entries.filter { it != QqKind.MINE }.forEach { item ->
-                FilterChip(kind == item, { kind = item }, { Text(stringResource(labels[item.ordinal])) })
+    val kind = if (libraryPlaylist != null) QqKind.MINE else (selectedKind ?: localKind)
+    fun updateKind(next: QqKind) {
+        localKind = next
+        onKindChange?.invoke(next)
+    }
+    val qqAccountRevision by QqMusic.accountRevision.collectAsState()
+    var qqEntitlement by remember { mutableStateOf(QqEntitlementStatus.UNKNOWN) }
+    LaunchedEffect(qqAccountRevision) {
+        qqEntitlement = QqMusic.vipEntitlement()
+    }
+    Column(modifier) {
+        if (libraryPlaylist == null && showInlineKindBar) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val labels = listOf(R.string.qq_song, R.string.qq_album, R.string.qq_singer, R.string.qq_playlist, R.string.qq_mine)
+                QqKind.entries.filter { it != QqKind.MINE }.forEach { item ->
+                    FilterChip(
+                        selected = kind == item,
+                        onClick = { updateKind(item) },
+                        label = { Text(stringResource(labels[item.ordinal])) },
+                        shape = MovShapes.Pill
+                    )
+                }
             }
         }
         key(kind, if (kind == QqKind.MINE) "" else query, libraryPlaylist?.key) {
@@ -157,7 +206,7 @@ internal fun QqBrowser(
             }
             LaunchedEffect(initialSinger) {
                 if (initialSinger != null && libraryPlaylist == null) {
-                    if (kind != QqKind.SINGER) kind = QqKind.SINGER
+                    if (kind != QqKind.SINGER) updateKind(QqKind.SINGER)
                     openSinger(initialSinger)
                     onConsumeInitialSinger()
                 }
@@ -203,19 +252,21 @@ internal fun QqBrowser(
                                         }
                                     }.awaitAll()
                                 }
-                                val succeeded = outcomes.mapNotNull { it.getOrNull() }
-                                if (succeeded.isEmpty()) {
+                                val succeededPairs = queries.zip(outcomes).mapNotNull { (q, r) -> r.getOrNull()?.let { q to it } }
+                                if (succeededPairs.isEmpty()) {
                                     throw outcomes.firstNotNullOfOrNull { it.exceptionOrNull() }
                                         ?: IllegalStateException("QQ Music search failed")
                                 }
-                                expandedQueries = queries
-                                    .filterIndexed { i, _ -> outcomes[i].isSuccess }
+                                val succeeded = succeededPairs.map { it.second }
+                                val origIdx = succeededPairs.indexOfFirst { (q, _) -> CatalogKeys.normalize(q) == CatalogKeys.normalize(plan.original) }
+                                expandedQueries = succeededPairs
+                                    .map { it.first }
                                     .filterNot { it.equals(query.trim(), ignoreCase = true) }
                                     .distinctBy { it.lowercase() }
                                 val mergedTracks = if (succeeded.size == 1) {
                                     succeeded.first().tracks
                                 } else {
-                                    mergeClassicalQqTracks(succeeded.map { it.tracks }, plan)
+                                    mergeClassicalQqTracks(succeeded.map { it.tracks }, plan, origIdx)
                                 }
                                 QqPage(
                                     tracks = mergedTracks,
@@ -242,12 +293,27 @@ internal fun QqBrowser(
                 catch (e: Exception) { error = if (e.message == "qq_expired") R.string.qq_expired else R.string.qq_error }
                 finally { loading = false }
             }
-            val tracks = if (current != null) (if (isSingerDetail && singerAlbumsMode) emptyList() else details) else result.tracks
+            val tracks = remember(current, isSingerDetail, singerAlbumsMode, details, result.tracks, kind, qqEntitlement) {
+                if (current != null) {
+                    if (isSingerDetail && singerAlbumsMode) emptyList() else details
+                } else if (kind == QqKind.SONG) {
+                    val entitlements = SearchEntitlements(qq = qqEntitlement)
+                    result.tracks.sortedBy { playabilitySortTier(it.song, classifySongPlayability(it.song, entitlements)) }
+                } else {
+                    result.tracks
+                }
+            }
             val displayedCollections = if (isSingerDetail && singerAlbumsMode) singerAlbums else if (current == null) result.collections else emptyList()
             val songs = remember(tracks) { tracks.map { it.song } }
+            LaunchedEffect(songs) {
+                onSelectableSongsChanged?.invoke(songs)
+            }
+            DisposableEffect(Unit) {
+                onDispose { onSelectableSongsChanged?.invoke(emptyList()) }
+            }
             if (current == null && expandedQueries.isNotEmpty()) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -266,7 +332,10 @@ internal fun QqBrowser(
                 }
             }
             if (current != null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     TextButton(close) { Text(stringResource(R.string.qq_back)) }
                     Text(listOf(current.title, if (isSingerDetail) "" else current.year.ifEmpty { tracks.firstOrNull()?.date.orEmpty().take(4) })
                         .filter(String::isNotBlank).joinToString(" · "), Modifier.weight(1f), maxLines = 2)
@@ -275,7 +344,7 @@ internal fun QqBrowser(
                     }
                 }
                 if (isSingerDetail) {
-                    Row(Modifier.padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(!singerAlbumsMode, {
                             if (singerAlbumsMode) {
                                 singerAlbumsMode = false
@@ -283,7 +352,7 @@ internal fun QqBrowser(
                                 singerMore = false
                                 details = emptyList()
                             }
-                        }, { Text(stringResource(R.string.qq_song)) })
+                        }, { Text(stringResource(R.string.qq_song)) }, shape = MovShapes.Pill)
                         FilterChip(singerAlbumsMode, {
                             if (!singerAlbumsMode) {
                                 singerAlbumsMode = true
@@ -291,96 +360,213 @@ internal fun QqBrowser(
                                 singerMore = false
                                 singerAlbums = emptyList()
                             }
-                        }, { Text(stringResource(R.string.qq_album)) })
+                        }, { Text(stringResource(R.string.qq_album)) }, shape = MovShapes.Pill)
                     }
                 }
             }
-            if (needsQuery && emptyQueryContent != null) {
-                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            val isInitialLoading = loading && tracks.isEmpty() && displayedCollections.isEmpty()
+            val isBlockingError = error != 0 && tracks.isEmpty() && displayedCollections.isEmpty()
+            val isBlockingEmpty = !loading && error == 0 && !needsQuery && tracks.isEmpty() && displayedCollections.isEmpty()
+            when {
+                needsQuery && emptyQueryContent != null -> Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     emptyQueryContent()
                 }
-            } else LazyColumn(state = if (current == null) listState else rememberLazyListState(),
-                contentPadding = PaddingValues(bottom = bottom)) {
-                items(displayedCollections, key = { it.key }) { item ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable {
-                            if (isSingerDetail && item.kind == QqKind.ALBUM) {
-                                parentSinger = current
-                            } else if (item.kind == QqKind.SINGER) {
-                                parentSinger = null
-                                singerAlbumsMode = false
-                                singerPage = 1
-                                singerMore = false
-                                singerAlbums = emptyList()
-                            }
-                            details = emptyList()
-                            selected = item
-                        }.padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                needsQuery -> ClassicalSearchFeedback(
+                    message = stringResource(R.string.qq_hint),
+                    modifier = Modifier.weight(1f).fillMaxWidth().padding(bottom = bottom)
+                )
+                isInitialLoading -> Box(
+                    modifier = Modifier.weight(1f).fillMaxWidth().padding(bottom = bottom),
+                    contentAlignment = Alignment.Center
+                ) { CircularProgressIndicator() }
+                isBlockingError && error == R.string.qq_expired -> Box(
+                    modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp, vertical = 24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        AsyncImage(
-                            item.cover,
-                            null,
-                            if (item.kind == QqKind.SINGER) Modifier.size(56.dp).clip(CircleShape) else Modifier.size(56.dp)
+                        Text(
+                            text = stringResource(if (kind == QqKind.MINE) R.string.qq_mine_login else R.string.qq_expired),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                            Text(item.title, maxLines = 2)
-                            Text(listOf(item.year, item.artist).filter(String::isNotBlank).joinToString(" · "),
-                                style = MaterialTheme.typography.bodySmall)
-                        }
-                        if (item.count > 0 && item.kind != QqKind.SINGER) Text(item.count.toString())
+                        Button({ signingIn = true }) { Text(stringResource(R.string.qq_login)) }
                     }
                 }
-                itemsIndexed(tracks) { index, track ->
-                    val song = track.song
-                    var menu by remember(song) { mutableStateOf(false) }
-                    if (current != null && current.kind == QqKind.ALBUM) {
-                        Text("${stringResource(R.string.qq_disc)} ${track.disc} · ${track.number.takeIf { it > 0 } ?: index + 1}",
-                            style = MaterialTheme.typography.labelSmall)
-                    }
-                    ClassicalSearchSongRow(song, false, {
-                        if (current == null && onSearchPlay != null) onSearchPlay(song)
-                        else PlayerManager.playListRow(songs, index, onPlay)
-                    }) {
-                        Box {
-                            IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.cd_more_actions)) }
-                            DropdownMenu(menu, { menu = false }) {
-                                DropdownMenuItem({ Text(stringResource(R.string.qq_next)) }, { menu = false; onNext(song) })
-                                DropdownMenuItem({ Text(stringResource(R.string.qq_queue)) }, { menu = false; onQueue(song) })
-                                DropdownMenuItem({ Text((if (song.stableKey() in favoriteKeys) "♥ " else "♡ ") +
-                                    stringResource(R.string.qq_favorite)) }, { menu = false; onFavorite(song) }, enabled = ready)
-                                if (track.singers.isNotEmpty() && libraryPlaylist == null) {
-                                    val firstSinger = track.singers.first()
-                                    DropdownMenuItem(
-                                        text = { Text("${stringResource(R.string.qq_view_artist)} · ${firstSinger.name}") },
-                                        leadingIcon = { Icon(Icons.Outlined.Person, contentDescription = null) },
-                                        onClick = {
-                                            menu = false
-                                            openSinger(firstSinger)
-                                        }
+                isBlockingError -> ClassicalSearchFeedback(
+                    message = stringResource(error),
+                    modifier = Modifier.weight(1f).fillMaxWidth().padding(bottom = bottom),
+                    onRetry = { retry++ }
+                )
+                isBlockingEmpty -> ClassicalSearchFeedback(
+                    message = stringResource(R.string.qq_empty),
+                    modifier = Modifier.weight(1f).fillMaxWidth().padding(bottom = bottom)
+                )
+                else -> LazyColumn(
+                    state = if (current == null) listState else rememberLazyListState(),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = bottom),
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                ) {
+                    items(displayedCollections, key = { it.key }) { item ->
+                        val subtitle = listOfNotNull(
+                            item.year.takeIf(String::isNotBlank),
+                            if (item.count > 0 && item.kind != QqKind.SINGER) {
+                                pluralStringResource(R.plurals.count_songs_format, item.count, item.count)
+                            } else null,
+                            item.artist.takeIf(String::isNotBlank)
+                        ).joinToString(" · ")
+                        LinkedCollectionRow(
+                            title = item.title,
+                            subtitle = subtitle,
+                            coverUrl = item.cover,
+                            offlineMode = false,
+                            source = MovRecordingSource.QQ,
+                            artworkShape = if (item.kind == QqKind.SINGER) CircleShape else MovShapes.RowArtwork,
+                            fallbackIcon = {
+                                when (item.kind) {
+                                    QqKind.SINGER -> Icon(
+                                        imageVector = Icons.Filled.AccountCircle,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(34.dp)
+                                    )
+                                    QqKind.ALBUM -> Icon(
+                                        imageVector = Icons.Filled.Album,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                    else -> Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(30.dp)
                                     )
                                 }
-                                QqSongActions(song) { menu = false }
+                            },
+                            onClick = {
+                                if (isSingerDetail && item.kind == QqKind.ALBUM) {
+                                    parentSinger = current
+                                } else if (item.kind == QqKind.SINGER) {
+                                    parentSinger = null
+                                    singerAlbumsMode = false
+                                    singerPage = 1
+                                    singerMore = false
+                                    singerAlbums = emptyList()
+                                }
+                                details = emptyList()
+                                selected = item
+                            }
+                        )
+                    }
+                    itemsIndexed(tracks, key = { idx, t -> "qq:${t.song.stableKey()}:$idx" }) { index, track ->
+                        val song = track.song
+                        val songKey = song.stableKey()
+                        val isFavoriteSong = songKey in favoriteKeys
+                        var menu by remember(songKey) { mutableStateOf(false) }
+                        if (current != null && current.kind == QqKind.ALBUM) {
+                            Text(
+                                text = "${stringResource(R.string.qq_disc)} ${track.disc} · ${track.number.takeIf { it > 0 } ?: index + 1}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp)
+                            )
+                        }
+                        ClassicalSearchSongRow(
+                            song = song,
+                            offlineMode = false,
+                            selectionMode = selectionMode,
+                            selected = selectionMode && songKey in selectedKeys,
+                            onClick = {
+                                if (selectionMode && onToggleSelect != null) {
+                                    onToggleSelect(song)
+                                } else if (current == null && onSearchPlay != null) {
+                                    onSearchPlay(song)
+                                } else {
+                                    PlayerManager.playListRow(songs, index, onPlay)
+                                }
+                            },
+                            onLongClick = onLongPressSong?.let { cb -> { cb(song) } },
+                            trailingContent = {
+                                if (!selectionMode) {
+                                    Box {
+                                        HapticIconButton(onClick = { menu = true }) {
+                                            Icon(
+                                                imageVector = Icons.Default.MoreVert,
+                                                contentDescription = stringResource(R.string.cd_more_actions),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        DropdownMenu(menu, { menu = false }) {
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.local_playlist_play_next)) },
+                                                onClick = { menu = false; onNext(song) }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.search_result_add_to_current_queue)) },
+                                                onClick = { menu = false; onQueue(song) }
+                                            )
+                                            if (onCollectToPlaylist != null) {
+                                                DropdownMenuItem(
+                                                    text = { Text(stringResource(R.string.classical_collect_to)) },
+                                                    leadingIcon = { Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, null) },
+                                                    onClick = {
+                                                        context.performHapticFeedback()
+                                                        menu = false
+                                                        onCollectToPlaylist(song)
+                                                    }
+                                                )
+                                            }
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.qq_favorite)) },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = if (isFavoriteSong) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                                                        contentDescription = null,
+                                                        tint = if (isFavoriteSong) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                },
+                                                onClick = { menu = false; onFavorite(song) },
+                                                enabled = ready
+                                            )
+                                            if (track.singers.isNotEmpty() && libraryPlaylist == null) {
+                                                val firstSinger = track.singers.first()
+                                                DropdownMenuItem(
+                                                    text = { Text("${stringResource(R.string.qq_view_artist)} · ${firstSinger.name}") },
+                                                    leadingIcon = { Icon(Icons.Outlined.Person, contentDescription = null) },
+                                                    onClick = {
+                                                        menu = false
+                                                        openSinger(firstSinger)
+                                                    }
+                                                )
+                                            }
+                                            QqSongActions(song) { menu = false }
+                                        }
+                                    }
+                                }
+                            }
+                        )
+                    }
+                    item {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            when {
+                                loading -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                                error != 0 -> TextButton({ retry++ }) {
+                                    Text(stringResource(error) + " · " + stringResource(R.string.qq_retry))
+                                }
+                                current == null && result.more -> TextButton({ page++ }) {
+                                    Text(stringResource(R.string.qq_more))
+                                }
+                                isSingerDetail && singerMore -> TextButton({ singerPage++ }) {
+                                    Text(stringResource(R.string.qq_more))
+                                }
                             }
                         }
-                    }
-                }
-                item {
-                    when {
-                        needsQuery -> Text(stringResource(R.string.qq_hint))
-                        loading -> CircularProgressIndicator(Modifier.size(28.dp))
-                        error == R.string.qq_expired -> Column(
-                            Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Text(stringResource(if (kind == QqKind.MINE) R.string.qq_mine_login else R.string.qq_expired))
-                            Button({ signingIn = true }) { Text(stringResource(R.string.qq_login)) }
-                        }
-                        error != 0 -> TextButton({ retry++ }) { Text(stringResource(error) + " · " + stringResource(R.string.qq_retry)) }
-                        current == null && result.more -> TextButton({ page++ }) { Text(stringResource(R.string.qq_more)) }
-                        isSingerDetail && singerMore -> TextButton({ singerPage++ }) { Text(stringResource(R.string.qq_more)) }
-                        tracks.isEmpty() && displayedCollections.isEmpty() -> Text(stringResource(R.string.qq_empty))
                     }
                 }
             }
@@ -502,17 +688,24 @@ internal fun QqLoginDialog(onDismiss: () -> Unit, onSignedIn: (String) -> Unit) 
 internal fun mergeClassicalQqTracks(
     variantLists: List<List<QqTrack>>,
     plan: ClassicalSearchPlan,
+    originalVariantIdx: Int = 0,
 ): List<QqTrack> {
     if (variantLists.isEmpty()) return emptyList()
     if (variantLists.size == 1) return variantLists.first()
     data class Entry(
         val track: QqTrack,
-        var score: Int,
+        var bestScore: Int,
         var bestRank: Int,
+        var hits: Int,
+        var fromOriginal: Boolean,
+        var hasRelevantHit: Boolean,
     )
     val merged = LinkedHashMap<String, Entry>()
     variantLists.forEachIndexed { variantIdx, list ->
-        val baseBonus = if (variantIdx == 0) 120 else 88
+        val isOriginal = variantIdx == originalVariantIdx
+        val isPrimary = if (originalVariantIdx >= 0) isOriginal else variantIdx == 0
+        val baseBonus = if (isPrimary) 220 else 90
+        val minRankScore = if (isPrimary) 100 else 1
         list.forEachIndexed { rank, track ->
             val relAdj = ClassicalSearchExpansion.relevanceAdjustment(
                 title = track.song.name,
@@ -521,22 +714,33 @@ internal fun mergeClassicalQqTracks(
                 plan = plan,
                 variantIndex = variantIdx,
             )
-            val rankScore = (baseBonus - rank * 3).coerceAtLeast(1) + relAdj
+            val rankScore = (baseBonus - rank * 3).coerceAtLeast(minRankScore) + relAdj
             val key = track.song.audioId?.takeIf(String::isNotBlank) ?: track.song.stableKey()
             val existing = merged[key]
             if (existing != null) {
-                if (relAdj >= 0) {
-                    existing.score += rankScore.coerceAtLeast(10) + 45
-                } else {
-                    existing.score = maxOf(existing.score, rankScore)
-                }
+                existing.hits += 1
+                existing.fromOriginal = existing.fromOriginal || isOriginal
+                existing.hasRelevantHit = existing.hasRelevantHit || relAdj >= 0
+                if (rankScore > existing.bestScore) existing.bestScore = rankScore
                 if (rank < existing.bestRank) existing.bestRank = rank
             } else {
-                merged[key] = Entry(track = track, score = rankScore, bestRank = rank)
+                merged[key] = Entry(
+                    track = track,
+                    bestScore = rankScore,
+                    bestRank = rank,
+                    hits = 1,
+                    fromOriginal = isOriginal,
+                    hasRelevantHit = relAdj >= 0,
+                )
             }
         }
     }
     return merged.values
-        .sortedWith(compareByDescending<Entry> { it.score }.thenBy { it.bestRank })
+        .sortedWith(
+            compareByDescending<Entry> { entry ->
+                val consensus = if (!entry.hasRelevantHit || entry.hits <= 1) 0 else if (entry.fromOriginal) 55 else 24
+                entry.bestScore + consensus
+            }.thenBy { it.bestRank }
+        )
         .map { it.track }
 }

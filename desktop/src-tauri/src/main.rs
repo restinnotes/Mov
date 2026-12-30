@@ -128,6 +128,11 @@ fn main() {
                 }
             }
 
+            // 启动即恢复运行时语言与平台翻译偏好
+            if let Ok(loaded) = mov_desktop::settings::store::load_settings(&handle) {
+                settings_cmd::apply_runtime_settings(&loaded.settings);
+            }
+
             // 恢复持久化的登录 Cookie
             {
                 let state = handle.state::<AppState>();
@@ -210,49 +215,59 @@ fn main() {
                 let mut last_stalled = false;
                 let mut last_logged_playing: Option<bool> = None;
                 let mut last_position_emit = std::time::Instant::now();
-                let mut media_update_counter: u32 = 0;
                 // 缓存上次发送给 media session 的元数据 ID，避免重复设置
                 let mut last_media_track_id = String::new();
                 let mut last_paused_position = None;
                 let mut last_media_position = None;
-                // 每 300 tick（约 60s）回收一次服务端轮换的 Cookie
-                let mut cookie_sync_counter: u32 = 0;
+                let mut last_cookie_sync = std::time::Instant::now();
+                let mut last_media_update = std::time::Instant::now();
+                let mut ticker_interval = Duration::from_millis(500);
+                let emit_media_action = |action: MediaAction| match action {
+                    MediaAction::Play => {
+                        let _ = handle_ticker.emit("media:play", ());
+                    }
+                    MediaAction::Pause => {
+                        let _ = handle_ticker.emit("media:pause", ());
+                    }
+                    MediaAction::Toggle => {
+                        let _ = handle_ticker.emit("media:toggle", ());
+                    }
+                    MediaAction::Next => {
+                        let _ = handle_ticker.emit("media:next", ());
+                    }
+                    MediaAction::Previous => {
+                        let _ = handle_ticker.emit("media:previous", ());
+                    }
+                    MediaAction::SeekTo(ms) => {
+                        let _ = handle_ticker.emit(
+                            "media:seek-requested",
+                            serde_json::json!({ "positionMs": ms }),
+                        );
+                    }
+                };
 
                 loop {
-                    std::thread::sleep(Duration::from_millis(200));
+                    // 用 recv_timeout 替代固定 200ms sleep：
+                    // 1) 媒体键零延迟即时唤醒；2) 空闲/暂停时自动放宽至 500ms 减少 60% 线程唤醒
+                    match media_action_rx.recv_timeout(ticker_interval) {
+                        Ok(action) => {
+                            emit_media_action(action);
+                            while let Ok(more) = media_action_rx.try_recv() {
+                                emit_media_action(more);
+                            }
+                        }
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                            std::thread::sleep(ticker_interval);
+                        }
+                    }
 
                     let state = handle_ticker.state::<AppState>();
 
-                    cookie_sync_counter = cookie_sync_counter.wrapping_add(1);
-                    if cookie_sync_counter.is_multiple_of(300) {
+                    // 每 60s 回收一次服务端轮换的 Cookie
+                    if last_cookie_sync.elapsed() >= Duration::from_secs(60) {
+                        last_cookie_sync = std::time::Instant::now();
                         auth_cmd::persist_rotated_cookies(&handle_ticker, state.inner());
-                    }
-
-                    // 处理媒体键事件
-                    while let Ok(action) = media_action_rx.try_recv() {
-                        match action {
-                            MediaAction::Play => {
-                                let _ = handle_ticker.emit("media:play", ());
-                            }
-                            MediaAction::Pause => {
-                                let _ = handle_ticker.emit("media:pause", ());
-                            }
-                            MediaAction::Toggle => {
-                                let _ = handle_ticker.emit("media:toggle", ());
-                            }
-                            MediaAction::Next => {
-                                let _ = handle_ticker.emit("media:next", ());
-                            }
-                            MediaAction::Previous => {
-                                let _ = handle_ticker.emit("media:previous", ());
-                            }
-                            MediaAction::SeekTo(ms) => {
-                                let _ = handle_ticker.emit(
-                                    "media:seek-requested",
-                                    serde_json::json!({ "positionMs": ms }),
-                                );
-                            }
-                        }
                     }
 
                     // 快速快照（锁持有 <1μs）
@@ -262,6 +277,7 @@ fn main() {
                             last_paused_position = None;
                             last_media_position = None;
                             last_ended = false;
+                            ticker_interval = Duration::from_millis(500);
                             // 空闲时也更新 media session 状态
                             if !last_media_track_id.is_empty() {
                                 if let Some(ref ms) = media_session {
@@ -282,6 +298,11 @@ fn main() {
 
                     let (snap_playing, snap_pos, snap_dur, snap_generation, shared_level) =
                         snapshot;
+                    ticker_interval = if snap_playing {
+                        Duration::from_millis(200)
+                    } else {
+                        Duration::from_millis(500)
+                    };
 
                     if last_logged_playing != Some(snap_playing) {
                         last_logged_playing = Some(snap_playing);
@@ -337,10 +358,8 @@ fn main() {
                         }
                     }
 
-                    // 媒体会话同步（每 1s = 每 5 个 tick）
+                    // 媒体会话同步（每 1s）
                     if let Some(ref ms) = media_session {
-                        media_update_counter += 1;
-
                         // 元数据来源改为前端镜像: PlayQueue 从不被前端填充, 读它使
                         // SMTC/MPRIS 永远拿不到曲目信息（PB-01）
                         let current_meta = state.media_metadata.lock().clone();
@@ -357,8 +376,8 @@ fn main() {
                             }
                         }
 
-                        if media_update_counter >= 5 {
-                            media_update_counter = 0;
+                        if last_media_update.elapsed() >= Duration::from_secs(1) {
+                            last_media_update = std::time::Instant::now();
                             let position = (snap_generation, snap_playing, snap_pos);
                             if snap_playing || last_media_position != Some(position) {
                                 ms.update_playback(snap_playing, snap_pos);
@@ -367,11 +386,12 @@ fn main() {
                         }
                     }
 
-                    // 慢检测：短锁发起查询，锁外等待结果——旧实现在持锁状态下
-                    // recv_timeout(100ms)，音频线程忙（crossfade/prepare/seek）时
-                    // 每 tick 持锁满 100ms，阻塞 pause/get_player_state 等命令
-                    // 中段解码饿死/虚拟 body 落点失败不能当「播完」——只在接近曲尾才 emit track-ended
-                    {
+                    // 慢检测：暂停态或开播 500ms 内 classify_playback_finish 必返回 None，
+                    // 直接跳过 QueryEmpty 跨线程消息，避免暂停期间持续唤醒音频线程
+                    if !snap_playing || snap_pos <= 500 {
+                        last_stalled = false;
+                        last_ended = false;
+                    } else {
                         let (finished_rx, position_ms, duration_ms, was_playing) = {
                             let player = state.player.lock();
                             (
@@ -512,6 +532,12 @@ fn main() {
              source_cmd::get_bili_chapters,
              source_cmd::get_bili_comments,
              source_cmd::get_bili_comment_replies,
+             source_cmd::send_bili_comment,
+             source_cmd::get_netease_comments,
+             source_cmd::get_netease_comment_replies,
+             source_cmd::send_netease_comment,
+             source_cmd::get_qq_comments,
+             source_cmd::send_qq_comment,
              source_cmd::get_bili_video_pages,
             settings_cmd::get_settings,
             settings_cmd::save_settings,
@@ -598,6 +624,8 @@ fn main() {
             community_cmd::mov_check_update,
             sync_cmd::mov_cloud_auth,
             sync_cmd::mov_cloud_key,
+            sync_cmd::mov_cloud_export_recovery_code,
+            sync_cmd::mov_cloud_upgrade_e2ee,
             sync_cmd::mov_handoff_choice,
             sync_cmd::mov_playback,
             sync_cmd::mov_cloud_logout,

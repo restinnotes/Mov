@@ -7,7 +7,7 @@ import { newCode, unlock } from './vault-helper.mjs'
 
 function setup() {
   const db = new DatabaseSync(':memory:')
-  for (const migration of ['0001_init', '0002_playback', '0003_privacy', '0005_account_binding']) {
+  for (const migration of ['0001_init', '0002_playback', '0003_privacy', '0005_account_binding', '0006_password_e2ee']) {
     db.exec(readFileSync(new URL('../migrations/' + migration + '.sql', import.meta.url), 'utf8'))
   }
   const DB = {

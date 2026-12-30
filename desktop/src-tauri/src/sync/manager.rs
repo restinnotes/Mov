@@ -1081,10 +1081,16 @@ const SYSTEM_LOCAL_ID: i64 = -1002;
 
 /// 识别系统歌单的候选名称
 const FAVORITES_NAMES: &[&str] = &["我喜欢的音乐", "我喜歡的音樂", "お気に入りの曲", "Liked Songs", "My Favorite Music"];
-const LOCAL_NAMES: &[&str] = &["本地音乐", "本機音樂", "ローカル音楽", "Local Music"];
+const LOCAL_NAMES: &[&str] = &["本地文件", "本地音乐", "本機檔案", "本機音樂", "ローカルファイル", "ローカル音楽", "Local Files", "Local Music"];
 
-fn is_favorites_name(name: &str) -> bool { FAVORITES_NAMES.contains(&name) }
-fn is_local_name(name: &str) -> bool { LOCAL_NAMES.contains(&name) }
+fn is_favorites_name(name: &str) -> bool {
+    let trimmed = name.trim();
+    FAVORITES_NAMES.iter().any(|n| n.eq_ignore_ascii_case(trimmed))
+}
+fn is_local_name(name: &str) -> bool {
+    let trimmed = name.trim();
+    LOCAL_NAMES.iter().any(|n| n.eq_ignore_ascii_case(trimmed))
+}
 
 /// 解析 SyncPlaylist ID，识别系统歌单
 fn resolve_system_id(sp_id: &str, sp_name: &str) -> i64 {
@@ -1183,9 +1189,17 @@ fn save_synced_playlists_locked(merged: &SyncData) -> AppResult<()> {
             }
         }
 
+        let resolved_name = if local_id == SYSTEM_FAVORITES_ID {
+            crate::i18n::t("我喜欢的音乐", "Liked Songs").to_string()
+        } else if local_id == SYSTEM_LOCAL_ID {
+            crate::i18n::t("本地文件", "Local Files").to_string()
+        } else {
+            playlist.name
+        };
+
         new_playlists.push(Playlist {
             id: local_id,
-            name: playlist.name,
+            name: resolved_name,
             tracks,
             modified_at: playlist.modified_at.max(0) as u64,
             custom_cover_url: normalize_sync_playlist_cover_url(playlist.custom_cover_url.as_deref()),
@@ -1311,7 +1325,13 @@ where
     let content = match std::fs::read_to_string(path) {
         Ok(content) => content,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(AppError::Other(format!("读取 {label} 失败: {error}"))),
+        Err(error) => {
+            return Err(AppError::Other(if crate::i18n::is_zh() {
+                format!("读取 {label} 失败: {error}")
+            } else {
+                format!("Failed to read {label}: {error}")
+            }))
+        }
     };
 
     match serde_json::from_str::<T>(&content) {
@@ -1323,10 +1343,14 @@ where
                 "{label} 解析失败, 现场已隔离到 {:?}: {error}",
                 quarantined
             );
-            Err(AppError::Other(format!(
-                "{label} 已损坏, 原文件已隔离到 {:?}: {error}",
-                quarantined
-            )))
+            Err(AppError::Other(if crate::i18n::is_zh() {
+                format!("{label} 已损坏, 原文件已隔离到 {:?}: {error}", quarantined)
+            } else {
+                format!(
+                    "{label} is corrupted; original file was quarantined to {:?}: {error}",
+                    quarantined
+                )
+            }))
         }
     }
 }

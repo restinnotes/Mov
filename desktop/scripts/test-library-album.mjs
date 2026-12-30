@@ -48,7 +48,7 @@ test('album lookup shares concurrent requests, recovers missing metadata and rej
   const hooks = registerHooks({
     resolve(specifier, context, next) {
       if (specifier in stubs) return { shortCircuit: true, url: 'data:text/javascript,' + encodeURIComponent(stubs[specifier]) }
-      if (specifier === './metadata' || specifier === './album') specifier += '.ts'
+      if (specifier === './metadata' || specifier === './album' || specifier === '../../i18n/translate') specifier += '.ts'
       return next(specifier, context)
     },
   })

@@ -163,4 +163,47 @@ check('拉赫马尼诺夫 拉三', p => {
   assert.ok(!p.allVariants.some(x => /Rachmaninoff\s+Rachmaninoff/i.test(x)), JSON.stringify(p.allVariants))
 })
 
+// 7. Conservative expansion: surname-first names, English ensembles, no dropped words, clean YouTube
+check('vegh quartet bartok', p => {
+  assert.deepEqual(p.byPlatform.bilibili, ['vegh quartet bartok', '维格四重奏 巴托克'])
+  assert.deepEqual(p.byPlatform.youtube, ['vegh quartet bartok'])
+  assert.ok(!p.composerKeys.includes('贝拉'), JSON.stringify(p.composerKeys))
+})
+check('fricsay mozart', p => {
+  assert.ok(p.byPlatform.bilibili.includes('弗里乔伊 莫扎特'), JSON.stringify(p.byPlatform.bilibili))
+  assert.ok(!p.allVariants.some(x => x.includes('费伦茨')), JSON.stringify(p.allVariants))
+})
+check('ligeti', p => {
+  assert.ok(p.byPlatform.bilibili.includes('利盖蒂'), JSON.stringify(p.byPlatform.bilibili))
+  assert.ok(!p.allVariants.some(x => x.includes('捷尔吉')), JSON.stringify(p.allVariants))
+})
+check('kodaly', p => {
+  assert.ok(p.byPlatform.bilibili.includes('柯达伊'), JSON.stringify(p.byPlatform.bilibili))
+  assert.ok(!p.allVariants.some(x => x.includes('佐尔坦')), JSON.stringify(p.allVariants))
+})
+check('szigeti bach', p => {
+  assert.ok(p.byPlatform.bilibili.includes('西盖蒂 巴赫'), JSON.stringify(p.byPlatform.bilibili))
+  assert.ok(!p.allVariants.some(x => x.includes('约瑟夫')), JSON.stringify(p.allVariants))
+})
+check('solomon beethoven', p => {
+  assert.ok(p.byPlatform.bilibili.includes('所罗门 贝多芬'), JSON.stringify(p.byPlatform.bilibili))
+  assert.ok(!p.allVariants.some(x => x.includes('卡特纳')), JSON.stringify(p.allVariants))
+})
+check('tokyo string quartet beethoven', p => {
+  assert.ok(p.byPlatform.bilibili.includes('Tokyo String Quartet 贝多芬'), JSON.stringify(p.byPlatform.bilibili))
+  assert.ok(!p.allVariants.some(x => /^Quartet\b/.test(x)), JSON.stringify(p.allVariants))
+})
+check('bartok string quartet', p => {
+  assert.ok(!p.allVariants.some(x => x === 'Quartet'), JSON.stringify(p.allVariants))
+})
+check('oistrakh richter', p => {
+  assert.ok(p.allVariants.every(x => /richter/i.test(x)), JSON.stringify(p.allVariants))
+})
+check('gould goldberg', p => {
+  assert.ok(p.allVariants.every(x => /goldberg/i.test(x)), JSON.stringify(p.allVariants))
+})
+check('富特文格勒 柏林爱乐 贝九', p => {
+  assert.ok(p.byPlatform.bilibili.every(x => x.includes('柏林爱乐')), JSON.stringify(p.byPlatform.bilibili))
+})
+
 console.log('All classical search expansion assertions passed!')

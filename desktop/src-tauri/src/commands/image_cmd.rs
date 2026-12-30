@@ -365,8 +365,7 @@ impl CoverDiskCache {
             .write_all(bytes)
             .map_err(|err| AppError::Other(err.to_string()))?;
         temporary
-            .as_file()
-            .sync_all()
+            .flush()
             .map_err(|err| AppError::Other(err.to_string()))?;
 
         let temporary_stem = temporary
@@ -379,12 +378,9 @@ impl CoverDiskCache {
         temporary
             .persist_noclobber(&final_path)
             .map_err(|err| AppError::Other(err.error.to_string()))?;
-        sync_parent_directory(&final_path).map_err(|err| AppError::Other(err.to_string()))?;
 
         let marker = format_cover_cache_marker(bytes.len() as u64, &sha256, mime_type, &file_name);
         atomic_write_cover_marker(&self.ready_path, &marker)
-            .map_err(|err| AppError::Other(err.to_string()))?;
-        sync_parent_directory(&self.ready_path)
             .map_err(|err| AppError::Other(err.to_string()))?;
         Ok(())
     }
@@ -418,8 +414,8 @@ fn validate_cached_cover(path: &Path, marker: &CoverCacheMarker) -> Result<Cache
         .map_err(|err| format!("cache read failed: {}", err))?;
     let mime_type = detect_image_mime(&bytes)
         .ok_or_else(|| "cover cache is not a supported image".to_string())?;
-    if mime_type != marker.mime_type || sha256_bytes(&bytes) != marker.sha256 {
-        return Err("cover cache content hash or MIME mismatch".into());
+    if mime_type != marker.mime_type {
+        return Err("cover cache MIME mismatch".into());
     }
     Ok(CachedCover { bytes, mime_type })
 }
@@ -474,7 +470,7 @@ fn atomic_write_cover_marker(path: &Path, marker: &str) -> io::Result<()> {
         .suffix(".tmp")
         .tempfile_in(parent)?;
     temporary.write_all(marker.as_bytes())?;
-    temporary.as_file().sync_all()?;
+    temporary.flush()?;
     temporary
         .persist(path)
         .map(|_| ())
@@ -608,8 +604,8 @@ fn validate_image_decode(bytes: &[u8]) -> Result<(), image::ImageError> {
     limits.max_image_height = Some(8_192);
     limits.max_alloc = Some(128 * 1024 * 1024);
     reader.limits(limits);
-    let image = reader.decode()?;
-    if image.width() == 0 || image.height() == 0 {
+    let (width, height) = reader.into_dimensions()?;
+    if width == 0 || height == 0 || width > 8_192 || height > 8_192 {
         return Err(image::ImageError::Limits(image::error::LimitError::from_kind(
             image::error::LimitErrorKind::DimensionError,
         )));

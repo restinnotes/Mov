@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DownloadDone
 import androidx.compose.material.icons.outlined.MusicNote
@@ -21,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -34,6 +34,7 @@ import coil.compose.AsyncImage
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.classical.MovRecordingSource
 import moe.ouom.neriplayer.core.classical.formatClassicalDuration
+import moe.ouom.neriplayer.ui.theme.MovShapes
 import moe.ouom.neriplayer.util.media.fastScrollableImageRequest
 
 @Composable
@@ -41,6 +42,7 @@ internal fun MovRecordingArtwork(
     cover: String?,
     offlineMode: Boolean,
     source: MovRecordingSource = MovRecordingSource.UNKNOWN,
+    shape: Shape = MovShapes.RowArtwork,
     fallback: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -48,7 +50,7 @@ internal fun MovRecordingArtwork(
         modifier = Modifier
             .size(40.dp)
             .testTag("mov-artwork")
-            .clip(RoundedCornerShape(5.dp))
+            .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         contentAlignment = Alignment.Center,
     ) {

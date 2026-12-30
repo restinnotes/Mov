@@ -18,15 +18,15 @@ Mov. 直接连接各音乐平台，没有接入任何第三方统计或崩溃上
 
 - **都不开**：所有歌单和听歌记录只存在本机（播在线歌曲时仍会直接向对应音乐平台请求音频）。
 - **开启普通（未加密）同步**：服务端技术上能读到同步上去的歌单、听歌记录和续听进度，但不含平台 Cookie。
-- **开启端到端加密同步**：内容全部先在本机加密，服务端看不到你听了什么（服务端仍能看到账号名、密钥指纹、同步时间与数据包大小；开启加密前的旧记录可能留在历史备份中）。
+- **开启端到端加密同步**：内容全部先在本机用 `AES-256-GCM` 加密，服务端看不到你听了什么（新注册账号默认使用 `Argon2id` + `HKDF-SHA256` 在本机派生认证与加密密钥，原始密码永不上传；服务端仍能看到账号名、密钥指纹、同步时间与数据包大小）。
 ::: only android
-- **开放统计**：首次新手引导中对新用户默认勾选（直接跳过或老版本升级不会自动开启）。每 6 小时用独立随机凭据上传日期、平台、标准曲库 ID、实听时长和次数，不传账号名、歌单或本地路径，且至少满 10 台设备才参与汇总。随时可在「设置 → 关于 → 开放统计」关闭并一键撤回已上传的数据。
+- **开放统计**：首次新手引导中对新用户默认勾选（直接跳过或老版本升级不会自动开启）。每 6 小时用独立随机凭据上传日期、平台、在线曲目 ID（B 站 BV 号及分 P cid、YouTube videoId、网易云歌曲 ID、QQ 音乐 songmid）、标准曲库 ID、实听时长和次数，用于社区推荐与改善识别；不传账号名、歌单、原标题或本地文件/路径，且至少满 10 台不同设备才参与汇总。随时可在「设置 → 关于 → 开放统计」关闭并一键撤回已上传的数据。
 :::
 ::: only windows
-- **参与社区收听统计**：首次新手引导中对新用户默认勾选（直接跳过或老版本升级不会自动开启）。每 6 小时用独立随机凭据上传日期、平台、标准曲库 ID、实听时长和次数，不传账号名、歌单或本地路径，且至少满 10 台设备才参与汇总。随时可在「设置 → 关于 → 参与社区收听统计」关闭并一键撤回已上传的数据。
+- **参与社区收听统计**：首次新手引导中对新用户默认勾选（直接跳过或老版本升级不会自动开启）。每 6 小时用独立随机凭据上传日期、平台、在线曲目 ID（B 站 BV 号及分 P cid、YouTube videoId、网易云歌曲 ID、QQ 音乐 songmid）、标准曲库 ID、实听时长和次数，用于社区推荐与改善识别；不传账号名、歌单、原标题或本地文件/路径，且至少满 10 台不同设备才参与汇总。随时可在「设置 → 关于 → 参与社区收听统计」关闭并一键撤回已上传的数据。
 :::
 ::: web
-- **匿名收听统计**（Android 叫「开放统计」，Windows 叫「参与社区收听统计」）：首次新手引导中对新用户默认勾选（直接跳过或老版本升级不会自动开启）。每 6 小时用独立随机凭据上传日期、平台、标准曲库 ID、实听时长和次数，不传账号名、歌单或本地路径，且至少满 10 台设备才参与汇总。随时可在「设置 → 关于」里关闭并一键撤回已上传的数据。
+- **匿名收听统计**（Android 叫「开放统计」，Windows 叫「参与社区收听统计」）：首次新手引导中对新用户默认勾选（直接跳过或老版本升级不会自动开启）。每 6 小时用独立随机凭据上传日期、平台、在线曲目 ID（B 站 BV 号及分 P cid、YouTube videoId、网易云歌曲 ID、QQ 音乐 songmid）、标准曲库 ID、实听时长和次数，用于社区推荐与改善识别；不传账号名、歌单、原标题或本地文件/路径，且至少满 10 台不同设备才参与汇总。随时可在「设置 → 关于」里关闭并一键撤回已上传的数据。
 :::
 
 ### 软件停更或崩溃了怎么办？
@@ -40,20 +40,20 @@ Mov. 直接连接各音乐平台，没有接入任何第三方统计或崩溃上
 | 本地播放 / 统计 / 识别 | 本机 | 不联网（开启同步时参与同步） |
 | 搜歌 / 动态 / 播歌 | B 站、网易云、QQ、YouTube | 搜索词、曲目 ID 与平台凭据 |
 | 查询会员状态 | QQ、网易云 | 用于折叠受限结果 |
-| 登录 Mov. 账号 | `mov-cloud-sync.restinnotes.workers.dev` | 用户名、密码、通用设备类型 |
+| 登录 Mov. 账号 | `mov-cloud-sync.restinnotes.workers.dev` | 用户名、认证派生密钥（新版原始密码不上传）、通用设备类型 |
 | 同步歌单与记录 | `mov-cloud-sync.restinnotes.workers.dev` | 歌单、记录、统计、随机设备号（不含音频与 Cookie） |
 | 跨设备续听 | `.../v1/playback` | 在线曲目、进度、倍速、随机设备与会话号 |
 | 加密绑定登录态 | `.../v1/credentials`、`/v1/devices` | 凭据密文、密钥指纹、设备列表与临时公钥 |
 | WebDAV / GitHub 同步 | 用户自填 | 同歌单数据（仓库请设私有） |
 | 检查更新 | `mov-download.pages.dev/update.json` | 公开版本清单（可关） |
 ::: web
-| 开放统计 / 参与社区收听统计 | `.../v1/open-stats` | 日期、平台、标准 ID、时长次数、随机凭据 |
+| 开放统计 / 参与社区收听统计 | `.../v1/open-stats` | 日期、平台、在线曲目 ID、标准 ID、时长次数、随机凭据（不含本地文件） |
 :::
 ::: only android
-| 开放统计 | `.../v1/open-stats` | 日期、平台、标准 ID、时长次数、随机凭据 |
+| 开放统计 | `.../v1/open-stats` | 日期、平台、在线曲目 ID、标准 ID、时长次数、随机凭据（不含本地文件） |
 :::
 ::: only windows
-| 参与社区收听统计 | `.../v1/open-stats` | 日期、平台、标准 ID、时长次数、随机凭据 |
+| 参与社区收听统计 | `.../v1/open-stats` | 日期、平台、在线曲目 ID、标准 ID、时长次数、随机凭据（不含本地文件） |
 :::
 
 ::: android
@@ -103,7 +103,7 @@ aapt dump permissions Mov.apk
 | --- | --- | --- |
 | 登录与开关 | `data/sync/webdav/MovCloudAuthClient.kt`<br>`ui/viewmodel/WebDavSyncViewModel.kt` | `src-tauri/src/commands/sync_cmd.rs`<br>`src/stores/sync.ts` |
 | 同步字段 | `data/sync/model/SyncDataModels.kt` | `src-tauri/src/sync/manager.rs` |
-| 加密绑定 | `data/sync/webdav/MovAccountBinding.kt`<br>`data/sync/webdav/MovEnvelope.kt` | `src-tauri/src/sync/account_binding.rs`<br>`src/stores/accountBinding.ts`<br>`cloud-sync/src/credentials.ts` |
+| 加密绑定 | `data/sync/webdav/MovAccountBinding.kt`<br>`data/sync/webdav/MovEnvelope.kt`<br>`data/sync/webdav/MovPasswordE2ee.kt` | `src-tauri/src/sync/account_binding.rs`<br>`src-tauri/src/sync/argon2id.rs`<br>`src/stores/accountBinding.ts`<br>`cloud-sync/src/credentials.ts` |
 | 跨设备续听 | `data/sync/webdav/MovPlayback.kt` | `src/stores/handoff.ts`<br>`src-tauri/src/commands/sync_cmd.rs` |
 | 本地崩溃日志 | `util/crash/CrashReportStore.kt`<br>`activity/MainActivity.kt` | `src-tauri/src/logging/mod.rs` |
 :::
@@ -113,7 +113,7 @@ aapt dump permissions Mov.apk
 | --- | --- |
 | 登录与开关 | `data/sync/webdav/MovCloudAuthClient.kt`<br>`ui/viewmodel/WebDavSyncViewModel.kt` |
 | 同步字段 | `data/sync/model/SyncDataModels.kt` |
-| 加密绑定 | `data/sync/webdav/MovAccountBinding.kt`<br>`data/sync/webdav/MovEnvelope.kt` |
+| 加密绑定 | `data/sync/webdav/MovAccountBinding.kt`<br>`data/sync/webdav/MovEnvelope.kt`<br>`data/sync/webdav/MovPasswordE2ee.kt` |
 | 跨设备续听 | `data/sync/webdav/MovPlayback.kt` |
 | 本地崩溃日志 | `util/crash/CrashReportStore.kt`<br>`activity/MainActivity.kt` |
 :::
@@ -123,7 +123,7 @@ aapt dump permissions Mov.apk
 | --- | --- |
 | 登录与开关 | `src-tauri/src/commands/sync_cmd.rs`<br>`src/stores/sync.ts` |
 | 同步字段 | `src-tauri/src/sync/manager.rs` |
-| 加密绑定 | `src-tauri/src/sync/account_binding.rs`<br>`src/stores/accountBinding.ts`<br>`cloud-sync/src/credentials.ts` |
+| 加密绑定 | `src-tauri/src/sync/account_binding.rs`<br>`src-tauri/src/sync/argon2id.rs`<br>`src/stores/accountBinding.ts`<br>`cloud-sync/src/credentials.ts` |
 | 跨设备续听 | `src/stores/handoff.ts`<br>`src-tauri/src/commands/sync_cmd.rs` |
 | 本地崩溃日志 | `src-tauri/src/logging/mod.rs` |
 :::

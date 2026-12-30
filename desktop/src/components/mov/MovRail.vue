@@ -1,18 +1,35 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, defineAsyncComponent, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
+import { openUrl } from '@tauri-apps/plugin-opener'
 import { returnToParent } from '@/utils/returnToParent'
 import { useMovWorkspaceStore, type RailPlaylistItem } from '@/stores/movWorkspace'
 import { useSyncStore } from '@/stores/sync'
+import { useToastStore } from '@/stores/toast'
 import MovIcon from './MovIcon.vue'
 import { useDownloadStore } from '@/stores/download'
 import BilibiliCoverImage from '@/components/BilibiliCoverImage.vue'
+import { displayPlaylistName } from '@/modules/library/shelves'
 
+const MovManual = defineAsyncComponent(() => import('./MovManual.vue'))
+
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const ws = useMovWorkspaceStore()
 const syncStore = useSyncStore()
 const downloads = useDownloadStore()
+const toast = useToastStore()
+const manualOpen = ref(false)
+
+async function openExternalUrl(url: string) {
+  try {
+    await openUrl(url)
+  } catch {
+    toast.error(t('settings.open_external_link_failed'))
+  }
+}
 
 const hasSyncIssue = computed(() =>
   syncStore.isMovCloudConnected &&
@@ -24,18 +41,18 @@ const activeCount = computed(() => downloads.activeDownloads.filter(task =>
 
 const dropTargetId = ref<number | null>(null)
 
-const primaryNav = [
-  { name: 'home', icon: 'home', label: '首页' },
-  { name: 'explore', icon: 'compass', label: '探索' },
-  { name: 'library', icon: 'lib', label: '媒体库' },
-]
+const primaryNav = computed(() => [
+  { name: 'home', icon: 'home', label: t('mov.nav_home') },
+  { name: 'explore', icon: 'compass', label: t('mov.nav_explore') },
+  { name: 'library', icon: 'lib', label: t('mov.nav_library') },
+])
 
-const musicNav = [
-  { name: 'smart', icon: 'smart', label: '智能歌单' },
-  { name: 'recent', icon: 'history', label: '最近播放' },
-  { name: 'downloads', icon: 'download', label: '下载管理' },
-  { name: 'playback-stats', icon: 'stats', label: '播放统计' },
-]
+const musicNav = computed(() => [
+  { name: 'smart', icon: 'smart', label: t('mov.nav_smart') },
+  { name: 'recent', icon: 'history', label: t('mov.nav_recent') },
+  { name: 'downloads', icon: 'download', label: t('mov.nav_downloads') },
+  { name: 'playback-stats', icon: 'stats', label: t('mov.nav_stats') },
+])
 
 const visiblePlaylists = computed(() => ws.railPlaylists)
 
@@ -64,9 +81,9 @@ function navigate(name: string) {
 function openPlaylist(pl: RailPlaylistItem) {
   ws.recordBrowsed({
     key: `local:${pl.id}`,
-    title: pl.name,
+    title: displayPlaylistName(pl.name, t),
     coverUrl: pl.cover_url || '',
-    subtitle: `${pl.track_count} 首`,
+    subtitle: t('mov.track_count_short', { count: pl.track_count }),
     route: { name: 'local-playlist', params: { id: pl.id } },
   })
   void router.push({ name: 'local-playlist', params: { id: pl.id } })
@@ -89,13 +106,13 @@ async function onDrop(e: DragEvent, pl: RailPlaylistItem) {
   ws.dragTracks = []
   dropTargetId.value = null
   if (!items.length) return
-  await ws.addTracksToPlaylist(pl.id, items, pl.name)
+  await ws.addTracksToPlaylist(pl.id, items, displayPlaylistName(pl.name, t))
 }
 </script>
 
 <template>
-  <nav id="mov-rail" :class="{ slim: ws.railSlim, accept: ws.dragTracks.length > 0 }" aria-label="主导航">
-    <button class="brand" title="首页" data-tauri-drag-region="false" @click="navigate('home')">
+  <nav id="mov-rail" :class="{ slim: ws.railSlim, accept: ws.dragTracks.length > 0 }" :aria-label="t('mov.nav_primary_label')">
+    <button class="brand" :title="t('mov.nav_home')" data-tauri-drag-region="false" @click="navigate('home')">
       <span class="mov-brand-glyph" aria-hidden="true" />
       <span class="brand-text">Mov.</span>
     </button>
@@ -113,7 +130,7 @@ async function onDrop(e: DragEvent, pl: RailPlaylistItem) {
         <span class="nav-label">{{ item.label }}</span>
       </button>
 
-      <div class="railcap">我的音乐</div>
+      <div class="railcap">{{ t('mov.nav_my_music') }}</div>
       <button
         v-for="item in musicNav"
         :key="item.name"
@@ -128,8 +145,8 @@ async function onDrop(e: DragEvent, pl: RailPlaylistItem) {
       </button>
 
       <div class="railcap">
-        <span>我的歌单</span>
-        <button class="railcap-btn" title="浏览全部歌单" @click="navigate('library')">
+        <span>{{ t('mov.nav_my_playlists') }}</span>
+        <button class="railcap-btn" :title="t('mov.nav_browse_all_playlists')" @click="navigate('library')">
           <MovIcon name="right" :size="15" />
         </button>
       </div>
@@ -139,7 +156,7 @@ async function onDrop(e: DragEvent, pl: RailPlaylistItem) {
         :key="pl.id"
         class="nav pl"
         :class="{ on: isPlaylistActive(pl), dropTarget: dropTargetId === pl.id }"
-        :title="pl.name"
+        :title="displayPlaylistName(pl.name, t)"
         @click="openPlaylist(pl)"
         @dragover="onDragOver($event, pl)"
         @dragleave="onDragLeave(pl)"
@@ -151,7 +168,7 @@ async function onDrop(e: DragEvent, pl: RailPlaylistItem) {
           </BilibiliCoverImage>
           <MovIcon v-else name="queue" :size="14" />
         </span>
-        <span class="pl-name mov-trunc">{{ pl.name }}</span>
+        <span class="pl-name mov-trunc">{{ displayPlaylistName(pl.name, t) }}</span>
         <small class="pl-count">{{ pl.track_count }}</small>
       </button>
     </div>
@@ -159,21 +176,30 @@ async function onDrop(e: DragEvent, pl: RailPlaylistItem) {
     <div class="rail-prefs">
       <button
         class="nav"
+        :title="t('settings.user_guide')"
+        @click="manualOpen = true"
+      >
+        <MovIcon name="book" :size="18" />
+        <span class="nav-label">{{ t('settings.user_guide') }}</span>
+      </button>
+      <button
+        class="nav"
         :class="{ on: route.name === 'settings' }"
-        :title="hasSyncIssue ? '设置（云同步需要处理）' : '设置'"
+        :title="hasSyncIssue ? t('mov.nav_settings_sync_issue') : t('mov.nav_settings')"
         @click="navigate('settings')"
       >
         <span style="position: relative; display: inline-flex; align-items: center;">
           <MovIcon name="gear" :size="18" />
           <span
             v-if="hasSyncIssue"
-            aria-label="云同步异常"
+            :aria-label="t('mov.nav_sync_issue_label')"
             style="position: absolute; top: -2px; right: -3px; width: 7px; height: 7px; border-radius: 50%; background: #e57373;"
           />
         </span>
-        <span class="nav-label">设置</span>
+        <span class="nav-label">{{ t('mov.nav_settings') }}</span>
       </button>
     </div>
+    <MovManual v-if="manualOpen" start="guide" @close="manualOpen = false" @external="openExternalUrl" />
   </nav>
 </template>
 
@@ -225,7 +251,7 @@ async function onDrop(e: DragEvent, pl: RailPlaylistItem) {
   align-items: center;
   justify-content: flex-start;
   gap: 13px;
-  border-radius: 7px;
+  border-radius: var(--mov-radius-control);
   height: 38px;
   padding: 0 13px;
   margin: 0 0 2px;
@@ -265,7 +291,7 @@ async function onDrop(e: DragEvent, pl: RailPlaylistItem) {
   justify-content: center;
   width: 24px;
   height: 24px;
-  border-radius: 6px;
+  border-radius: var(--mov-radius-control);
   color: var(--mov-sub);
   &:hover {
     background: var(--mov-hover);
@@ -283,7 +309,7 @@ async function onDrop(e: DragEvent, pl: RailPlaylistItem) {
 .pl-pic {
   width: 28px;
   height: 28px;
-  border-radius: 5px;
+  border-radius: 6px;
   overflow: hidden;
   flex: none;
   background: var(--mov-surface);

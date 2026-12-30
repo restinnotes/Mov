@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import type { UnlistenFn } from '@tauri-apps/api/event'
@@ -7,6 +8,7 @@ import { useMovWorkspaceStore } from '@/stores/movWorkspace'
 import { usePlayerStore } from '@/stores/player'
 import MovIcon from './MovIcon.vue'
 
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const ws = useMovWorkspaceStore()
@@ -19,34 +21,37 @@ const isMaximized = ref(false)
 let unlistenResize: UnlistenFn | null = null
 const appWindow = getCurrentWindow()
 
-const ROUTE_TITLES: Record<string, string> = {
-  home: '首页',
-  explore: '探索',
-  library: '媒体库',
-  smart: '智能歌单',
-  recent: '最近播放',
-  'playback-stats': '播放统计',
-  'music-feed': '更新',
-  'bili-radar': '推荐',
-  settings: '设置',
-  downloads: '下载管理',
-  'local-playlist': 'Mov. 歌单',
-  'bili-playlist': 'B 站收藏',
-  'bili-uploader': 'UP 主主页',
-  'netease-playlist': '网易云歌单',
-  'netease-album': '网易云专辑',
-  'netease-artist': '艺术家',
-  'youtube-playlist': 'YouTube 歌单',
-  'favorite-playlist': '我的收藏',
-  debug: '调试',
+const ROUTE_TITLE_KEYS: Record<string, string> = {
+  home: 'mov.nav_home',
+  explore: 'mov.nav_explore',
+  library: 'mov.nav_library',
+  smart: 'mov.nav_smart',
+  recent: 'mov.nav_recent',
+  'playback-stats': 'mov.nav_stats',
+  'music-feed': 'mov.route_feed',
+  'bili-radar': 'mov.route_radar',
+  settings: 'mov.nav_settings',
+  downloads: 'mov.nav_downloads',
+  'local-playlist': 'mov.route_local_playlist',
+  'bili-playlist': 'mov.route_bili_playlist',
+  'bili-uploader': 'mov.route_bili_uploader',
+  'netease-playlist': 'mov.route_netease_playlist',
+  'netease-album': 'mov.route_netease_album',
+  'netease-artist': 'mov.route_netease_artist',
+  'youtube-playlist': 'mov.route_youtube_playlist',
+  'favorite-playlist': 'mov.route_favorite_playlist',
+  debug: 'mov.route_debug',
 }
 
-const crumb = computed(() => ROUTE_TITLES[String(route.name || 'home')] || 'Mov.')
+const crumb = computed(() => {
+  const key = ROUTE_TITLE_KEYS[String(route.name || 'home')]
+  return key ? t(key) : 'Mov.'
+})
 const hasTimer = computed(() => player.isSleepTimerActive)
 const sleepBadgeText = computed(() => {
   if (!player.isSleepTimerActive) return ''
-  if (player.sleepTimerMode === 'end_of_track') return '曲末'
-  if (player.sleepTimerMode === 'end_of_queue') return '列末'
+  if (player.sleepTimerMode === 'end_of_track') return t('mov.sleep_end_of_track_short')
+  if (player.sleepTimerMode === 'end_of_queue') return t('mov.sleep_end_of_queue_short')
   const sec = Math.max(0, player.sleepRemainingSeconds)
   const h = Math.floor(sec / 3600)
   const m = Math.floor((sec % 3600) / 60)
@@ -93,30 +98,30 @@ onUnmounted(() => {
 
 <template>
   <header id="mov-top" data-tauri-drag-region>
-    <button class="top-icon-btn flip" title="折叠或展开导航" data-tauri-drag-region="false" @click="ws.toggleRail()">
+    <button class="top-icon-btn flip" :title="t('mov.toggle_rail')" data-tauri-drag-region="false" @click="ws.toggleRail()">
       <MovIcon name="panel" :size="18" />
     </button>
     <span class="top-divider" />
-    <button class="top-icon-btn" title="后退 (Alt+←)" data-tauri-drag-region="false" :disabled="!historyState.back" @click="router.back()">
+    <button class="top-icon-btn" :title="t('mov.nav_back')" data-tauri-drag-region="false" :disabled="!historyState.back" @click="router.back()">
       <MovIcon name="left" :size="18" />
     </button>
-    <button class="top-icon-btn" title="前进 (Alt+→)" data-tauri-drag-region="false" :disabled="!historyState.forward" @click="router.forward()">
+    <button class="top-icon-btn" :title="t('mov.nav_forward')" data-tauri-drag-region="false" :disabled="!historyState.forward" @click="router.forward()">
       <MovIcon name="right" :size="18" />
     </button>
     <span class="top-crumb" data-tauri-drag-region>{{ crumb }}</span>
 
     <div class="top-spacer" data-tauri-drag-region />
 
-    <button class="global-search-btn" title="全局搜索 (Ctrl+K)" data-tauri-drag-region="false" @click="openGlobalSearch">
+    <button class="global-search-btn" :title="t('mov.global_search_title')" data-tauri-drag-region="false" @click="openGlobalSearch">
       <MovIcon name="search" :size="16" />
-      <span class="global-search-label">搜索作品、作曲家、演奏者</span>
+      <span class="global-search-label">{{ t('mov.global_search_placeholder') }}</span>
       <kbd>Ctrl K</kbd>
     </button>
 
     <button
       class="top-icon-btn"
       :class="{ on: hasTimer, 'timer-pill': hasTimer }"
-      title="睡眠定时器"
+      :title="t('mov.sleep_timer')"
       data-tauri-drag-region="false"
       @click="ws.showSleepModal = true"
     >
@@ -128,7 +133,7 @@ onUnmounted(() => {
       v-if="player.hasPlaybackSession"
       class="top-icon-btn"
       :class="{ on: ws.sidePanelOpen }"
-      title="播放队列与简介"
+      :title="t('mov.queue_and_info')"
       data-tauri-drag-region="false"
       @click="ws.toggleSidePanel()"
     >
@@ -136,17 +141,17 @@ onUnmounted(() => {
     </button>
 
     <div v-if="!isMac" class="win-controls" data-tauri-drag-region="false">
-      <button class="win-btn" type="button" title="最小化" @click="minimize">
+      <button class="win-btn" type="button" :title="t('mov.win_minimize')" @click="minimize">
         <svg width="11" height="11" viewBox="0 0 12 12"><rect x="1.5" y="5.5" width="9" height="1" fill="currentColor" /></svg>
       </button>
-      <button class="win-btn" type="button" :title="isMaximized ? '还原' : '最大化'" @click="toggleMaximize">
+      <button class="win-btn" type="button" :title="isMaximized ? t('mov.win_restore') : t('mov.win_maximize')" @click="toggleMaximize">
         <svg v-if="!isMaximized" width="11" height="11" viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1" /></svg>
         <svg v-else width="11" height="11" viewBox="0 0 12 12">
           <rect x="3.5" y="1.8" width="6.7" height="6.7" fill="none" stroke="currentColor" stroke-width="1" />
           <rect x="1.8" y="3.5" width="6.7" height="6.7" fill="var(--mov-base)" stroke="currentColor" stroke-width="1" />
         </svg>
       </button>
-      <button class="win-btn win-close" type="button" title="关闭" @click="close">
+      <button class="win-btn win-close" type="button" :title="t('mov.win_close')" @click="close">
         <svg width="11" height="11" viewBox="0 0 12 12">
           <line x1="2" y1="2" x2="10" y2="10" stroke="currentColor" stroke-width="1.1" />
           <line x1="10" y1="2" x2="2" y2="10" stroke="currentColor" stroke-width="1.1" />
@@ -174,7 +179,7 @@ onUnmounted(() => {
 .top-icon-btn {
   width: 30px;
   height: 30px;
-  border-radius: 6px;
+  border-radius: var(--mov-radius-control);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -230,7 +235,7 @@ onUnmounted(() => {
   height: 32px;
   background: var(--mov-hover);
   border: 1px solid var(--mov-line);
-  border-radius: 7px;
+  border-radius: var(--mov-radius-control);
   padding: 0 10px;
   gap: 9px;
   color: var(--mov-sub);
@@ -252,7 +257,7 @@ onUnmounted(() => {
     font: 11px "Segoe UI", sans-serif;
     border: 1px solid var(--mov-line);
     padding: 1px 5px;
-    border-radius: 4px;
+    border-radius: var(--mov-radius-badge);
     margin-left: auto;
     color: var(--mov-sub);
   }

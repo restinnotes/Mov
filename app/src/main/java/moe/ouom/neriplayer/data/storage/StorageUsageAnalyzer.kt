@@ -187,7 +187,7 @@ suspend fun analyzeStorageUsage(context: Context): StorageUsageSummary = withCon
     val imageCacheDir = File(cacheDir, DIR_IMAGE_CACHE)
     val downloadStagingDirs = downloadStagingDirs(filesDir, cacheDir)
     val sharedMediaDir = File(cacheDir, DIR_SHARED_MEDIA_EXPORTS)
-    val lyricsCacheDir = File(filesDir, LYRICS_CACHE_DIRECTORY_NAME)
+    val lyricsCacheDir = File(filesDir, "lyrics_cache")
     val platformCacheDirs = platformCacheDirs(filesDir)
     val databaseFiles = databaseFiles(appContext)
     val localCoverDir = File(filesDir, DIR_LOCAL_AUDIO_COVERS)
@@ -528,7 +528,7 @@ suspend fun clearExtraStorageCaches(
     val targets = buildList {
         if (options.downloadStaging) addAll(downloadStagingDirs(appContext.filesDir, appContext.cacheDir))
         if (options.sharedMedia) add(File(appContext.cacheDir, DIR_SHARED_MEDIA_EXPORTS))
-        if (options.lyricsCache) add(File(appContext.filesDir, LYRICS_CACHE_DIRECTORY_NAME))
+        if (options.lyricsCache) add(File(appContext.filesDir, "lyrics_cache"))
         if (options.logFiles) add(File(appContext.getExternalFilesDir(null) ?: appContext.filesDir, DIR_LOGS))
         if (options.crashLogs) {
             add(File(appContext.getExternalFilesDir(null) ?: appContext.filesDir, DIR_CRASHES))

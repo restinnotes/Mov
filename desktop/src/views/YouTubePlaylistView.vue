@@ -48,7 +48,7 @@ async function openPlaylistOnYouTube() {
   try {
     await openUrl(url)
   } catch (e: any) {
-    toast.error(e?.toString() || '未能打开 YouTube 歌单')
+    toast.error(e?.toString() || t('youtube.open_playlist_failed'))
   }
 }
 
@@ -265,7 +265,7 @@ const trackMenuItems = computed<ContextMenuItem[]>(() => {
   return [
     createContextMenuItem(t('common.multi_select'), { id: 'select', icon: 'checklist' }),
     ...(hasYouTubeOriginal(track)
-      ? [createContextMenuItem('打开 YouTube 原视频', { id: 'original', icon: 'open_in_new' })]
+      ? [createContextMenuItem(t('mov.open_youtube_video'), { id: 'original', icon: 'open_in_new' })]
       : []),
     createContextMenuItem(t('player.play_next'), { id: 'play-next', icon: 'queue_play_next' }),
     createContextMenuItem(t('player.add_to_queue'), { id: 'add-to-queue', icon: 'add_to_queue' }),
@@ -359,7 +359,7 @@ onMounted(() => {
             <button
               v-if="externalPlaylistUrl"
               class="hero-icon-btn"
-              title="在 YouTube 打开歌单"
+              :title="t('youtube.open_in_youtube')"
               @click="openPlaylistOnYouTube"
             >
               <span class="material-symbols-rounded">open_in_new</span>

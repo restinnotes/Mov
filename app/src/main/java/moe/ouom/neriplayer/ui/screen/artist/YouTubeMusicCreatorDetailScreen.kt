@@ -89,6 +89,7 @@ import moe.ouom.neriplayer.ui.viewmodel.artist.toCreatorPlaylist
 import moe.ouom.neriplayer.ui.viewmodel.artist.toCreatorSongItem
 import moe.ouom.neriplayer.ui.viewmodel.artist.toCreatorSummary
 import moe.ouom.neriplayer.ui.viewmodel.artist.youtubeMusicCreatorSectionKey
+import moe.ouom.neriplayer.ui.theme.MovShapes
 import moe.ouom.neriplayer.ui.viewmodel.tab.YouTubeMusicPlaylist
 import moe.ouom.neriplayer.util.format.formatDuration
 import moe.ouom.neriplayer.util.media.fastScrollableImageRequest
@@ -657,7 +658,7 @@ private fun CreatorPlayableRow(
         Box(
             modifier = Modifier
                 .size(48.dp)
-                .clip(RoundedCornerShape(8.dp)),
+                .clip(MovShapes.RowArtwork),
             contentAlignment = Alignment.Center
         ) {
             if (!coverUrl.isNullOrBlank()) {
@@ -743,7 +744,7 @@ private fun CreatorSectionCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(8.dp)),
+                .clip(MovShapes.CardArtwork),
             contentAlignment = Alignment.Center
         ) {
             if (item.coverUrl.isNotBlank()) {

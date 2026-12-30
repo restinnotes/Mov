@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -48,9 +50,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,8 +67,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import coil.compose.AsyncImage
+import kotlinx.coroutines.launch
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.ui.LocalMiniPlayerHeight
+import moe.ouom.neriplayer.ui.component.common.CollapsibleHeaderTabPager
 import moe.ouom.neriplayer.ui.effect.glass.AdvancedGlassRole
 import moe.ouom.neriplayer.ui.effect.glass.AdvancedGlassSurface
 import moe.ouom.neriplayer.ui.viewmodel.artist.NeteaseArtistDetailUiState
@@ -98,9 +101,13 @@ fun NeteaseArtistDetailScreen(
         }
     )
     val ui by viewModel.uiState.collectAsState()
-    var selectedTab by rememberSaveable(artist.id) { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
     val isTabletLayout = currentWindowWidthDp() >= 720.dp
-    val listState = rememberSaveable(artist.id, saver = LazyListState.Saver) {
+    val songsListState = rememberSaveable(artist.id, "songs", saver = LazyListState.Saver) {
+        LazyListState(firstVisibleItemIndex = 0, firstVisibleItemScrollOffset = 0)
+    }
+    val albumsListState = rememberSaveable(artist.id, "albums", saver = LazyListState.Saver) {
         LazyListState(firstVisibleItemIndex = 0, firstVisibleItemScrollOffset = 0)
     }
 
@@ -132,9 +139,14 @@ fun NeteaseArtistDetailScreen(
 
             ArtistContent(
                 ui = ui,
-                listState = listState,
-                selectedTab = selectedTab,
-                onTabSelected = { selectedTab = it },
+                pagerState = pagerState,
+                songsListState = songsListState,
+                albumsListState = albumsListState,
+                onTabSelected = { targetPage ->
+                    if (targetPage != pagerState.currentPage) {
+                        scope.launch { pagerState.animateScrollToPage(targetPage) }
+                    }
+                },
                 onRetry = viewModel::retry,
                 onToggleFollow = viewModel::toggleFollow,
                 onLoadMoreSongs = viewModel::loadMoreSongs,
@@ -152,8 +164,9 @@ fun NeteaseArtistDetailScreen(
 @Composable
 private fun ArtistContent(
     ui: NeteaseArtistDetailUiState,
-    listState: LazyListState,
-    selectedTab: Int,
+    pagerState: PagerState,
+    songsListState: LazyListState,
+    albumsListState: LazyListState,
     onTabSelected: (Int) -> Unit,
     onRetry: () -> Unit,
     onToggleFollow: () -> Unit,
@@ -165,140 +178,184 @@ private fun ArtistContent(
     isTabletLayout: Boolean
 ) {
     val miniPlayerHeight = LocalMiniPlayerHeight.current
+    val horizontalPadding = if (isTabletLayout) 36.dp else 20.dp
+    val initialLoading = ui.loading && ui.songs.isEmpty() && ui.albums.isEmpty()
+    val initialError = ui.error != null && ui.songs.isEmpty() && ui.albums.isEmpty()
     Box(
         modifier = Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.navigationBars),
         contentAlignment = Alignment.TopCenter
     ) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .widthIn(max = 1080.dp)
-                .fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = if (isTabletLayout) 36.dp else 20.dp,
-                end = if (isTabletLayout) 36.dp else 20.dp,
-                top = 4.dp,
-                bottom = 40.dp + miniPlayerHeight
-            ),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-        item {
-            ArtistHeaderCard(
-                header = ui.header,
-                followUpdating = ui.followUpdating,
-                offlineMode = offlineMode,
-                isTabletLayout = isTabletLayout,
-                onToggleFollow = onToggleFollow
-            )
-        }
-
-        if (ui.error != null && !ui.loading && (ui.songs.isNotEmpty() || ui.albums.isNotEmpty())) {
-            item {
-                Text(
-                    text = ui.error,
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(vertical = 8.dp)
-                )
-            }
-        }
-
-        if (ui.loading && ui.songs.isEmpty() && ui.albums.isEmpty()) {
-            item {
-                LoadingBlock()
-            }
-            return@LazyColumn
-        }
-
-        if (ui.error != null && ui.songs.isEmpty() && ui.albums.isEmpty()) {
-            item {
-                ErrorBlock(error = ui.error, onRetry = onRetry)
-            }
-            return@LazyColumn
-        }
-
-        item {
-            Surface(
+        if (initialLoading || initialError) {
+            LazyColumn(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 8.dp),
-                shape = RoundedCornerShape(24.dp),
-                color = Color.Transparent
+                    .widthIn(max = 1080.dp)
+                    .fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = horizontalPadding,
+                    end = horizontalPadding,
+                    top = 4.dp,
+                    bottom = 40.dp + miniPlayerHeight
+                ),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                AdvancedGlassSurface(
-                    role = AdvancedGlassRole.ScreenTopTab,
+                item {
+                    ArtistHeaderCard(
+                        header = ui.header,
+                        followUpdating = ui.followUpdating,
+                        offlineMode = offlineMode,
+                        isTabletLayout = isTabletLayout,
+                        onToggleFollow = onToggleFollow
+                    )
+                }
+                if (initialLoading) {
+                    item { LoadingBlock() }
+                } else if (ui.error != null) {
+                    item { ErrorBlock(error = ui.error, onRetry = onRetry) }
+                }
+            }
+            return@Box
+        }
+
+        CollapsibleHeaderTabPager(
+            pagerState = pagerState,
+            modifier = Modifier.fillMaxSize(),
+            header = {
+                Box(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(24.dp),
-                    fallbackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f),
-                    tintColor = MaterialTheme.colorScheme.surfaceVariant
+                    contentAlignment = Alignment.TopCenter
                 ) {
-                    PrimaryTabRow(
-                        selectedTabIndex = selectedTab,
-                        containerColor = Color.Transparent,
-                        contentColor = MaterialTheme.colorScheme.primary
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = 1080.dp)
+                            .fillMaxWidth()
+                            .padding(start = horizontalPadding, end = horizontalPadding, top = 4.dp)
                     ) {
-                        Tab(
-                            selected = selectedTab == 0,
-                            onClick = { onTabSelected(0) },
-                            text = { Text(stringResource(R.string.artist_tab_songs)) },
-                            icon = { Icon(Icons.Outlined.MusicNote, contentDescription = null) }
+                        ArtistHeaderCard(
+                            header = ui.header,
+                            followUpdating = ui.followUpdating,
+                            offlineMode = offlineMode,
+                            isTabletLayout = isTabletLayout,
+                            onToggleFollow = onToggleFollow
                         )
-                        Tab(
-                            selected = selectedTab == 1,
-                            onClick = { onTabSelected(1) },
-                            text = { Text(stringResource(R.string.artist_tab_albums)) },
-                            icon = { Icon(Icons.Outlined.LibraryMusic, contentDescription = null) }
-                        )
+                        if (ui.error != null && !ui.loading && (ui.songs.isNotEmpty() || ui.albums.isNotEmpty())) {
+                            Text(
+                                text = ui.error,
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(vertical = 8.dp)
+                            )
+                        }
+                    }
+                }
+            },
+            tabs = {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    Surface(
+                        modifier = Modifier
+                            .widthIn(max = 1080.dp)
+                            .fillMaxWidth()
+                            .padding(horizontal = horizontalPadding, vertical = 8.dp),
+                        shape = RoundedCornerShape(24.dp),
+                        color = Color.Transparent
+                    ) {
+                        AdvancedGlassSurface(
+                            role = AdvancedGlassRole.ScreenTopTab,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(24.dp),
+                            fallbackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f),
+                            tintColor = MaterialTheme.colorScheme.surfaceVariant
+                        ) {
+                            PrimaryTabRow(
+                                selectedTabIndex = pagerState.currentPage,
+                                containerColor = Color.Transparent,
+                                contentColor = MaterialTheme.colorScheme.primary
+                            ) {
+                                Tab(
+                                    selected = pagerState.currentPage == 0,
+                                    onClick = { onTabSelected(0) },
+                                    text = { Text(stringResource(R.string.artist_tab_songs)) },
+                                    icon = { Icon(Icons.Outlined.MusicNote, contentDescription = null) }
+                                )
+                                Tab(
+                                    selected = pagerState.currentPage == 1,
+                                    onClick = { onTabSelected(1) },
+                                    text = { Text(stringResource(R.string.artist_tab_albums)) },
+                                    icon = { Icon(Icons.Outlined.LibraryMusic, contentDescription = null) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        ) { page ->
+            val pageListState = if (page == 0) songsListState else albumsListState
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                LazyColumn(
+                    state = pageListState,
+                    modifier = Modifier
+                        .widthIn(max = 1080.dp)
+                        .fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = horizontalPadding,
+                        end = horizontalPadding,
+                        top = 4.dp,
+                        bottom = 40.dp + miniPlayerHeight
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (page == 0) {
+                        if (ui.songs.isEmpty()) {
+                            item { EmptyBlock(text = stringResource(R.string.artist_songs_empty)) }
+                        } else {
+                            itemsIndexed(ui.songs, key = { _, item -> item.id }) { index, song ->
+                                ArtistSongRow(
+                                    index = index + 1,
+                                    song = song,
+                                    onClick = { PlayerManager.playListRow(ui.songs, index, onSongClick) },
+                                    offlineMode = offlineMode
+                                )
+                            }
+                        }
+                        if (ui.songsHasMore) {
+                            item {
+                                LoadMoreButton(
+                                    loading = ui.songsLoadingMore,
+                                    onClick = onLoadMoreSongs
+                                )
+                            }
+                        }
+                    } else {
+                        if (ui.albums.isEmpty()) {
+                            item { EmptyBlock(text = stringResource(R.string.artist_albums_empty)) }
+                        } else {
+                            itemsIndexed(ui.albums, key = { _, item -> item.id }) { _, album ->
+                                ArtistAlbumRow(
+                                    album = album,
+                                    onClick = { onAlbumClick(album) },
+                                    offlineMode = offlineMode
+                                )
+                            }
+                        }
+                        if (ui.albumsHasMore) {
+                            item {
+                                LoadMoreButton(
+                                    loading = ui.albumsLoadingMore,
+                                    onClick = onLoadMoreAlbums
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
-
-        if (selectedTab == 0) {
-            if (ui.songs.isEmpty()) {
-                item { EmptyBlock(text = stringResource(R.string.artist_songs_empty)) }
-            } else {
-                itemsIndexed(ui.songs, key = { _, item -> item.id }) { index, song ->
-                    ArtistSongRow(
-                        index = index + 1,
-                        song = song,
-                        onClick = { PlayerManager.playListRow(ui.songs, index, onSongClick) },
-                        offlineMode = offlineMode
-                    )
-                }
-            }
-            if (ui.songsHasMore) {
-                item {
-                    LoadMoreButton(
-                        loading = ui.songsLoadingMore,
-                        onClick = onLoadMoreSongs
-                    )
-                }
-            }
-        } else {
-            if (ui.albums.isEmpty()) {
-                item { EmptyBlock(text = stringResource(R.string.artist_albums_empty)) }
-            } else {
-                itemsIndexed(ui.albums, key = { _, item -> item.id }) { _, album ->
-                    ArtistAlbumRow(
-                        album = album,
-                        onClick = { onAlbumClick(album) },
-                        offlineMode = offlineMode
-                    )
-                }
-            }
-            if (ui.albumsHasMore) {
-                item {
-                    LoadMoreButton(
-                        loading = ui.albumsLoadingMore,
-                        onClick = onLoadMoreAlbums
-                    )
-                }
-            }
-        }
-    }
     }
 }
 

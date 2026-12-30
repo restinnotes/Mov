@@ -83,7 +83,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -113,6 +113,7 @@ import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -158,6 +159,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
@@ -278,11 +280,12 @@ import moe.ouom.neriplayer.util.media.fastScrollableImageRequest
 import moe.ouom.neriplayer.util.format.formatDuration
 import moe.ouom.neriplayer.util.format.formatPlayCount
 import moe.ouom.neriplayer.ui.haptic.performHapticFeedback
+import moe.ouom.neriplayer.ui.theme.MovShapes
 
 private const val SEARCH_INPUT_DEBOUNCE_MS = 300L
-private val ExplorePrimaryTabShape = RoundedCornerShape(20.dp)
-private val ExplorePillShape = RoundedCornerShape(999.dp)
-private val ExploreSearchFieldShape = RoundedCornerShape(16.dp)
+private val ExplorePrimaryTabShape = MovShapes.TabContainer
+private val ExplorePillShape = MovShapes.Pill
+private val ExploreSearchFieldShape = MovShapes.SearchField
 
 internal fun exploreSearchSourceDisplayOrder(
     isInternational: Boolean,
@@ -569,6 +572,7 @@ internal fun ExploreScreen(
     var partsInfo by remember { mutableStateOf<BiliClient.VideoBasicInfo?>(null) }
     var aggregatePartsSong by remember { mutableStateOf<SongItem?>(null) }
     var aggregatePartsQuery by remember { mutableStateOf("") }
+    var collectSongTarget by remember { mutableStateOf<SongItem?>(null) }
     var clickedSongCoverUrl by remember { mutableStateOf("") }
     val partsSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -580,19 +584,25 @@ internal fun ExploreScreen(
     var searchSelectionMode by remember { mutableStateOf(false) }
     var selectedSearchSongKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showSearchExportSheet by remember { mutableStateOf(false) }
+    var qqSearchKind by rememberSaveable { mutableStateOf(moe.ouom.neriplayer.core.api.qq.QqKind.SONG) }
+    var qqSelectableSongs by remember { mutableStateOf<List<SongItem>>(emptyList()) }
 
     val aggregate = ui.aggregate
-    val unified = remember(aggregate.providers, aggregate.localPartHits, aggregate.keyword,
+    val unified = remember(aggregate.providers, aggregate.keyword,
         aggregate.plan, aggregate.entitlements, ui.aggregateEnabled, aggregate.unifiedMode) {
         if (ui.aggregateEnabled && aggregate.unifiedMode) {
             moe.ouom.neriplayer.ui.viewmodel.tab.buildUnifiedAggregateResults(
-                providers = aggregate.providers, localParts = aggregate.localPartHits, query = aggregate.keyword,
+                providers = aggregate.providers, query = aggregate.keyword,
                 plan = aggregate.plan, entitlements = aggregate.entitlements
             )
         } else moe.ouom.neriplayer.ui.viewmodel.tab.UnifiedAggregateResults()
     }
-    val selectableSearchSongs = remember(classical, activeQuery, classicalLinkMode, ui.aggregateEnabled, ui.aggregate, ui.searchItems) {
-        if (!classical || activeQuery.isBlank() || classicalLinkMode) {
+    val selectableSearchSongs = remember(classical, activeQuery, classicalLinkMode, ui.aggregateEnabled, ui.selectedSearchSource, ui.aggregate, ui.searchItems, qqSelectableSongs) {
+        if (!classical || classicalLinkMode) {
+            emptyList()
+        } else if (ui.selectedSearchSource == SearchSource.QQ && !ui.aggregateEnabled) {
+            qqSelectableSongs.distinctBy { it.stableKey() }
+        } else if (activeQuery.isBlank()) {
             emptyList()
         } else if (ui.aggregateEnabled && ui.aggregate.unifiedMode) {
             unified.items.mapNotNull { (it.result as? ExploreSearchResult.Song)?.song }
@@ -1189,7 +1199,7 @@ internal fun ExploreScreen(
                 if (classical) {
                     moe.ouom.neriplayer.ui.component.classical.MovCoachHintBanner(
                         hintKey = "explore_aggregate_v1",
-                        text = "搜中文名也能找到外文版本。右上角可粘贴分享链接。",
+                        text = stringResource(R.string.mov_explore_search_tip),
                         active = !classicalLinkMode,
                         durationMs = 6_500L,
                         modifier = Modifier.padding(bottom = 8.dp)
@@ -1229,6 +1239,13 @@ internal fun ExploreScreen(
                             onOpenAggregateFilter = {
                                 focusManager.clearFocus()
                                 showClassicalScope = true
+                            },
+                            qqKind = qqSearchKind,
+                            onSelectQqKind = { nextKind ->
+                                if (qqSearchKind != nextKind) {
+                                    qqSearchKind = nextKind
+                                    exitSearchSelection()
+                                }
                             }
                         )
                         val expansions = ui.visibleSearchExpansions(activeQuery)
@@ -1451,6 +1468,20 @@ internal fun ExploreScreen(
                     },
                     initialSinger = pendingQqSinger,
                     onConsumeInitialSinger = { pendingQqSinger = null },
+                    selectedKind = if (classical) qqSearchKind else null,
+                    onKindChange = if (classical) ({ nextKind ->
+                        if (qqSearchKind != nextKind) {
+                            qqSearchKind = nextKind
+                            exitSearchSelection()
+                        }
+                    }) else null,
+                    showInlineKindBar = !classical,
+                    selectionMode = classical && searchSelectionMode,
+                    selectedKeys = selectedSearchSongKeys,
+                    onToggleSelect = ::toggleSearchSong,
+                    onLongPressSong = if (classical) (::startSearchSelection) else null,
+                    onCollectToPlaylist = { song -> collectSongTarget = song },
+                    onSelectableSongsChanged = { qqSelectableSongs = it },
                     emptyQueryContent = if (classical && !classicalLinkMode && enabledSources.bilibili) {
                         {
                             ClassicalExploreForYouSection(
@@ -1458,6 +1489,8 @@ internal fun ExploreScreen(
                                 radar = radarState,
                                 gridState = radarGridState,
                                 contentPadding = PaddingValues(
+                                    start = 16.dp,
+                                    end = 16.dp,
                                     top = 6.dp,
                                     bottom = exploreSearchResultsBottomPadding(miniPlayerHeight)
                                 ),
@@ -1604,6 +1637,9 @@ internal fun ExploreScreen(
                     onOpenBiliParts = { song, query ->
                         aggregatePartsSong = song
                         aggregatePartsQuery = query
+                    },
+                    onCollectToPlaylist = { song ->
+                        collectSongTarget = song
                     },
                     modifier = listModifier,
                     selectionMode = searchSelectionMode,
@@ -2007,6 +2043,19 @@ internal fun ExploreScreen(
         )
     }
 
+    collectSongTarget?.let { targetSong ->
+        moe.ouom.neriplayer.ui.component.classical.BiliCollectToPlaylistSheet(
+            song = targetSong,
+            playlists = allLocalPlaylists.filterNot {
+                LocalFilesPlaylist.isSystemPlaylist(it, context)
+            },
+            repository = repo,
+            snackbarHostState = snackbarHostState,
+            feedbackScope = scope,
+            onDismissRequest = { collectSongTarget = null },
+        )
+    }
+
     if (showPartsSheet && partsInfo != null) {
         val currentPartsInfo = partsInfo!!
         BackHandler(enabled = partsSelectionMode) { exitPartsSelection() }
@@ -2113,7 +2162,7 @@ internal fun ExploreScreen(
                 }
                 HorizontalDivider()
 
-                LazyColumn {
+                LazyColumn(modifier = Modifier.heightIn(max = 440.dp)) {
                     if (classical && !partsSelectionMode) item(key = "parts-upload-title") {
                         Text(
                             text = currentPartsInfo.title,
@@ -2174,6 +2223,36 @@ internal fun ExploreScreen(
                                 style = MaterialTheme.typography.bodyLarge,
                                 modifier = Modifier.weight(1f)
                             )
+                        }
+                    }
+                }
+                if (!partsSelectionMode && currentPartsInfo.pages.size > 1) {
+                    HorizontalDivider()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Button(
+                            onClick = {
+                                selectedParts = currentPartsInfo.pages.map { it.page }.toSet()
+                                scope.launch { partsSheetState.hide() }.invokeOnCompletion {
+                                    if (!partsSheetState.isVisible) {
+                                        showPartsSheet = false
+                                        showExportSheet = true
+                                    }
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.PlaylistAdd,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.mov_collect_all))
                         }
                     }
                 }
@@ -2393,6 +2472,7 @@ internal fun ExploreScreen(
                 LocalFilesPlaylist.isSystemPlaylist(it, context)
             },
             selectedCount = selectedParts.size,
+            skipConfirmation = true,
             onDismissRequest = {
                 showExportSheet = false
                 exitPartsSelection()
@@ -2429,7 +2509,8 @@ internal fun ExploreScreen(
                             repository = repo,
                             targetPlaylistId = playlist.id,
                             targetPlaylistName = playlist.name,
-                            result = result
+                            result = result,
+                            requestedCount = songs.size
                         )
                     }
                 ) {
@@ -2492,7 +2573,7 @@ internal fun ClassicalSearchField(
 }
 
 @Composable
-private fun ClassicalSearchFeedback(
+internal fun ClassicalSearchFeedback(
     message: String,
     modifier: Modifier = Modifier,
     onRetry: (() -> Unit)? = null
@@ -3257,6 +3338,7 @@ private fun NeteaseArtistSearchRow(
         coverUrl = result.picUrl,
         offlineMode = offlineMode,
         source = MovRecordingSource.NETEASE,
+        artworkShape = CircleShape,
         fallbackIcon = {
             Icon(
                 imageVector = Icons.Filled.AccountCircle,
@@ -3335,6 +3417,7 @@ internal fun YouTubeCreatorSearchRow(
         coverUrl = creator.coverUrl,
         offlineMode = offlineMode,
         source = MovRecordingSource.YOUTUBE,
+        artworkShape = CircleShape,
         fallbackIcon = {
             Icon(
                 imageVector = Icons.Filled.AccountCircle,
@@ -3348,13 +3431,14 @@ internal fun YouTubeCreatorSearchRow(
 }
 
 @Composable
-private fun LinkedCollectionRow(
+internal fun LinkedCollectionRow(
     title: String,
     subtitle: String,
     coverUrl: String?,
     offlineMode: Boolean,
     source: MovRecordingSource,
     clickLabel: String? = null,
+    artworkShape: Shape = MovShapes.RowArtwork,
     fallbackIcon: @Composable () -> Unit,
     onClick: () -> Unit
 ) {
@@ -3371,7 +3455,7 @@ private fun LinkedCollectionRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (classical) {
-            MovRecordingArtwork(coverUrl, offlineMode, source, fallbackIcon)
+            MovRecordingArtwork(coverUrl, offlineMode, source, shape = artworkShape, fallback = fallbackIcon)
             MovRecordingContent(title, subtitle)
             return@Row
         }
@@ -3379,7 +3463,7 @@ private fun LinkedCollectionRow(
             modifier = Modifier
                 .size(48.dp)
                 .testTag("mov-artwork")
-                .clip(RoundedCornerShape(10.dp))
+                .clip(artworkShape)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh),
             contentAlignment = Alignment.Center
         ) {
@@ -3786,7 +3870,7 @@ internal fun SongRow(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .size(48.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(MovShapes.RowArtwork)
             )
             Spacer(Modifier.width(12.dp))
         } else {
@@ -3926,7 +4010,7 @@ private fun YtMusicExploreCard(
     val context = LocalContext.current
     Column(
         modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(MovShapes.CardArtwork)
             .clickable(onClick = onClick)
     ) {
         AsyncImage(
@@ -3941,7 +4025,7 @@ private fun YtMusicExploreCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(MovShapes.CardArtwork)
         )
         Column(modifier = Modifier.padding(top = 6.dp, start = 4.dp, end = 4.dp, bottom = 4.dp)) {
             Text(
@@ -4000,9 +4084,13 @@ private fun ClassicalExploreForYouSection(
         }
         lastBatchSignature = batchSignature
     }
-    val suggestions = remember {
-        listOf("贝多芬 Op. 109", "巴赫 无伴奏", "马勒 第九交响曲", "勃拉姆斯 第一交响曲", "梅特纳")
-    }
+    val suggestions = listOf(
+        stringResource(R.string.mov_explore_suggestion_1),
+        stringResource(R.string.mov_explore_suggestion_2),
+        stringResource(R.string.mov_explore_suggestion_3),
+        stringResource(R.string.mov_explore_suggestion_4),
+        stringResource(R.string.mov_explore_suggestion_5)
+    )
     Column(modifier = modifier) {
         // Keep the header pinned outside the scrolling grid so refresh is always reachable.
         Row(
@@ -4013,7 +4101,7 @@ private fun ClassicalExploreForYouSection(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "为你推荐",
+                text = stringResource(R.string.mov_explore_for_you),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = colors.onSurface,
@@ -4083,7 +4171,7 @@ private fun ClassicalExploreForYouSection(
             accountMid <= 0L || radar.expired -> {
                 item(key = "for_you_login", span = { GridItemSpan(maxLineSpan) }) {
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = MovShapes.Card,
                         color = colors.surfaceContainerLow,
                         border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.5f)),
                         modifier = Modifier.fillMaxWidth()
@@ -4094,7 +4182,7 @@ private fun ClassicalExploreForYouSection(
                         ) {
                             Text(
                                 text = if (radar.expired) stringResource(R.string.mov_updates_expired)
-                                else "登录 B 站后，这里会根据你的口味推荐古典录像。",
+                                else stringResource(R.string.mov_explore_login_bili_radar),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = colors.onSurfaceVariant
                             )
@@ -4110,7 +4198,7 @@ private fun ClassicalExploreForYouSection(
                                 suggestions.forEach { term ->
                                     Surface(
                                         onClick = { onSearchQuery(term) },
-                                        shape = RoundedCornerShape(999.dp),
+                                        shape = MovShapes.Pill,
                                         color = colors.surfaceContainerHigh
                                     ) {
                                         Text(
@@ -4148,7 +4236,7 @@ private fun ClassicalExploreForYouSection(
             radar.videos.isEmpty() -> {
                 item(key = "for_you_empty", span = { GridItemSpan(maxLineSpan) }) {
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = MovShapes.Card,
                         color = colors.surfaceContainerLow,
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -4189,14 +4277,14 @@ private fun ClassicalExploreForYouSection(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(MovShapes.CardArtwork)
                             .clickable { onVideoClick(video) }
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(16f / 10f)
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(MovShapes.CardArtwork)
                                 .background(colors.surfaceContainerHigh)
                         ) {
                             if (thumbUrl.isNotBlank()) {
@@ -4209,7 +4297,7 @@ private fun ClassicalExploreForYouSection(
                             }
                             if (durationLabel.isNotBlank()) {
                                 Surface(
-                                    shape = RoundedCornerShape(6.dp),
+                                    shape = MovShapes.Badge,
                                     color = Color.Black.copy(alpha = 0.68f),
                                     modifier = Modifier
                                         .align(Alignment.BottomEnd)

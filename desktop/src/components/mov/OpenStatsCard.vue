@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useOpenStatsStore, type OpenStatsCommunitySummary, type OpenStatsMine } from '@/stores/openStats'
 import { useClassicalCatalogStore } from '@/stores/classicalCatalog'
 import { useToastStore } from '@/stores/toast'
 import {
-  OPEN_STATS_SOURCE_LABELS,
+  openStatsSourceLabel,
   type OpenStatsPreviewSummary,
   type OpenStatsSource,
 } from '@/modules/classical/openStats'
 
+const { t, locale } = useI18n()
 const openStats = useOpenStatsStore()
 const catalog = useClassicalCatalogStore()
 const toast = useToastStore()
@@ -30,7 +32,7 @@ onMounted(() => {
 
 const lastUploadedText = computed(() => {
   if (!openStats.lastUploadedAt) return ''
-  return new Date(openStats.lastUploadedAt).toLocaleString('zh-CN')
+  return new Date(openStats.lastUploadedAt).toLocaleString(locale.value)
 })
 
 const summaryText = computed(() => {
@@ -38,29 +40,29 @@ const summaryText = computed(() => {
   if (openStats.status) return openStats.status
   if (!openStats.enabled) {
     return openStats.hasRemoteToken
-      ? '自动上传已关闭。你仍可查看或撤回本机上传的统计。'
-      : '已关闭。开启后会按天上传音源、曲库标识、收听时长和播放次数。'
+      ? t('open_stats.desc_off_with_token')
+      : t('open_stats.desc_off')
   }
   return lastUploadedText.value
-    ? `每 6 小时自动上传，上次上传于 ${lastUploadedText.value}。`
-    : '已开启，每 6 小时上传一次本机的收听统计。'
+    ? t('open_stats.desc_on_last', { time: lastUploadedText.value })
+    : t('open_stats.desc_on')
 })
 
 function formatMinutes(ms: number): string {
   const min = Math.floor(ms / 60000)
-  if (ms <= 0) return '0 秒'
-  if (min < 1) return `${Math.max(1, Math.round(ms / 1000))} 秒`
-  if (min < 60) return `${min} 分钟`
+  if (ms <= 0) return t('open_stats.dur_seconds', { n: 0 })
+  if (min < 1) return t('open_stats.dur_seconds', { n: Math.max(1, Math.round(ms / 1000)) })
+  if (min < 60) return t('open_stats.dur_minutes', { n: min })
   const h = Math.floor(min / 60)
   const r = min % 60
-  return r > 0 ? `${h} 小时 ${r} 分钟` : `${h} 小时`
+  return r > 0 ? t('open_stats.dur_hours_minutes', { h, m: r }) : t('open_stats.dur_hours', { h })
 }
 
 function sourceBreakdown(sources: Partial<Record<OpenStatsSource, number>>): string {
   return Object.entries(sources)
     .filter(([, ms]) => (ms || 0) > 0)
     .sort(([, a], [, b]) => (b || 0) - (a || 0))
-    .map(([k, ms]) => `${OPEN_STATS_SOURCE_LABELS[k as OpenStatsSource] || k} ${formatMinutes(ms || 0)}`)
+    .map(([k, ms]) => `${openStatsSourceLabel(k as OpenStatsSource)} ${formatMinutes(ms || 0)}`)
     .join(' · ')
 }
 
@@ -91,7 +93,7 @@ async function openTab(tab: DialogTab) {
       community.value = await openStats.fetchSummary(communityPeriod.value)
     }
   } catch (e) {
-    dialogError.value = `读取失败：${String(e)}`
+    dialogError.value = t('open_stats.read_failed', { error: String(e) })
   } finally {
     loading.value = false
   }
@@ -107,9 +109,9 @@ async function handleWithdraw() {
     await openStats.withdrawAll()
     confirmWithdraw.value = false
     mine.value = null
-    toast.success('已撤回本机上传的统计')
+    toast.success(t('open_stats.toast_withdrawn'))
   } catch {
-    toast.error('撤回失败，请稍后重试')
+    toast.error(t('open_stats.toast_withdraw_failed'))
   }
 }
 </script>
@@ -118,23 +120,23 @@ async function handleWithdraw() {
   <div class="setting-card open-stats-card">
     <div class="setting-icon-wrap"><span class="material-symbols-rounded">bar_chart</span></div>
     <div class="setting-info">
-      <div class="setting-title">参与社区收听统计</div>
+      <div class="setting-title">{{ t('open_stats.title') }}</div>
       <div class="setting-desc">{{ summaryText }}</div>
     </div>
     <div class="open-stats-actions">
-      <button class="m3-chip sm" type="button" @click="openTab('preview')">查看详情</button>
+      <button class="m3-chip sm" type="button" @click="openTab('preview')">{{ t('open_stats.view_details') }}</button>
       <button
         v-if="openStats.hasRemoteToken"
         class="m3-chip sm danger"
         type="button"
         :disabled="openStats.busy"
         @click="confirmWithdraw = true"
-      >撤回上传</button>
+      >{{ t('open_stats.withdraw_upload') }}</button>
     </div>
     <label class="m3-switch">
       <input
         type="checkbox"
-        aria-label="参与社区收听统计"
+        :aria-label="t('open_stats.title')"
         :checked="openStats.enabled"
         :disabled="openStats.busy"
         @change="openStats.setEnabled(($event.target as HTMLInputElement).checked)"
@@ -145,107 +147,116 @@ async function handleWithdraw() {
 
   <Teleport to="body">
     <div v-if="dialogOpen" class="open-stats-overlay" @click.self="dialogOpen = false">
-      <section class="open-stats-dialog" role="dialog" aria-modal="true" aria-label="社区收听统计详情" @keydown.esc="dialogOpen = false">
+      <section class="open-stats-dialog" role="dialog" aria-modal="true" :aria-label="t('open_stats.dialog_label')" @keydown.esc="dialogOpen = false">
         <header>
-          <h2>社区收听统计</h2>
+          <h2>{{ t('open_stats.dialog_title') }}</h2>
           <div class="tab-bar">
-            <button :class="{ active: activeTab === 'preview' }" type="button" @click="openTab('preview')">上传预览</button>
-            <button :class="{ active: activeTab === 'mine' }" type="button" @click="openTab('mine')">已上传</button>
-            <button :class="{ active: activeTab === 'community' }" type="button" @click="openTab('community')">社区概况</button>
+            <button :class="{ active: activeTab === 'preview' }" type="button" @click="openTab('preview')">{{ t('open_stats.tab_preview') }}</button>
+            <button :class="{ active: activeTab === 'mine' }" type="button" @click="openTab('mine')">{{ t('open_stats.tab_mine') }}</button>
+            <button :class="{ active: activeTab === 'community' }" type="button" @click="openTab('community')">{{ t('open_stats.tab_community') }}</button>
           </div>
-          <button type="button" class="close-btn" @click="dialogOpen = false">关闭</button>
+          <button type="button" class="close-btn" @click="dialogOpen = false">{{ t('common.close') }}</button>
         </header>
 
-        <p v-if="loading" class="hint">正在读取…</p>
+        <p v-if="loading" class="hint">{{ t('open_stats.loading') }}</p>
         <p v-else-if="dialogError" class="hint error">{{ dialogError }}</p>
 
         <template v-else-if="activeTab === 'preview' && preview">
           <p class="hint">
-            开启后，Mov. 会用独立随机编号上传本机近 30 天的日期、音源、曲库标识、收听时长和次数，用于汇总社区收听情况。<strong>不上传音频、文件路径、歌单、原标题或账号信息。</strong>
+            {{ t('open_stats.preview_intro_1') }}<strong>{{ t('open_stats.preview_intro_strong') }}</strong>
           </p>
           <div class="stat-row">
-            <span>{{ preview.dayCount }} 天</span>
+            <span>{{ t('open_stats.days_count', { count: preview.dayCount }) }}</span>
             <span>{{ formatMinutes(preview.totalListenMs) }}</span>
-            <span>{{ preview.totalPlays }} 次播放</span>
-            <span>{{ preview.recognizedEntryCount }}/{{ preview.entryCount }} 条已识别曲库 ID</span>
+            <span>{{ t('open_stats.plays_count', { count: preview.totalPlays }) }}</span>
+            <span>{{ t('open_stats.recognized_entries', { recognized: preview.recognizedEntryCount, total: preview.entryCount }) }}</span>
           </div>
-          <p class="hint">{{ sourceBreakdown(preview.sources) || '暂无可上传的记录' }}</p>
+          <p class="hint">{{ sourceBreakdown(preview.sources) || t('open_stats.no_uploadable') }}</p>
           <details v-if="preview.days.length" class="json-preview">
-            <summary>查看将上传的原始 JSON（最近 3 天）</summary>
+            <summary>{{ t('open_stats.raw_json_summary') }}</summary>
             <pre>{{ JSON.stringify(preview.days.slice(-3), null, 2) }}</pre>
           </details>
         </template>
 
         <template v-else-if="activeTab === 'mine' && mine">
-          <p class="hint">云端当前保存了这台设备独立的随机凭据所对应的按日记录。退出私人云同步不会影响这里的凭据。</p>
+          <p class="hint">{{ t('open_stats.mine_intro') }}</p>
           <div class="stat-row">
-            <span>共 {{ mine.totalDays }} 天</span>
+            <span>{{ t('open_stats.total_days', { count: mine.totalDays }) }}</span>
             <span>{{ formatMinutes(mine.totalListenMs) }}</span>
-            <span>{{ mine.totalPlays }} 次播放</span>
+            <span>{{ t('open_stats.plays_count', { count: mine.totalPlays }) }}</span>
           </div>
           <ul v-if="mine.days.length" class="day-list">
             <li v-for="d in mine.days" :key="d.day">
               <strong>{{ d.day }}</strong>
-              <span>{{ formatMinutes(d.listenMs) }} · {{ d.plays }} 次 · {{ d.entryCount }} 条</span>
+              <span>{{ t('open_stats.day_row_meta', { duration: formatMinutes(d.listenMs), plays: d.plays, entries: d.entryCount }) }}</span>
             </li>
           </ul>
-          <p v-else class="hint">云端暂无本机上传的统计。</p>
+          <p v-else class="hint">{{ t('open_stats.mine_empty') }}</p>
         </template>
 
         <template v-else-if="activeTab === 'community' && community">
           <div class="period-bar">
-            <button :class="{ active: communityPeriod === 'week' }" type="button" @click="changeCommunityPeriod('week')">近 7 天</button>
-            <button :class="{ active: communityPeriod === 'month' }" type="button" @click="changeCommunityPeriod('month')">近 30 天</button>
-            <button :class="{ active: communityPeriod === 'year' }" type="button" @click="changeCommunityPeriod('year')">近 1 年</button>
+            <button :class="{ active: communityPeriod === 'week' }" type="button" @click="changeCommunityPeriod('week')">{{ t('open_stats.period_week') }}</button>
+            <button :class="{ active: communityPeriod === 'month' }" type="button" @click="changeCommunityPeriod('month')">{{ t('open_stats.period_month') }}</button>
+            <button :class="{ active: communityPeriod === 'year' }" type="button" @click="changeCommunityPeriod('year')">{{ t('open_stats.period_year') }}</button>
           </div>
           <template v-if="community.available">
             <div class="stat-row">
-              <span>{{ community.participants }} 台设备</span>
+              <span>{{ t('open_stats.devices_count', { count: community.participants }) }}</span>
               <span>{{ formatMinutes(community.totalListenMs || 0) }}</span>
-              <span>{{ community.totalPlays || 0 }} 次播放</span>
+              <span>{{ t('open_stats.plays_count', { count: community.totalPlays || 0 }) }}</span>
             </div>
-            <p class="hint">统计区间：{{ community.from }} 至 {{ community.to }}（仅展示不少于 {{ community.threshold }} 台设备的聚合结果）</p>
+            <p class="hint">{{ t('open_stats.range_hint', { from: community.from, to: community.to, threshold: community.threshold }) }}</p>
             <div v-if="community.composers?.length" class="rank-block">
-              <h3>热门作曲家</h3>
+              <h3>{{ t('open_stats.top_composers') }}</h3>
               <ol>
                 <li v-for="row in community.composers" :key="row.id">
                   <span>{{ resolveLabel('composer', row.id) }}</span>
-                  <span class="meta">{{ formatMinutes(row.listenMs) }} · {{ row.listeners }} 台设备</span>
+                  <span class="meta">{{ t('open_stats.rank_meta', { duration: formatMinutes(row.listenMs), listeners: row.listeners }) }}</span>
                 </li>
               </ol>
             </div>
             <div v-if="community.works?.length" class="rank-block">
-              <h3>热门作品</h3>
+              <h3>{{ t('open_stats.top_works') }}</h3>
               <ol>
                 <li v-for="row in community.works" :key="row.id">
                   <span>{{ resolveLabel('work', row.id) }}</span>
-                  <span class="meta">{{ formatMinutes(row.listenMs) }} · {{ row.listeners }} 台设备</span>
+                  <span class="meta">{{ t('open_stats.rank_meta', { duration: formatMinutes(row.listenMs), listeners: row.listeners }) }}</span>
                 </li>
               </ol>
             </div>
             <div v-if="community.performers?.length" class="rank-block">
-              <h3>热门演奏家 / 指挥 / 乐团</h3>
+              <h3>{{ t('open_stats.top_performers') }}</h3>
               <ol>
                 <li v-for="row in community.performers" :key="row.id">
                   <span>{{ resolveLabel('performer', row.id) }}</span>
-                  <span class="meta">{{ formatMinutes(row.listenMs) }} · {{ row.listeners }} 台设备</span>
+                  <span class="meta">{{ t('open_stats.rank_meta', { duration: formatMinutes(row.listenMs), listeners: row.listeners }) }}</span>
+                </li>
+              </ol>
+            </div>
+            <div v-if="community.items?.length" class="rank-block">
+              <h3>{{ t('open_stats.top_items') }}</h3>
+              <ol>
+                <li v-for="row in community.items" :key="`${row.source}:${row.itemId}`">
+                  <span>{{ openStatsSourceLabel(row.source as OpenStatsSource) }} · {{ row.itemId }}</span>
+                  <span class="meta">{{ t('open_stats.rank_meta', { duration: formatMinutes(row.listenMs), listeners: row.listeners }) }}</span>
                 </li>
               </ol>
             </div>
           </template>
-          <p v-else class="hint">当前周期内参与设备不足 {{ community.threshold }} 台，暂不展示聚合结果以保护隐私。</p>
+          <p v-else class="hint">{{ t('open_stats.below_threshold', { threshold: community.threshold }) }}</p>
         </template>
       </section>
     </div>
 
     <div v-if="confirmWithdraw" class="open-stats-overlay" @click.self="confirmWithdraw = false">
-      <section class="open-stats-dialog confirm" role="alertdialog" aria-modal="true" aria-label="撤回本机上传的全部统计">
-        <h2>撤回本机上传的全部统计？</h2>
-        <p class="hint">撤回会关闭自动上传，删除云端与本机随机编号关联的全部收听统计。本机播放记录和统计会保留。</p>
+      <section class="open-stats-dialog confirm" role="alertdialog" aria-modal="true" :aria-label="t('open_stats.withdraw_dialog_title')">
+        <h2>{{ t('open_stats.withdraw_dialog_title') }}</h2>
+        <p class="hint">{{ t('open_stats.withdraw_dialog_desc') }}</p>
         <div class="confirm-actions">
-          <button type="button" @click="confirmWithdraw = false">取消</button>
+          <button type="button" @click="confirmWithdraw = false">{{ t('settings.cancel') }}</button>
           <button type="button" class="danger-btn" :disabled="openStats.busy" @click="handleWithdraw">
-            {{ openStats.busy ? '撤回中…' : '确认撤回' }}
+            {{ openStats.busy ? t('open_stats.withdrawing') : t('open_stats.confirm_withdraw') }}
           </button>
         </div>
       </section>

@@ -23,6 +23,7 @@ local.properties
 /.tmp/
 /tools/*
 !/tools/android-test/
+!/tools/android-perf-baseline.ps1
 !/tools/power-test.ps1
 !/tools/build_manual.py
 /.kotlin/
@@ -37,6 +38,9 @@ demo
 /.cpu-perfetto/
 /.har/
 /.wrangler/
+**/.wrangler/
+/website/Mov.apk
+/website/Mov-Setup.exe
 /output/
 .claude/
 CLAUDE.md
@@ -50,6 +54,7 @@ AGENTS.md
 /.signing/
 /dist/
 /power-results/
+/perf-results/
 
 
 !/tools/classical-catalog/

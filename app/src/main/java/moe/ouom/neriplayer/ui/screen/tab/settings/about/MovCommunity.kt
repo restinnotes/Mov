@@ -32,25 +32,29 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import java.time.Year
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.data.stats.Contributions
 import moe.ouom.neriplayer.data.stats.OpenStatsManager
 import moe.ouom.neriplayer.data.stats.OpenStatsPreview
+import moe.ouom.neriplayer.ui.theme.MovShapes
 import org.json.JSONObject
 
 @Composable
 internal fun ListeningStatsSetting() {
-    val context = LocalContext.current.applicationContext
+    val uiContext = LocalContext.current
+    val context = uiContext.applicationContext
     val prefs = remember(context) { context.getSharedPreferences("mov_listening", Context.MODE_PRIVATE) }
     var recording by remember(prefs) { mutableStateOf(prefs.getBoolean("record", true)) }
     ListItem(
-        headlineContent = { Text("记录本机收听统计") },
-        supportingContent = { Text("记录收听时长和播放次数。关闭后保留已有统计，最近播放照常记录。") },
+        headlineContent = { Text(stringResource(R.string.mov_stats_record_title)) },
+        supportingContent = { Text(stringResource(R.string.mov_stats_record_desc)) },
         trailingContent = {
             Switch(checked = recording, onCheckedChange = {
                 recording = it
@@ -59,23 +63,28 @@ internal fun ListeningStatsSetting() {
         },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent)
     )
-    OpenStatsSetting(context)
+    OpenStatsSetting(uiContext)
     LegacyWithdrawals(context)
 }
 
-private fun formatOpenStatsDuration(ms: Long): String {
+private fun formatOpenStatsDuration(context: Context, ms: Long): String {
     val minutes = ms / 60000L
-    if (minutes < 1L) return "${(ms / 1000L).coerceAtLeast(1L)} 秒"
-    if (minutes < 60L) return "$minutes 分钟"
+    if (minutes < 1L) return context.getString(R.string.mov_stats_dur_sec, (ms / 1000L).coerceAtLeast(1L))
+    if (minutes < 60L) return context.getString(R.string.mov_stats_dur_min, minutes)
     val hours = minutes / 60L
     val rem = minutes % 60L
-    return if (rem > 0L) "$hours 小时 $rem 分钟" else "$hours 小时"
+    return if (rem > 0L) {
+        context.getString(R.string.mov_stats_dur_hour_min, hours, rem)
+    } else {
+        context.getString(R.string.mov_stats_dur_hour, hours)
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OpenStatsSetting(context: Context) {
-    val manager = remember(context) { OpenStatsManager(context) }
+    val appContext = remember(context) { context.applicationContext }
+    val manager = remember(appContext) { OpenStatsManager(appContext) }
     val scope = rememberCoroutineScope()
     var enabled by remember { mutableStateOf(manager.isEnabled()) }
     var hasToken by remember { mutableStateOf(false) }
@@ -93,12 +102,12 @@ private fun OpenStatsSetting(context: Context) {
 
     Column(modifier = Modifier.fillMaxWidth()) {
         ListItem(
-            headlineContent = { Text("开放统计") },
+            headlineContent = { Text(stringResource(R.string.mov_open_stats_title)) },
             supportingContent = {
                 Text(
-                    status
-                        ?: if (enabled) "已开启 · 每 6 小时自动上传一次匿名按日统计（仅含曲库标准 ID、来源与时长）。"
-                        else "已关闭。不会上传任何收听统计；随时可重新开启或撤回历史记录。"
+                    status ?: stringResource(
+                        if (enabled) R.string.mov_open_stats_desc_on else R.string.mov_open_stats_desc_off
+                    )
                 )
             },
             trailingContent = {
@@ -108,7 +117,9 @@ private fun OpenStatsSetting(context: Context) {
                     onCheckedChange = { next ->
                         enabled = next
                         manager.setEnabled(next)
-                        status = if (next) "已开启，将在联网时自动贡献。" else "已暂停自动贡献。已上传的数据可随时撤回。"
+                        status = context.getString(
+                            if (next) R.string.mov_open_stats_status_on else R.string.mov_open_stats_status_off
+                        )
                     }
                 )
             },
@@ -126,17 +137,19 @@ private fun OpenStatsSetting(context: Context) {
                     scope.launch {
                         runCatching { manager.buildPreview(30) }
                             .onSuccess { preview = it }
-                            .onFailure { status = "预览失败：${it.message}" }
+                            .onFailure { status = context.getString(R.string.mov_open_stats_preview_failed, it.message ?: "") }
                     }
                 },
-                label = { Text("查看详情") },
+                label = { Text(stringResource(R.string.mov_open_stats_view_details)) },
+                shape = MovShapes.Pill,
             )
             if (enabled || hasToken) {
                 FilterChip(
                     selected = false,
                     enabled = !busy,
                     onClick = { confirmWithdraw = true },
-                    label = { Text("撤回全部") },
+                    label = { Text(stringResource(R.string.mov_open_stats_withdraw_all)) },
+                    shape = MovShapes.Pill,
                 )
             }
         }
@@ -145,17 +158,24 @@ private fun OpenStatsSetting(context: Context) {
     when (activeDialog) {
         "preview" -> AlertDialog(
             onDismissRequest = { activeDialog = null },
-            title = { Text("待贡献内容预览") },
+            title = { Text(stringResource(R.string.mov_open_stats_preview_title)) },
             text = {
                 val p = preview
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     if (p == null) {
-                        Text("正在计算近 30 天本机统计…")
+                        Text(stringResource(R.string.mov_open_stats_preview_loading))
                     } else {
-                        Text("仅包含这台设备的记录（不含其他同步设备），不含原始标题、路径、歌单或账号信息。")
+                        Text(stringResource(R.string.mov_open_stats_preview_note))
                         Spacer(Modifier.height(8.dp))
-                        Text("${p.dayCount} 天 · ${formatOpenStatsDuration(p.totalListenMs)} · ${p.totalPlays} 次播放")
-                        Text("已识别曲库 ID：${p.recognizedEntryCount}/${p.entryCount} 条")
+                        Text(
+                            stringResource(
+                                R.string.mov_open_stats_preview_summary,
+                                p.dayCount,
+                                formatOpenStatsDuration(context, p.totalListenMs),
+                                p.totalPlays
+                            )
+                        )
+                        Text(stringResource(R.string.mov_open_stats_recognized_ids, p.recognizedEntryCount, p.entryCount))
                         if (p.days.isNotEmpty()) {
                             Spacer(Modifier.height(8.dp))
                             Text(
@@ -167,52 +187,91 @@ private fun OpenStatsSetting(context: Context) {
                 }
             },
             confirmButton = {
-                TextButton(onClick = { activeDialog = null }) { Text("关闭") }
+                TextButton(onClick = { activeDialog = null }) { Text(stringResource(R.string.mov_common_close)) }
             },
         )
         "mine" -> AlertDialog(
             onDismissRequest = { activeDialog = null },
-            title = { Text("我的云端贡献") },
+            title = { Text(stringResource(R.string.mov_open_stats_mine_title)) },
             text = {
                 val m = mine
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     if (m == null) {
-                        Text("正在读取…")
+                        Text(stringResource(R.string.mov_open_stats_loading))
                     } else {
-                        Text("共 ${m.optInt("totalDays")} 天 · ${formatOpenStatsDuration(m.optLong("totalListenMs"))} · ${m.optInt("totalPlays")} 次播放")
+                        Text(
+                            stringResource(
+                                R.string.mov_open_stats_mine_summary,
+                                m.optInt("totalDays"),
+                                formatOpenStatsDuration(context, m.optLong("totalListenMs")),
+                                m.optInt("totalPlays")
+                            )
+                        )
                         val days = m.optJSONArray("days")
                         if (days != null && days.length() > 0) {
                             Spacer(Modifier.height(8.dp))
                             for (i in 0 until minOf(days.length(), 14)) {
                                 val d = days.getJSONObject(i)
-                                Text("${d.optString("day")} · ${formatOpenStatsDuration(d.optLong("listenMs"))} · ${d.optInt("entryCount")} 条")
+                                Text(
+                                    stringResource(
+                                        R.string.mov_open_stats_mine_day_row,
+                                        d.optString("day"),
+                                        formatOpenStatsDuration(context, d.optLong("listenMs")),
+                                        d.optInt("entryCount")
+                                    )
+                                )
                             }
                         }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { activeDialog = null }) { Text("关闭") }
+                TextButton(onClick = { activeDialog = null }) { Text(stringResource(R.string.mov_common_close)) }
             },
         )
         "community" -> AlertDialog(
             onDismissRequest = { activeDialog = null },
-            title = { Text("社区概况（近 30 天）") },
+            title = { Text(stringResource(R.string.mov_open_stats_community_title)) },
             text = {
                 val s = summary
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     if (s == null) {
-                        Text("正在读取…")
+                        Text(stringResource(R.string.mov_open_stats_loading))
                     } else if (!s.optBoolean("available")) {
-                        Text("当前参与设备不足 ${s.optInt("threshold", 10)} 台，暂不展示汇总结果以保护隐私。")
+                        Text(stringResource(R.string.mov_open_stats_below_threshold, s.optInt("threshold", 10)))
                     } else {
-                        Text("${s.optInt("participants")} 台设备 · ${formatOpenStatsDuration(s.optLong("totalListenMs"))} · ${s.optInt("totalPlays")} 次播放")
-                        Text("区间：${s.optString("from")} 至 ${s.optString("to")}")
+                        Text(
+                            stringResource(
+                                R.string.mov_open_stats_community_summary,
+                                s.optInt("participants"),
+                                formatOpenStatsDuration(context, s.optLong("totalListenMs")),
+                                s.optInt("totalPlays")
+                            )
+                        )
+                        Text(stringResource(R.string.mov_open_stats_range, s.optString("from"), s.optString("to")))
+                        val items = s.optJSONArray("items")
+                        if (items != null && items.length() > 0) {
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                stringResource(R.string.mov_open_stats_top_items),
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            for (i in 0 until items.length()) {
+                                val item = items.getJSONObject(i)
+                                Text(
+                                    "${item.optString("source")}: ${item.optString("itemId")} · " +
+                                        "${formatOpenStatsDuration(context, item.optLong("listenMs"))} · " +
+                                        "${item.optInt("listeners")}",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { activeDialog = null }) { Text("关闭") }
+                TextButton(onClick = { activeDialog = null }) { Text(stringResource(R.string.mov_common_close)) }
             },
         )
     }
@@ -220,8 +279,8 @@ private fun OpenStatsSetting(context: Context) {
     if (confirmWithdraw) {
         AlertDialog(
             onDismissRequest = { confirmWithdraw = false },
-            title = { Text("撤回全部开放统计贡献？") },
-            text = { Text("这会关闭开放统计开关，并删除云端与本机随机凭据关联的全部按日记录。本机播放统计不会被删除。") },
+            title = { Text(stringResource(R.string.mov_open_stats_withdraw_title)) },
+            text = { Text(stringResource(R.string.mov_open_stats_withdraw_desc)) },
             confirmButton = {
                 TextButton(
                     enabled = !busy,
@@ -233,18 +292,18 @@ private fun OpenStatsSetting(context: Context) {
                                     enabled = false
                                     hasToken = false
                                     confirmWithdraw = false
-                                    status = "已撤回 $deleted 天的云端贡献。"
+                                    status = context.getString(R.string.mov_open_stats_withdrawn, deleted)
                                 }
                                 .onFailure {
-                                    status = "撤回失败，请重试。"
+                                    status = context.getString(R.string.mov_open_stats_withdraw_failed)
                                 }
                             busy = false
                         }
                     }
-                ) { Text("确认撤回") }
+                ) { Text(stringResource(R.string.mov_open_stats_confirm_withdraw)) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmWithdraw = false }) { Text("取消") }
+                TextButton(onClick = { confirmWithdraw = false }) { Text(stringResource(R.string.mov_common_cancel)) }
             },
         )
     }
@@ -275,19 +334,19 @@ private fun LegacyWithdrawals(context: Context) {
             } while (waiting)
         }
         if (exists) ListItem(
-            headlineContent = { Text("$year 年已提交或待提交的社区摘要") },
-            supportingContent = { Text(when {
-                error -> "撤回失败，请重试"
-                waiting -> "等待联网撤回"
-                else -> "撤回不会清除本机收听统计。"
-            }) },
+            headlineContent = { Text(stringResource(R.string.mov_legacy_summary_title, year)) },
+            supportingContent = { Text(stringResource(when {
+                error -> R.string.mov_legacy_summary_error
+                waiting -> R.string.mov_legacy_summary_waiting
+                else -> R.string.mov_legacy_summary_desc
+            })) },
             trailingContent = {
                 TextButton(onClick = {
                     scope.launch {
                         error = runCatching { contributions.withdraw(year) }.isFailure
                         refresh++
                     }
-                }) { Text(if (waiting) "重试撤回" else "撤回") }
+                }) { Text(stringResource(if (waiting) R.string.mov_legacy_retry_withdraw else R.string.mov_legacy_withdraw)) }
             },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent)
         )

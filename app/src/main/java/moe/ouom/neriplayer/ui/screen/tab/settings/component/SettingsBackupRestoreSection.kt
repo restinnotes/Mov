@@ -135,7 +135,12 @@ internal fun SettingsBackupRestoreSection(
     highlightPulse: Int = 0,
     onHighlightFinished: (() -> Unit)? = null,
     forceExpandAdvanced: Boolean = false,
-    advancedSecurityContent: (@Composable () -> Unit)? = null
+    forceExpandAltSync: Boolean = false,
+    advancedSecurityContent: (@Composable (
+        encryptionTagRes: Int,
+        encryptionActionLabelRes: Int,
+        onRequestEnableEncryption: () -> Unit
+    ) -> Unit)? = null
 ) {
     fun shouldShowCard(index: Int): Boolean = cardIndex == null || cardIndex == index
 
@@ -153,10 +158,10 @@ internal fun SettingsBackupRestoreSection(
 
     val content: @Composable () -> Unit = {
         val context = androidx.compose.ui.platform.LocalContext.current
-        val needsGitHubState = shouldShowCard(2) || shouldShowCard(4)
-        val needsWebDavState = shouldShowCard(3) || shouldShowCard(4)
-        val needsPlayHistoryMode = shouldShowCard(1)
-        val needsDataSaverMode = shouldShowCard(2)
+        val needsGitHubState = shouldShowCard(2) || shouldShowCard(4) || shouldShowCard(5)
+        val needsWebDavState = shouldShowCard(3) || shouldShowCard(4) || shouldShowCard(5)
+        val needsPlayHistoryMode = shouldShowCard(1) || shouldShowCard(3) || shouldShowCard(5)
+        val needsDataSaverMode = shouldShowCard(2) || shouldShowCard(5)
         val githubVm: GitHubSyncViewModel? = if (needsGitHubState) {
             viewModel<GitHubSyncViewModel>()
         } else {
@@ -718,8 +723,8 @@ internal fun SettingsBackupRestoreSection(
                 onHighlightFinished = onHighlightFinished
             ) {
             MiuixSettingsSectionIntro(
-                title = if (webDavState.isMovCloud) "Mov. 账号与同步" else "Mov. 云同步账号 / WebDAV",
-                description = if (webDavState.isMovCloud) "" else "可切换自定义 WebDAV"
+                title = stringResource(if (webDavState.isMovCloud) R.string.mov_backup_mov_section_title else R.string.mov_backup_mov_or_webdav_title),
+                description = if (webDavState.isMovCloud) "" else stringResource(R.string.mov_backup_switch_webdav_desc)
             )
 
             ListItem(
@@ -731,14 +736,14 @@ internal fun SettingsBackupRestoreSection(
                     )
                 },
                 headlineContent = {
-                    Text(if (webDavState.isMovCloud) "Mov. 云同步账号" else stringResource(R.string.webdav_sync_title))
+                    Text(stringResource(if (webDavState.isMovCloud) R.string.mov_cloud_title else R.string.webdav_sync_title))
                 },
                 supportingContent = {
                     Text(
                         when {
-                            webDavState.isMovCloud -> "已登录 ${webDavState.username}"
+                            webDavState.isMovCloud -> stringResource(R.string.mov_backup_logged_in_user, webDavState.username)
                             webDavState.isConfigured -> stringResource(R.string.settings_configured)
-                            else -> "未登录 · 点击登录或注册 Mov. 账号"
+                            else -> stringResource(R.string.mov_backup_not_logged_in_hint)
                         }
                     )
                 },
@@ -746,7 +751,7 @@ internal fun SettingsBackupRestoreSection(
                     {
                         MiuixSettingsTextButton(onClick = onOpenClearWebDavConfig) {
                             Text(
-                                "退出登录",
+                                stringResource(R.string.mov_cloud_logout_btn),
                                 color = MaterialTheme.colorScheme.error
                             )
                         }
@@ -775,8 +780,8 @@ internal fun SettingsBackupRestoreSection(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     },
-                    headlineContent = { Text("登录 / 注册 Mov. 云账号") },
-                    supportingContent = { Text("只需用户名和密码，手机与电脑随时跨网络自动同步（也可切换自定义 WebDAV）") },
+                    headlineContent = { Text(stringResource(R.string.mov_backup_login_register_cloud)) },
+                    supportingContent = { Text(stringResource(R.string.mov_backup_login_register_cloud_desc)) },
                     modifier = Modifier
                         .settingsHighlightTarget(
                             targetId = "manual:webdav_auto_sync",
@@ -864,6 +869,7 @@ internal fun SettingsBackupRestoreSection(
 
                 if (webDavState.isMovCloud && webDavVm != null) {
                     var advancedExpanded by remember { mutableStateOf(forceExpandAdvanced) }
+                    var openEncryptionDialog by remember { mutableStateOf(false) }
                     androidx.compose.runtime.LaunchedEffect(forceExpandAdvanced) {
                         if (forceExpandAdvanced) advancedExpanded = true
                     }
@@ -879,8 +885,8 @@ internal fun SettingsBackupRestoreSection(
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         },
-                        headlineContent = { Text("高级与安全") },
-                        supportingContent = { Text("端到端加密、恢复码、平台授权同步与已登录设备") },
+                        headlineContent = { Text(stringResource(R.string.mov_backup_advanced_security_title)) },
+                        supportingContent = { Text(stringResource(R.string.mov_backup_advanced_security_desc)) },
                         trailingContent = {
                             Icon(
                                 if (advancedExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
@@ -897,8 +903,46 @@ internal fun SettingsBackupRestoreSection(
                         exit = fadeOut() + shrinkVertically()
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
-                            MovEncryptionSetting(webDavVm, webDavState)
-                            advancedSecurityContent?.invoke()
+                            if (advancedSecurityContent != null) {
+                                advancedSecurityContent.invoke(
+                                    movEncryptionStatusTagRes(webDavState),
+                                    movEncryptionActionLabelRes(webDavState),
+                                    { openEncryptionDialog = true }
+                                )
+                                MovEncryptionDialog(
+                                    vm = webDavVm,
+                                    state = webDavState,
+                                    open = openEncryptionDialog,
+                                    onDismiss = { openEncryptionDialog = false }
+                                )
+                            } else {
+                                MovEncryptionSetting(
+                                    vm = webDavVm,
+                                    state = webDavState,
+                                    externalOpen = openEncryptionDialog,
+                                    onExternalOpenChange = { openEncryptionDialog = it }
+                                )
+                            }
+                            ListItem(
+                                leadingContent = {
+                                    Icon(
+                                        Icons.Outlined.Timer,
+                                        contentDescription = stringResource(R.string.settings_play_history_update_freq),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                },
+                                headlineContent = { Text(stringResource(R.string.sync_history_frequency)) },
+                                supportingContent = { Text(playHistoryUpdateModeSummary(currentMode)) },
+                                modifier = Modifier
+                                    .settingsHighlightTarget(
+                                        targetId = "manual:backup_history",
+                                        highlightTargetId = highlightTargetId,
+                                        highlightPulse = highlightPulse,
+                                        onHighlightFinished = onHighlightFinished
+                                    )
+                                    .settingsItemClickable { showPlayHistoryModeDialog = true },
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                            )
                         }
                     }
                 } else {
@@ -914,6 +958,375 @@ internal fun SettingsBackupRestoreSection(
                 }
             }
 
+            if (!isSyncConfigDialogOpen && cardIndex == 3) {
+                webDavState.errorMessage?.let { error ->
+                    SyncMessageCard(
+                        message = error,
+                        isSuccess = false,
+                        onClose = { webDavVm?.clearMessages() }
+                    )
+                }
+                webDavState.successMessage?.let { message ->
+                    SyncMessageCard(
+                        message = message,
+                        isSuccess = true,
+                        onClose = { webDavVm?.clearMessages() }
+                    )
+                }
+            }
+
+            }
+
+            if (cardIndex == 5) BackupDetailCard(
+                showCard = !showHeader,
+                highlighted = highlightTargetId in localBackupTargets,
+                highlightPulse = highlightPulse,
+                onHighlightFinished = onHighlightFinished
+            ) {
+                var altExpanded by remember { mutableStateOf(forceExpandAltSync || githubState.isConfigured) }
+                LaunchedEffect(forceExpandAltSync, githubState.isConfigured) {
+                    if (forceExpandAltSync || githubState.isConfigured) {
+                        altExpanded = true
+                    }
+                }
+                ListItem(
+                    leadingContent = {
+                        Icon(
+                            Icons.Outlined.Backup,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    headlineContent = { Text(stringResource(R.string.mov_backup_alt_section_title)) },
+                    supportingContent = { Text(stringResource(R.string.mov_backup_alt_section_desc)) },
+                    trailingContent = {
+                        Icon(
+                            if (altExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    modifier = Modifier.settingsItemClickable { altExpanded = !altExpanded },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                )
+                AnimatedVisibility(
+                    visible = altExpanded,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant
+                        )
+                        if (!webDavState.isMovCloud) {
+                            ListItem(
+                                leadingContent = {
+                                    Icon(
+                                        Icons.Outlined.Timer,
+                                        contentDescription = stringResource(R.string.settings_play_history_update_freq),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                },
+                                headlineContent = { Text(stringResource(R.string.sync_history_frequency)) },
+                                supportingContent = { Text(playHistoryUpdateModeSummary(currentMode)) },
+                                modifier = Modifier
+                                    .settingsHighlightTarget(
+                                        targetId = "manual:backup_history",
+                                        highlightTargetId = highlightTargetId,
+                                        highlightPulse = highlightPulse,
+                                        onHighlightFinished = onHighlightFinished
+                                    )
+                                    .settingsItemClickable { showPlayHistoryModeDialog = true },
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                            )
+                        }
+                        MiuixSettingsSectionIntro(
+                            title = stringResource(R.string.settings_backup_github_section),
+                            description = ""
+                        )
+                        ListItem(
+                            leadingContent = {
+                                Icon(
+                                    Icons.Outlined.CloudSync,
+                                    contentDescription = stringResource(R.string.github_auto_sync),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            },
+                            headlineContent = { Text(stringResource(R.string.github_auto_sync)) },
+                            supportingContent = {
+                                Text(
+                                    if (githubState.isConfigured) {
+                                        stringResource(R.string.settings_configured)
+                                    } else {
+                                        stringResource(R.string.settings_not_configured)
+                                    }
+                                )
+                            },
+                            modifier = Modifier
+                                .settingsHighlightTarget(
+                                    targetId = "manual:github_sync",
+                                    highlightTargetId = highlightTargetId,
+                                    highlightPulse = highlightPulse,
+                                    onHighlightFinished = onHighlightFinished
+                                )
+                                .let { mod ->
+                                    if (!githubState.isConfigured) mod.settingsItemClickable(onClick = onOpenGitHubConfig) else mod
+                                },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                        )
+                        if (githubState.isConfigured) {
+                            ListItem(
+                                leadingContent = {
+                                    Icon(
+                                        Icons.Outlined.Sync,
+                                        contentDescription = stringResource(R.string.settings_auto_sync),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                },
+                                headlineContent = { Text(stringResource(R.string.sync_auto)) },
+                                supportingContent = { Text(stringResource(R.string.sync_auto_desc)) },
+                                trailingContent = {
+                                    MiuixSettingsSwitch(
+                                        checked = githubState.autoSyncEnabled,
+                                        onCheckedChange = { githubVm?.toggleAutoSync(context, it) }
+                                    )
+                                },
+                                modifier = Modifier.settingsHighlightTarget(
+                                    targetId = "manual:github_auto_sync",
+                                    highlightTargetId = highlightTargetId,
+                                    highlightPulse = highlightPulse,
+                                    onHighlightFinished = onHighlightFinished
+                                ),
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                            )
+                            ListItem(
+                                leadingContent = {
+                                    Icon(
+                                        Icons.Outlined.CloudUpload,
+                                        contentDescription = stringResource(R.string.settings_sync_now),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                },
+                                headlineContent = { Text(stringResource(R.string.sync_now)) },
+                                supportingContent = {
+                                    if (githubState.lastSyncTime > 0) {
+                                        Text(stringResource(R.string.sync_last_time, formatSyncTime(githubState.lastSyncTime)))
+                                    } else {
+                                        Text(stringResource(R.string.sync_not_synced))
+                                    }
+                                },
+                                trailingContent = {
+                                    if (githubState.isSyncing) {
+                                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                                    } else {
+                                        MiuixSettingsTextButton(onClick = { githubVm?.performSync(context) }) {
+                                            Text(stringResource(R.string.sync_title))
+                                        }
+                                    }
+                                },
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                            )
+                            ListItem(
+                                leadingContent = {
+                                    Icon(
+                                        Icons.Outlined.Download,
+                                        contentDescription = stringResource(R.string.settings_data_saver),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                },
+                                headlineContent = { Text(stringResource(R.string.sync_data_saver)) },
+                                supportingContent = { Text(stringResource(R.string.sync_data_saver_desc)) },
+                                trailingContent = {
+                                    MiuixSettingsSwitch(
+                                        checked = dataSaverMode,
+                                        onCheckedChange = { enabled ->
+                                            if (enabled != dataSaverMode) pendingDataSaverMode = enabled
+                                        }
+                                    )
+                                },
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                            )
+                            MiuixSettingsTextButton(
+                                onClick = onOpenClearGitHubConfig,
+                                modifier = Modifier.padding(start = 16.dp)
+                            ) {
+                                Text(
+                                    stringResource(R.string.settings_clear_config),
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                        AutoSettingsSwitchItems(
+                            repository = autoSettingsRepository,
+                            scope = scope,
+                            sectionScope = AutoSettingsScopes.backup,
+                            highlightTargetId = highlightTargetId,
+                            highlightPulse = highlightPulse,
+                            onHighlightFinished = onHighlightFinished
+                        )
+                        if (!isSyncConfigDialogOpen) {
+                            githubState.errorMessage?.let { error ->
+                                SyncMessageCard(message = error, isSuccess = false, onClose = { githubVm?.clearMessages() })
+                            }
+                            githubState.successMessage?.let { message ->
+                                SyncMessageCard(message = message, isSuccess = true, onClose = { githubVm?.clearMessages() })
+                            }
+                        }
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant
+                        )
+                        MiuixSettingsSectionIntro(
+                            title = stringResource(R.string.settings_backup_local_section),
+                            description = ""
+                        )
+                        ListItem(
+                            leadingContent = {
+                                Icon(
+                                    Icons.AutoMirrored.Outlined.PlaylistPlay,
+                                    contentDescription = stringResource(R.string.settings_current_playlist),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            },
+                            headlineContent = { Text(stringResource(R.string.playlist_count)) },
+                            supportingContent = {
+                                Text(pluralStringResource(R.plurals.playlist_count_format, currentPlaylistCount, currentPlaylistCount))
+                            },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                        )
+                        ListItem(
+                            leadingContent = {
+                                Icon(
+                                    Icons.Outlined.Upload,
+                                    contentDescription = stringResource(R.string.settings_export_playlist),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            },
+                            headlineContent = { Text(stringResource(R.string.playlist_export)) },
+                            supportingContent = { Text(stringResource(R.string.playlist_export_desc)) },
+                            modifier = Modifier
+                                .settingsHighlightTarget(
+                                    targetId = "manual:playlist_export",
+                                    highlightTargetId = highlightTargetId,
+                                    highlightPulse = highlightPulse,
+                                    onHighlightFinished = onHighlightFinished
+                                )
+                                .settingsItemClickable(onClick = onExportClick),
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                        )
+                        ListItem(
+                            leadingContent = {
+                                Icon(
+                                    Icons.Outlined.Download,
+                                    contentDescription = stringResource(R.string.settings_import_playlist),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            },
+                            headlineContent = { Text(stringResource(R.string.playlist_import)) },
+                            supportingContent = { Text(stringResource(R.string.playlist_import_desc)) },
+                            modifier = Modifier
+                                .settingsHighlightTarget(
+                                    targetId = "manual:playlist_import",
+                                    highlightTargetId = highlightTargetId,
+                                    highlightPulse = highlightPulse,
+                                    onHighlightFinished = onHighlightFinished
+                                )
+                                .settingsItemClickable(onClick = onImportClick),
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                        )
+                        ListItem(
+                            leadingContent = {
+                                Icon(
+                                    Icons.Outlined.Upload,
+                                    contentDescription = stringResource(R.string.settings_export_config),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            },
+                            headlineContent = { Text(stringResource(R.string.settings_export_config)) },
+                            supportingContent = { Text(stringResource(R.string.settings_export_config_desc)) },
+                            modifier = Modifier
+                                .settingsHighlightTarget(
+                                    targetId = "manual:config_export",
+                                    highlightTargetId = highlightTargetId,
+                                    highlightPulse = highlightPulse,
+                                    onHighlightFinished = onHighlightFinished
+                                )
+                                .settingsItemClickable {
+                                    if (!configTransferUiState.isExporting) showConfigExportWarningDialog = true
+                                },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                        )
+                        ListItem(
+                            leadingContent = {
+                                Icon(
+                                    Icons.Outlined.Download,
+                                    contentDescription = stringResource(R.string.settings_import_config),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            },
+                            headlineContent = { Text(stringResource(R.string.settings_import_config)) },
+                            supportingContent = { Text(stringResource(R.string.settings_import_config_desc)) },
+                            modifier = Modifier
+                                .settingsHighlightTarget(
+                                    targetId = "manual:config_import",
+                                    highlightTargetId = highlightTargetId,
+                                    highlightPulse = highlightPulse,
+                                    onHighlightFinished = onHighlightFinished
+                                )
+                                .settingsItemClickable(onClick = onImportConfigClick),
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                        )
+                        moe.ouom.neriplayer.ui.component.classical.ListeningReviewButton()
+                        backupRestoreUiState.exportProgress?.let { progress ->
+                            ProgressStatusItem(title = stringResource(R.string.playlist_export_progress), message = progress)
+                        }
+                        backupRestoreUiState.importProgress?.let { progress ->
+                            ProgressStatusItem(title = stringResource(R.string.playlist_import_progress), message = progress)
+                        }
+                        configTransferUiState.exportProgress?.let { progress ->
+                            ProgressStatusItem(title = stringResource(R.string.settings_config_export_progress), message = progress)
+                        }
+                        configTransferUiState.importProgress?.let { progress ->
+                            ProgressStatusItem(title = stringResource(R.string.settings_config_import_progress), message = progress)
+                        }
+                        backupRestoreUiState.analysisProgress?.let { progress ->
+                            ProgressStatusItem(title = stringResource(R.string.sync_analysis_progress), message = progress)
+                        }
+                        backupRestoreUiState.lastExportMessage?.let { message ->
+                            ResultStatusCard(
+                                title = if (backupRestoreUiState.lastExportSuccess == true) stringResource(R.string.settings_export_success) else stringResource(R.string.settings_export_failed),
+                                message = message,
+                                isSuccess = backupRestoreUiState.lastExportSuccess == true,
+                                onClose = onClearExportStatus
+                            )
+                        }
+                        backupRestoreUiState.lastImportMessage?.let { message ->
+                            ResultStatusCard(
+                                title = if (backupRestoreUiState.lastImportSuccess == true) stringResource(R.string.settings_import_success) else stringResource(R.string.settings_import_failed),
+                                message = message,
+                                isSuccess = backupRestoreUiState.lastImportSuccess == true,
+                                onClose = onClearImportStatus
+                            )
+                        }
+                        configTransferUiState.lastExportMessage?.let { message ->
+                            ResultStatusCard(
+                                title = if (configTransferUiState.lastExportSuccess == true) stringResource(R.string.settings_config_export_success) else stringResource(R.string.settings_config_export_failed),
+                                message = message,
+                                isSuccess = configTransferUiState.lastExportSuccess == true,
+                                onClose = onClearConfigExportStatus
+                            )
+                        }
+                        configTransferUiState.lastImportMessage?.let { message ->
+                            ResultStatusCard(
+                                title = if (configTransferUiState.lastImportSuccess == true) stringResource(R.string.settings_config_import_success) else stringResource(R.string.settings_config_import_failed),
+                                message = message,
+                                isSuccess = configTransferUiState.lastImportSuccess == true,
+                                onClose = onClearConfigImportStatus
+                            )
+                        }
+                    }
+                }
             }
 
             if (hasSyncMessage && shouldShowCard(4)) {

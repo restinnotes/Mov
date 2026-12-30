@@ -4,15 +4,25 @@ import { invoke } from '@tauri-apps/api/core'
 import { useAuthStore, AUTH_CHANGED_EVENT } from './auth'
 import { useToastStore } from './toast'
 import { createLogger } from '@/utils/logger'
+import { t } from '@/i18n'
 
 const log = createLogger('account-binding')
 
 export type CredProvider = 'bilibili' | 'netease' | 'qq' | 'youtube'
 
+export function credProviderLabel(key: CredProvider): string {
+  switch (key) {
+    case 'bilibili': return t('common.bilibili')
+    case 'netease': return t('source.netease')
+    case 'qq': return t('qq.source')
+    case 'youtube': return 'YouTube'
+  }
+}
+
 export const CRED_PROVIDERS: Array<{ key: CredProvider; label: string }> = [
-  { key: 'bilibili', label: '哔哩哔哩' },
-  { key: 'netease', label: '网易云音乐' },
-  { key: 'qq', label: 'QQ 音乐' },
+  { key: 'bilibili', label: 'Bilibili' },
+  { key: 'netease', label: 'NetEase' },
+  { key: 'qq', label: 'QQ Music' },
   { key: 'youtube', label: 'YouTube' },
 ]
 
@@ -228,7 +238,7 @@ export const useAccountBindingStore = defineStore('accountBinding', () => {
       currentDeviceTrusted.value = true
       canReadSecrets.value = true
       syncEnabled.value = true
-      toast.success('已开启平台登录态加密同步')
+      toast.success(t('account_binding.toast_enabled'))
       return true
     }
     busy.value = true
@@ -273,11 +283,11 @@ export const useAccountBindingStore = defineStore('accountBinding', () => {
         const down = restoredRes.restored?.length ?? 0
         if (up > 0 || down > 0) {
           const parts: string[] = []
-          if (up > 0) parts.push(`已上传 ${up} 个平台`)
-          if (down > 0) parts.push(`已恢复 ${down} 个平台`)
-          toast.success(`平台登录态已同步（${parts.join('，')}）`)
+          if (up > 0) parts.push(t('account_binding.toast_uploaded_part', { count: up }))
+          if (down > 0) parts.push(t('account_binding.toast_restored_part', { count: down }))
+          toast.success(t('account_binding.toast_synced_summary', { summary: parts.join(', ') }))
         } else {
-          toast.success('已开启平台登录态加密同步')
+          toast.success(t('account_binding.toast_enabled'))
         }
       }
     } catch (e: any) {
@@ -303,7 +313,7 @@ export const useAccountBindingStore = defineStore('accountBinding', () => {
               window.dispatchEvent(new CustomEvent(AUTH_CHANGED_EVENT, { detail: { platform: p } }))
             }
           }
-          useToastStore().success(`已自动恢复 ${res.restored.length} 个平台登录`)
+          useToastStore().success(t('account_binding.toast_auto_restored', { count: res.restored.length }))
         }
         await refreshStatus()
       } catch (e) {
@@ -375,7 +385,7 @@ export const useAccountBindingStore = defineStore('accountBinding', () => {
       const uploaded = CRED_PROVIDERS.filter(
         p => providerToggles.value[p.key] && localLoggedIn.value[p.key],
       ).map(p => p.key)
-      toast.success(uploaded.length ? `已同步 ${uploaded.length} 个平台凭据` : '没有可上传的平台登录')
+      toast.success(uploaded.length ? t('account_binding.toast_uploaded_count', { count: uploaded.length }) : t('account_binding.toast_none_to_upload'))
       return uploaded
     }
     busy.value = true
@@ -384,9 +394,9 @@ export const useAccountBindingStore = defineStore('accountBinding', () => {
       const uploaded = res.uploaded ?? []
       await refreshStatus()
       if (uploaded.length > 0) {
-        toast.success(`已加密上传 ${uploaded.length} 个平台凭据`)
+        toast.success(t('account_binding.toast_uploaded_count', { count: uploaded.length }))
       } else {
-        toast.show('当前没有已登录且开启同步的平台', 'info')
+        toast.show(t('account_binding.toast_none_to_upload'), 'info')
       }
       return uploaded
     } catch (e: any) {
@@ -401,7 +411,7 @@ export const useAccountBindingStore = defineStore('accountBinding', () => {
     const toast = useToastStore()
     const auth = useAuthStore()
     if (demoMode.value) {
-      toast.success('已从云端恢复 4 个平台登录')
+      toast.success(t('account_binding.toast_restored_count', { count: 4 }))
       return { restored: ['bilibili', 'netease', 'qq', 'youtube'], skipped: [], failed: {} }
     }
     busy.value = true
@@ -422,15 +432,15 @@ export const useAccountBindingStore = defineStore('accountBinding', () => {
       if (res.restored.length > 0) {
         toast.success(
           failedCount > 0
-            ? `已恢复 ${res.restored.length} 个平台，${failedCount} 个失败`
-            : `已恢复 ${res.restored.length} 个平台登录`,
+            ? t('account_binding.toast_restored_partial', { restored: res.restored.length, failed: failedCount })
+            : t('account_binding.toast_restored_count', { count: res.restored.length }),
         )
       } else if (failedCount > 0) {
-        toast.error(`恢复失败：${Object.values(res.failed)[0]}`)
+        toast.error(t('account_binding.toast_restore_failed', { error: Object.values(res.failed)[0] }))
       } else if (res.skipped.length > 0) {
-        toast.show('本机已有对应平台登录，未覆盖', 'info')
+        toast.show(t('account_binding.toast_restore_skipped'), 'info')
       } else {
-        toast.show('云端暂无可恢复的平台凭据', 'info')
+        toast.show(t('account_binding.toast_restore_empty'), 'info')
       }
       return res
     } catch (e: any) {
@@ -445,14 +455,14 @@ export const useAccountBindingStore = defineStore('accountBinding', () => {
     const toast = useToastStore()
     if (demoMode.value) {
       providers.value = providers.value.filter(p => p.provider !== provider)
-      toast.success('已移除云端凭据')
+      toast.success(t('account_binding.toast_provider_deleted'))
       return true
     }
     busy.value = true
     try {
       await invoke('mov_cred_delete_provider', { provider })
       await refreshStatus()
-      toast.success('已删除该平台云端凭据')
+      toast.success(t('account_binding.toast_provider_deleted'))
       return true
     } catch (e: any) {
       toast.error(String(e))
@@ -470,14 +480,14 @@ export const useAccountBindingStore = defineStore('accountBinding', () => {
       hasLocalRecoveryCode.value = false
       syncEnabled.value = false
       currentDeviceTrusted.value = false
-      toast.success('已清空云端凭据')
+      toast.success(t('account_binding.toast_all_cleared'))
       return true
     }
     busy.value = true
     try {
       await invoke('mov_cred_delete_all')
       await refreshStatus()
-      toast.success('已清空云端凭据并重置本机密钥')
+      toast.success(t('account_binding.toast_all_cleared'))
       return true
     } catch (e: any) {
       toast.error(String(e))
@@ -537,14 +547,14 @@ export const useAccountBindingStore = defineStore('accountBinding', () => {
         d.id === sessionId ? { ...d, credTrusted: true, pendingApproval: null } : d,
       )
       trustedDeviceCount.value = devices.value.filter(d => d.credTrusted).length
-      toast.success('已确认新设备授权')
+      toast.success(t('account_binding.toast_device_approved'))
       return true
     }
     busy.value = true
     try {
       await invoke('mov_cred_approve_device', { sessionId, targetPublicKey })
       await refreshStatus()
-      toast.success('已确认新设备授权')
+      toast.success(t('account_binding.toast_device_approved'))
       return true
     } catch (e: any) {
       toast.error(String(e))
@@ -560,14 +570,14 @@ export const useAccountBindingStore = defineStore('accountBinding', () => {
       devices.value = devices.value.map(d =>
         d.id === sessionId ? { ...d, pendingApproval: null } : d,
       )
-      toast.show('已拒绝设备请求', 'info')
+      toast.show(t('account_binding.toast_device_rejected'), 'info')
       return true
     }
     busy.value = true
     try {
       await invoke('mov_cred_reject_device', { sessionId })
       await refreshStatus()
-      toast.show('已拒绝设备请求', 'info')
+      toast.show(t('account_binding.toast_device_rejected'), 'info')
       return true
     } catch (e: any) {
       toast.error(String(e))
@@ -583,14 +593,14 @@ export const useAccountBindingStore = defineStore('accountBinding', () => {
       devices.value = devices.value.filter(d => d.id !== sessionId)
       deviceCount.value = devices.value.length
       trustedDeviceCount.value = devices.value.filter(d => d.credTrusted).length
-      toast.success('已撤销该设备')
+      toast.success(t('account_binding.toast_device_revoked'))
       return true
     }
     busy.value = true
     try {
       await invoke('mov_cred_revoke_device', { sessionId })
       await refreshStatus()
-      toast.success('已撤销该设备')
+      toast.success(t('account_binding.toast_device_revoked'))
       return true
     } catch (e: any) {
       toast.error(String(e))

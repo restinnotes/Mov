@@ -4,7 +4,7 @@ import { createPinia } from 'pinia'
 import { createRouter, createWebHistory } from 'vue-router'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import App from './App.vue'
-import i18n from './i18n'
+import i18n, { applyLocale, detectInitialLocale, ensureLocaleLoaded } from './i18n'
 import { initTheme } from './utils/theme'
 import './styles/global.scss'
 import './styles/mov-desktop.scss'
@@ -48,13 +48,21 @@ window.addEventListener('unhandledrejection', (event) => {
   crashLog.error('unhandled rejection:', event.reason instanceof Error ? `${event.reason.message}\n${event.reason.stack ?? ''}` : String(event.reason))
 })
 
-const app = createApp(App)
-app.use(createPinia())
-app.use(router)
-app.use(i18n)
-app.mount('#app')
+async function bootstrapApp() {
+  const initialLocale = detectInitialLocale()
+  await ensureLocaleLoaded(initialLocale)
+  applyLocale(initialLocale)
 
-// Vue 挂载完成后显示窗口，避免闪烁
-getCurrentWindow().show().catch(() => {
-  // 非 Tauri 环境忽略
-})
+  const app = createApp(App)
+  app.use(createPinia())
+  app.use(router)
+  app.use(i18n)
+  app.mount('#app')
+
+  // Vue 挂载完成后显示窗口，避免闪烁
+  getCurrentWindow().show().catch(() => {
+    // 非 Tauri 环境忽略
+  })
+}
+
+void bootstrapApp()

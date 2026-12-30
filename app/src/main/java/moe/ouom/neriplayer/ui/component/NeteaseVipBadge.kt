@@ -2,7 +2,6 @@ package moe.ouom.neriplayer.ui.component
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -15,6 +14,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import moe.ouom.neriplayer.data.platform.netease.NeteaseAccessTag
+import moe.ouom.neriplayer.ui.theme.MovShapes
 
 private val VipBadgeBg = Color(0x26D93B3B)
 private val VipBadgeBorder = Color(0x8CD93B3B)
@@ -36,7 +36,7 @@ internal fun NeteaseVipBadge(
     val label = stringResource(tag.badgeRes)
     Surface(
         modifier = modifier.semantics { contentDescription = accessibilityLabel },
-        shape = RoundedCornerShape(4.dp),
+        shape = MovShapes.Badge,
         color = bg,
         border = BorderStroke(0.75.dp, border)
     ) {

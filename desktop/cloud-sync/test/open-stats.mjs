@@ -58,6 +58,7 @@ test('open stats validates canonical IDs, rejects private fields and bounds dail
   const day = today()
   const validEntry = {
     source: 'bilibili',
+    itemId: 'BV1xx411c7mD:30758733016',
     composerId: 'wd:Q255',
     workIds: ['oo:work-03f56b84116d7c127fb63640bf8c0376~2'],
     clusterId: 'ref:mb:08277ab8-b69c-4ba6-b021-461b14be059f',
@@ -70,6 +71,12 @@ test('open stats validates canonical IDs, rejects private fields and bounds dail
   assert.equal((await req('/v1/open-stats/daily', 'PUT', tokenFor(1), { days: [{ day, entries: [{ ...validEntry, title: 'private' }] }] })).status, 400)
   assert.equal((await req('/v1/open-stats/daily', 'PUT', tokenFor(1), { days: [{ day, entries: [{ ...validEntry, composerId: '贝多芬' }] }] })).status, 400)
   assert.equal((await req('/v1/open-stats/daily', 'PUT', tokenFor(1), { days: [{ day, entries: [{ ...validEntry, clusterId: 'source:BV123' }] }] })).status, 400)
+  assert.equal((await req('/v1/open-stats/daily', 'PUT', tokenFor(1), { days: [{ day, entries: [{ source: 'local', itemId: 'BV1xx411c7mD', listenMs: 60_000, plays: 1 }] }] })).status, 400)
+  assert.equal((await req('/v1/open-stats/daily', 'PUT', tokenFor(1), { days: [{ day, entries: [{ source: 'other', itemId: 'abc123456', listenMs: 60_000, plays: 1 }] }] })).status, 400)
+  assert.equal((await req('/v1/open-stats/daily', 'PUT', tokenFor(1), { days: [{ day, entries: [{ source: 'bilibili', itemId: 'av12345', listenMs: 60_000, plays: 1 }] }] })).status, 400)
+  assert.equal((await req('/v1/open-stats/daily', 'PUT', tokenFor(1), { days: [{ day, entries: [{ source: 'youtube', itemId: 'short', listenMs: 60_000, plays: 1 }] }] })).status, 400)
+  assert.equal((await req('/v1/open-stats/daily', 'PUT', tokenFor(1), { days: [{ day, entries: [{ source: 'netease', itemId: 'not-num', listenMs: 60_000, plays: 1 }] }] })).status, 400)
+  assert.equal((await req('/v1/open-stats/daily', 'PUT', tokenFor(1), { days: [{ day, entries: [{ source: 'qq', itemId: 'bad-mid!', listenMs: 60_000, plays: 1 }] }] })).status, 400)
   assert.equal((await req('/v1/open-stats/daily', 'PUT', tokenFor(1), { days: [{ day, entries: [{ ...validEntry, listenMs: 86_400_001 }] }] })).status, 400)
   assert.equal((await req('/v1/open-stats/daily', 'PUT', tokenFor(1), { days: [{ day: '2026-02-30', entries: [validEntry] }] })).status, 400)
   assert.equal((await req('/v1/open-stats/daily', 'PUT', tokenFor(1), { days: [{ day: '2024-12-31', entries: [validEntry] }] })).status, 400)
@@ -85,6 +92,7 @@ test('open stats validates canonical IDs, rejects private fields and bounds dail
 
   const takeCluster = {
     source: 'netease',
+    itemId: '186016',
     composerId: 'local:bach',
     workIds: ['local:bach-bwv1001'],
     clusterId: 'take:' + '0'.repeat(64),
@@ -95,6 +103,16 @@ test('open stats validates canonical IDs, rejects private fields and bounds dail
     days: [{ day, entries: [takeCluster] }],
   })
   assert.equal(okTake.status, 200)
+
+  const ytOk = await req('/v1/open-stats/daily', 'PUT', tokenFor(3), {
+    days: [{ day, entries: [{ source: 'youtube', itemId: 'dQw4w9WgXcQ', listenMs: 60_000, plays: 1 }] }],
+  })
+  assert.equal(ytOk.status, 200)
+
+  const qqOk = await req('/v1/open-stats/daily', 'PUT', tokenFor(4), {
+    days: [{ day, entries: [{ source: 'qq', itemId: '0039MnYb0qxYhV', listenMs: 60_000, plays: 1 }] }],
+  })
+  assert.equal(qqOk.status, 200)
 })
 
 test('open stats replaces daily rows idempotently, inspects mine, suppresses small cohorts, and withdraws all', async () => {
@@ -102,6 +120,7 @@ test('open stats replaces daily rows idempotently, inspects mine, suppresses sma
   const day = today()
   const baseEntry = {
     source: 'bilibili',
+    itemId: 'BV1xx411c7mD',
     composerId: 'local:bach',
     workIds: ['local:bach-bwv988'],
     clusterId: 'ref:local:gould-1981',
@@ -126,7 +145,7 @@ test('open stats replaces daily rows idempotently, inspects mine, suppresses sma
       {
         day,
         entries: [
-          { ...baseEntry, source: 'qq', workIds: ['local:bach-bwv988', 'local:rare-work'] },
+          { ...baseEntry, source: 'qq', itemId: '0039MnYb0qxYhV', workIds: ['local:bach-bwv988', 'local:rare-work'] },
         ],
       },
     ],
@@ -141,8 +160,21 @@ test('open stats replaces daily rows idempotently, inspects mine, suppresses sma
   assert.deepEqual(summary.works, [{ id: 'local:bach-bwv988', listenMs: 1_860_000, plays: 11, listeners: 10 }])
   assert.deepEqual(summary.recordings, [{ id: 'ref:local:gould-1981', listenMs: 1_860_000, plays: 11, listeners: 10 }])
   assert.deepEqual(summary.performers, [{ id: 'local:gould', listenMs: 1_860_000, plays: 11, listeners: 10 }])
+  // Only 9 contributors played BV1xx411c7mD and 1 played QQ 0039MnYb0qxYhV, so both items are suppressed (< 10)
+  assert.deepEqual(summary.items, [])
   // Only 9 contributors used bilibili and 1 used qq, so both sources are suppressed (< 10)
   assert.deepEqual(summary.sources, {})
+
+  // Once a 10th distinct contributor plays the same bilibili item, it appears in summary.items
+  await req('/v1/open-stats/daily', 'PUT', tokenFor(10), {
+    days: [{ day, entries: [baseEntry] }],
+  })
+  const summaryWithItem = await (await req('/v1/open-stats/summary?period=month')).json()
+  assert.deepEqual(summaryWithItem.items, [
+    { source: 'bilibili', itemId: 'BV1xx411c7mD', listenMs: 1_860_000, plays: 11, listeners: 10 },
+  ])
+  // Remove contributor 10 so later assertions stay consistent
+  await req('/v1/open-stats', 'DELETE', tokenFor(10))
 
   // Inspect "mine" for contributor 0
   const mine = await (await req('/v1/open-stats/mine', 'GET', tokenFor(0))).json()

@@ -1363,6 +1363,9 @@ internal object ManagedDownloadStorage {
         if (tempFile.exists() && !tempFile.delete()) {
             NPLogger.w(TAG, "删除下载临时文件失败: ${tempFile.name}")
         }
+        moe.ouom.neriplayer.core.player.url.invalidateLocalPlaybackAudioInfoCache(storedEntry.reference)
+        moe.ouom.neriplayer.core.player.url.invalidateLocalPlaybackAudioInfoCache(storedEntry.mediaUri)
+        moe.ouom.neriplayer.core.player.url.invalidateLocalPlaybackAudioInfoCache(storedEntry.localFilePath)
         if (!updateSnapshotCacheAfterStoredEntryWrite(context, storedEntry, SnapshotEntryBucket.AUDIO)) {
             invalidateSnapshotCache(context)
         }
@@ -2297,6 +2300,9 @@ internal object ManagedDownloadStorage {
 
     private fun forgetDeletedReferencesFromCaches(deletedReferences: Set<String>) {
         if (deletedReferences.isEmpty()) return
+        deletedReferences.forEach { reference ->
+            moe.ouom.neriplayer.core.player.url.invalidateLocalPlaybackAudioInfoCache(reference)
+        }
         treeChildRegistry.forgetDeletedReferences(deletedReferences)
         treeDirectories.forgetDeletedReferences(deletedReferences)
     }

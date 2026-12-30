@@ -12,12 +12,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog
 import moe.ouom.neriplayer.core.classical.catalog.ReviewBatch
 
@@ -25,7 +27,7 @@ import moe.ouom.neriplayer.core.classical.catalog.ReviewBatch
 internal fun ListeningReviewButton() {
     if (!ClassicalCatalog.enabled) return
     var showing by remember { mutableStateOf(false) }
-    TextButton(onClick = { showing = true }) { Text("AI 整理") }
+    TextButton(onClick = { showing = true }) { Text(stringResource(R.string.mov_review_btn)) }
     if (showing) ReviewDialog { showing = false }
 }
 
@@ -45,7 +47,7 @@ private fun ReviewDialog(close: () -> Unit) {
         scope.launch {
             try { action() }
             catch (e: CancellationException) { throw e }
-            catch (e: Exception) { message = e.message?.take(140) ?: "操作失败，请检查文件和格式" }
+            catch (e: Exception) { message = e.message?.take(140) ?: context.getString(R.string.mov_review_err_generic) }
             finally { busy = false }
         }
     }
@@ -59,7 +61,7 @@ private fun ReviewDialog(close: () -> Unit) {
     suspend fun applyReply(text: String) {
         val current = checkNotNull(batch)
         if (text.trim() == current.prompt.trim()) {
-            message = "这是发给 AI 的清单，请复制 AI 的完整回复。"
+            message = context.getString(R.string.mov_review_err_pasted_prompt)
             return
         }
         val parsed = try {
@@ -67,18 +69,21 @@ private fun ReviewDialog(close: () -> Unit) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            message = if (e.message?.contains("批次") == true) "回复与清单不匹配，请用当前清单重新整理。"
-                else "无法读取结果，请复制 AI 的完整回复，或换一个结果文件。"
+            message = if (e.message?.contains("批次") == true || e.message?.contains("batch", ignoreCase = true) == true) {
+                context.getString(R.string.mov_review_err_batch_mismatch)
+            } else {
+                context.getString(R.string.mov_review_err_parse_failed)
+            }
             return
         }
         val valid = parsed.filter { it.errors.isEmpty() }
         if (valid.isEmpty()) {
-            message = "本批没有需要更新的分类。"
+            message = context.getString(R.string.mov_review_no_updates)
             return
         }
         ClassicalCatalog.submit(context, current, valid, undo = false)
         load()
-        message = "已更新 ${valid.size} 条分类，智能歌单与统计已同步。"
+        message = context.getString(R.string.mov_review_updated_count, valid.size)
     }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri: Uri? ->
         if (uri != null) runJob {
@@ -86,7 +91,7 @@ private fun ReviewDialog(close: () -> Unit) {
             withContext(Dispatchers.IO) {
                 checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use { it.write(prompt) }
             }
-            message = "已导出清单文件"
+            message = context.getString(R.string.mov_review_exported_file)
         }
     }
     val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -98,7 +103,7 @@ private fun ReviewDialog(close: () -> Unit) {
                         while (true) {
                             val n = reader.read(chunk)
                             if (n < 0) break
-                            require(length + n <= 4_000_000) { "文件过大，请分批整理" }
+                            require(length + n <= 4_000_000) { context.getString(R.string.mov_review_file_too_large) }
                             append(chunk, 0, n)
                         }
                     }
@@ -110,7 +115,7 @@ private fun ReviewDialog(close: () -> Unit) {
     fun undoLast() = runJob {
         ClassicalCatalog.submit(context, checkNotNull(batch), rows = null, undo = true)
         load()
-        message = "已撤销上次整理，智能歌单与统计已恢复。"
+        message = context.getString(R.string.mov_review_undone)
     }
     Dialog(onDismissRequest = { if (!busy) close() }) {
         Surface(shape = MaterialTheme.shapes.extraLarge) {
@@ -119,17 +124,17 @@ private fun ReviewDialog(close: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 val b = batch
-                Text("AI 整理", style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.mov_review_btn), style = MaterialTheme.typography.titleLarge)
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (message.isNotEmpty()) Text(message, color = MaterialTheme.colorScheme.primary)
                 if (b != null) {
                     val large = remember(b.id) { b.prompt.toByteArray().size >= 400_000 }
                     LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         item {
-                            Text("共 ${b.rows.size} 条。把清单发给你常用的 AI，再把回复带回来。")
+                            Text(stringResource(R.string.mov_review_summary_line, b.rows.size))
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                "导入后直接更新本机智能歌单和统计，原标题和歌单顺序不变。Mov. 不会自动发送。",
+                                stringResource(R.string.mov_review_privacy_note),
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
@@ -140,11 +145,11 @@ private fun ReviewDialog(close: () -> Unit) {
                                     else runJob {
                                         context.getSystemService(ClipboardManager::class.java)
                                             .setPrimaryClip(ClipData.newPlainText("Mov", b.prompt))
-                                        message = "已复制，粘贴到 AI 对话里即可。"
+                                        message = context.getString(R.string.mov_review_copied_msg)
                                     }
                                 },
                                 enabled = !busy, modifier = Modifier.fillMaxWidth()
-                            ) { Text(if (large) "导出清单文件" else "复制清单") }
+                            ) { Text(stringResource(if (large) R.string.mov_review_export_file_btn else R.string.mov_review_copy_list_btn)) }
                         }
                         item {
                             OutlinedButton(
@@ -152,31 +157,31 @@ private fun ReviewDialog(close: () -> Unit) {
                                     runJob {
                                         val text = context.getSystemService(ClipboardManager::class.java).primaryClip
                                             ?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
-                                        require(!text.isNullOrBlank()) { "剪贴板里没有文字" }
+                                        require(!text.isNullOrBlank()) { context.getString(R.string.mov_review_clipboard_empty) }
                                         applyReply(text)
                                     }
                                 },
                                 enabled = !busy, modifier = Modifier.fillMaxWidth()
-                            ) { Text("粘贴 AI 回复") }
+                            ) { Text(stringResource(R.string.mov_review_paste_reply_btn)) }
                         }
                         item {
                             if (large || files) {
                                 Row {
                                     if (!large) TextButton(enabled = !busy, onClick = { export.launch(b.id + ".txt") }) {
-                                        Text("导出清单")
+                                        Text(stringResource(R.string.mov_review_export_short_btn))
                                     }
                                     TextButton(enabled = !busy, onClick = { import.launch(arrayOf("application/json", "text/*")) }) {
-                                        Text("导入结果文件")
+                                        Text(stringResource(R.string.mov_review_import_file_btn))
                                     }
                                 }
-                            } else TextButton(onClick = { files = true }) { Text("用文件整理") }
+                            } else TextButton(onClick = { files = true }) { Text(stringResource(R.string.mov_review_use_files_btn)) }
                         }
                     }
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    if (canUndo) TextButton(onClick = { undoLast() }, enabled = !busy) { Text("撤销上次整理") }
+                    if (canUndo) TextButton(onClick = { undoLast() }, enabled = !busy) { Text(stringResource(R.string.mov_review_undo_btn)) }
                     Spacer(Modifier.weight(1f))
-                    TextButton(onClick = close, enabled = !busy) { Text("关闭") }
+                    TextButton(onClick = close, enabled = !busy) { Text(stringResource(R.string.mov_common_close)) }
                 }
             }
         }

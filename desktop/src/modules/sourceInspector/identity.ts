@@ -79,3 +79,35 @@ export function extractBiliSourceIdentity(track?: SourceTrackLike | null): BiliS
     cid: cid && cid > 0 ? cid : null,
   }
 }
+
+export interface CommentSourceIdentity {
+  provider: 'bilibili' | 'netease' | 'qq'
+  key: string
+  sourceId: string
+  bili: BiliSourceIdentity | null
+}
+
+/** 统一评论来源提取：支持 Bilibili / 网易云音乐 / QQ 音乐。 */
+export function extractCommentSourceIdentity(track?: SourceTrackLike | null): CommentSourceIdentity | null {
+  if (!track) return null
+  const bili = extractBiliSourceIdentity(track)
+  if (bili) {
+    return { provider: 'bilibili', key: bili.key, sourceId: bili.bvid || String(bili.avid ?? ''), bili }
+  }
+  const id = String(track.id ?? '').trim()
+  const p = track.syncPayload ?? {}
+  if (id.startsWith('netease:') || track.source === 'netease' || p.channelId === 'netease') {
+    const rawId = id.match(/^netease:(\d+)/)?.[1] ?? (p.id != null ? String(p.id) : '')
+    const num = Number(rawId)
+    if (Number.isSafeInteger(num) && num > 0) {
+      return { provider: 'netease', key: `netease:${num}`, sourceId: String(num), bili: null }
+    }
+  }
+  if (id.startsWith('qq:') || track.source === 'qq' || p.channelId === 'qq') {
+    const mid = (id.match(/^qq:([^:]+)/)?.[1] ?? (typeof p.audioId === 'string' ? p.audioId : '') ?? '').trim()
+    if (mid) {
+      return { provider: 'qq', key: `qq:${mid}`, sourceId: mid, bili: null }
+    }
+  }
+  return null
+}

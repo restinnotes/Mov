@@ -108,7 +108,13 @@ object LowPowerDiagnostics {
     }
 
     fun onSleepingForOffloadChanged(sleeping: Boolean) {
-        update { prev -> prev.copy(isSleepingForOffload = sleeping) }
+        update { prev ->
+            prev.copy(
+                isSleepingForOffload = sleeping,
+                // Media3 进入 offload 调度休眠即说明硬件 Offload 正在生效，补齐部分机型未先触发 onOffloadedPlayback(true) 的状态
+                isOffloadedPlayback = if (sleeping) true else prev.isOffloadedPlayback
+            )
+        }
     }
 
     fun onOffloadPreferencesUpdated(
@@ -120,6 +126,7 @@ object LowPowerDiagnostics {
             prev.copy(
                 offloadRequested = offloadRequested,
                 offloadEligible = offloadEligible,
+                isOffloadedPlayback = if (!offloadEligible) false else prev.isOffloadedPlayback,
                 lastOffloadUpdateReason = reason
             )
         }

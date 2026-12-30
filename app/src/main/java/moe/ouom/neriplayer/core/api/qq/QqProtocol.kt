@@ -139,12 +139,15 @@ internal object QqProtocol {
         if (svip) return moe.ouom.neriplayer.ui.viewmodel.tab.QqEntitlementStatus.SVIP
         val identity = data.optJSONObject("identity")
             ?: return moe.ouom.neriplayer.ui.viewmodel.tab.QqEntitlementStatus.UNKNOWN
-        val isVip = listOf("vip", "HugeVip", "ExpVip", "GroupVipFlag").any { k ->
+        val vipKeys = listOf("vip", "HugeVip", "SuperGreenVip", "ExpVip", "GroupVipFlag")
+        val isVip = vipKeys.any { k ->
             identity.optInt(k, 0) == 1 || identity.optBoolean(k, false)
         }
-        return if (isVip) {
-            moe.ouom.neriplayer.ui.viewmodel.tab.QqEntitlementStatus.VIP
-        } else if (identity.optInt("vip", -1) == 0 || identity.opt("vip") == false) {
+        if (isVip) return moe.ouom.neriplayer.ui.viewmodel.tab.QqEntitlementStatus.VIP
+        val explicitNonVip = listOf("vip", "HugeVip", "SuperGreenVip").any { k ->
+            identity.has(k) && (identity.optInt(k, -1) == 0 || identity.opt(k) == false)
+        }
+        return if (explicitNonVip) {
             moe.ouom.neriplayer.ui.viewmodel.tab.QqEntitlementStatus.NONE
         } else {
             moe.ouom.neriplayer.ui.viewmodel.tab.QqEntitlementStatus.UNKNOWN
@@ -167,8 +170,12 @@ internal object QqProtocol {
                 val songs = v.optInt("songNum")
                 val albums = v.optInt("albumNum")
                 val meta = listOfNotNull(
-                    songs.takeIf { it > 0 }?.let { "$it 首" },
-                    albums.takeIf { it > 0 }?.let { "$it 专辑" }
+                    songs.takeIf { it > 0 }?.let {
+                        moe.ouom.neriplayer.data.sync.webdav.movLocaleText("$it 首", "$it tracks")
+                    },
+                    albums.takeIf { it > 0 }?.let {
+                        moe.ouom.neriplayer.data.sync.webdav.movLocaleText("$it 专辑", "$it albums")
+                    }
                 ).joinToString(" · ").ifEmpty { v.clean("subtitle") }
                 QqCollection(
                     key = mid,

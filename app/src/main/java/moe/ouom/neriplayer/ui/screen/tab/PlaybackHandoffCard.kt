@@ -45,6 +45,7 @@ import moe.ouom.neriplayer.data.model.displayArtist
 import moe.ouom.neriplayer.data.model.displayName
 import moe.ouom.neriplayer.data.sync.webdav.MovPlayback
 import moe.ouom.neriplayer.data.sync.webdav.RemotePlayback
+import moe.ouom.neriplayer.ui.theme.MovShapes
 import moe.ouom.neriplayer.ui.util.rememberSongDisplayCoverUrl
 import moe.ouom.neriplayer.util.media.fastScrollableImageRequest
 
@@ -79,7 +80,7 @@ internal fun PlaybackHandoffCard(
     val colors = MaterialTheme.colorScheme
     Surface(
         onClick = { MovPlayback.takeOver(item) },
-        shape = RoundedCornerShape(16.dp),
+        shape = MovShapes.Card,
         color = colors.primaryContainer.copy(alpha = 0.55f),
         border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.28f)),
         modifier = modifier
@@ -95,7 +96,7 @@ internal fun PlaybackHandoffCard(
             Box(
                 modifier = Modifier
                     .size(48.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(MovShapes.RowArtwork)
                     .background(colors.primaryContainer),
                 contentAlignment = Alignment.Center,
             ) {

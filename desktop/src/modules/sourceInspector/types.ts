@@ -20,6 +20,7 @@ export interface BiliSourceInfo {
   statCoin: number
   statShare: number
   statLike: number
+  isTranslated?: boolean
 }
 
 export interface BiliChapterItem {
@@ -37,6 +38,10 @@ export interface BiliCommentItem {
   message: string
   like: number
   rcount: number
+  root?: string
+  parent?: string
+  repliesPreview?: BiliCommentItem[]
+  originalMessage?: string
 }
 
 export interface BiliCommentPage {
@@ -47,6 +52,17 @@ export interface BiliCommentPage {
   hasMore: boolean
   /** 主楼 cursor 翻页：0 表示到末尾；楼中楼仍用 pn（后端 nextCursor 恒 0） */
   nextCursor: number
+  /** 网易云 / QQ 字符串游标 */
+  cursor?: string
+}
+
+export type CommentProvider = 'bilibili' | 'netease' | 'qq'
+export type CommentSort = 'featured' | 'latest'
+
+export interface ReplyTarget {
+  rootRpid: string
+  parentRpid: string
+  targetUserName: string
 }
 
 /** 简介加载状态 */
@@ -76,6 +92,7 @@ export interface ReplyThreadState {
   items: BiliCommentItem[]
   page: number
   hasMore: boolean
+  cursor?: string
   /** 每个楼中楼独立 generation，禁止全局 replyGeneration */
   generation: number
 }

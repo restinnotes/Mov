@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { classifyTrackPlayability } from '../src/modules/search/entitlement.ts'
-import { rankAggregateResults } from '../src/modules/search/aggregateRanking.ts'
+import {
+  mergePlatformVariantResults,
+  rankAggregateResults,
+  sortItemsByPlayability,
+} from '../src/modules/search/aggregateRanking.ts'
 import {
   createInitialAvailability,
   isLikelyNetworkFailure,
@@ -77,18 +81,38 @@ test('unified aggregate ranking interleaves platforms, keeps unknown items, and 
       { id: 'yt:1', title: 'Furtwangler Beethoven Symphony No. 9 Bayreuth 1951', artist: 'Archive', album: '', source: 'youtube', duration_ms: 1000, cover_url: null, platformRank: 2 },
       { id: 'qq:vip', title: 'Furtwangler Beethoven Symphony No. 9 1951', artist: 'EMI', album: '', source: 'qq', fee: 1, duration_ms: 1000, cover_url: null, platformRank: 0 },
       { id: 'ne:unrecognized', title: 'Mystery Live Tape', artist: 'Unknown', album: '', source: 'netease', fee: 0, duration_ms: 1000, cover_url: null, platformRank: 3 },
-      { id: 'bili:p7', title: '贝九 1951', artist: '富特文格勒', album: '全集', source: 'bilibili', duration_ms: 1000, cover_url: null, platformRank: 1, localPart: { bvid: 'BV1xx411c7mD', cid: 7, page: 7, parentTitle: '富特文格勒贝多芬全集' } },
     ],
     plan,
     '富特文格勒 贝九 1951',
     { qq: 'none', netease: 'none' },
   )
-  assert.equal(ranked.items.length, 4)
-  assert.deepEqual(new Set([ranked.items[0].id, ranked.items[1].id]), new Set(['bili:p7', 'yt:1']))
-  assert.equal(ranked.items[2].id, 'bili:1')
+  assert.equal(ranked.items.length, 3)
+  assert.equal(ranked.items[0].id, 'yt:1')
+  assert.equal(ranked.items[1].id, 'bili:1')
   assert.ok(ranked.items.some(x => x.id === 'ne:unrecognized'), 'must not drop unrecognized platform results')
   assert.equal(ranked.restricted.length, 1)
   assert.equal(ranked.restricted[0].id, 'qq:vip')
+})
+
+test('single-platform playability ordering puts free tracks ahead of VIP when not confirmed VIP', () => {
+  const qqTracks = [
+    { id: 'qq:v1', source: 'qq', fee: 1 },
+    { id: 'qq:f1', source: 'qq', fee: 0 },
+    { id: 'qq:v2', source: 'qq', fee: 1 },
+    { id: 'qq:f2', source: 'qq', fee: 0 },
+  ]
+  assert.deepEqual(
+    sortItemsByPlayability(qqTracks, { qq: 'none', netease: 'unknown' }).map(x => x.id),
+    ['qq:f1', 'qq:f2', 'qq:v1', 'qq:v2'],
+  )
+  assert.deepEqual(
+    sortItemsByPlayability(qqTracks, { qq: 'unknown', netease: 'unknown' }).map(x => x.id),
+    ['qq:f1', 'qq:f2', 'qq:v1', 'qq:v2'],
+  )
+  assert.deepEqual(
+    sortItemsByPlayability(qqTracks, { qq: 'vip', netease: 'unknown' }).map(x => x.id),
+    ['qq:v1', 'qq:f1', 'qq:v2', 'qq:f2'],
+  )
 })
 
 test('playlist link recognizer handles YouTube, NetEase, Bilibili, and QQ links', () => {
@@ -113,4 +137,60 @@ test('playlist link recognizer handles YouTube, NetEase, Bilibili, and QQ links'
     { kind: 'qq-playlist', id: '555666777' },
   )
   assert.equal(recognizePlaylistLink('not a url'), null)
+})
+
+test('single-platform variant merge strongly prioritizes pre-expansion original query results', () => {
+  const plan = {
+    original: 'vegh quartet bartok',
+    isClassical: true,
+    allVariants: ['vegh quartet bartok', '维格四重奏 巴托克', 'Vegh Quartet Bartok'],
+    byPlatform: { bilibili: [], netease: [], youtube: [], qq: [] },
+    relevanceKeys: ['bartok', '巴托克', 'veghquartet', '维格四重奏'],
+    composerKeys: ['bartok', '巴托克'],
+    workKeys: [],
+    performerKeys: ['veghquartet', '维格四重奏'],
+  }
+  const mk = (id, title) => ({ id, title, artist: 'UP', album: '', source: 'bilibili', duration_ms: 1000, cover_url: null })
+  const origTop = mk('BVorig1', '【Végh Quartet】巴托克：弦乐四重奏全集')
+  const origNoise = mk('BVnoise', '某无关游戏实况视频')
+  const expandedDoubleHit = mk('BVexp2', '维格四重奏 巴托克弦乐四重奏全集')
+  const expandedSingle = mk('BVexp1', '巴托克：弦乐四重奏')
+
+  const merged = mergePlatformVariantResults(
+    [
+      [origTop, origNoise],
+      [expandedDoubleHit, expandedSingle],
+      [expandedDoubleHit],
+    ],
+    plan,
+    0,
+  )
+  assert.equal(merged[0].id, 'BVorig1', 'original query relevant hit must stay #1 over expanded-only double-hit')
+  assert.equal(merged[0].fromOriginalQuery, true)
+  assert.equal(merged[1].id, 'BVexp2')
+  assert.equal(merged[1].fromOriginalQuery, false)
+  assert.equal(merged[merged.length - 1].id, 'BVnoise', 'zero-relevance noise must still sink to bottom')
+})
+
+test('aggregate ranking rewards items returned directly by the pre-expansion original query', () => {
+  const plan = {
+    original: 'vegh quartet bartok',
+    isClassical: true,
+    allVariants: ['vegh quartet bartok', '维格四重奏 巴托克'],
+    byPlatform: { bilibili: [], netease: [], youtube: [], qq: [] },
+    relevanceKeys: ['bartok', '巴托克', 'veghquartet', '维格四重奏'],
+    composerKeys: ['bartok', '巴托克'],
+    workKeys: [],
+    performerKeys: ['veghquartet', '维格四重奏'],
+  }
+  const ranked = rankAggregateResults(
+    [
+      { id: 'exp', title: '维格四重奏 巴托克', artist: 'UP', album: '', source: 'bilibili', duration_ms: 1000, cover_url: null, platformRank: 0, fromOriginalQuery: false },
+      { id: 'orig', title: '维格四重奏 巴托克', artist: 'UP', album: '', source: 'netease', duration_ms: 1000, cover_url: null, platformRank: 2, fromOriginalQuery: true },
+    ],
+    plan,
+    'vegh quartet bartok',
+    { qq: 'none', netease: 'vip' },
+  )
+  assert.equal(ranked.items[0].id, 'orig')
 })

@@ -328,6 +328,14 @@ pub fn read_netease_csrf(jar: &Arc<Jar>) -> String {
         .unwrap_or_default()
 }
 
+/// 读取 Bilibili bili_jct Cookie, 供写操作（如发送评论）作为 csrf 表单参数
+pub fn read_bili_csrf(jar: &Arc<Jar>) -> String {
+    read_jar_cookies(jar, "bilibili.com")
+        .get("bili_jct")
+        .cloned()
+        .unwrap_or_default()
+}
+
 /// 登出时过期指定平台的 Cookie
 pub fn expire_platform_cookies(jar: &Arc<Jar>, auth: &AuthState, platform: &str) {
     let entries = match platform {

@@ -328,10 +328,10 @@ async function copyQqPlaylistByLink(id: string) {
     const res = await invoke<{ items: any[] }>('qq_browse', { kind: 'playlistTracks', query: id, page: 1 })
     const items = res?.items || []
     if (!items.length) {
-      toast.error('未读取到 QQ 音乐歌单曲目')
+      toast.error(t('library.qq_playlist_empty'))
       return
     }
-    const created = await invoke<{ id: number }>('create_playlist', { name: `QQ 歌单 ${id}` })
+    const created = await invoke<{ id: number }>('create_playlist', { name: t('library.qq_playlist_name', { id }) })
     await invoke('add_tracks_to_playlist', {
       playlistId: created.id,
       tracks: items.map((r: any) => ({
@@ -345,10 +345,10 @@ async function copyQqPlaylistByLink(id: string) {
         source: 'qq',
       })),
     })
-    toast.show(`已导入 ${items.length} 首曲目到新歌单`)
+    toast.show(t('library.qq_imported_toast', { count: items.length }))
     await loadPlaylists()
   } catch (e: any) {
-    toast.error(e?.toString() || '导入 QQ 歌单失败')
+    toast.error(e?.toString() || t('library.qq_import_failed'))
   } finally {
     linkImportBusy.value = false
   }
@@ -363,7 +363,7 @@ function openCreateDialog() {
 async function confirmCreate() {
   if (!newPlaylistName.value.trim()) return
   if (LOCAL_NAMES.includes(newPlaylistName.value.trim())) {
-    toast.error('这个名称用于离线文件，请换一个歌单名')
+    toast.error(t('library.reserved_offline_name'))
     return
   }
   try {
@@ -638,7 +638,7 @@ function handlePlaylistMenuClick(item: ContextMenuActionItem) {
 async function confirmRename() {
   if (!renameTarget.value || !renameValue.value.trim()) return
   if (LOCAL_NAMES.includes(renameValue.value.trim())) {
-    toast.error('这个名称用于离线文件，请换一个歌单名')
+    toast.error(t('library.reserved_offline_name'))
     return
   }
   try {
@@ -991,7 +991,7 @@ onUnmounted(() => {
     </header>
     <MovCoachHint
       hint-key="library_drag_v1"
-      text="不同平台的录音和本地文件，都能拖进左侧同一张歌单。"
+      :text="t('library.coach_drag_hint')"
     />
 
     <div class="tab-bar">
@@ -1028,7 +1028,7 @@ onUnmounted(() => {
         </button>
       </div>
       <button v-if="activeTab !== 'offline' && !isMultiSelectMode" class="tab-chip" @click="openLinkImportDialog">
-        <span class="material-symbols-rounded" style="font-size: 18px">link</span>通过链接添加
+        <span class="material-symbols-rounded" style="font-size: 18px">link</span>{{ t('library.add_by_link') }}
       </button>
       <button v-if="activeTab === 'mov' && !isMultiSelectMode" class="tab-chip active" @click="openCreateDialog">
         <span class="material-symbols-rounded">add</span>{{ t('library.create_playlist') }}
@@ -1155,10 +1155,10 @@ onUnmounted(() => {
         <div class="empty-circle"><span class="material-symbols-rounded">library_music</span></div>
         <p class="empty-title">{{ tabQuery.trim() ? t('library.no_matching_collections') : t('library.playlist_empty_title') }}</p>
         <template v-if="!tabQuery.trim() && activeTab === 'youtube' && !auth.youtube.loggedIn">
-          <p class="empty-desc">公开 YouTube 歌单无需登录即可打开；仅私人歌单需要连接账号。</p>
+          <p class="empty-desc">{{ t('library.yt_public_hint') }}</p>
           <div style="display: flex; gap: 10px; justify-content: center; margin-top: 8px">
-            <button type="button" class="tab-chip active" @click="openLinkImportDialog">通过链接添加公开歌单</button>
-            <button type="button" class="tab-chip" @click="router.push({ name: 'settings' })">前往连接账号</button>
+            <button type="button" class="tab-chip active" @click="openLinkImportDialog">{{ t('library.add_public_by_link') }}</button>
+            <button type="button" class="tab-chip" @click="router.push({ name: 'settings' })">{{ t('library.go_connect_account') }}</button>
           </div>
         </template>
         <p v-else-if="!tabQuery.trim() && activeTab !== 'mov'" class="empty-desc">{{ t('explore.login_for_playlists') }}</p>
@@ -1283,19 +1283,19 @@ onUnmounted(() => {
     <!-- 通过链接添加歌单对话框 -->
     <M3Dialog
       v-model:open="showLinkImportDialog"
-      title="通过链接添加歌单"
+      :title="t('library.link_dialog_title')"
       icon="link"
-      :confirm-text="detectedPlaylistLink?.kind === 'qq-playlist' ? '导入到我的歌单' : '打开歌单'"
+      :confirm-text="detectedPlaylistLink?.kind === 'qq-playlist' ? t('library.import_to_my_playlists') : t('library.open_playlist')"
       :confirm-disabled="!detectedPlaylistLink || linkImportBusy"
       @confirm="submitLinkImport"
     >
       <M3Input
         v-model="linkImportInput"
-        placeholder="粘贴 YouTube / 网易云 / B 站 / QQ 歌单链接"
+        :placeholder="t('library.link_input_placeholder')"
         @enter="submitLinkImport"
       />
       <p class="dialog-msg" style="margin-top: 8px; opacity: 0.78">
-        {{ detectedPlaylistLink ? `已识别：${playlistLinkLabel(detectedPlaylistLink)}` : (linkImportInput.trim() ? '暂未识别到支持的歌单链接' : '公开 YouTube 歌单无需登录即可直接打开并收藏到 Mov. 歌单。') }}
+        {{ detectedPlaylistLink ? t('library.link_detected', { label: playlistLinkLabel(detectedPlaylistLink) }) : (linkImportInput.trim() ? t('library.link_unrecognized') : t('library.link_helper_hint')) }}
       </p>
     </M3Dialog>
 
@@ -1769,7 +1769,7 @@ onUnmounted(() => {
 .pl-icon {
   width: 48px;
   height: 48px;
-  border-radius: var(--radius-md);
+  border-radius: var(--mov-radius-artwork, var(--radius-sm));
   background: var(--md-surface-container-high);
   display: flex;
   align-items: center;

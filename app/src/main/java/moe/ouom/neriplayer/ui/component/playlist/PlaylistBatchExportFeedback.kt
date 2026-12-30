@@ -38,7 +38,8 @@ internal fun CoroutineScope.showPlaylistBatchExportAddedResult(
     repository: LocalPlaylistRepository,
     targetPlaylistId: Long,
     targetPlaylistName: String,
-    result: Result<LocalPlaylistSongAddResult>
+    result: Result<LocalPlaylistSongAddResult>,
+    requestedCount: Int = 0
 ) {
     result.onSuccess { addResult ->
         showPlaylistBatchExportAddedSongs(
@@ -47,7 +48,8 @@ internal fun CoroutineScope.showPlaylistBatchExportAddedResult(
             repository = repository,
             targetPlaylistId = targetPlaylistId,
             targetPlaylistName = targetPlaylistName,
-            addedSongs = addResult.addedSongs
+            addedSongs = addResult.addedSongs,
+            requestedCount = requestedCount
         )
     }.onFailure {
         showPlaylistBatchExportFailure(context, snackbarHostState)
@@ -77,14 +79,17 @@ internal fun CoroutineScope.showPlaylistBatchExportAddedSongs(
     repository: LocalPlaylistRepository,
     targetPlaylistId: Long,
     targetPlaylistName: String,
-    addedSongs: List<SongItem>
+    addedSongs: List<SongItem>,
+    requestedCount: Int = 0
 ) {
     val undoSongs = addedSongs.toList()
+    val skippedCount = (requestedCount - undoSongs.size).coerceAtLeast(0)
     showPlaylistBatchExportSnackbar(
         context = context,
         snackbarHostState = snackbarHostState,
         targetPlaylistName = targetPlaylistName,
         addedSongs = undoSongs,
+        skippedCount = skippedCount,
         undoOperation = {
             if (undoSongs.isNotEmpty()) {
                 repository.removeSongsFromPlaylistByIdentity(targetPlaylistId, undoSongs)
@@ -108,15 +113,29 @@ private fun CoroutineScope.showPlaylistBatchExportSnackbar(
     snackbarHostState: SnackbarHostState,
     targetPlaylistName: String,
     addedSongs: List<SongItem>,
+    skippedCount: Int = 0,
     undoOperation: suspend () -> Boolean
 ) {
     val addedCount = addedSongs.size
-    val message = context.resources.getQuantityString(
-        R.plurals.playlist_batch_export_success,
-        addedCount,
-        addedCount,
-        targetPlaylistName
-    )
+    if (addedCount == 0 && skippedCount > 0) {
+        val message = if (skippedCount == 1) {
+            context.getString(R.string.mov_playlist_one_exists, targetPlaylistName)
+        } else {
+            context.getString(R.string.mov_playlist_selected_exist, skippedCount, targetPlaylistName)
+        }
+        launch { snackbarHostState.showNeriSnackbar(message) }
+        return
+    }
+    val message = if (addedCount > 0 && skippedCount > 0) {
+        context.getString(R.string.mov_playlist_added_and_skipped, addedCount, targetPlaylistName, skippedCount)
+    } else {
+        context.resources.getQuantityString(
+            R.plurals.playlist_batch_export_success,
+            addedCount,
+            addedCount,
+            targetPlaylistName
+        )
+    }
     launch {
         val result = snackbarHostState.showNeriSnackbar(
             message = message,

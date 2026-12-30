@@ -75,7 +75,7 @@ for (const wrapped of [wrappedFenced, wrappedProse, wrappedUnclosed]) {
   assert.equal(rowsFromWrap[0].localNames[0], 'Georges Janzer')
 }
 assert.throws(() => preview('没有 JSON 对象'))
-assert.throws(() => preview(`提示：{"batch":"other","changes":[]}`), /批次/)
+assert.throws(() => preview(`提示：{"batch":"other","changes":[]}`), /批次|Batch ID mismatch/i)
 
 // +w: catalog lookup (scoped by composer added in same batch, even if +w precedes +c)
 const unk = { ...original[0], composer: null, programComposers: [], works: [], source: { ...original[0].source, id: 'bili:unk:1', partTitle: 'No.8 in E Minor, Op.59-2 "Rasumowsky"' } }
@@ -146,5 +146,16 @@ const [resSwap] = previewReview(trial, JSON.stringify({
 }), dictionary)
 assert.deepEqual(resSwap.errors, [])
 assert.equal(resSwap.result.works[0].id, 'local:bach-bwv988')
+
+// +w: words starting with "Di"/"So" must not confuse the catalogue code matcher (Diabelli Op. 120)
+const [resDiabelli] = previewReview(unkBatch, JSON.stringify({
+  batch: unkBatch.batch,
+  changes: [
+    [1, 1, '+c', 'Ludwig van Beethoven', 'composer'],
+    [1, 1, '+w', 'Diabelli Variations, Op. 120', 'catalogue match'],
+  ],
+}), dictionary)
+assert.deepEqual(resDiabelli.errors, [])
+assert.equal(resDiabelli.result.works[0].id, 'local:beethoven-op120')
 
 console.log('Classical review round trip passed')

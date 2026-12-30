@@ -225,6 +225,8 @@ class LocalPlaylistDetailViewModel(application: Application) : AndroidViewModel(
         playlistId = id
         playlistCollectJob?.cancel()
         _uiState.value = LocalPlaylistDetailUiState(requestedPlaylistId = id)
+        val perfEnabled = moe.ouom.neriplayer.core.classical.MovPerfDiagnostics.isEnabled()
+        val openStartMs = if (perfEnabled) android.os.SystemClock.elapsedRealtime() else 0L
         playlistCollectJob = viewModelScope.launch {
             if (!repo.awaitInitialized()) {
                 if (playlistId != id) return@launch
@@ -234,12 +236,31 @@ class LocalPlaylistDetailViewModel(application: Application) : AndroidViewModel(
                 )
                 return@launch
             }
+            val initWaitMs = if (perfEnabled) {
+                (android.os.SystemClock.elapsedRealtime() - openStartMs).coerceAtLeast(0L)
+            } else {
+                0L
+            }
+            var firstEmitLogged = false
             repo.playlists.collect { list ->
+                val resolved = list.firstOrNull { it.id == id }
                 _uiState.value = LocalPlaylistDetailUiState(
-                    playlist = list.firstOrNull { it.id == id },
+                    playlist = resolved,
                     isResolved = true,
                     requestedPlaylistId = id
                 )
+                if (perfEnabled && !firstEmitLogged) {
+                    firstEmitLogged = true
+                    val totalMs = (android.os.SystemClock.elapsedRealtime() - openStartMs)
+                        .coerceAtLeast(0L)
+                    moe.ouom.neriplayer.core.classical.MovPerfDiagnostics.onPlaylistOpenTiming(
+                        playlistId = id,
+                        initWaitMs = initWaitMs,
+                        totalToFirstEmitMs = totalMs,
+                        trackCount = resolved?.songs?.size ?: 0,
+                        coldRepoInit = initWaitMs >= 5L
+                    )
+                }
             }
         }
     }

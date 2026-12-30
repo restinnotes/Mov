@@ -5,8 +5,20 @@ import org.json.JSONObject
 
 private fun JSONObject.videoPage(): BiliClient.VideoPage {
     val dim = optJSONObject("dimension")
-    return BiliClient.VideoPage(optLong("cid"), optInt("page"), optString("part"), optInt("duration"),
-        dim?.optInt("width") ?: 0, dim?.optInt("height") ?: 0)
+    val rawPart = optString("part")
+    val (part, originalPart) = BiliLocale.preferTranslated(
+        optString("translated_part").takeIf { it.isNotBlank() },
+        rawPart
+    )
+    return BiliClient.VideoPage(
+        cid = optLong("cid"),
+        page = optInt("page"),
+        part = part,
+        durationSec = optInt("duration"),
+        width = dim?.optInt("width") ?: 0,
+        height = dim?.optInt("height") ?: 0,
+        originalPart = originalPart
+    )
 }
 
 internal fun parseBiliVideoPages(array: JSONArray?): List<BiliClient.VideoPage> =
@@ -37,14 +49,31 @@ internal fun parseBiliUgcSeason(season: JSONObject, includeEpisodes: Boolean): B
                     count == 1 -> listOfNotNull(entry.optJSONObject("page")?.videoPage()?.takeIf { it.cid > 0 && it.page > 0 })
                     else -> emptyList()
                 }
-                val episodeTitle = entry.optString("title")
-                val archiveTitle = arc?.optString("title").orEmpty()
-                val title = if (count == 1 || completePages.size == 1) {
+                val rawEpisodeTitle = entry.optString("title")
+                val (episodeTitle, origEpisodeTitle) = BiliLocale.preferTranslated(
+                    entry.optString("translated_title").takeIf { it.isNotBlank() },
+                    rawEpisodeTitle
+                )
+                val rawArchiveTitle = arc?.optString("title").orEmpty()
+                val (archiveTitle, origArchiveTitle) = BiliLocale.preferTranslated(
+                    arc?.optString("translated_title")?.takeIf { it.isNotBlank() },
+                    rawArchiveTitle
+                )
+                val useArchiveTitle = count == 1 || completePages.size == 1
+                val title = if (useArchiveTitle) {
                     archiveTitle.ifBlank { episodeTitle }
                 } else episodeTitle.ifBlank { archiveTitle }
+                val originalTitle = if (useArchiveTitle && archiveTitle.isNotBlank()) {
+                    origArchiveTitle
+                } else if (!useArchiveTitle && episodeTitle.isNotBlank()) {
+                    origEpisodeTitle
+                } else {
+                    origArchiveTitle ?: origEpisodeTitle
+                }
                 add(BiliClient.SeasonEpisode(aid, bvid, title,
                     arc?.optJSONObject("author")?.optString("name").orEmpty(),
-                    normalizeBiliImageUrl(arc?.optString("pic")), arc?.optInt("duration") ?: 0, completePages))
+                    normalizeBiliImageUrl(arc?.optString("pic")), arc?.optInt("duration") ?: 0, completePages,
+                    originalTitle = originalTitle))
             }
         }
     }.distinctBy { it.bvid }

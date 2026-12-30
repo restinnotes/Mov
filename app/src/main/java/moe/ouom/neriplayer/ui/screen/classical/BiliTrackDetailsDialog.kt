@@ -30,9 +30,24 @@ internal fun BiliTrackDetailsDialog(song: SongItem, source: ClassicalSourceViewM
     val bvid = song.biliBvidOrNull()
     val cid = song.biliCidOrNull()
     val intro = (state.intro as? ClassicalSourceViewModel.IntroState.Ready)?.intro?.takeIf { it.bvid == bvid }
+    val originalIntro = state.originalIntro?.takeIf { it.bvid == bvid }
+    val showOriginal = state.showOriginalIntro
+    val storedTitle = song.album.split('|', limit = 4).getOrNull(3)?.takeIf { it.isNotBlank() }
+    val currentPart = cid?.let { intro?.partsByCid?.get(it) }
+    val originalPartTitle = currentPart?.originalTitle ?: cid?.let { originalIntro?.partsByCid?.get(it)?.title }
+    val canToggleOriginal = intro?.isTranslated == true || !originalPartTitle.isNullOrBlank()
+    val workTitle = if (showOriginal && originalIntro != null) {
+        originalIntro.title.ifBlank { intro?.title ?: storedTitle ?: song.displayName() }
+    } else {
+        intro?.title ?: storedTitle ?: song.displayName()
+    }
+    val partTitle = if (showOriginal && !originalPartTitle.isNullOrBlank()) {
+        originalPartTitle
+    } else {
+        currentPart?.title ?: song.displayName()
+    }
     val context = LocalContext.current
     val biliExternalApp = rememberBiliExternalAppPreference()
-    val storedTitle = song.album.split('|', limit = 4).getOrNull(3)?.takeIf { it.isNotBlank() }
     val openLabel = biliOpenActionLabel(biliExternalApp)
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -40,12 +55,27 @@ internal fun BiliTrackDetailsDialog(song: SongItem, source: ClassicalSourceViewM
         text = {
             SelectionContainer {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    if (canToggleOriginal) {
+                        TextButton(
+                            onClick = { source.toggleOriginalIntro() },
+                            enabled = !state.loadingOriginalIntro,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                        ) {
+                            Text(
+                                text = when {
+                                    state.loadingOriginalIntro -> stringResource(R.string.bili_loading_original)
+                                    showOriginal -> stringResource(R.string.bili_show_translation)
+                                    else -> stringResource(R.string.bili_view_original)
+                                }
+                            )
+                        }
+                    }
                     listOf(
-                        "作品" to (intro?.title ?: storedTitle ?: song.displayName()),
-                        "当前分P" to song.displayName(),
-                        "UP 主" to (intro?.uploaderName ?: song.displayArtist()),
-                        "时长" to formatDuration(song.durationMs),
-                        "来源" to "Bilibili",
+                        stringResource(R.string.bili_detail_work) to workTitle,
+                        stringResource(R.string.bili_detail_current_part) to partTitle,
+                        stringResource(R.string.bili_detail_uploader) to (intro?.uploaderName ?: song.displayArtist()),
+                        stringResource(R.string.bili_detail_duration) to formatDuration(song.durationMs),
+                        stringResource(R.string.bili_detail_source) to "Bilibili",
                         "BV" to bvid.orEmpty(),
                         "CID" to (cid?.toString().orEmpty())
                     ).filter { it.second.isNotBlank() }.forEach { (label, value) ->

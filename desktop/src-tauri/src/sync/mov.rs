@@ -8,7 +8,17 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 pub const ORIGIN: &str = "https://mov-cloud-sync.restinnotes.workers.dev";
-pub const LOCKED: &str = "云端已加密，请在设置中输入对应账号的恢复码";
+
+pub fn locked_message() -> &'static str {
+    crate::i18n::msg(
+        "云端已加密，请在设置中输入对应账号的恢复码",
+        "Cloud sync is encrypted. Please enter the recovery code for this account in Settings.",
+    )
+}
+
+pub fn locked_error() -> AppError {
+    AppError::Crypto(locked_message().into())
+}
 
 pub fn official(url: &str) -> bool {
     let url = url.trim().trim_end_matches('/');
@@ -23,7 +33,13 @@ pub fn random_code() -> String {
     hex::encode(bytes)
 }
 fn storage_error(_: keyring::Error) -> AppError {
-    AppError::Crypto("系统凭据存储不可用，已暂停操作".into())
+    AppError::Crypto(
+        crate::i18n::msg(
+            "系统凭据存储不可用，已暂停操作",
+            "System credential storage is unavailable. Operation paused.",
+        )
+        .into(),
+    )
 }
 fn entry(id: &str) -> AppResult<keyring::Entry> {
     keyring::Entry::new("Mov.Cloud.v1", id).map_err(storage_error)
@@ -54,7 +70,13 @@ pub fn forget_secret(id: &str) -> AppResult<()> {
     }
 }
 fn invalid() -> AppError {
-    AppError::Crypto("恢复码不匹配或同步数据已损坏，未覆盖云端数据".into())
+    AppError::Crypto(
+        crate::i18n::msg(
+            "恢复码不匹配或同步数据已损坏，未覆盖云端数据",
+            "Recovery code mismatch or corrupted sync data. Cloud data was not overwritten.",
+        )
+        .into(),
+    )
 }
 pub struct Vault {
     account: String,
@@ -66,6 +88,17 @@ impl Vault {
         let mut key = [0; 32];
         hex::decode_to_slice(code, &mut key).map_err(|_| invalid())?;
         Ok(Self { key, account: account.to_ascii_lowercase() })
+    }
+    pub fn from_dek(account: &str, dek: &[u8; 32]) -> Self {
+        Self { key: *dek, account: account.to_ascii_lowercase() }
+    }
+    pub fn formatted_recovery_code(&self) -> String {
+        hex::encode(self.key)
+            .as_bytes()
+            .chunks(8)
+            .map(|c| std::str::from_utf8(c).unwrap())
+            .collect::<Vec<_>>()
+            .join("-")
     }
     pub fn load(account: &str) -> AppResult<Option<Self>> {
         read_secret(&key_name(account))?.map(|code| Self::parse(account, &code)).transpose()
@@ -144,19 +177,26 @@ pub struct PendingEcdhKey {
 impl PendingEcdhKey {
     pub fn generate() -> AppResult<Self> {
         let rng = SystemRandom::new();
-        let private_key = EphemeralPrivateKey::generate(&ECDH_P256, &rng)
-            .map_err(|_| AppError::Crypto("生成设备临时密钥失败".into()))?;
+        let private_key = EphemeralPrivateKey::generate(&ECDH_P256, &rng).map_err(|_| {
+            AppError::Crypto(
+                crate::i18n::msg("生成设备临时密钥失败", "Failed to generate ephemeral device key.")
+                    .into(),
+            )
+        })?;
         Ok(Self { private_key })
     }
 
     pub fn export_public_key_b64(&self) -> AppResult<String> {
-        let public_key = self
-            .private_key
-            .compute_public_key()
-            .map_err(|_| AppError::Crypto("导出设备公钥失败".into()))?;
+        let public_key = self.private_key.compute_public_key().map_err(|_| {
+            AppError::Crypto(
+                crate::i18n::msg("导出设备公钥失败", "Failed to export device public key.").into(),
+            )
+        })?;
         let raw = public_key.as_ref();
         if raw.len() != 65 || raw[0] != 0x04 {
-            return Err(AppError::Crypto("设备公钥格式无效".into()));
+            return Err(AppError::Crypto(
+                crate::i18n::msg("设备公钥格式无效", "Invalid device public key format.").into(),
+            ));
         }
         Ok(STANDARD.encode(raw))
     }
@@ -349,5 +389,19 @@ mod tests {
         assert_ne!(key_name("alice"), cred_key_name("alice"));
         assert!(cred_key_name("Alice").starts_with("cred-"));
         assert_eq!(cred_key_name("Alice"), cred_key_name("alice"));
+    }
+
+    #[test]
+    fn locked_and_invalid_messages_follow_locale() {
+        crate::i18n::with_locale_for_test("zh-CN", || {
+            assert!(locked_message().contains("恢复码"));
+            let err = Vault::parse("alice", "not-hex").err().unwrap().to_string();
+            assert!(err.contains("恢复码"), "zh error: {err}");
+        });
+        crate::i18n::with_locale_for_test("en", || {
+            assert!(locked_message().contains("recovery code"));
+            let err = Vault::parse("alice", "not-hex").err().unwrap().to_string();
+            assert!(err.contains("Recovery code"), "en error: {err}");
+        });
     }
 }

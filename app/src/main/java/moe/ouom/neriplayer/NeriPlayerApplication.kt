@@ -31,6 +31,7 @@ import android.webkit.WebView
 import coil.Coil
 import kotlinx.coroutines.flow.collect
 import moe.ouom.neriplayer.activity.UsbDeviceAttachHandling
+import moe.ouom.neriplayer.core.classical.MovPerfDiagnostics
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.core.download.GlobalDownloadManager
 import moe.ouom.neriplayer.core.download.ManagedDownloadStorage
@@ -56,6 +57,7 @@ class NeriPlayerApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        MovPerfDiagnostics.onAppCreateStart()
         AppFeedback.initialize(this)
         // 冷启动首个播放点击可能早于 Compose 的 SideEffect, 先把 Application 绑给播放器
         PlayerManager.bindApplication(this)
@@ -98,11 +100,13 @@ class NeriPlayerApplication : Application() {
             level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
                 level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
                 level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> {
+                MovPerfDiagnostics.onTrimMemory(level = level, clearedImageAndColorCaches = true)
                 releaseTransientMemory(clearImageAndColorCaches = true)
             }
             level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> {
                 // 普通按 Home / 切微信回消息属于 UI_HIDDEN，不清空图片内存缓存和极轻量的封面取色缓存，
                 // 避免短暂切回时封面闪烁重解码、动态主题色重算
+                MovPerfDiagnostics.onTrimMemory(level = level, clearedImageAndColorCaches = false)
                 releaseTransientMemory(clearImageAndColorCaches = false)
             }
         }
@@ -111,6 +115,10 @@ class NeriPlayerApplication : Application() {
     override fun onLowMemory() {
         super.onLowMemory()
         if (!normalComponentsInitialized) return
+        MovPerfDiagnostics.onTrimMemory(
+            level = ComponentCallbacks2.TRIM_MEMORY_COMPLETE,
+            clearedImageAndColorCaches = true
+        )
         releaseTransientMemory(clearImageAndColorCaches = true)
     }
 
@@ -180,6 +188,12 @@ class NeriPlayerApplication : Application() {
                 }
 
                 LegacyJsonCleanupScheduler.schedule(this@NeriPlayerApplication, "app-init")
+            }
+
+            AppContainer.launchAfterFirstFrame {
+                AppContainer.settingsRepo.biliTranslateEnabledFlow.collect { enabled ->
+                    moe.ouom.neriplayer.core.api.bili.BiliLocale.autoTranslateEnabled = enabled
+                }
             }
 
             AppContainer.launchAfterFirstFrame {

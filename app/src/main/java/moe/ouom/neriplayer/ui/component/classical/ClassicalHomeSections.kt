@@ -52,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import moe.ouom.neriplayer.ui.screen.ClassicalRecordingRowMetadata
 import moe.ouom.neriplayer.ui.util.rememberPlaylistDisplayCoverUrl
+import moe.ouom.neriplayer.ui.theme.MovShapes
 import moe.ouom.neriplayer.ui.util.rememberSongDisplayCoverUrl
 import moe.ouom.neriplayer.util.media.fastScrollableImageRequest
 
@@ -77,7 +78,7 @@ internal fun ClassicalRecentShelf(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(MovShapes.Row)
                     .clickable(onClickLabel = resumeLabel, role = Role.Button) { onPlay(recording.song) }
                     .padding(8.dp)
                     .testTag("recent-play:${recording.key}"),
@@ -157,14 +158,14 @@ private fun ClassicalShelfCard(
     val context = LocalContext.current
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(MovShapes.CardArtwork)
             .clickable(onClickLabel = clickLabel, role = Role.Button, onClick = onClick)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(MovShapes.CardArtwork)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh),
             contentAlignment = Alignment.Center
         ) {

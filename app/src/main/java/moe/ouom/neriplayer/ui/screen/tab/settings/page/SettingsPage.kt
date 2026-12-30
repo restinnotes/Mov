@@ -149,29 +149,28 @@ internal data class MovSettingsEntry(
     val title: Int = first.titleRes,
     val description: Int? = null,
     val pages: List<SettingsPage> = listOf(first),
-    val customTitle: String? = null
+    val customTitle: String? = null,
+    val badgeRes: Int? = null
 )
 
 internal val movSettingsGroups = listOf(
     R.string.mov_group_accounts to listOf(
-        MovSettingsEntry(SettingsPage.Backup, customTitle = "Mov. 账号与同步"),
-        MovSettingsEntry(SettingsPage.Accounts, customTitle = "音源与平台登录")
+        MovSettingsEntry(SettingsPage.Backup, R.string.mov_backup_mov_section_title),
+        MovSettingsEntry(SettingsPage.Accounts, R.string.mov_sources_and_logins)
     ),
     R.string.mov_group_listen to listOf(
         MovSettingsEntry(SettingsPage.Playback, R.string.mov_home_playback,
             pages = listOf(SettingsPage.Playback, SettingsPage.AudioQuality, SettingsPage.PlaybackSource)),
         MovSettingsEntry(SettingsPage.Theme, R.string.mov_home_appearance,
-            pages = listOf(SettingsPage.Theme, SettingsPage.Personalization))
-    ),
-    R.string.mov_group_data to listOf(
-        MovSettingsEntry(SettingsPage.Downloads, R.string.mov_home_downloads,
-            pages = listOf(SettingsPage.Downloads, SettingsPage.Storage, SettingsPage.TrafficManagement)),
-        MovSettingsEntry(SettingsPage.ListenTogether)
+            pages = listOf(SettingsPage.Theme, SettingsPage.Personalization)),
+        MovSettingsEntry(SettingsPage.General, R.string.mov_home_general)
     ),
     R.string.mov_group_system to listOf(
-        MovSettingsEntry(SettingsPage.General, R.string.mov_home_general),
+        MovSettingsEntry(SettingsPage.Downloads, R.string.mov_home_downloads,
+            pages = listOf(SettingsPage.Downloads, SettingsPage.Storage, SettingsPage.TrafficManagement)),
         MovSettingsEntry(SettingsPage.Network, R.string.mov_home_advanced,
             pages = listOf(SettingsPage.Network, SettingsPage.Motion)),
+        MovSettingsEntry(SettingsPage.ListenTogether, badgeRes = R.string.settings_listen_together_expand),
         MovSettingsEntry(SettingsPage.About)
     )
 )

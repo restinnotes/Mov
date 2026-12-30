@@ -7,7 +7,6 @@ import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.data.model.displayArtist
 import moe.ouom.neriplayer.data.model.displayCoverUrl
 import moe.ouom.neriplayer.data.model.displayName
-import moe.ouom.neriplayer.ui.component.lyrics.resolveStoredLyricText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -110,10 +109,6 @@ class PlayerManagerSearchMetadataTest {
         assertEquals("", updatedSong.matchedTranslatedLyric)
         assertEquals(MusicPlatform.CLOUD_MUSIC, updatedSong.matchedLyricSource)
         assertEquals("old-id", updatedSong.matchedSongId)
-        assertEquals(
-            "",
-            resolveStoredLyricText(updatedSong.matchedLyric, updatedSong.originalLyric)
-        )
     }
 
     @Test

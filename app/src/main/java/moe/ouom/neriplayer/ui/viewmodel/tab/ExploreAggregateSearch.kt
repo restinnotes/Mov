@@ -21,7 +21,8 @@ data class AggregateProviderState(
     val error: String? = null,
     val page: Int = 0,
     val hasMore: Boolean = false,
-    val expandedQueries: List<String> = emptyList()
+    val expandedQueries: List<String> = emptyList(),
+    val originalQueryKeys: Set<String> = emptySet(),
 )
 
 data class AggregateSearchState(
@@ -32,19 +33,20 @@ data class AggregateSearchState(
     val plan: ClassicalSearchPlan? = null,
     val entitlements: SearchEntitlements = SearchEntitlements(),
     val cooldownSources: Set<ClassicalAggregateSource> = emptySet(),
-    val localPartHits: List<LocalPartHit> = emptyList(),
 )
 
 internal fun AggregateProviderState.acceptPage(
     page: Int,
     items: List<ExploreSearchResult>,
     hasMore: Boolean,
-    expandedQueries: List<String> = emptyList()
+    expandedQueries: List<String> = emptyList(),
+    originalQueryKeys: Set<String> = emptySet(),
 ): AggregateProviderState = AggregateProviderState(
     items = mergeAggregateProviderItems(if (page == 1) emptyList() else this.items, items),
     page = page,
     hasMore = hasMore,
-    expandedQueries = if (page == 1) expandedQueries else this.expandedQueries
+    expandedQueries = if (page == 1) expandedQueries else this.expandedQueries,
+    originalQueryKeys = if (page == 1) originalQueryKeys else this.originalQueryKeys + originalQueryKeys,
 )
 
 // Use completed requests, not the plan. A provider may reject a variant or stop early.
@@ -100,23 +102,30 @@ internal fun mergeAggregateProviderItems(
 /**
  * 合并同一平台下多个古典多语言扩展词的结果：
  * - 按 stableKey 去重（同 BVID / 同 videoId / 同网易云 ID）
- * - 多组扩展词同时命中的版本获得跨语言共识加分（+45）
- * - 结合古典实体相关性加分/降噪，压低无关扩展结果
+ * - 大幅优先扩展前原词召回结果，跨语言共识加分设上限（仅扩展词交叉命中不会反超原词前排高相关结果）
+ * - 结合原词字面命中与古典实体相关性，压低零相关模糊噪音
  */
 internal fun mergeClassicalVariantResults(
     variantLists: List<List<ExploreSearchResult>>,
     plan: ClassicalSearchPlan,
+    originalVariantIdx: Int = 0,
 ): List<ExploreSearchResult> {
     if (variantLists.isEmpty()) return emptyList()
     if (variantLists.size == 1) return variantLists.first()
     data class Entry(
         val item: ExploreSearchResult,
-        var score: Int,
+        var bestScore: Int,
         var bestRank: Int,
+        var hits: Int,
+        var fromOriginal: Boolean,
+        var hasRelevantHit: Boolean,
     )
     val merged = LinkedHashMap<String, Entry>()
     variantLists.forEachIndexed { variantIdx, list ->
-        val baseBonus = if (variantIdx == 0) 120 else 88
+        val isOriginal = variantIdx == originalVariantIdx
+        val isPrimary = if (originalVariantIdx >= 0) isOriginal else variantIdx == 0
+        val baseBonus = if (isPrimary) 220 else 90
+        val minRankScore = if (isPrimary) 100 else 1
         list.forEachIndexed { rank, item ->
             val song = (item as? ExploreSearchResult.Song)?.song
             val relAdj = if (song != null) {
@@ -128,22 +137,33 @@ internal fun mergeClassicalVariantResults(
                     variantIndex = variantIdx,
                 )
             } else 0
-            val rankScore = (baseBonus - rank * 3).coerceAtLeast(1) + relAdj
+            val rankScore = (baseBonus - rank * 3).coerceAtLeast(minRankScore) + relAdj
             val existing = merged[item.stableKey]
             if (existing != null) {
-                if (relAdj >= 0) {
-                    existing.score += rankScore.coerceAtLeast(10) + 45
-                } else {
-                    existing.score = maxOf(existing.score, rankScore)
-                }
+                existing.hits += 1
+                existing.fromOriginal = existing.fromOriginal || isOriginal
+                existing.hasRelevantHit = existing.hasRelevantHit || relAdj >= 0
+                if (rankScore > existing.bestScore) existing.bestScore = rankScore
                 if (rank < existing.bestRank) existing.bestRank = rank
             } else {
-                merged[item.stableKey] = Entry(item = item, score = rankScore, bestRank = rank)
+                merged[item.stableKey] = Entry(
+                    item = item,
+                    bestScore = rankScore,
+                    bestRank = rank,
+                    hits = 1,
+                    fromOriginal = isOriginal,
+                    hasRelevantHit = relAdj >= 0,
+                )
             }
         }
     }
     return merged.values
-        .sortedWith(compareByDescending<Entry> { it.score }.thenBy { it.bestRank })
+        .sortedWith(
+            compareByDescending<Entry> { entry ->
+                val consensus = if (!entry.hasRelevantHit || entry.hits <= 1) 0 else if (entry.fromOriginal) 55 else 24
+                entry.bestScore + consensus
+            }.thenBy { it.bestRank }
+        )
         .map { it.item }
 }
 

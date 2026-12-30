@@ -244,12 +244,12 @@ internal fun NowPlayingCoverPreviewDialog(
                                         onDismissRequest = { showMenu = false }
                                     ) {
                                         DropdownMenuItem(
-                                            text = { Text("播放页封面") },
+                                            text = { Text(stringResource(R.string.mov_cover_menu_title)) },
                                             enabled = false,
                                             onClick = {}
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("方形裁剪") },
+                                            text = { Text(stringResource(R.string.mov_cover_square)) },
                                             leadingIcon = {
                                                 if (!fullAspect) {
                                                     Icon(Icons.Outlined.Check, contentDescription = null)
@@ -261,7 +261,7 @@ internal fun NowPlayingCoverPreviewDialog(
                                             }
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("完整显示") },
+                                            text = { Text(stringResource(R.string.mov_cover_full)) },
                                             leadingIcon = {
                                                 if (fullAspect) {
                                                     Icon(Icons.Outlined.Check, contentDescription = null)
@@ -274,7 +274,7 @@ internal fun NowPlayingCoverPreviewDialog(
                                         )
                                         HorizontalDivider()
                                         DropdownMenuItem(
-                                            text = { Text("保存封面") },
+                                            text = { Text(stringResource(R.string.mov_cover_save)) },
                                             leadingIcon = {
                                                 Icon(Icons.Outlined.Download, contentDescription = null)
                                             },

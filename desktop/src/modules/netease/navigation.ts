@@ -1,4 +1,5 @@
 import { parseNeteaseTracks } from './album'
+import { tr } from '../../i18n/translate'
 import { invoke } from '@tauri-apps/api/core'
 import type { Router } from 'vue-router'
 import type { TrackInfo } from '@/stores/player'
@@ -122,14 +123,14 @@ export async function openNeteaseTrackAlbum(
   try {
     const meta = await resolveNeteaseTrackMetadata(track)
     if (!meta.album) {
-      toast?.error('暂无法获取该单曲的网易云专辑信息')
+      toast?.error(tr('netease.album_unavailable', 'Album unavailable for this track'))
       return false
     }
     await navigateToNeteaseAlbum(meta.album.id, router, ws)
     return true
   } catch (e) {
     log.error('Open NetEase album failed:', e)
-    toast?.error('获取专辑信息失败')
+    toast?.error(tr('netease.album_fetch_failed', 'Failed to load album info'))
     return false
   }
 }
@@ -153,7 +154,7 @@ export async function openNeteaseTrackArtist(
   try {
     const meta = await resolveNeteaseTrackMetadata(track)
     if (meta.artists.length === 0) {
-      toast?.error('这首歌没有可打开的网易云歌手信息')
+      toast?.error(tr('netease.artist_unavailable', 'Artist unavailable for this track'))
       return false
     }
     if (meta.artists.length === 1 || !ws) {
@@ -164,7 +165,7 @@ export async function openNeteaseTrackArtist(
     return true
   } catch (e) {
     log.error('Open NetEase artist failed:', e)
-    toast?.error('获取歌手信息失败')
+    toast?.error(tr('netease.artist_fetch_failed', 'Failed to load artist info'))
     return false
   }
 }

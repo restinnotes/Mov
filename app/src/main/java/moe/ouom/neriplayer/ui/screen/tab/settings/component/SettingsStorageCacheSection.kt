@@ -157,10 +157,10 @@ internal fun SettingsStorageCacheSection(
         showDownloadFileNameDialog.value = false
     }
     val samplePreview = renderManagedDownloadBaseName(
-        title = "晴天",
-        artist = "周杰伦",
-        album = "叶惠美",
-        source = "网易云",
+        title = stringResource(R.string.mov_sample_song_title),
+        artist = stringResource(R.string.mov_sample_song_artist),
+        album = stringResource(R.string.mov_sample_song_album),
+        source = stringResource(R.string.mov_sample_song_source),
         template = effectiveTemplate
     )
     val canApplyDownloadFileNameTemplate = effectiveTemplate != currentSavedTemplate

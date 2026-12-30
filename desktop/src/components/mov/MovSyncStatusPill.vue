@@ -1,21 +1,24 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useSyncStore } from '@/stores/sync'
 import { formatExactSyncTime, formatRelativeSyncTime } from '@/utils/relativeSyncTime'
 
+const { t } = useI18n()
 const router = useRouter()
 const syncStore = useSyncStore()
 
 const status = computed(() => {
   if (!syncStore.isMovCloudConnected) return null
+  const accountName = syncStore.webdav.username || t('settings.mov_cloud_account_default')
   if (syncStore.cloudSyncing || syncStore.isSyncing) {
     return {
       icon: 'progress_activity',
       spinning: true,
       failed: false,
-      label: '同步中…',
-      title: `正在同步 ${syncStore.webdav.username || 'Mov. 账号'}`,
+      label: t('mov.sync_syncing'),
+      title: t('mov.sync_syncing_title', { name: accountName }),
     }
   }
   if (syncStore.webdav.vault === 'locked') {
@@ -23,8 +26,8 @@ const status = computed(() => {
       icon: 'lock',
       spinning: false,
       failed: true,
-      label: '需恢复码',
-      title: '云端已加密，点击前往设置输入恢复码',
+      label: t('mov.sync_need_key'),
+      title: t('mov.sync_need_key_title'),
     }
   }
   if (syncStore.cloudFailure) {
@@ -32,26 +35,30 @@ const status = computed(() => {
       icon: 'error',
       spinning: false,
       failed: true,
-      label: '同步失败',
-      title: `${formatExactSyncTime(syncStore.cloudFailure.time)} 同步失败 · ${syncStore.cloudFailure.hint}（点击重试）`,
+      label: t('mov.sync_failed'),
+      title: t('mov.sync_failed_title', {
+        time: formatExactSyncTime(syncStore.cloudFailure.time),
+        hint: syncStore.cloudFailure.hint,
+      }),
     }
   }
   if (syncStore.webdav.lastSyncTime) {
     const rel = formatRelativeSyncTime(syncStore.webdav.lastSyncTime)
+    const justNow = t('time.just_now')
     return {
       icon: 'cloud_done',
       spinning: false,
       failed: false,
-      label: rel === '刚刚' ? '刚刚同步' : `${rel}同步`,
-      title: `上次同步 ${formatExactSyncTime(syncStore.webdav.lastSyncTime)}（点击立即同步）`,
+      label: rel === justNow ? t('mov.sync_just_synced') : t('mov.sync_synced_ago', { time: rel }),
+      title: t('mov.sync_last_title', { time: formatExactSyncTime(syncStore.webdav.lastSyncTime) }),
     }
   }
   return {
     icon: 'cloud_sync',
     spinning: false,
     failed: false,
-    label: '未同步',
-    title: `已登录 ${syncStore.webdav.username || 'Mov. 账号'}（点击立即同步）`,
+    label: t('mov.sync_not_synced'),
+    title: t('mov.sync_signed_in_title', { name: accountName }),
   }
 })
 

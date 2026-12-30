@@ -82,8 +82,8 @@ internal fun SettingsAboutContent(
     SettingsAboutIntroItem()
     ListItem(
         leadingContent = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null) },
-        headlineContent = { Text("新手引导") },
-        supportingContent = { Text("重新查看欢迎设置，并重置各页面操作提示") },
+        headlineContent = { Text(stringResource(R.string.mov_settings_onboarding_title)) },
+        supportingContent = { Text(stringResource(R.string.mov_settings_onboarding_desc)) },
         modifier = Modifier.settingsItemClickable {
             resetAllMovCoachHints(context)
             MovWelcomeOnboardingController.requestReplay()

@@ -953,10 +953,18 @@ function parseChineseOrArabicNumber(raw: string): number | null {
   return total >= 1 && total <= 999 ? total : null
 }
 
-function deriveShortZhPerson(zhName: string, enName: string, kind: 'composer' | 'performer'): string {
+function deriveShortZhPerson(
+  zhName: string,
+  enName: string,
+  _kind: 'composer' | 'performer',
+  aliases: readonly string[] = [],
+): string {
   const enNorm = stripDiacritics(enName).toLowerCase().trim()
-  if (kind === 'composer' && COMPOSER_ZH_SHORT_OVERRIDES[enNorm]) {
+  if (COMPOSER_ZH_SHORT_OVERRIDES[enNorm]) {
     return COMPOSER_ZH_SHORT_OVERRIDES[enNorm]
+  }
+  if (!isHanText(zhName)) {
+    return deriveShortEnPerson(enName)
   }
   // Keep orchestras / ensembles intact (e.g. "柏林爱乐乐团", "阿玛迪斯四重奏")
   if (/(?:乐团|乐队|四重奏|三重奏|五重奏|合唱团|室内乐|合奏团|爱乐)$/.test(zhName)) {
@@ -964,7 +972,14 @@ function deriveShortZhPerson(zhName: string, enName: string, kind: 'composer' | 
   }
   const parts = zhName.split(/[·・\s]+/).filter(Boolean)
   if (parts.length >= 2) {
+    const first = parts[0]
     const last = parts[parts.length - 1]
+    if (aliases.length > 0 && first.length >= 2) {
+      const aliasKeys = new Set(aliases.map(normalizeCatalogKey))
+      if (aliasKeys.has(normalizeCatalogKey(first)) && !aliasKeys.has(normalizeCatalogKey(last))) {
+        return first
+      }
+    }
     if (last.length >= 2) return last
   }
   return zhName
@@ -1147,7 +1162,7 @@ export function getClassicalSearchIndex(compiled: CompiledClassicalCatalog | nul
         enName: c.name,
         zhName,
         enShort: deriveShortEnPerson(c.name),
-        zhShort: deriveShortZhPerson(zhName, c.name, 'composer'),
+        zhShort: deriveShortZhPerson(zhName, c.name, 'composer', aliases),
         aliases,
         keys: new Set(),
       })
@@ -1168,7 +1183,7 @@ export function getClassicalSearchIndex(compiled: CompiledClassicalCatalog | nul
         enName: p.name,
         zhName,
         enShort: deriveShortEnPerson(p.name),
-        zhShort: deriveShortZhPerson(zhName, p.name, 'performer'),
+        zhShort: deriveShortZhPerson(zhName, p.name, 'performer', aliases),
         aliases,
         keys: new Set(),
       })
@@ -1198,9 +1213,10 @@ export function getClassicalSearchIndex(compiled: CompiledClassicalCatalog | nul
       const enName = names[0]
       const enKey = normalizeCatalogKey(enName)
       const zhFull = names[1] && isHanText(names[1]) ? names[1] : (names.find(isHanText) || enName)
-      const zhShort = deriveShortZhPerson(zhFull, enName, defaultKind)
       const existing = conceptsByKey.get(enKey)?.find(c => c.kind === defaultKind)
         || conceptsByKey.get(enKey)?.[0]
+      const effectiveKind: 'composer' | 'performer' = existing?.kind === 'composer' ? 'composer' : defaultKind
+      const zhShort = deriveShortZhPerson(zhFull, enName, effectiveKind, names)
       if (existing) {
         if (preferShortZh || !isHanText(existing.zhName)) {
           existing.zhName = zhFull
@@ -1274,6 +1290,9 @@ export function getClassicalSearchIndex(compiled: CompiledClassicalCatalog | nul
   for (const line of CORE_COMPOSERS_TABLE.split(/\r?\n/)) {
     const first = line.split('|')[0]?.trim()
     if (first) coreComposerKeys.add(normalizeCatalogKey(first))
+  }
+  for (const key of Object.keys(COMPOSER_ZH_SHORT_OVERRIDES)) {
+    coreComposerKeys.add(normalizeCatalogKey(key))
   }
 
   const built: ClassicalSearchIndex = {
@@ -1947,6 +1966,7 @@ export function buildExploreClassicalSearchPlan(
   if (!matchedWork) {
     // Check if there is a structured genre/ordinal/key phrase first, but ONLY strip it after we peek at tokens
     const tokens = splitGluedHanTokens(splitSmartTokens(working), index)
+    const claimed = new Array<boolean>(tokens.length).fill(false)
     const consumed = new Array<boolean>(tokens.length).fill(false)
 
     // Pass A: Collect ALL person candidates first so dual-role artists (Furtwängler, Bernstein, etc.)
@@ -1960,10 +1980,10 @@ export function buildExploreClassicalSearchPlan(
       ambiguous: boolean
     }> = []
     for (let i = 0; i < tokens.length; i++) {
-      if (consumed[i]) continue
+      if (claimed[i]) continue
       for (const span of [3, 2, 1]) {
         if (i + span > tokens.length) continue
-        if (consumed.slice(i, i + span).some(Boolean)) continue
+        if (claimed.slice(i, i + span).some(Boolean)) continue
         const phrase = tokens.slice(i, i + span).join(' ')
         const hits = lookupExactConcepts(phrase, index)
         if (!hits.length) continue
@@ -1972,7 +1992,7 @@ export function buildExploreClassicalSearchPlan(
         if (comp || perf) {
           const distinctNames = new Set(hits.filter(c => c.kind === 'composer' || c.kind === 'performer').map(canonicalPersonKey))
           personCandidates.push({ start: i, span, phrase, composer: comp, performer: perf, ambiguous: distinctNames.size > 1 })
-          for (let k = i; k < i + span; k++) consumed[k] = true
+          for (let k = i; k < i + span; k++) claimed[k] = true
           break
         }
       }
@@ -2033,6 +2053,22 @@ export function buildExploreClassicalSearchPlan(
         }
         usedCand.add(idx)
       }
+    }
+    // Also consume duplicate mentions of an already-assigned person, while leaving any other
+    // unassigned tokens unconsumed so they are never silently dropped from expanded queries.
+    for (let idx = 0; idx < personCandidates.length; idx++) {
+      if (usedCand.has(idx)) continue
+      const cand = personCandidates[idx]
+      if (
+        (cand.composer && usedPersonKeys.has(canonicalPersonKey(cand.composer))) ||
+        (cand.performer && usedPersonKeys.has(canonicalPersonKey(cand.performer)))
+      ) {
+        usedCand.add(idx)
+      }
+    }
+    for (const idx of usedCand) {
+      const cand = personCandidates[idx]
+      for (let k = cand.start; k < cand.start + cand.span; k++) consumed[k] = true
     }
 
     // Infer composer from unambiguous catalogue prefix (BWV -> Bach, KV -> Mozart, WAB -> Bruckner, RV -> Vivaldi, Hob -> Haydn)
@@ -2284,7 +2320,7 @@ export function buildExploreClassicalSearchPlan(
   const ytEnOnly = dedupeQueries([enTitleQuery, enAltTitleQuery, enCatalogueQuery], 3)
   const ytCandidates = isHanText(original)
     ? (ytEnOnly.length >= 2 ? ytEnOnly : [...ytEnOnly, original])
-    : [original, enTitleQuery, enAltTitleQuery, enCatalogueQuery, zhTitleQuery]
+    : [original, enTitleQuery, enAltTitleQuery, enCatalogueQuery]
 
   // - NetEase / QQ: bilingual mix (original + concise ZH title + concise EN title / catalogue)
   const neteaseCandidates = isHanText(original)

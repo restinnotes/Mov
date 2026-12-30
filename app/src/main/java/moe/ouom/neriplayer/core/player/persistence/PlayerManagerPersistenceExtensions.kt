@@ -28,7 +28,6 @@ import moe.ouom.neriplayer.core.player.lifecycle.clearUsbExclusiveInterruptedPla
 import moe.ouom.neriplayer.core.player.download.AudioDownloadManager
 import moe.ouom.neriplayer.core.player.metadata.applyManualSearchMetadata
 import moe.ouom.neriplayer.core.player.metadata.normalizeCustomMetadataValue
-import moe.ouom.neriplayer.core.player.metadata.PlayerLyricsProvider
 import moe.ouom.neriplayer.core.player.metadata.SongMetadataRequestCoordinator
 import moe.ouom.neriplayer.core.player.metadata.hasUsableLyrics
 import moe.ouom.neriplayer.core.player.metadata.LocalMetadataWritePlaybackAction
@@ -61,7 +60,6 @@ import moe.ouom.neriplayer.data.auth.common.SavedCookieAuthState
 import moe.ouom.neriplayer.data.settings.rebaseLyricUserOffsetMs
 import moe.ouom.neriplayer.data.settings.saturatingAddLyricOffsetMs
 import moe.ouom.neriplayer.data.settings.shouldRebaseLyricOffsetForSource
-import moe.ouom.neriplayer.ui.component.lyrics.LyricEntry
 import moe.ouom.neriplayer.ui.viewmodel.playlist.BiliVideoItem
 import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.core.logging.NPLogger
@@ -898,83 +896,6 @@ internal fun PlayerManager.playBiliVideoAsAudioImpl(videos: List<BiliVideoItem>,
     }
     val songs = videos.map { it.toSongItem() }
     playPlaylist(songs, startIndex)
-}
-
-internal suspend fun PlayerManager.getNeteaseLyricsImpl(songId: Long): List<LyricEntry> {
-    return PlayerLyricsProvider.getNeteaseLyrics(songId, neteaseClient, neteaseLyricsCache)
-}
-
-internal suspend fun PlayerManager.getNeteaseTranslatedLyricsImpl(songId: Long): List<LyricEntry> {
-    return PlayerLyricsProvider.getNeteaseTranslatedLyrics(
-        songId,
-        neteaseClient,
-        neteaseLyricsCache
-    )
-}
-
-internal suspend fun PlayerManager.getNeteaseRomanizedLyricsImpl(songId: Long): List<LyricEntry> {
-    return PlayerLyricsProvider.getNeteaseRomanizedLyrics(
-        songId,
-        neteaseClient,
-        neteaseLyricsCache
-    )
-}
-
-internal suspend fun PlayerManager.getPreferredNeteaseLyricContentImpl(songId: Long): String {
-    return PlayerLyricsProvider.getPreferredNeteaseLyricContent(
-        songId,
-        neteaseClient,
-        neteaseLyricsCache
-    )
-}
-
-internal suspend fun PlayerManager.getPreferredNeteaseRomanizedLyricContentImpl(songId: Long): String {
-    return PlayerLyricsProvider.getPreferredNeteaseRomanizedLyricContent(
-        songId,
-        neteaseClient,
-        neteaseLyricsCache
-    )
-}
-
-internal suspend fun PlayerManager.getTranslatedLyricsImpl(song: SongItem): List<LyricEntry> {
-    if (moe.ouom.neriplayer.core.classical.ClassicalLowPower.lyricsDisabled) return emptyList()
-    return PlayerLyricsProvider.getTranslatedLyrics(
-        song = song,
-        application = application,
-        neteaseClient = neteaseClient,
-        neteaseLyricsCache = neteaseLyricsCache,
-        editableLyricsMatcher = AppContainer.editableLyricsMatcher,
-        ytMusicLyricsCache = ytMusicLyricsCache,
-        biliSourceTag = BILI_SOURCE_TAG
-    )
-}
-
-internal suspend fun PlayerManager.getRomanizedLyricsImpl(song: SongItem): List<LyricEntry> {
-    if (moe.ouom.neriplayer.core.classical.ClassicalLowPower.lyricsDisabled) return emptyList()
-    return PlayerLyricsProvider.getRomanizedLyrics(
-        song = song,
-        application = application,
-        neteaseClient = neteaseClient,
-        neteaseLyricsCache = neteaseLyricsCache,
-        biliSourceTag = BILI_SOURCE_TAG
-    )
-}
-
-internal suspend fun PlayerManager.getLyricsImpl(song: SongItem): List<LyricEntry> {
-    if (moe.ouom.neriplayer.core.classical.ClassicalLowPower.lyricsDisabled) return emptyList()
-    return PlayerLyricsProvider.getLyrics(
-        song = song,
-        application = application,
-        neteaseClient = neteaseClient,
-        neteaseLyricsCache = neteaseLyricsCache,
-        youtubeMusicClient = youtubeMusicClient,
-        lrcLibClient = lrcLibClient,
-        editableLyricsMatcher = AppContainer.editableLyricsMatcher,
-        amllTtmlClient = amllTtmlClient,
-        amllLyricsEnabled = amllLyricsEnabled,
-        ytMusicLyricsCache = ytMusicLyricsCache,
-        biliSourceTag = BILI_SOURCE_TAG
-    )
 }
 
 internal fun PlayerManager.playFromQueueImpl(

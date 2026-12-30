@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { t } from '@/i18n'
 import { ref } from 'vue'
 import { convertFileSrc, invoke } from '@tauri-apps/api/core'
 import type { TrackInfo } from './player'
@@ -49,7 +50,7 @@ export const useLibraryStore = defineStore('library', () => {
   const scannedDirs = ref<string[]>(loadSavedScanDirs())
   const lastScanDir = ref<string | null>(
     scannedDirs.value.length > 1
-      ? `${scannedDirs.value.length} 个文件夹 · ${scannedDirs.value[scannedDirs.value.length - 1]}`
+      ? t('library.folders_summary', { count: scannedDirs.value.length, last: scannedDirs.value[scannedDirs.value.length - 1] })
       : scannedDirs.value[0] || null,
   )
 
@@ -57,7 +58,7 @@ export const useLibraryStore = defineStore('library', () => {
     const dirs = scannedDirs.value
     if (dirs.length === 0) lastScanDir.value = null
     else if (dirs.length === 1) lastScanDir.value = dirs[0]
-    else lastScanDir.value = `${dirs.length} 个文件夹 · ${dirs[dirs.length - 1]}`
+    else lastScanDir.value = t('library.folders_summary', { count: dirs.length, last: dirs[dirs.length - 1] })
   }
 
   function mapBackendTracks(rawTracks: any[]): TrackInfo[] {

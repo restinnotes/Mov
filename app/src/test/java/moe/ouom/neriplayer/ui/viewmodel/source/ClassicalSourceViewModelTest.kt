@@ -68,7 +68,9 @@ class ClassicalSourceViewModelTest {
 
     private inner class FakeApi : BiliSourceApi {
         var infoDelayMs = 0L
+        var originalFetchCount = 0
         val infos = mutableMapOf<String, BiliClient.VideoBasicInfo>()
+        val originalInfos = mutableMapOf<String, BiliClient.VideoBasicInfo>()
         val pages = mutableMapOf<Int, BiliClient.BiliCommentPage>()
         val pagesBySort = mutableMapOf<Int, BiliClient.BiliCommentPage>()
 
@@ -76,7 +78,8 @@ class ClassicalSourceViewModelTest {
             bvid: String,
             comments: List<BiliClient.BiliRichComment>,
             hasMore: Boolean = false,
-            aid: Long = 100L
+            aid: Long = 100L,
+            isTranslated: Boolean = false
         ) {
             infos[bvid] = BiliClient.VideoBasicInfo(
                 aid = aid,
@@ -90,7 +93,8 @@ class ClassicalSourceViewModelTest {
                 ownerFace = "",
                 stats = BiliClient.VideoStats(0, 0, 0, 0, 0, 0, 0),
                 pages = emptyList(),
-                pubdateSec = 1_700_000_000L
+                pubdateSec = 1_700_000_000L,
+                isTranslated = isTranslated
             )
             pages[1] = BiliClient.BiliCommentPage(
                 items = comments,
@@ -102,6 +106,11 @@ class ClassicalSourceViewModelTest {
         override suspend fun getVideoBasicInfoByBvid(bvid: String): BiliClient.VideoBasicInfo {
             if (infoDelayMs > 0L) delay(infoDelayMs)
             return infos[bvid] ?: error("no info for $bvid")
+        }
+
+        override suspend fun getOriginalVideoBasicInfoByBvid(bvid: String): BiliClient.VideoBasicInfo {
+            originalFetchCount += 1
+            return originalInfos[bvid] ?: infos[bvid] ?: error("no original info for $bvid")
         }
 
         override suspend fun getCommentPageByAvid(
@@ -265,7 +274,7 @@ class ClassicalSourceViewModelTest {
         val state = vm.uiState.value
         assertEquals(2, state.comments.items.size)
         assertEquals("hello world", state.comments.items[0].message)
-        assertEquals("评论发送成功", state.sendResultEvent)
+        assertEquals("Comment posted", state.sendResultEvent)
     }
 
     @Test
@@ -286,7 +295,7 @@ class ClassicalSourceViewModelTest {
         vm.sendComment("回复测试")
         testScheduler.advanceUntilIdle()
         val state = vm.uiState.value
-        assertEquals("回复发送成功", state.sendResultEvent)
+        assertEquals("Reply posted", state.sendResultEvent)
         val thread = state.replies["root-1"]
         assertTrue(thread != null)
         assertEquals("回复测试", thread?.items?.single()?.message)
@@ -311,5 +320,50 @@ class ClassicalSourceViewModelTest {
         val state = vm.uiState.value
         assertEquals(3, state.comments.items.size)
         assertEquals(listOf("dup-1", "c2", "c3"), state.comments.items.map { it.rpid })
+    }
+
+    @Test
+    fun `toggleOriginalIntro fetches once and caches original title and description`() = runTest {
+        val api = FakeApi()
+        val bvid = "BV1trans001"
+        api.addSource(bvid, listOf(comment("c1")), isTranslated = true)
+        api.originalInfos[bvid] = api.infos[bvid]!!.copy(
+            title = "原始中文标题",
+            desc = "原始中文简介",
+            isTranslated = false
+        )
+        val vm = ClassicalSourceViewModel(BiliSourceRepository(api))
+        vm.onSongChanged(biliSong(bvid))
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(false, vm.uiState.value.showOriginalIntro)
+        vm.toggleOriginalIntro()
+        testScheduler.advanceUntilIdle()
+        assertEquals(true, vm.uiState.value.showOriginalIntro)
+        assertEquals("原始中文标题", vm.uiState.value.originalIntro?.title)
+        assertEquals("原始中文简介", vm.uiState.value.originalIntro?.desc)
+        assertEquals(1, api.originalFetchCount)
+
+        // Toggle off and back on: uses cache, zero extra fetches
+        vm.toggleOriginalIntro()
+        assertEquals(false, vm.uiState.value.showOriginalIntro)
+        vm.toggleOriginalIntro()
+        assertEquals(true, vm.uiState.value.showOriginalIntro)
+        assertEquals(1, api.originalFetchCount)
+    }
+
+    @Test
+    fun `toggleCommentOriginal toggles per comment without network`() = runTest {
+        val api = FakeApi()
+        val bvid = "BV1trans002"
+        api.addSource(bvid, listOf(comment("c1")), isTranslated = true)
+        val vm = ClassicalSourceViewModel(BiliSourceRepository(api))
+        vm.onSongChanged(biliSong(bvid))
+        testScheduler.advanceUntilIdle()
+
+        vm.toggleCommentOriginal("c1")
+        assertTrue("c1" in vm.uiState.value.showingOriginalCommentIds)
+        vm.toggleCommentOriginal("c1")
+        assertTrue("c1" !in vm.uiState.value.showingOriginalCommentIds)
     }
 }

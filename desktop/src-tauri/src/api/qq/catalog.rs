@@ -104,9 +104,31 @@ fn collection(v: &Value, kind: &str) -> Option<Value> {
         let songs = v["songNum"].as_u64().unwrap_or(0);
         let albums = v["albumNum"].as_u64().unwrap_or(0);
         let meta = match (songs > 0, albums > 0) {
-            (true, true) => format!("{songs} 首 · {albums} 专辑"),
-            (true, false) => format!("{songs} 首"),
-            (false, true) => format!("{albums} 专辑"),
+            (true, true) => {
+                if crate::i18n::is_zh() {
+                    format!("{songs} 首 · {albums} 专辑")
+                } else {
+                    let s_unit = if songs == 1 { "track" } else { "tracks" };
+                    let a_unit = if albums == 1 { "album" } else { "albums" };
+                    format!("{songs} {s_unit} · {albums} {a_unit}")
+                }
+            }
+            (true, false) => {
+                if crate::i18n::is_zh() {
+                    format!("{songs} 首")
+                } else {
+                    let s_unit = if songs == 1 { "track" } else { "tracks" };
+                    format!("{songs} {s_unit}")
+                }
+            }
+            (false, true) => {
+                if crate::i18n::is_zh() {
+                    format!("{albums} 专辑")
+                } else {
+                    let a_unit = if albums == 1 { "album" } else { "albums" };
+                    format!("{albums} {a_unit}")
+                }
+            }
             _ => clean(v, "subtitle"),
         };
         return Some(json!({
@@ -503,14 +525,18 @@ pub(crate) fn parse_qq_vip_login_base(data: &Value) -> QqEntitlement {
     let Some(identity) = data.get("identity").and_then(Value::as_object) else {
         return QqEntitlement::Unknown;
     };
-    let is_vip = ["vip", "HugeVip", "ExpVip", "GroupVipFlag"].iter().any(|k| {
+    let is_vip = ["vip", "HugeVip", "SuperGreenVip", "ExpVip", "GroupVipFlag"].iter().any(|k| {
         identity
             .get(*k)
             .is_some_and(|v| v.as_i64() == Some(1) || v.as_bool() == Some(true))
     });
     if is_vip {
         QqEntitlement::Vip
-    } else if identity.get("vip").is_some_and(|v| v == 0 || v == false) {
+    } else if ["vip", "HugeVip", "SuperGreenVip"].iter().any(|k| {
+        identity
+            .get(*k)
+            .is_some_and(|v| v == 0 || v == false)
+    }) {
         QqEntitlement::None
     } else {
         QqEntitlement::Unknown
@@ -719,7 +745,9 @@ mod tests {
         assert_eq!(parse_qq_vip_login_base(&json!({"identity": {"vip": 1}})), QqEntitlement::Vip);
         assert_eq!(parse_qq_vip_login_base(&json!({"identity": {"ExpVip": 1}})), QqEntitlement::Vip);
         assert_eq!(parse_qq_vip_login_base(&json!({"identity": {"GroupVipFlag": 1}})), QqEntitlement::Vip);
+        assert_eq!(parse_qq_vip_login_base(&json!({"identity": {"SuperGreenVip": 1}})), QqEntitlement::Vip);
         assert_eq!(parse_qq_vip_login_base(&json!({"identity": {"vip": 0}})), QqEntitlement::None);
+        assert_eq!(parse_qq_vip_login_base(&json!({"identity": {"HugeVip": 0}})), QqEntitlement::None);
         assert_eq!(parse_qq_vip_login_base(&json!({})), QqEntitlement::Unknown);
         assert_eq!(parse_qq_vip_login_base(&json!({"svip":0})), QqEntitlement::Unknown);
         assert_eq!(parse_qq_vip_login_base(&json!({"identity":{}})), QqEntitlement::Unknown);

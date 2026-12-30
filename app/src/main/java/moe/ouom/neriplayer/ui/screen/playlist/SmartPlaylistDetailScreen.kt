@@ -59,6 +59,7 @@ import moe.ouom.neriplayer.ui.component.classical.rememberClassicalDisplay
 import moe.ouom.neriplayer.ui.screen.tab.classicalRecordingCredit
 import moe.ouom.neriplayer.ui.feedback.NeriSnackbarHost
 import moe.ouom.neriplayer.ui.feedback.showNeriSnackbar
+import moe.ouom.neriplayer.ui.theme.MovShapes
 import moe.ouom.neriplayer.util.format.formatDuration
 import java.util.Locale
 
@@ -505,7 +506,7 @@ internal fun SmartPlaylistDetailScreen(
                     Surface(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                         color = MaterialTheme.colorScheme.surfaceContainer,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = MovShapes.Card,
                     ) {
                         Row(
                             modifier = Modifier.padding(10.dp),

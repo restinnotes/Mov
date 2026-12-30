@@ -34,6 +34,14 @@ data class PlaybackAudioInfo(
             bitDepth = bitDepth,
             bitrateKbps = bitrateKbps
         )
+
+    fun hasResolvedTrackDetails(): Boolean =
+        !codecLabel.isNullOrBlank() ||
+            !mimeType.isNullOrBlank() ||
+            (bitrateKbps != null && bitrateKbps > 0) ||
+            (sampleRateHz != null && sampleRateHz > 0) ||
+            (bitDepth != null && bitDepth > 0) ||
+            (channelCount != null && channelCount > 0)
 }
 
 fun buildPlaybackSpecLabel(
@@ -117,6 +125,61 @@ fun mergeLocalPlaybackAudioInfoWithRemoteQuality(
         qualityLabel = remoteQualityInfo.qualityLabel,
         qualityOptions = emptyList()
     )
+}
+
+/**
+ * 将异步探测完成的本地音轨详情合并到当前已挂载的 [currentAudioInfo] 中：
+ * - 保留已有远端/合并后的音质标签与回退标记；
+ * - 保证不丢失已解析字段（非空优先）。
+ */
+fun mergeHydratedLocalPlaybackAudioInfo(
+    currentAudioInfo: PlaybackAudioInfo?,
+    hydratedLocalAudioInfo: PlaybackAudioInfo
+): PlaybackAudioInfo {
+    if (currentAudioInfo == null) {
+        return hydratedLocalAudioInfo
+    }
+    if (currentAudioInfo.source != PlaybackAudioSource.LOCAL) {
+        return mergeLocalPlaybackAudioInfoWithRemoteQuality(
+            localAudioInfo = hydratedLocalAudioInfo,
+            previousAudioInfo = currentAudioInfo
+        ) ?: hydratedLocalAudioInfo
+    }
+    return hydratedLocalAudioInfo.copy(
+        isNeteaseLocalFallback = hydratedLocalAudioInfo.isNeteaseLocalFallback ||
+            currentAudioInfo.isNeteaseLocalFallback,
+        qualityKey = hydratedLocalAudioInfo.qualityKey ?: currentAudioInfo.qualityKey,
+        qualityLabel = hydratedLocalAudioInfo.qualityLabel ?: currentAudioInfo.qualityLabel,
+        qualityOptions = hydratedLocalAudioInfo.qualityOptions.ifEmpty { currentAudioInfo.qualityOptions },
+        codecLabel = hydratedLocalAudioInfo.codecLabel ?: currentAudioInfo.codecLabel,
+        mimeType = hydratedLocalAudioInfo.mimeType ?: currentAudioInfo.mimeType,
+        bitrateKbps = hydratedLocalAudioInfo.bitrateKbps ?: currentAudioInfo.bitrateKbps,
+        sampleRateHz = hydratedLocalAudioInfo.sampleRateHz ?: currentAudioInfo.sampleRateHz,
+        bitDepth = hydratedLocalAudioInfo.bitDepth ?: currentAudioInfo.bitDepth,
+        channelCount = hydratedLocalAudioInfo.channelCount ?: currentAudioInfo.channelCount
+    )
+}
+
+/**
+ * 防止新提交的占位 [selectedAudioInfo] 覆盖已经补全的本地音轨详情。
+ */
+fun mergeSelectedPlaybackAudioInfo(
+    selectedAudioInfo: PlaybackAudioInfo?,
+    existingAudioInfo: PlaybackAudioInfo?
+): PlaybackAudioInfo? {
+    if (selectedAudioInfo == null) return existingAudioInfo
+    if (
+        selectedAudioInfo.source == PlaybackAudioSource.LOCAL &&
+        !selectedAudioInfo.hasResolvedTrackDetails() &&
+        existingAudioInfo?.source == PlaybackAudioSource.LOCAL &&
+        existingAudioInfo.hasResolvedTrackDetails()
+    ) {
+        return mergeHydratedLocalPlaybackAudioInfo(
+            currentAudioInfo = selectedAudioInfo,
+            hydratedLocalAudioInfo = existingAudioInfo
+        )
+    }
+    return selectedAudioInfo
 }
 
 fun inferYouTubeQualityKeyFromBitrate(bitrateKbps: Int?): String {

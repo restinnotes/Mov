@@ -78,8 +78,8 @@ import moe.ouom.neriplayer.ui.util.shouldAllowCollapsingTopAppBar
 
 private val MiuixCardShape = RoundedCornerShape(16.dp)
 private val MiuixHighlightShape = RoundedCornerShape(18.dp)
-private val MiuixSettingsContentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
-private val MiuixPageRowPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+private val MiuixSettingsContentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+private val MiuixPageRowPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
 private val MiuixSettingsTabletMaxWidth = 920.dp
 
 private fun shouldAnimateSettingsDetailTransition(
@@ -120,7 +120,7 @@ internal fun MiuixSettingsHomeScaffold(
     val showExpandedTitleMask = scrollBehavior.state.collapsedFraction < 0.5f
     val miniPlayerHeight = LocalMiniPlayerHeight.current
     val isTabletLayout = currentWindowWidthDp() >= 720.dp
-    val horizontalPadding = if (isTabletLayout) 28.dp else 18.dp
+    val horizontalPadding = if (isTabletLayout) 24.dp else 16.dp
 
     Scaffold(
         modifier = modifier
@@ -166,10 +166,10 @@ internal fun MiuixSettingsHomeScaffold(
                 contentPadding = PaddingValues(
                     start = horizontalPadding,
                     end = horizontalPadding,
-                    top = 10.dp,
-                    bottom = 18.dp + miniPlayerHeight
+                    top = 4.dp,
+                    bottom = 16.dp + miniPlayerHeight
                 ),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
                 content = content
             )
         }
@@ -230,7 +230,7 @@ internal fun MiuixSettingsSectionIntro(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, top = 10.dp, end = 16.dp, bottom = 6.dp),
+            .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 4.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Text(
@@ -238,11 +238,13 @@ internal fun MiuixSettingsSectionIntro(
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary
         )
-        Text(
-            text = description,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.76f)
-        )
+        if (description.isNotBlank()) {
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.76f)
+            )
+        }
     }
 }
 
@@ -283,8 +285,8 @@ internal fun MiuixSettingsPageGroupCard(
                     )
                     if (index != pages.lastIndex) {
                         HorizontalDivider(
-                            modifier = Modifier.padding(start = 74.dp, end = 16.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                            modifier = Modifier.padding(start = 58.dp, end = 14.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
                         )
                     }
                 }
@@ -301,10 +303,12 @@ private fun MiuixSettingsPageRow(
 ) {
     val entry = page.movHomeEntry()
     val title = entry?.customTitle ?: stringResource(entry?.title ?: page.titleRes)
+    val descriptionRes = if (entry != null) entry.description else page.descriptionRes
+    val badgeRes = entry?.badgeRes
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 76.dp)
+            .heightIn(min = if (descriptionRes != null) 64.dp else 54.dp)
             .testTag(settingsPageRowTestTag(page))
             .semantics {
                 this.selected = selected
@@ -319,17 +323,17 @@ private fun MiuixSettingsPageRow(
             .clickable(onClick = onClick)
             .padding(MiuixPageRowPadding),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(42.dp),
+                .size(32.dp),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = page.icon,
                 contentDescription = null,
-                modifier = Modifier.size(22.dp),
+                modifier = Modifier.size(21.dp),
                 tint = if (selected) {
                     MaterialTheme.colorScheme.primary
                 } else {
@@ -339,18 +343,33 @@ private fun MiuixSettingsPageRow(
         }
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (selected) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurface
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    }
+                )
+                if (badgeRes != null) {
+                    Text(
+                        text = stringResource(badgeRes),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.85f))
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
                 }
-            )
-            val descriptionRes = if (entry != null) entry.description else page.descriptionRes
+            }
             if (descriptionRes != null) {
                 Text(
                     text = stringResource(descriptionRes),
@@ -364,7 +383,7 @@ private fun MiuixSettingsPageRow(
         Icon(
             imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
             contentDescription = null,
-            modifier = Modifier.size(24.dp),
+            modifier = Modifier.size(22.dp),
             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.64f)
         )
     }
@@ -393,7 +412,7 @@ internal fun MiuixSettingsDetailScaffold(
     )
     val miniPlayerHeight = LocalMiniPlayerHeight.current
     val isTabletLayout = currentWindowWidthDp() >= 720.dp
-    val horizontalPadding = if (isTabletLayout) 28.dp else 18.dp
+    val horizontalPadding = if (isTabletLayout) 24.dp else 16.dp
 
     Scaffold(
         modifier = modifier
@@ -436,10 +455,10 @@ internal fun MiuixSettingsDetailScaffold(
                 contentPadding = PaddingValues(
                     start = horizontalPadding,
                     end = horizontalPadding,
-                    top = 10.dp,
-                    bottom = 18.dp + miniPlayerHeight
+                    top = 4.dp,
+                    bottom = 16.dp + miniPlayerHeight
                 ),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
                 content = content
             )
         }

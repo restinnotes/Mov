@@ -1435,4 +1435,130 @@ class NeteaseClient {
         } catch (_: Exception) { }
         return resp
     }
+
+    /**
+     * 拉取歌曲评论（v2 接口）：featured=true 为精选/最热(sortType=2)，false 为最新(sortType=3)。
+     */
+    internal suspend fun getSongComments(
+        songId: Long,
+        featured: Boolean,
+        page: Int,
+        pageSize: Int = 20,
+        cursor: String = ""
+    ): moe.ouom.neriplayer.core.classical.source.SourceCommentPage {
+        val sortType = if (featured) 2 else 3
+        val params = linkedMapOf<String, Any>(
+            "threadId" to "R_SO_4_$songId",
+            "pageNo" to page.coerceAtLeast(1),
+            "pageSize" to pageSize.coerceIn(1, 50),
+            "sortType" to sortType
+        )
+        if (page > 1 && cursor.isNotBlank()) {
+            params["cursor"] = cursor
+        } else {
+            params["cursor"] = "0"
+        }
+        val raw = requestCancellable(
+            url = "https://$NETEASE_MAIN_HOST/api/v2/resource/comments",
+            params = params,
+            mode = CryptoMode.API,
+            method = "GET",
+            usePersistedCookies = true,
+            retryHttp1OnStreamReset = true
+        )
+        return moe.ouom.neriplayer.core.classical.source.parseNeteaseCommentsPage(raw, page)
+    }
+
+    /**
+     * 拉取歌曲评论楼中楼回复（timeCursor 为空或 "-1" 表示第一页）。
+     */
+    internal suspend fun getSongCommentReplies(
+        songId: Long,
+        parentCommentId: String,
+        limit: Int = 10,
+        timeCursor: String = ""
+    ): moe.ouom.neriplayer.core.classical.source.SourceCommentPage {
+        val time = timeCursor.trim().takeIf { it.isNotEmpty() } ?: "-1"
+        val params = linkedMapOf<String, Any>(
+            "parentCommentId" to parentCommentId,
+            "threadId" to "R_SO_4_$songId",
+            "limit" to limit.coerceIn(1, 50),
+            "time" to time
+        )
+        val raw = requestCancellable(
+            url = "https://$NETEASE_MAIN_HOST/api/resource/comment/floor/get",
+            params = params,
+            mode = CryptoMode.API,
+            method = "GET",
+            usePersistedCookies = true,
+            retryHttp1OnStreamReset = true
+        )
+        return moe.ouom.neriplayer.core.classical.source.parseNeteaseFloorRepliesPage(
+            rawJson = raw,
+            rootCommentId = parentCommentId
+        )
+    }
+
+    /**
+     * 发送歌曲评论或回复（WEAPI，依赖登录态 MUSIC_U / __csrf）。
+     */
+    internal suspend fun sendSongComment(
+        songId: Long,
+        content: String,
+        parentCommentId: String? = null
+    ): moe.ouom.neriplayer.core.api.bili.BiliClient.BiliRichComment {
+        val trimmed = content.trim()
+        require(trimmed.isNotEmpty()) {
+            moe.ouom.neriplayer.data.sync.webdav.movLocaleText("评论内容不能为空", "Comment cannot be empty")
+        }
+        val isReply = !parentCommentId.isNullOrBlank()
+        val path = if (isReply) "/weapi/resource/comments/reply" else "/weapi/resource/comments/add"
+        val params = linkedMapOf<String, Any>(
+            "threadId" to "R_SO_4_$songId",
+            "content" to trimmed
+        )
+        if (isReply) {
+            params["commentId"] = parentCommentId!!
+        }
+        suspend fun call(): String = requestCancellable(
+            url = "https://$NETEASE_MAIN_HOST$path",
+            params = params,
+            mode = CryptoMode.WEAPI,
+            method = "POST",
+            usePersistedCookies = true
+        )
+        var raw = call()
+        var root = JSONObject(raw)
+        if (root.optInt("code", -1) in setOf(301, 302) && hasLogin()) {
+            withContext(Dispatchers.IO) {
+                try { ensureWeapiSession() } catch (_: Exception) {}
+            }
+            raw = call()
+            root = JSONObject(raw)
+        }
+        val code = root.optInt("code", -1)
+        if (code != 200) {
+            val msg = root.optString("message").ifBlank { root.optString("msg") }
+            throw IOException(moe.ouom.neriplayer.core.classical.source.mapNeteaseSendError(code, msg))
+        }
+        val commentObj = root.optJSONObject("comment")
+        if (commentObj != null) {
+            moe.ouom.neriplayer.core.classical.source.parseNeteaseCommentItem(
+                commentObj,
+                rootIdOverride = parentCommentId
+            )?.let { return it }
+        }
+        return moe.ouom.neriplayer.core.api.bili.BiliClient.BiliRichComment(
+            rpid = "local-${System.currentTimeMillis()}",
+            parent = parentCommentId ?: "0",
+            root = parentCommentId ?: "0",
+            userMid = 0L,
+            userName = moe.ouom.neriplayer.data.sync.webdav.movLocaleText("我", "Me"),
+            avatarUrl = "",
+            message = trimmed,
+            likeCount = 0L,
+            replyCount = 0,
+            ctimeSec = System.currentTimeMillis() / 1000L
+        )
+    }
 }

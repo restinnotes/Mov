@@ -1,4 +1,4 @@
-use super::{AppError, AppResult, BTreeMap, BiliClient, BiliMusicUpdateItem, Deserialize, Serialize, Value};
+use super::{locale, AppError, AppResult, BTreeMap, BiliClient, BiliMusicUpdateItem, Deserialize, Serialize, Value};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -71,7 +71,7 @@ impl BiliClient {
             ("web_location".into(), "1550101".into()),
         ]);
         let response = self
-            .wbi_get("https://api.bilibili.com/x/space/wbi/acc/info", params)
+            .wbi_get_with_locale("https://api.bilibili.com/x/space/wbi/acc/info", params, true)
             .await?;
         let data = &response["data"];
         if data.is_null() {
@@ -105,7 +105,7 @@ impl BiliClient {
             ("keyword".into(), keyword.trim().to_string()),
         ]);
         let response = self
-            .wbi_get("https://api.bilibili.com/x/space/wbi/arc/search", params)
+            .wbi_get_with_locale("https://api.bilibili.com/x/space/wbi/arc/search", params, true)
             .await?;
         let data = &response["data"];
         if data.is_null() {
@@ -138,7 +138,13 @@ fn parse_uploader_video_page(
         .filter_map(|video| {
             let aid = video["aid"].as_u64().unwrap_or(0);
             let bvid = video["bvid"].as_str().unwrap_or("").trim();
-            let title = strip_html_tags(video["title"].as_str().unwrap_or(""));
+            let raw_title = strip_html_tags(video["title"].as_str().unwrap_or(""));
+            let translated_title = video["translated_title"]
+                .as_str()
+                .map(strip_html_tags)
+                .filter(|s| !s.is_empty());
+            let (title, original_title) =
+                locale::prefer_translated(translated_title.as_deref(), &raw_title);
             if aid == 0 || bvid.is_empty() || title.is_empty() {
                 return None;
             }
@@ -153,6 +159,7 @@ fn parse_uploader_video_page(
                 duration_ms: parse_duration_ms(video["length"].as_str().unwrap_or("")),
                 pubdate: video["created"].as_i64().unwrap_or(0),
                 partition_name: String::new(),
+                original_title,
             })
         })
         .collect();

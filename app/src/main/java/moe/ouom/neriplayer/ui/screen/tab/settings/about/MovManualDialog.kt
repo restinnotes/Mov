@@ -37,8 +37,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -90,6 +94,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import moe.ouom.neriplayer.R
+import moe.ouom.neriplayer.ui.screen.classical.CLASSICAL_PAGER_SNAP_POSITIONAL_THRESHOLD
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -111,7 +118,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 private const val MANUAL_ASSET_JSON = "manual/manual.json"
+private const val MANUAL_ASSET_JSON_EN = "manual/manual_en.json"
 private const val MANUAL_SITE_URL = "https://mov-download.pages.dev/"
+private const val MANUAL_SITE_URL_EN = "https://mov-download.pages.dev/en/"
 private val manualJson = Json { ignoreUnknownKeys = true }
 
 @Serializable
@@ -191,12 +200,26 @@ private sealed interface ManualListRow {
     data class Footer(override val key: String, val nextPage: ManualPage?) : ManualListRow
 }
 
+private fun isChineseUi(context: Context): Boolean {
+    val lang = context.resources.configuration.locales[0]?.language?.lowercase()
+    return lang == null || lang == "zh"
+}
+
 private fun loadManualDocument(context: Context): ManualDocument {
-    return runCatching {
-        context.assets.open(MANUAL_ASSET_JSON).bufferedReader(Charsets.UTF_8).use { reader ->
-            manualJson.decodeFromString<ManualDocument>(reader.readText())
-        }
-    }.getOrDefault(ManualDocument())
+    val candidates = if (isChineseUi(context)) {
+        listOf(MANUAL_ASSET_JSON)
+    } else {
+        listOf(MANUAL_ASSET_JSON_EN, MANUAL_ASSET_JSON)
+    }
+    for (assetPath in candidates) {
+        val loaded = runCatching {
+            context.assets.open(assetPath).bufferedReader(Charsets.UTF_8).use { reader ->
+                manualJson.decodeFromString<ManualDocument>(reader.readText())
+            }
+        }.getOrNull()
+        if (loaded != null && loaded.pages.isNotEmpty()) return loaded
+    }
+    return ManualDocument()
 }
 
 private fun openExternalUrl(context: Context, url: String) {
@@ -269,7 +292,8 @@ private fun buildPageRows(
 @Composable
 internal fun MovManualDialog(start: String = "guide", close: () -> Unit) {
     val context = LocalContext.current
-    val document = remember(context) { loadManualDocument(context) }
+    val useChinese = isChineseUi(context)
+    val document = remember(context, useChinese) { loadManualDocument(context) }
     val pages = document.pages
     val initialPageId = remember(pages, start) {
         pages.firstOrNull { it.id == start }?.id ?: pages.firstOrNull()?.id ?: "guide"
@@ -282,14 +306,42 @@ internal fun MovManualDialog(start: String = "guide", close: () -> Unit) {
     var pendingAnchor by remember { mutableStateOf<String?>(null) }
     val history = remember { mutableStateListOf<ManualHistoryEntry>() }
     val expandedTopics = remember { mutableStateMapOf<String, Boolean>() }
-    val listState = rememberLazyListState()
+    val pageListStates = remember { mutableStateMapOf<String, LazyListState>() }
+    val pagerState = rememberPagerState(
+        initialPage = pages.indexOfFirst { it.id == initialPageId }.coerceAtLeast(0),
+        pageCount = { pages.size.coerceAtLeast(1) }
+    )
+    val pagerFlingBehavior = PagerDefaults.flingBehavior(
+        state = pagerState,
+        snapPositionalThreshold = CLASSICAL_PAGER_SNAP_POSITIONAL_THRESHOLD
+    )
     val scope = rememberCoroutineScope()
     val searchFocusRequester = remember { FocusRequester() }
 
     val currentPageIndex = pages.indexOfFirst { it.id == currentPageId }.coerceAtLeast(0)
+    val activeTabIndex = if (pages.isNotEmpty()) {
+        pagerState.currentPage.coerceIn(0, pages.lastIndex)
+    } else {
+        0
+    }
     val currentPage = pages.getOrNull(currentPageIndex)
+    val currentListState = pageListStates.getOrPut(currentPageId) { LazyListState() }
     val rows = remember(currentPage, pages, searchQuery) {
         if (currentPage == null) emptyList() else buildPageRows(currentPage, pages, searchQuery)
+    }
+
+    LaunchedEffect(pagerState.settledPage, pages) {
+        val settled = pages.getOrNull(pagerState.settledPage) ?: return@LaunchedEffect
+        if (settled.id != currentPageId) {
+            currentPageId = settled.id
+            pendingAnchor = null
+        }
+    }
+
+    LaunchedEffect(currentPageIndex, pages.size) {
+        if (pages.isNotEmpty() && !pagerState.isScrollInProgress && pagerState.targetPage != currentPageIndex) {
+            pagerState.scrollToPage(currentPageIndex)
+        }
     }
 
     val navigateToLink: (String) -> Unit = { href ->
@@ -302,16 +354,19 @@ internal fun MovManualDialog(start: String = "guide", close: () -> Unit) {
                 pendingAnchor = anchorPart
             } else {
                 val targetId = filePart.removeSuffix(".html")
-                if (pages.any { it.id == targetId }) {
+                val targetIndex = pages.indexOfFirst { it.id == targetId }
+                if (targetIndex >= 0) {
+                    val targetListState = pageListStates.getOrPut(targetId) { LazyListState() }
                     if (targetId != currentPageId) {
-                        history.add(ManualHistoryEntry(currentPageId, listState.firstVisibleItemIndex))
+                        history.add(ManualHistoryEntry(currentPageId, currentListState.firstVisibleItemIndex))
                         currentPageId = targetId
+                        scope.launch { pagerState.animateScrollToPage(targetIndex) }
                     }
                     searchActive = false
                     searchQuery = ""
                     pendingAnchor = anchorPart
                     if (anchorPart == null) {
-                        scope.launch { listState.scrollToItem(0) }
+                        scope.launch { targetListState.scrollToItem(0) }
                     }
                 }
             }
@@ -327,9 +382,14 @@ internal fun MovManualDialog(start: String = "guide", close: () -> Unit) {
             }
             history.isNotEmpty() -> {
                 val prev = history.removeAt(history.lastIndex)
+                val prevIndex = pages.indexOfFirst { it.id == prev.pageId }.coerceAtLeast(0)
+                val prevListState = pageListStates.getOrPut(prev.pageId) { LazyListState() }
                 currentPageId = prev.pageId
                 pendingAnchor = null
-                scope.launch { listState.scrollToItem(prev.scrollIndex) }
+                scope.launch {
+                    pagerState.animateScrollToPage(prevIndex)
+                    prevListState.scrollToItem(prev.scrollIndex)
+                }
             }
             else -> close()
         }
@@ -356,7 +416,7 @@ internal fun MovManualDialog(start: String = "guide", close: () -> Unit) {
                 expandedTopics["$currentPageId:${matchedRow.topic.id}"] = true
             }
             pendingAnchor = null
-            listState.animateScrollToItem(targetIndex)
+            currentListState.animateScrollToItem(targetIndex)
         } else if (rows.isNotEmpty()) {
             pendingAnchor = null
         }
@@ -398,7 +458,9 @@ internal fun MovManualDialog(start: String = "guide", close: () -> Unit) {
                                     } else {
                                         Icons.Outlined.Close
                                     },
-                                    contentDescription = if (history.isNotEmpty() || searchActive) "返回" else "关闭"
+                                    contentDescription = stringResource(
+                                        if (history.isNotEmpty() || searchActive) R.string.mov_manual_back else R.string.mov_manual_close
+                                    )
                                 )
                             }
                         },
@@ -410,7 +472,7 @@ internal fun MovManualDialog(start: String = "guide", close: () -> Unit) {
                                 ) {
                                     if (searchQuery.isEmpty()) {
                                         Text(
-                                            text = "搜索当前页帮助…",
+                                            text = stringResource(R.string.mov_manual_search_placeholder),
                                             style = MaterialTheme.typography.bodyLarge,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -430,7 +492,7 @@ internal fun MovManualDialog(start: String = "guide", close: () -> Unit) {
                                 }
                             } else {
                                 Text(
-                                    text = "Mov. 帮助",
+                                    text = stringResource(R.string.mov_manual_title),
                                     style = MaterialTheme.typography.titleLarge,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -441,16 +503,16 @@ internal fun MovManualDialog(start: String = "guide", close: () -> Unit) {
                             if (searchActive) {
                                 if (searchQuery.isNotEmpty()) {
                                     IconButton(onClick = { searchQuery = "" }) {
-                                        Icon(Icons.Outlined.Close, contentDescription = "清空搜索")
+                                        Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.mov_manual_clear_search))
                                     }
                                 }
                             } else {
                                 IconButton(onClick = { searchActive = true }) {
-                                    Icon(Icons.Outlined.Search, contentDescription = "搜索帮助")
+                                    Icon(Icons.Outlined.Search, contentDescription = stringResource(R.string.mov_manual_search))
                                 }
                                 if (history.isNotEmpty()) {
                                     IconButton(onClick = close) {
-                                        Icon(Icons.Outlined.Close, contentDescription = "关闭")
+                                        Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.mov_manual_close))
                                     }
                                 }
                             }
@@ -458,7 +520,7 @@ internal fun MovManualDialog(start: String = "guide", close: () -> Unit) {
                     )
                     if (pages.size > 1) {
                         PrimaryTabRow(
-                            selectedTabIndex = currentPageIndex,
+                            selectedTabIndex = activeTabIndex,
                             containerColor = MaterialTheme.colorScheme.surface,
                             divider = {
                                 HorizontalDivider(
@@ -468,19 +530,19 @@ internal fun MovManualDialog(start: String = "guide", close: () -> Unit) {
                         ) {
                             pages.forEachIndexed { index, page ->
                                 Tab(
-                                    selected = index == currentPageIndex,
+                                    selected = index == activeTabIndex,
                                     onClick = {
                                         if (page.id != currentPageId) {
                                             currentPageId = page.id
                                             pendingAnchor = null
-                                            scope.launch { listState.scrollToItem(0) }
+                                            scope.launch { pagerState.animateScrollToPage(index) }
                                         }
                                     },
                                     text = {
                                         Text(
                                             text = page.title,
                                             fontSize = 13.sp,
-                                            fontWeight = if (index == currentPageIndex) FontWeight.SemiBold else FontWeight.Normal,
+                                            fontWeight = if (index == activeTabIndex) FontWeight.SemiBold else FontWeight.Normal,
                                             maxLines = 1,
                                             softWrap = false,
                                             overflow = TextOverflow.Ellipsis
@@ -493,7 +555,7 @@ internal fun MovManualDialog(start: String = "guide", close: () -> Unit) {
                 }
             }
         ) { innerPadding ->
-            if (currentPage == null) {
+            if (pages.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -502,106 +564,126 @@ internal fun MovManualDialog(start: String = "guide", close: () -> Unit) {
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "未找到内置帮助内容",
+                        text = stringResource(R.string.mov_manual_empty),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             } else {
-                LazyColumn(
-                    state = listState,
+                HorizontalPager(
+                    state = pagerState,
+                    flingBehavior = pagerFlingBehavior,
+                    userScrollEnabled = pages.size > 1,
+                    key = { pages[it].id },
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(innerPadding),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (rows.isEmpty() && searchQuery.isNotBlank()) {
-                        item(key = "empty_search") {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 48.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "当前页没有匹配「${searchQuery.trim()}」的内容",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                        .padding(innerPadding)
+                ) { pageIndex ->
+                    val page = pages[pageIndex]
+                    val pageListState = pageListStates.getOrPut(page.id) { LazyListState() }
+                    val pageRows = remember(page, pages, searchQuery) {
+                        buildPageRows(page, pages, searchQuery)
+                    }
+                    LazyColumn(
+                        state = pageListState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (pageRows.isEmpty() && searchQuery.isNotBlank()) {
+                            item(key = "empty_search") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 48.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.mov_manual_no_match, searchQuery.trim()),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
-                    }
-                    items(
-                        items = rows,
-                        key = { it.key }
-                    ) { row ->
-                        when (row) {
-                            is ManualListRow.Hero -> {
-                                ManualPageHero(
-                                    page = row.page,
-                                    onJumpSection = { sectionId ->
-                                        val idx = rows.indexOfFirst {
-                                            it is ManualListRow.SectionHeader && it.section.id == sectionId
+                        items(
+                            items = pageRows,
+                            key = { it.key }
+                        ) { row ->
+                            when (row) {
+                                is ManualListRow.Hero -> {
+                                    ManualPageHero(
+                                        page = row.page,
+                                        onJumpSection = { sectionId ->
+                                            val idx = pageRows.indexOfFirst {
+                                                it is ManualListRow.SectionHeader && it.section.id == sectionId
+                                            }
+                                            if (idx >= 0) {
+                                                scope.launch { pageListState.animateScrollToItem(idx) }
+                                            }
                                         }
-                                        if (idx >= 0) {
-                                            scope.launch { listState.animateScrollToItem(idx) }
-                                        }
-                                    }
-                                )
-                            }
-
-                            is ManualListRow.SectionHeader -> {
-                                ManualSectionHeader(
-                                    index = row.section.index,
-                                    title = row.section.title
-                                )
-                            }
-
-                            is ManualListRow.SectionIntro -> {
-                                ManualTopicCard(
-                                    title = null,
-                                    blocks = row.blocks,
-                                    onLinkClick = navigateToLink,
-                                    onImageClick = { previewImage = it }
-                                )
-                            }
-
-                            is ManualListRow.TopicCard -> {
-                                val expandKey = "$currentPageId:${row.topic.id}"
-                                val isExpanded = searchQuery.isNotBlank() || (expandedTopics[expandKey] == true)
-                                if (row.accordion) {
-                                    ManualAccordionCard(
-                                        topic = row.topic,
-                                        expanded = isExpanded,
-                                        onToggle = { expandedTopics[expandKey] = !(expandedTopics[expandKey] == true) },
-                                        onLinkClick = navigateToLink,
-                                        onImageClick = { previewImage = it }
                                     )
-                                } else {
+                                }
+
+                                is ManualListRow.SectionHeader -> {
+                                    ManualSectionHeader(
+                                        index = row.section.index,
+                                        title = row.section.title
+                                    )
+                                }
+
+                                is ManualListRow.SectionIntro -> {
                                     ManualTopicCard(
-                                        title = row.topic.title,
-                                        blocks = row.topic.blocks,
+                                        title = null,
+                                        blocks = row.blocks,
                                         onLinkClick = navigateToLink,
                                         onImageClick = { previewImage = it }
                                     )
                                 }
-                            }
 
-                            is ManualListRow.Footer -> {
-                                ManualFooterBar(
-                                    nextPage = row.nextPage,
-                                    onBackTop = {
-                                        scope.launch { listState.animateScrollToItem(0) }
-                                    },
-                                    onNextPage = { next ->
-                                        history.add(ManualHistoryEntry(currentPageId, listState.firstVisibleItemIndex))
-                                        currentPageId = next.id
-                                        pendingAnchor = null
-                                        scope.launch { listState.scrollToItem(0) }
-                                    },
-                                    onOpenSite = { openExternalUrl(context, MANUAL_SITE_URL) }
-                                )
+                                is ManualListRow.TopicCard -> {
+                                    val expandKey = "${page.id}:${row.topic.id}"
+                                    val isExpanded = searchQuery.isNotBlank() || (expandedTopics[expandKey] == true)
+                                    if (row.accordion) {
+                                        ManualAccordionCard(
+                                            topic = row.topic,
+                                            expanded = isExpanded,
+                                            onToggle = { expandedTopics[expandKey] = !(expandedTopics[expandKey] == true) },
+                                            onLinkClick = navigateToLink,
+                                            onImageClick = { previewImage = it }
+                                        )
+                                    } else {
+                                        ManualTopicCard(
+                                            title = row.topic.title,
+                                            blocks = row.topic.blocks,
+                                            onLinkClick = navigateToLink,
+                                            onImageClick = { previewImage = it }
+                                        )
+                                    }
+                                }
+
+                                is ManualListRow.Footer -> {
+                                    ManualFooterBar(
+                                        nextPage = row.nextPage,
+                                        onBackTop = {
+                                            scope.launch { pageListState.animateScrollToItem(0) }
+                                        },
+                                        onNextPage = { next ->
+                                            val nextIdx = pages.indexOfFirst { it.id == next.id }
+                                            val nextListState = pageListStates.getOrPut(next.id) { LazyListState() }
+                                            history.add(ManualHistoryEntry(page.id, pageListState.firstVisibleItemIndex))
+                                            currentPageId = next.id
+                                            pendingAnchor = null
+                                            scope.launch {
+                                                if (nextIdx >= 0) pagerState.animateScrollToPage(nextIdx)
+                                                nextListState.scrollToItem(0)
+                                            }
+                                        },
+                                        onOpenSite = {
+                                            openExternalUrl(context, if (useChinese) MANUAL_SITE_URL else MANUAL_SITE_URL_EN)
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -798,7 +880,7 @@ private fun ManualAccordionCard(
                 )
                 Icon(
                     imageVector = Icons.Outlined.ExpandMore,
-                    contentDescription = if (expanded) "收起" else "展开",
+                    contentDescription = stringResource(if (expanded) R.string.mov_manual_collapse else R.string.mov_manual_expand),
                     tint = if (expanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .size(20.dp)
@@ -1181,7 +1263,7 @@ private fun ManualImageCard(
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.ZoomIn,
-                        contentDescription = "放大查看",
+                        contentDescription = stringResource(R.string.mov_manual_zoom_in),
                         tint = Color.White,
                         modifier = Modifier
                             .padding(5.dp)
@@ -1219,11 +1301,11 @@ private fun ManualFooterBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             TextButton(onClick = onBackTop) {
-                Text("回到顶部")
+                Text(stringResource(R.string.mov_manual_back_to_top))
             }
             if (nextPage != null) {
                 TextButton(onClick = { onNextPage(nextPage) }) {
-                    Text("下一篇：${nextPage.title}")
+                    Text(stringResource(R.string.mov_manual_next_page, nextPage.title))
                     Spacer(Modifier.width(4.dp))
                     Icon(
                         imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
@@ -1237,7 +1319,7 @@ private fun ManualFooterBar(
             onClick = onOpenSite,
             modifier = Modifier.align(Alignment.CenterHorizontally)
         ) {
-            Text("Mov. 官网", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.mov_manual_website), color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(4.dp))
             Icon(
                 imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
@@ -1337,7 +1419,7 @@ private fun ManualImagePreviewDialog(
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Close,
-                    contentDescription = "关闭大图",
+                    contentDescription = stringResource(R.string.mov_manual_close_preview),
                     tint = Color.White
                 )
             }

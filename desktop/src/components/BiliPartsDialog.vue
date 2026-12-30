@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useDownloadStore } from '@/stores/download'
 import {
   buildBiliPartTracks,
@@ -20,6 +21,7 @@ const props = defineProps<{
   open: boolean
   video: any | null
   initialSelectAll?: boolean
+  initialSelectionMode?: boolean
   downloadOnly?: boolean
   initialQuery?: string
 }>()
@@ -31,6 +33,7 @@ const emit = defineEmits<{
   'add-to-playlist': [pages: BiliVideoPageItem[]]
 }>()
 
+const { t } = useI18n()
 const classical = useClassicalCatalogStore()
 const player = usePlayerStore()
 const downloads = useDownloadStore()
@@ -44,9 +47,26 @@ const selectionMode = ref(false)
 const selectedPages = ref<Set<number>>(new Set())
 const query = ref('')
 const titleExpanded = ref(false)
+const showAllOriginal = ref(false)
+const originalPartCids = ref<Set<number>>(new Set())
 const listRef = ref<HTMLElement | null>(null)
 let fetchToken = 0
-onBeforeUnmount(() => { fetchToken++ })
+
+function handleEscapeKeydown(event: KeyboardEvent) {
+  if (!props.open || event.key !== 'Escape' || event.defaultPrevented) return
+  event.preventDefault()
+  event.stopPropagation()
+  close()
+}
+
+onMounted(() => {
+  document.addEventListener('keydown', handleEscapeKeydown, true)
+})
+
+onBeforeUnmount(() => {
+  fetchToken++
+  document.removeEventListener('keydown', handleEscapeKeydown, true)
+})
 
 const activeBvid = computed(() => {
   if (!props.video) return ''
@@ -95,7 +115,7 @@ async function loadPages() {
   if (result.status === 'error') {
     pages.value = []
     loadState.value = 'error'
-    loadError.value = result.error || '未能读取到分 P 列表，请检查网络后重试。'
+    loadError.value = result.error || t('bili_parts.load_error_hint')
     return
   }
 
@@ -130,11 +150,15 @@ watch(
       selectedPages.value = new Set()
       query.value = ''
       titleExpanded.value = false
+      showAllOriginal.value = false
+      originalPartCids.value = new Set()
       return
     }
-    selectionMode.value = Boolean(props.initialSelectAll || props.downloadOnly)
+    selectionMode.value = Boolean(props.initialSelectAll || props.initialSelectionMode || props.downloadOnly)
     query.value = (props.initialQuery || '').trim()
     titleExpanded.value = false
+    showAllOriginal.value = false
+    originalPartCids.value = new Set()
     void loadPages()
   },
   { immediate: true },
@@ -144,6 +168,7 @@ interface PartRow {
   page: BiliVideoPageItem
   pageNumber: number
   rawTitle: string
+  originalTitle: string | null
   searchText: string
 }
 
@@ -151,15 +176,42 @@ interface PartRow {
 const allRows = computed<PartRow[]>(() => {
   return pages.value.map((page, index) => {
     const pageNumber = page.page > 0 ? page.page : index + 1
-    const rawTitle = (page.part || '').trim() || `第 ${pageNumber} 部分`
+    const rawTitle = (page.part || '').trim() || t('bili_parts.part_fallback', { n: pageNumber })
+    const orig = (page.originalPart || '').trim()
+    const originalTitle = orig && orig !== rawTitle ? orig : null
     return {
       page,
       pageNumber,
       rawTitle,
-      searchText: `${rawTitle} P${pageNumber} ${pageNumber}`,
+      originalTitle,
+      searchText: `${rawTitle} ${originalTitle || ''} P${pageNumber} ${pageNumber}`,
     }
   })
 })
+
+const hasTranslatedParts = computed(() => allRows.value.some(r => Boolean(r.originalTitle)))
+
+function isShowingOriginalRow(row: PartRow): boolean {
+  if (!row.originalTitle) return false
+  const toggled = originalPartCids.value.has(row.page.cid)
+  return showAllOriginal.value ? !toggled : toggled
+}
+
+function displayRowTitle(row: PartRow): string {
+  return isShowingOriginalRow(row) && row.originalTitle ? row.originalTitle : row.rawTitle
+}
+
+function toggleAllOriginalParts() {
+  showAllOriginal.value = !showAllOriginal.value
+  originalPartCids.value = new Set()
+}
+
+function toggleRowOriginal(cid: number) {
+  const next = new Set(originalPartCids.value)
+  if (next.has(cid)) next.delete(cid)
+  else next.add(cid)
+  originalPartCids.value = next
+}
 
 const reviewTracks = computed(() => props.video ? buildBiliPartTracks(activeBvid.value, {
   ...props.video, coverUrl: props.video.coverUrl || props.video.cover_url || props.video.cover || '',
@@ -177,18 +229,18 @@ const visibleRows = computed<PartRow[]>(() => {
 const isFiltering = computed(() => query.value.trim().length > 0)
 
 const statusText = computed(() => {
-  if (loadState.value === 'loading') return '正在读取分 P…'
-  if (loadState.value === 'error') return '读取失败'
-  if (loadState.value === 'empty') return '暂无分 P'
+  if (loadState.value === 'loading') return t('bili_parts.loading')
+  if (loadState.value === 'error') return t('bili_parts.load_failed')
+  if (loadState.value === 'empty') return t('bili_parts.empty')
   if (pages.value.length > 0) {
     if (selectionMode.value) {
       return isFiltering.value
-        ? `共 ${pages.value.length} 个分 P · 匹配 ${visibleRows.value.length} 项 · 已选 ${selectedPages.value.size} 项`
-        : `共 ${pages.value.length} 个分 P · 已选 ${selectedPages.value.size} 项`
+        ? t('bili_parts.status_filter_selected', { total: pages.value.length, matched: visibleRows.value.length, selected: selectedPages.value.size })
+        : t('bili_parts.status_selected', { total: pages.value.length, selected: selectedPages.value.size })
     }
     return isFiltering.value
-      ? `共 ${pages.value.length} 个分 P · 匹配 ${visibleRows.value.length} 项`
-      : `共 ${pages.value.length} 个分 P`
+      ? t('bili_parts.status_filter', { total: pages.value.length, matched: visibleRows.value.length })
+      : t('bili_parts.status_total', { total: pages.value.length })
   }
   return ''
 })
@@ -237,6 +289,12 @@ function onPlayAllClick() {
   emit('update:open', false)
 }
 
+function onCollectAllClick() {
+  if (pages.value.length === 0) return
+  emit('add-to-playlist', pages.value)
+  emit('update:open', false)
+}
+
 function onAddToPlaylistClick() {
   const selected = pages.value.filter(p => selectedPages.value.has(p.page))
   if (selected.length === 0) return
@@ -279,7 +337,7 @@ function close() {
   <Teleport to="body">
     <Transition name="parts-dialog-fade">
       <div v-if="props.open" class="bpd-overlay" @click="close">
-        <div class="bpd-modal" role="dialog" aria-modal="true" :aria-label="videoTitle || '选择分 P'" @click.stop>
+        <div class="bpd-modal" role="dialog" aria-modal="true" :aria-label="videoTitle || t('bili_parts.select_parts')" @click.stop>
           <!-- 07 方案 A：唱片式选集顶栏（小封面 + 投稿原题 + 状态） -->
           <div class="bpd-header">
             <div class="bpd-cover">
@@ -300,15 +358,24 @@ function close() {
               <span class="bpd-count" :class="{ error: loadState === 'error' }">{{ statusText }}</span>
             </div>
             <button
+              v-if="loadState === 'ok' && hasTranslatedParts"
+              type="button"
+              class="bpd-mode-btn"
+              :class="{ active: showAllOriginal }"
+              @click="toggleAllOriginalParts"
+            >
+              {{ showAllOriginal ? t('source.showTranslation') : t('source.viewOriginal') }}
+            </button>
+            <button
               v-if="!downloadOnly && loadState === 'ok' && pages.length > 1"
               type="button"
               class="bpd-mode-btn"
               :class="{ active: selectionMode }"
               @click="toggleSelectionMode"
             >
-              {{ selectionMode ? '完成' : '多选' }}
+              {{ selectionMode ? t('bili_parts.done') : t('common.multi_select') }}
             </button>
-            <button type="button" class="bpd-close-btn" title="关闭" aria-label="关闭" @click="close">
+            <button type="button" class="bpd-close-btn" :title="t('common.close')" :aria-label="t('common.close')" @click="close">
               <MovIcon name="close" :size="18" />
             </button>
           </div>
@@ -320,9 +387,9 @@ function close() {
               <input
                 v-model="query"
                 type="search"
-                placeholder="搜分 P 号或原题关键词…"
+                :placeholder="t('bili_parts.search_placeholder')"
               />
-              <button v-if="query" type="button" class="bpd-search-clear" title="清除搜索" @click="query = ''">
+              <button v-if="query" type="button" class="bpd-search-clear" :title="t('bili_parts.clear_search')" @click="query = ''">
                 <MovIcon name="close" :size="14" />
               </button>
             </div>
@@ -330,37 +397,37 @@ function close() {
               v-if="currentCid !== null"
               type="button"
               class="bpd-locate-btn"
-              title="定位当前播放分 P"
+              :title="t('bili_parts.locate_current_title')"
               @click="locateCurrentPart"
             >
               <MovIcon name="target" :size="15" />
-              <span>定位</span>
+              <span>{{ t('bili_parts.locate') }}</span>
             </button>
           </div>
 
           <!-- 状态区：加载中 / 请求失败 / 暂无分 P / 搜索无匹配 -->
           <div v-if="loadState === 'loading'" class="bpd-state">
             <span class="bpd-spinner" aria-hidden="true" />
-            <span>正在读取分 P 与时长…</span>
+            <span>{{ t('bili_parts.loading_detail') }}</span>
           </div>
 
           <div v-else-if="loadState === 'error'" class="bpd-state">
-            <p class="bpd-state-title">未能读取分 P 列表</p>
+            <p class="bpd-state-title">{{ t('bili_parts.load_failed_title') }}</p>
             <p class="bpd-state-desc">{{ loadError }}</p>
             <button type="button" class="bpd-btn bpd-btn--primary" @click="loadPages">
               <MovIcon name="refresh" :size="14" />
-              <span>重新加载</span>
+              <span>{{ t('bili_parts.reload') }}</span>
             </button>
           </div>
 
           <div v-else-if="loadState === 'empty' || pages.length === 0" class="bpd-state">
-            <p class="bpd-state-title">该投稿没有可读取的分 P</p>
+            <p class="bpd-state-title">{{ t('bili_parts.empty_detail') }}</p>
           </div>
 
           <div v-else-if="visibleRows.length === 0" class="bpd-state">
-            <p class="bpd-state-title">没有匹配「{{ query.trim() }}」的分 P</p>
+            <p class="bpd-state-title">{{ t('bili_parts.no_match', { query: query.trim() }) }}</p>
             <button type="button" class="bpd-btn" @click="query = ''">
-              <span>清除搜索</span>
+              <span>{{ t('bili_parts.clear_search') }}</span>
             </button>
           </div>
 
@@ -388,7 +455,13 @@ function close() {
                 />
                 <template v-else>P{{ row.pageNumber }}</template>
               </span>
-              <div class="bpd-item-title" :title="row.rawTitle">{{ row.rawTitle }}</div>
+              <div class="bpd-item-title" :title="displayRowTitle(row)">{{ displayRowTitle(row) }}</div>
+              <button
+                v-if="row.originalTitle"
+                type="button"
+                class="bpd-orig-btn"
+                @click.stop="toggleRowOriginal(row.page.cid)"
+              >{{ isShowingOriginalRow(row) ? t('source.translated') : t('source.original') }}</button>
               <span class="bpd-item-duration">{{ formatDuration(row.page.duration * 1000) }}</span>
             </div>
           </div>
@@ -400,15 +473,15 @@ function close() {
                 <span>
                   {{
                     allVisibleSelected
-                      ? (isFiltering ? `取消匹配的 ${visibleRows.length} 项` : '取消全选')
-                      : (isFiltering ? `选中匹配的 ${visibleRows.length} 项` : `全选全部 ${visibleRows.length} 项`)
+                      ? (isFiltering ? t('bili_parts.deselect_matched', { count: visibleRows.length }) : t('common.deselect_all'))
+                      : (isFiltering ? t('bili_parts.select_matched', { count: visibleRows.length }) : t('bili_parts.select_all_count', { count: visibleRows.length }))
                   }}
                 </span>
               </button>
               <div class="bpd-footer-spacer" />
               <template v-if="!downloadOnly">
-                <button class="bpd-btn" type="button" :disabled="!selectedPages.size" @click="queueSelected(true)">下一首播放</button>
-                <button class="bpd-btn" type="button" :disabled="!selectedPages.size" @click="queueSelected(false)">加入队尾</button>
+                <button class="bpd-btn" type="button" :disabled="!selectedPages.size" @click="queueSelected(true)">{{ t('player.play_next') }}</button>
+                <button class="bpd-btn" type="button" :disabled="!selectedPages.size" @click="queueSelected(false)">{{ t('player.add_to_queue') }}</button>
               </template>
               <button
                 type="button"
@@ -418,7 +491,7 @@ function close() {
                 @click="downloadSelected"
               >
                 <MovIcon name="download" :size="15" />
-                <span>{{ selectedPages.size ? `下载 · ${selectedPages.size}` : '下载' }}</span>
+                <span>{{ selectedPages.size ? `${t('download.download')} · ${selectedPages.size}` : t('download.download') }}</span>
               </button>
               <button
                 v-if="!downloadOnly"
@@ -428,13 +501,18 @@ function close() {
                 @click="onAddToPlaylistClick"
               >
                 <MovIcon name="addlist" :size="15" />
-                <span>{{ selectedPages.size > 0 ? `加入歌单 · ${selectedPages.size}` : '加入歌单' }}</span>
+                <span>{{ selectedPages.size > 0 ? `${t('player.add_to_playlist')} · ${selectedPages.size}` : t('player.add_to_playlist') }}</span>
               </button>
             </template>
             <template v-else>
               <button type="button" class="bpd-btn" @click="onPlayAllClick">
                 <MovIcon name="play" :size="13" />
-                <span>播放全部 {{ pages.length }} 个分 P</span>
+                <span>{{ t('bili_parts.play_all_count', { count: pages.length }) }}</span>
+              </button>
+              <div class="bpd-footer-spacer" />
+              <button type="button" class="bpd-btn bpd-btn--primary" @click="onCollectAllClick">
+                <MovIcon name="addlist" :size="15" />
+                <span>{{ t('bili_parts.collect_all') }}</span>
               </button>
             </template>
           </div>
@@ -462,7 +540,7 @@ function close() {
   max-height: 84vh;
   background: var(--mov-surface, #1d1a17);
   border: 1px solid var(--mov-line, rgba(255, 255, 255, 0.12));
-  border-radius: 14px;
+  border-radius: var(--mov-radius-card, 12px);
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.56);
   display: flex;
   flex-direction: column;
@@ -482,7 +560,7 @@ function close() {
   position: relative;
   width: 48px;
   height: 48px;
-  border-radius: 7px;
+  border-radius: var(--mov-radius-artwork, 8px);
   overflow: hidden;
   flex: none;
   background: var(--mov-base, #141210);
@@ -763,6 +841,21 @@ function close() {
   color: var(--mov-sub, rgba(245, 236, 226, 0.56));
   font-variant-numeric: tabular-nums;
   flex: none;
+}
+
+.bpd-orig-btn {
+  flex: none;
+  border: 1px solid var(--mov-line, rgba(255, 255, 255, 0.14));
+  background: transparent;
+  color: var(--mov-gold, #e5c38b);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 11px;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--mov-tint, rgba(229, 195, 139, 0.16));
+  }
 }
 
 .bpd-footer {

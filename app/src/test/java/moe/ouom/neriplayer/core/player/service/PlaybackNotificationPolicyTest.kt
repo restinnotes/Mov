@@ -112,11 +112,6 @@ class PlaybackNotificationPolicyTest {
         isFavorite = false,
         requiresInteractiveFavoriteConfirmation = false,
         largeIconReady = false,
-        coverSource = null,
-        statusBarLyricState = StatusBarLyricNotificationState(
-            enabled = false,
-            line = null
-        ),
-        floatingLyricsEnabled = false
+        coverSource = null
     )
 }

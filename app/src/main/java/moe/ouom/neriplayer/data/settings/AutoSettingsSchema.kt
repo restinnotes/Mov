@@ -192,6 +192,15 @@ object AutoSettingsSchema {
         )
 
         @AutoSetting(
+            key = "bili_translate_enabled",
+            type = SettingValueType.Boolean,
+            defaultBoolean = true,
+            order = 95,
+            access = SettingAccessMode.KeyOnly
+        )
+        val biliTranslateEnabled = Unit
+
+        @AutoSetting(
             order = 100
         )
         val youtubeEnabled = autoSwitchSetting(

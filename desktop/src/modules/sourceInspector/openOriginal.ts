@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import { tr } from '../../i18n/translate'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { usePlayerStore, type TrackInfo } from '@/stores/player'
 import { useToastStore } from '@/stores/toast'
@@ -14,8 +15,8 @@ export const hasYouTubeOriginal = (track?: SourceTrackLike | null) => Boolean(ex
 export const hasExternalVideo = (track?: SourceTrackLike | null) => hasOriginal(track) || hasYouTubeOriginal(track)
 
 export function externalVideoLabel(track?: SourceTrackLike | null): string {
-  if (hasOriginal(track)) return '打开 B 站原视频'
-  if (hasYouTubeOriginal(track)) return '打开 YouTube 原视频'
+  if (hasOriginal(track)) return tr('mov.open_bili_video', 'Open Bilibili video')
+  if (hasYouTubeOriginal(track)) return tr('mov.open_youtube_video', 'Open YouTube video')
   return ''
 }
 
@@ -40,7 +41,7 @@ export async function openOriginal(track?: TrackInfo | null) {
       open: openUrl, pause: () => player.pause(),
     })
   } catch (e) {
-    useToastStore().error(e instanceof Error ? e.message : '未能打开原视频，请重试')
+    useToastStore().error(e instanceof Error ? e.message : tr('original_video.open_bili_failed', 'Failed to open Bilibili video'))
   }
 }
 
@@ -61,7 +62,7 @@ export async function openYouTubeOriginal(track?: TrackInfo | null) {
       await player.pause()
     }
   } catch (e) {
-    useToastStore().error(e instanceof Error ? e.message : '未能打开 YouTube 原视频，请重试')
+    useToastStore().error(e instanceof Error ? e.message : tr('original_video.open_yt_failed', 'Failed to open YouTube video'))
   }
 }
 

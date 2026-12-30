@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useMovWorkspaceStore } from '@/stores/movWorkspace'
 import { navigateToNeteaseArtist, type NeteaseArtistRef } from '@/modules/netease/navigation'
 import MovIcon from './MovIcon.vue'
 
+const { t } = useI18n()
 const router = useRouter()
 const ws = useMovWorkspaceStore()
 
@@ -32,10 +34,10 @@ onUnmounted(() => document.removeEventListener('keydown', handleKeydown, true))
       class="mov-modal-backdrop"
       @click.self="ws.closeNeteaseArtistPicker()"
     >
-      <div class="mov-modal-card artist-picker-card" role="dialog" aria-modal="true" aria-label="选择歌手">
+      <div class="mov-modal-card artist-picker-card" role="dialog" aria-modal="true" :aria-label="t('mov.choose_artist')">
         <div class="mov-modal-head">
-          <h3>选择歌手</h3>
-          <button class="mov-modal-close" title="关闭 (Esc)" @click="ws.closeNeteaseArtistPicker()">
+          <h3>{{ t('mov.choose_artist') }}</h3>
+          <button class="mov-modal-close" :title="t('original_title.close_esc')" @click="ws.closeNeteaseArtistPicker()">
             <MovIcon name="close" :size="18" />
           </button>
         </div>

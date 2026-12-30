@@ -10,8 +10,11 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { invoke } from '@tauri-apps/api/core'
+import { t } from '@/i18n'
 import {
   extractBiliSourceIdentity,
+  extractCommentSourceIdentity,
+  type CommentSourceIdentity,
   type SourceTrackLike,
 } from '@/modules/sourceInspector/identity'
 import { observeBiliSourceInfo } from '@/stores/classicalCatalog'
@@ -31,6 +34,9 @@ import type {
   BiliCommentPage,
   BiliSourceInfo,
   CommentListStatus,
+  CommentProvider,
+  CommentSort,
+  ReplyTarget,
   ReplyThreadState,
   SourceInfoStatus,
 } from '@/modules/sourceInspector/types'
@@ -65,10 +71,18 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
   const panelTab = ref<'source' | 'queue'>('source')
 
   const identityKey = ref<string | null>(null)
+  const provider = ref<CommentProvider | null>(null)
+  const sourceId = ref<string>('')
   const oid = ref<number | null>(null)
+  const commentSort = ref<CommentSort>('featured')
+  const replyTarget = ref<ReplyTarget | null>(null)
+  const sending = ref(false)
 
   const info = ref<BiliSourceInfo | null>(null)
   const infoStatus = ref<SourceInfoStatus>('idle')
+  const showingOriginalInfo = ref(false)
+  const originalInfo = ref<BiliSourceInfo | null>(null)
+  const originalInfoLoading = ref(false)
 
   const chapters = ref<BiliChapterItem[]>([])
   const chaptersStatus = ref<SourceInfoStatus>('idle')
@@ -83,9 +97,16 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
   let commentsBusy = false
   let requestedComments = false
   let currentIdentity: ReturnType<typeof extractBiliSourceIdentity> = null
+  let currentCommentIdentity: CommentSourceIdentity | null = null
 
-  const isBilibili = computed(() => identityKey.value !== null)
+  const isBilibili = computed(() => provider.value === 'bilibili')
+  const isNetease = computed(() => provider.value === 'netease')
+  const isQq = computed(() => provider.value === 'qq')
+  const hasComments = computed(() => provider.value !== null)
   const commentsStatus = computed<CommentListStatus>(() => commentList.value.status)
+  const displayedInfo = computed<BiliSourceInfo | null>(() =>
+    showingOriginalInfo.value && originalInfo.value ? originalInfo.value : info.value,
+  )
 
   function setCollapsed(next: boolean) {
     collapsed.value = next
@@ -108,7 +129,9 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
   function rememberInfo(key: string, value: BiliSourceInfo) {
     const entry = inspectorCache.peek(key) || { info: null, firstPage: null }
     inspectorCache.set(key, { ...entry, info: value })
-    observeBiliSourceInfo(value)
+    if (!value.isTranslated) {
+      observeBiliSourceInfo(value)
+    }
   }
 
   async function fetchChapters(
@@ -195,23 +218,46 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
     }
   }
 
-  async function fetchCommentPage(generation: number, key: string, targetOid: number, cursor: number) {
+  async function fetchCommentPage(generation: number, key: string, targetOid: number, cursor: number, strCursor = '') {
     if (commentsBusy) return
+    const activeProvider = provider.value
+    if (!activeProvider) return
     commentsBusy = true
     try {
-      const page = await invoke<BiliCommentPage>('get_bili_comments', {
-        oid: targetOid,
-        cursor,
-        ps: COMMENT_PAGE_SIZE,
-        mode: 3,
-      })
+      let page: BiliCommentPage
+      if (activeProvider === 'bilibili') {
+        page = await invoke<BiliCommentPage>('get_bili_comments', {
+          oid: targetOid,
+          cursor,
+          ps: COMMENT_PAGE_SIZE,
+          mode: commentSort.value === 'latest' ? 2 : 3,
+        })
+      } else if (activeProvider === 'netease') {
+        page = await invoke<BiliCommentPage>('get_netease_comments', {
+          songId: Number(sourceId.value),
+          featured: commentSort.value === 'featured',
+          pageNum: commentList.value.page + 1,
+          pageSize: COMMENT_PAGE_SIZE,
+          cursor: strCursor,
+        })
+      } else {
+        page = await invoke<BiliCommentPage>('get_qq_comments', {
+          songMid: sourceId.value,
+          featured: commentSort.value === 'featured',
+          pageNum: commentList.value.page + 1,
+          pageSize: COMMENT_PAGE_SIZE,
+          cursor: strCursor,
+        })
+      }
       if (generation !== trackGeneration || identityKey.value !== key) return
       commentList.value = applyCommentPageSuccess(commentList.value, page)
-      if (commentList.value.page <= 1) rememberFirstPage(key, page)
-      // 用户要求：回复默认展开
-      for (const item of page.comments) {
-        if (item.rcount > 0 && !replyThreads.value[item.rpid]) {
-          toggleReplies(item)
+      if (commentList.value.page <= 1 && commentSort.value === 'featured') rememberFirstPage(key, page)
+      if (activeProvider === 'bilibili') {
+        // B 站保留默认展开回复的行为
+        for (const item of page.comments) {
+          if (item.rcount > 0 && !replyThreads.value[item.rpid]) {
+            toggleReplies(item)
+          }
         }
       }
     } catch {
@@ -228,8 +274,9 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
    * 最终只允许当前曲目的响应写入。永远不抛错、不影响播放。
    */
   function bindTrack(track: SourceTrackLike | null | undefined) {
-    const identity = extractBiliSourceIdentity(track)
-    const key = identity ? identity.key : null
+    const commentId = extractCommentSourceIdentity(track)
+    const identity = commentId?.bili ?? null
+    const key = commentId ? commentId.key : null
     if (key === identityKey.value) {
       // 同一个 BV 切换不同分 P 时，视频简介/评论复用，但章节必须按新分 P 的 cid 刷新
       if (identity && key) {
@@ -240,15 +287,24 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
       return
     }
 
+    currentCommentIdentity = commentId
     currentIdentity = identity
     requestedComments = false
     commentsBusy = false
     trackGeneration += 1
     const generation = trackGeneration
     identityKey.value = key
+    provider.value = commentId?.provider ?? null
+    sourceId.value = commentId?.sourceId ?? ''
+    commentSort.value = 'featured'
+    replyTarget.value = null
+    sending.value = false
     replyThreads.value = {}
+    showingOriginalInfo.value = false
+    originalInfo.value = null
+    originalInfoLoading.value = false
 
-    if (!identity || !key) {
+    if (!commentId || !key) {
       oid.value = null
       info.value = null
       infoStatus.value = 'idle'
@@ -260,21 +316,30 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
       return
     }
 
-    oid.value = identity.avid
-    collapsed.value = false
     const cached = inspectorCache.get(key)
 
-    if (cached?.info) {
-      info.value = cached.info
-      infoStatus.value = 'ready'
+    if (commentId.provider === 'bilibili' && identity) {
+      oid.value = identity.avid
+      collapsed.value = false
+      if (cached?.info) {
+        info.value = cached.info
+        infoStatus.value = 'ready'
+      } else {
+        info.value = null
+        infoStatus.value = 'loading'
+        void fetchSourceInfo(generation, key, identity.bvid, identity.avid)
+      }
+      const initialCid = identity.cid || cached?.info?.cid || null
+      bindPartChapters(key, identity.bvid || cached?.info?.bvid || null, identity.avid || cached?.info?.avid || null, initialCid)
     } else {
+      oid.value = null
       info.value = null
-      infoStatus.value = 'loading'
-      void fetchSourceInfo(generation, key, identity.bvid, identity.avid)
+      infoStatus.value = 'idle'
+      chaptersGeneration += 1
+      chaptersPartKey.value = null
+      chapters.value = []
+      chaptersStatus.value = 'idle'
     }
-
-    const initialCid = identity.cid || cached?.info?.cid || null
-    bindPartChapters(key, identity.bvid || cached?.info?.bvid || null, identity.avid || cached?.info?.avid || null, initialCid)
 
     if (cached?.firstPage) {
       commentList.value = applyCommentPageSuccess(startInitialLoad(COMMENT_PAGE_SIZE), cached.firstPage)
@@ -286,58 +351,157 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
   function requestComments() {
     requestedComments = true
     const key = identityKey.value
-    if (!key || commentList.value.status !== 'IDLE') return
+    const activeProvider = provider.value
+    if (!key || !activeProvider || commentList.value.status !== 'IDLE') return
     commentList.value = startInitialLoad(COMMENT_PAGE_SIZE)
-    const target = oid.value || info.value?.avid
-    if (target) {
-      oid.value = target
-      void fetchCommentPage(trackGeneration, key, target, 0)
-    } else if (infoStatus.value === 'error') {
-      commentList.value = applyCommentPageFailure(commentList.value)
+    if (activeProvider === 'bilibili') {
+      const target = oid.value || info.value?.avid
+      if (target) {
+        oid.value = target
+        void fetchCommentPage(trackGeneration, key, target, 0)
+      } else if (infoStatus.value === 'error') {
+        commentList.value = applyCommentPageFailure(commentList.value)
+      }
+    } else {
+      void fetchCommentPage(trackGeneration, key, 0, 0, '')
     }
+  }
+
+  function setCommentSort(next: CommentSort) {
+    const key = identityKey.value
+    const activeProvider = provider.value
+    if (!key || !activeProvider || commentSort.value === next) return
+    commentSort.value = next
+    trackGeneration += 1
+    const gen = trackGeneration
+    commentsBusy = false
+    replyThreads.value = {}
+    commentList.value = startInitialLoad(COMMENT_PAGE_SIZE)
+    requestedComments = true
+    const target = oid.value || info.value?.avid || 0
+    void fetchCommentPage(gen, key, target, 0, '')
   }
 
   function retryInfo() {
     if (currentIdentity && infoStatus.value !== 'loading') {
       infoStatus.value = 'loading'
+      showingOriginalInfo.value = false
+      originalInfo.value = null
+      originalInfoLoading.value = false
       void fetchSourceInfo(trackGeneration, currentIdentity.key, currentIdentity.bvid, currentIdentity.avid)
+    }
+  }
+
+  async function toggleOriginalInfo() {
+    if (!isBilibili.value || !currentIdentity || !info.value?.isTranslated) return
+    if (showingOriginalInfo.value) {
+      showingOriginalInfo.value = false
+      return
+    }
+    if (originalInfo.value) {
+      showingOriginalInfo.value = true
+      return
+    }
+    if (originalInfoLoading.value) return
+    const gen = trackGeneration
+    const key = identityKey.value
+    if (!key) return
+    originalInfoLoading.value = true
+    try {
+      const result = await invoke<BiliSourceInfo>('get_bili_source_info', {
+        bvid: currentIdentity.bvid,
+        avid: currentIdentity.avid,
+        bypassTranslation: true,
+      })
+      if (gen !== trackGeneration || identityKey.value !== key) return
+      originalInfo.value = result
+      showingOriginalInfo.value = true
+    } catch {
+      // keep translated view if original fetch fails
+    } finally {
+      if (gen === trackGeneration) originalInfoLoading.value = false
+    }
+  }
+
+  function invalidateTranslationCache() {
+    inspectorCache.clear()
+    chapterCache.clear()
+    showingOriginalInfo.value = false
+    originalInfo.value = null
+    originalInfoLoading.value = false
+    if (isBilibili.value && currentIdentity && identityKey.value) {
+      trackGeneration += 1
+      const gen = trackGeneration
+      const key = identityKey.value
+      infoStatus.value = 'loading'
+      void fetchSourceInfo(gen, key, currentIdentity.bvid, currentIdentity.avid)
+      if (requestedComments && oid.value && oid.value > 0) {
+        commentsBusy = false
+        replyThreads.value = {}
+        commentList.value = startInitialLoad(COMMENT_PAGE_SIZE)
+        void fetchCommentPage(gen, key, oid.value, 0)
+      }
     }
   }
 
   /** 滚动到底部自动加载下一页；失败保留已有数据并可重试。 */
   function loadMore() {
     const key = identityKey.value
-    const targetOid = oid.value
-    if (!key || !targetOid || targetOid <= 0) return
+    const activeProvider = provider.value
+    if (!key || !activeProvider) return
+    if (activeProvider === 'bilibili' && (!oid.value || oid.value <= 0)) return
     if (commentsBusy || !canLoadCommentMore(commentList.value)) return
     commentList.value = markCommentLoadingMore(commentList.value)
-    void fetchCommentPage(trackGeneration, key, targetOid, commentList.value.nextCursor)
+    void fetchCommentPage(
+      trackGeneration,
+      key,
+      oid.value ?? 0,
+      commentList.value.nextCursor,
+      commentList.value.cursor ?? '',
+    )
   }
 
   /** 第一页失败后的整区重试；有数据时退化为 loadMore；简介失败时一并重拉简介。 */
   function retry() {
     const key = identityKey.value
-    const targetOid = oid.value
-    if (!key) return
+    const activeProvider = provider.value
+    if (!key || !activeProvider) return
     if (commentList.value.items.length) { loadMore(); return }
     if (commentsBusy) return
     requestedComments = true
     commentList.value = startInitialLoad(COMMENT_PAGE_SIZE)
-    if (targetOid) void fetchCommentPage(trackGeneration, key, targetOid, 0)
-    else retryInfo()
+    if (activeProvider === 'bilibili') {
+      if (oid.value) void fetchCommentPage(trackGeneration, key, oid.value, 0)
+      else retryInfo()
+    } else {
+      void fetchCommentPage(trackGeneration, key, 0, 0, '')
+    }
   }
 
-  async function fetchReplyPage(threadGeneration: number, key: string, rpid: string, pageNum: number) {
-    const targetOid = oid.value
-    if (!targetOid || targetOid <= 0) return
+  async function fetchReplyPage(threadGeneration: number, key: string, rpid: string, pageNum: number, cursor = '') {
+    const activeProvider = provider.value
+    if (!activeProvider) return
     let page: BiliCommentPage
     try {
-      page = await invoke<BiliCommentPage>('get_bili_comment_replies', {
-        oid: targetOid,
-        root: Number(rpid),
-        pn: pageNum,
-        ps: REPLY_PAGE_SIZE,
-      })
+      if (activeProvider === 'bilibili') {
+        const targetOid = oid.value
+        if (!targetOid || targetOid <= 0) return
+        page = await invoke<BiliCommentPage>('get_bili_comment_replies', {
+          oid: targetOid,
+          root: Number(rpid),
+          pn: pageNum,
+          ps: REPLY_PAGE_SIZE,
+        })
+      } else if (activeProvider === 'netease') {
+        page = await invoke<BiliCommentPage>('get_netease_comment_replies', {
+          songId: Number(sourceId.value),
+          parentCommentId: rpid,
+          pageSize: REPLY_PAGE_SIZE,
+          cursor,
+        })
+      } else {
+        return
+      }
     } catch {
       const current = replyThreads.value[rpid]
       if (!current || current.generation !== threadGeneration || identityKey.value !== key) return
@@ -361,6 +525,7 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
         items: merged,
         page: page.pageNum,
         hasMore: page.hasMore,
+        cursor: page.cursor ?? '',
       },
     }
   }
@@ -368,7 +533,8 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
   /** 楼中楼按需加载；每个 root 独立 generation；收起保留本视频会话内数据，切歌释放。 */
   function toggleReplies(comment: BiliCommentItem) {
     const key = identityKey.value
-    if (!key || comment.rcount <= 0) return
+    const activeProvider = provider.value
+    if (!key || !activeProvider || comment.rcount <= 0) return
     const rpid = comment.rpid
     const existing = replyThreads.value[rpid]
     if (existing && existing.status !== 'collapsed') {
@@ -382,12 +548,25 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
       }
       return
     }
+    if (activeProvider === 'qq') {
+      replyThreads.value = {
+        ...replyThreads.value,
+        [rpid]: {
+          status: 'end',
+          items: [...(comment.repliesPreview ?? [])],
+          page: 1,
+          hasMore: false,
+          generation: (existing?.generation ?? 0) + 1,
+        },
+      }
+      return
+    }
     const generation = (existing?.generation ?? 0) + 1
     replyThreads.value = {
       ...replyThreads.value,
-      [rpid]: { status: 'loading', items: [], page: 0, hasMore: true, generation },
+      [rpid]: { status: 'loading', items: [], page: 0, hasMore: true, cursor: '', generation },
     }
-    void fetchReplyPage(generation, key, rpid, 1)
+    void fetchReplyPage(generation, key, rpid, 1, '')
   }
 
   function loadMoreReplies(rpid: string) {
@@ -396,28 +575,128 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
     if (!key || !thread || thread.status === 'loading' || thread.status === 'loading_more') return
     if (!thread.hasMore || (thread.status !== 'ready' && thread.status !== 'error')) return
     replyThreads.value = { ...replyThreads.value, [rpid]: { ...thread, status: 'loading_more' } }
-    void fetchReplyPage(thread.generation, key, rpid, thread.page + 1)
+    void fetchReplyPage(thread.generation, key, rpid, thread.page + 1, thread.cursor ?? '')
+  }
+
+  function setReplyTarget(target: ReplyTarget | null) {
+    replyTarget.value = target
+  }
+
+  async function sendComment(message: string): Promise<{ ok: boolean; error?: string }> {
+    const trimmed = message.trim()
+    const activeProvider = provider.value
+    if (!trimmed || !activeProvider || sending.value) {
+      return { ok: false, error: t('source.commentNotSupported') }
+    }
+    const gen = trackGeneration
+    const target = replyTarget.value
+    const biliOid = oid.value || info.value?.avid || 0
+    if (activeProvider === 'bilibili' && biliOid <= 0) {
+      return { ok: false, error: t('source.videoInfoMissing') }
+    }
+    sending.value = true
+    try {
+      const created = activeProvider === 'bilibili'
+        ? await invoke<BiliCommentItem>('send_bili_comment', {
+            oid: biliOid,
+            message: trimmed,
+            rootRpid: target?.rootRpid ?? null,
+            parentRpid: target?.parentRpid ?? null,
+          })
+        : activeProvider === 'netease'
+          ? await invoke<BiliCommentItem>('send_netease_comment', {
+              songId: Number(sourceId.value),
+              content: trimmed,
+              parentCommentId: target?.parentRpid ?? target?.rootRpid ?? null,
+            })
+          : await invoke<BiliCommentItem>('send_qq_comment', {
+              songMid: sourceId.value,
+              content: trimmed,
+              rootCommentId: target?.rootRpid ?? null,
+              parentCommentId: target?.parentRpid ?? null,
+            })
+      if (gen !== trackGeneration) return { ok: true }
+      if (!target) {
+        commentList.value = {
+          ...commentList.value,
+          status: commentList.value.status === 'IDLE' ? 'END' : commentList.value.status,
+          total: commentList.value.total > 0 ? commentList.value.total + 1 : 1,
+          items: [created, ...commentList.value.items.filter(item => item.rpid !== created.rpid)],
+        }
+      } else {
+        const parentItem = commentList.value.items.find(item => item.rpid === target.rootRpid)
+        const existing = replyThreads.value[target.rootRpid]
+        const baseItems = existing && existing.items.length > 0
+          ? existing.items
+          : (parentItem?.repliesPreview ?? [])
+        replyThreads.value = {
+          ...replyThreads.value,
+          [target.rootRpid]: {
+            status: existing?.hasMore ? 'ready' : 'end',
+            items: [...baseItems.filter(item => item.rpid !== created.rpid), created],
+            page: existing?.page ?? 1,
+            hasMore: existing?.hasMore ?? false,
+            cursor: existing?.cursor ?? '',
+            generation: existing?.generation ?? 1,
+          },
+        }
+        if (parentItem) {
+          commentList.value = {
+            ...commentList.value,
+            items: commentList.value.items.map(item =>
+              item.rpid === target.rootRpid ? { ...item, rcount: item.rcount + 1 } : item,
+            ),
+          }
+        }
+      }
+      replyTarget.value = null
+      return { ok: true }
+    } catch (err) {
+      const messageText = err instanceof Error ? err.message : String(err)
+      return { ok: false, error: messageText || t('source.sendCommentFailed') }
+    } finally {
+      if (gen === trackGeneration) sending.value = false
+    }
   }
 
   return {
     collapsed,
     panelTab,
     identityKey,
+    provider,
+    sourceId,
     oid,
+    commentSort,
+    replyTarget,
+    sending,
     info,
+    displayedInfo,
     infoStatus,
+    showingOriginalInfo,
+    originalInfo,
+    originalInfoLoading,
     chapters,
     chaptersStatus,
     commentList,
     replyThreads,
     isBilibili,
+    isNetease,
+    isQq,
+    hasComments,
     commentsStatus,
     setCollapsed,
     setPanelTab,
-    bindTrack, requestComments, retryInfo,
+    bindTrack,
+    requestComments,
+    setCommentSort,
+    retryInfo,
+    toggleOriginalInfo,
+    invalidateTranslationCache,
     loadMore,
     retry,
     toggleReplies,
     loadMoreReplies,
+    setReplyTarget,
+    sendComment,
   }
 })

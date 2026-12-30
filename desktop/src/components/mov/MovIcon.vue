@@ -44,6 +44,7 @@ const PATHS: Record<string, string> = {
   clock: 'M20 14a8 8 0 1 1-16 0 8 8 0 1 1 16 0M10 2h4M12 10v4l3 2M18 8l2-2',
   smart: 'M9 4H3m8 5H3m6 5H3m4 5H3M17 3c0 5-2 8-6 9 4 1 6 4 6 9 0-5 2-8 6-9-4-1-6-4-6-9Z',
   bookmark: 'M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4z',
+  book: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z',
   dots: 'M5 12h.4m6.4 0h.4m6.4 0h.4',
   list: 'M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1',
   out: 'M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7h-2zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3z',
@@ -51,6 +52,11 @@ const PATHS: Record<string, string> = {
   info: 'M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18ZM12 11v5m0-8h.01',
   album: 'M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18ZM12 15a3 3 0 1 1 0-6 3 3 0 0 1 0 6Z',
   artist: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4.5 20a7.5 7.5 0 0 1 15 0',
+  trash: 'M4 6h16M9 6V3h6v3M6 6l1 14h10l1-14M10 10v6m4-6v6',
+  grip: 'M5 10h14M5 14h14',
+  queueEnd: 'M4 5h10M4 11h7M4 17h6M18 7v12m-4-4 4 4 4-4',
+  minus: 'M5 12h14',
+  restore: 'M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5',
 }
 
 const FILLED_KEYS = new Set(['play', 'pause', 'prev', 'next', 'out'])

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useTrackDownload } from '@/stores/trackDownload'
 import { computed, onBeforeUnmount, onDeactivated, ref, shallowRef } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useBiliPartsActivation } from '@/composables/useBiliPartsActivation'
 import ContextMenu from '@/components/ui/ContextMenu.vue'
 import BiliPartsDialog from '@/components/BiliPartsDialog.vue'
@@ -13,6 +14,7 @@ import {
   buildBiliPartTracks, extractTrackBvid, extractTrackCid, type BiliVideoPageItem,
 } from '@/modules/playback/biliParts'
 
+const { t } = useI18n()
 const props = defineProps<{ playSingle?: (track: TrackInfo, parts?: TrackInfo[]) => void }>()
 const ws = useMovWorkspaceStore()
 const player = usePlayerStore()
@@ -39,16 +41,20 @@ function play(track: TrackInfo) {
 
 async function activate(track: TrackInfo, save = false) {
   cancel()
+  if (save) {
+    ws.openSaveDialog(track)
+    return
+  }
   const bvid = extractTrackBvid(track)
   if (bvid && !extractTrackCid(track)) {
-    const intent = save ? null : player.claimManualPlaybackIntent()
+    const intent = player.claimManualPlaybackIntent()
     const pages = await resolve(bvid)
     if (!pages) return
-    if (intent !== null && !player.isManualPlaybackIntentCurrent(intent)) return
+    if (!player.isManualPlaybackIntentCurrent(intent)) return
     if (pages.length > 1) {
       target.value = track
       expanded = buildBiliPartTracks(bvid, track, pages)
-      selectAll.value = save
+      selectAll.value = false
       showParts.value = true
       return
     }
@@ -57,8 +63,7 @@ async function activate(track: TrackInfo, save = false) {
       track = { ...track, album: part.album, syncPayload: { ...track.syncPayload, ...part.syncPayload } }
     }
   }
-  if (save) ws.openSaveDialog(track)
-  else if (props.playSingle) props.playSingle(track)
+  if (props.playSingle) props.playSingle(track)
   else play(track)
 }
 
@@ -71,10 +76,10 @@ const items = computed(() => {
   const track = target.value
   if (!track) return []
   const entries = [
-    createContextMenuItem('立即播放', { id: 'play', icon: 'play_arrow' }),
-    createContextMenuItem('下一首播放', { id: 'next', icon: 'queue_play_next' }),
-    createContextMenuItem('加入队列末尾', { id: 'end', icon: 'queue_music' }),
-    createContextMenuItem('收藏到歌单', { id: 'save', icon: 'playlist_add' }),
+    createContextMenuItem(t('mov.action_play_now'), { id: 'play', icon: 'play_arrow' }),
+    createContextMenuItem(t('mov.action_play_next'), { id: 'next', icon: 'queue_play_next' }),
+    createContextMenuItem(t('mov.action_add_queue_end'), { id: 'end', icon: 'queue_music' }),
+    createContextMenuItem(t('mov.action_save_playlist'), { id: 'save', icon: 'playlist_add' }),
     ...trackDownload.menuItems(track),
   ]
   if (hasExternalVideo(track)) entries.push(
@@ -92,11 +97,11 @@ function choose(item: ContextMenuActionItem) {
       break
     case 'play': play(track); break
     case 'end':
-      toast.show(player.addTracksToQueueEnd([track]) ? '已加入队列末尾' : '已在播放队列中')
+      toast.show(player.addTracksToQueueEnd([track]) ? t('mov.toast_added_queue_end') : t('mov.toast_already_in_queue'))
       break
     case 'next':
       player.addToQueueNext(track)
-      toast.show('已加入下一首播放')
+      toast.show(t('mov.toast_added_play_next'))
       break
     case 'save': void activate(track, true); break
     case 'external': void openExternalVideo(track); break

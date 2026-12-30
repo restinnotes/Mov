@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MoreVert
@@ -51,6 +52,7 @@ import moe.ouom.neriplayer.ui.LocalMiniPlayerHeight
 import moe.ouom.neriplayer.ui.haptic.HapticIconButton
 import moe.ouom.neriplayer.ui.haptic.HapticTextButton
 import moe.ouom.neriplayer.ui.haptic.performHapticFeedback
+import moe.ouom.neriplayer.ui.theme.MovShapes
 import moe.ouom.neriplayer.ui.screen.isNeteaseArtistNavigationSource
 import moe.ouom.neriplayer.ui.viewmodel.album.isNeteaseAlbumNavigationSource
 import moe.ouom.neriplayer.ui.viewmodel.album.neteaseAlbumDisplayName
@@ -69,7 +71,7 @@ import moe.ouom.neriplayer.util.platform.rememberBiliExternalAppPreference
 /**
  * Aggregate search results: unified cross-platform ranked list by default,
  * with a toggle to restore per-platform grouping, collapsible restricted items,
- * quiet network-cooldown retry banner, cached multi-part hits, and "查看分 P".
+ * quiet network-cooldown retry banner, and "查看分 P".
  */
 @Composable
 internal fun ClassicalAggregateSearchResults(
@@ -88,6 +90,7 @@ internal fun ClassicalAggregateSearchResults(
     onNext: (SongItem) -> Unit,
     onQueueEnd: (SongItem) -> Unit,
     onOpenBiliParts: ((SongItem, String) -> Unit)? = null,
+    onCollectToPlaylist: ((SongItem) -> Unit)? = null,
     modifier: Modifier = Modifier,
     selectionMode: Boolean = false,
     selectedKeys: Set<String> = emptySet(),
@@ -114,12 +117,14 @@ internal fun ClassicalAggregateSearchResults(
                     FilterChip(
                         selected = aggregate.unifiedMode,
                         onClick = { onToggleUnifiedMode(true) },
-                        label = { Text("综合排序") },
+                        label = { Text(stringResource(R.string.mov_search_sort_unified)) },
+                        shape = MovShapes.Pill,
                     )
                     FilterChip(
                         selected = !aggregate.unifiedMode,
                         onClick = { onToggleUnifiedMode(false) },
-                        label = { Text("按平台分组") },
+                        label = { Text(stringResource(R.string.mov_search_sort_grouped)) },
+                        shape = MovShapes.Pill,
                     )
                 }
             }
@@ -138,7 +143,7 @@ internal fun ClassicalAggregateSearchResults(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
-                                text = "${classicalAggregateSourceLabel(src)} 暂时无法连接",
+                                text = stringResource(R.string.mov_search_source_unavailable, classicalAggregateSourceLabel(src)),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -157,7 +162,7 @@ internal fun ClassicalAggregateSearchResults(
             val songIndices = songs.mapIndexed { idx, s -> s.stableKey() to idx }.toMap()
             itemsIndexed(
                 items = unified.items,
-                key = { _, entry -> "u:${entry.result.stableKey}:${entry.localPart?.cid ?: 0L}" },
+                key = { _, entry -> "u:${entry.result.stableKey}" },
             ) { index, entry ->
                 rankedAggregateRow(
                     entry = entry,
@@ -173,6 +178,7 @@ internal fun ClassicalAggregateSearchResults(
                     onNext = onNext,
                     onQueueEnd = onQueueEnd,
                     onOpenBiliParts = onOpenBiliParts,
+                    onCollectToPlaylist = onCollectToPlaylist,
                     selectionMode = selectionMode,
                     selectedKeys = selectedKeys,
                     onToggleSelect = onToggleSelect,
@@ -183,7 +189,7 @@ internal fun ClassicalAggregateSearchResults(
                 item(key = "aggregate:restricted-toggle") {
                     Surface(
                         onClick = { showRestricted = !showRestricted },
-                        shape = MaterialTheme.shapes.small,
+                        shape = MovShapes.Row,
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -197,7 +203,7 @@ internal fun ClassicalAggregateSearchResults(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "另有 ${unified.restricted.size} 条需要会员或当前无法播放的结果",
+                                text = stringResource(R.string.mov_search_restricted_more, unified.restricted.size),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -230,6 +236,7 @@ internal fun ClassicalAggregateSearchResults(
                             onNext = onNext,
                             onQueueEnd = onQueueEnd,
                             onOpenBiliParts = onOpenBiliParts,
+                            onCollectToPlaylist = onCollectToPlaylist,
                             selectionMode = selectionMode,
                             selectedKeys = selectedKeys,
                             onToggleSelect = onToggleSelect,
@@ -270,6 +277,7 @@ internal fun ClassicalAggregateSearchResults(
                 aggregateProviderRows(
                     key = source.name,
                     state = provider,
+                    entitlements = aggregate.entitlements,
                     query = aggregate.keyword,
                     onRequestPage = { onRequestPage(source) },
                     onSongTap = onSongTap,
@@ -280,6 +288,7 @@ internal fun ClassicalAggregateSearchResults(
                     onNext = onNext,
                     onQueueEnd = onQueueEnd,
                     onOpenBiliParts = onOpenBiliParts,
+                    onCollectToPlaylist = onCollectToPlaylist,
                     selectionMode = selectionMode,
                     selectedKeys = selectedKeys,
                     onToggleSelect = onToggleSelect,
@@ -305,6 +314,7 @@ private fun rankedAggregateRow(
     onNext: (SongItem) -> Unit,
     onQueueEnd: (SongItem) -> Unit,
     onOpenBiliParts: ((SongItem, String) -> Unit)?,
+    onCollectToPlaylist: ((SongItem) -> Unit)?,
     selectionMode: Boolean,
     selectedKeys: Set<String>,
     onToggleSelect: (SongItem) -> Unit,
@@ -319,47 +329,37 @@ private fun rankedAggregateRow(
             val canQqArtist = onViewQqArtist != null && song.channelId == "qq" && !song.audioId.isNullOrBlank()
             val biliTarget = remember(song) { BiliExternalTarget.fromSong(song) }
             val youtubeTarget = remember(song) { YouTubeExternalTarget.fromSong(song) }
-            Column(modifier = Modifier.fillMaxWidth()) {
-                if (entry.localPart != null) {
-                    Text(
-                        text = "合集内 · P${entry.localPart.page} · ${entry.localPart.parentTitle}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp),
-                    )
-                }
-                ClassicalSearchSongRow(
-                    song = song,
-                    offlineMode = false,
-                    selectionMode = selectionMode,
-                    selected = selectionMode && songKey in selectedKeys,
-                    onClick = {
-                        if (selectionMode) onToggleSelect(song)
-                        else if (entry.localPart != null) onPlaySong(song)
-                        else onSongTap(song, songs, songIndex)
-                    },
-                    onLongClick = { onLongPressSong(song) },
-                    trailingContent = {
-                        if (!selectionMode) {
-                            aggregateRowMenu(
-                                song = song,
-                                query = query,
-                                canAlbum = canAlbum,
-                                canArtist = canArtist,
-                                canQqArtist = canQqArtist,
-                                biliTarget = biliTarget,
-                                youtubeTarget = youtubeTarget,
-                                onViewNeteaseAlbum = onViewNeteaseAlbum,
-                                onViewNeteaseArtist = onViewNeteaseArtist,
-                                onViewQqArtist = onViewQqArtist,
-                                onNext = onNext,
-                                onQueueEnd = onQueueEnd,
-                                onOpenBiliParts = onOpenBiliParts,
-                            )
-                        }
-                    },
-                )
-            }
+            ClassicalSearchSongRow(
+                song = song,
+                offlineMode = false,
+                selectionMode = selectionMode,
+                selected = selectionMode && songKey in selectedKeys,
+                onClick = {
+                    if (selectionMode) onToggleSelect(song)
+                    else onSongTap(song, songs, songIndex)
+                },
+                onLongClick = { onLongPressSong(song) },
+                trailingContent = {
+                    if (!selectionMode) {
+                        aggregateRowMenu(
+                            song = song,
+                            query = query,
+                            canAlbum = canAlbum,
+                            canArtist = canArtist,
+                            canQqArtist = canQqArtist,
+                            biliTarget = biliTarget,
+                            youtubeTarget = youtubeTarget,
+                            onViewNeteaseAlbum = onViewNeteaseAlbum,
+                            onViewNeteaseArtist = onViewNeteaseArtist,
+                            onViewQqArtist = onViewQqArtist,
+                            onNext = onNext,
+                            onQueueEnd = onQueueEnd,
+                            onOpenBiliParts = onOpenBiliParts,
+                            onCollectToPlaylist = onCollectToPlaylist,
+                        )
+                    }
+                },
+            )
         }
         is ExploreSearchResult.YouTubeCreator -> {
             YouTubeCreatorSearchRow(item.creator, offlineMode = false) { onYouTubeCreatorClick(item.creator) }
@@ -383,6 +383,7 @@ private fun aggregateRowMenu(
     onNext: (SongItem) -> Unit,
     onQueueEnd: (SongItem) -> Unit,
     onOpenBiliParts: ((SongItem, String) -> Unit)?,
+    onCollectToPlaylist: ((SongItem) -> Unit)?,
 ) {
     val context = LocalContext.current
     var showMenu by remember { mutableStateOf(false) }
@@ -406,9 +407,20 @@ private fun aggregateRowMenu(
                 text = { Text(stringResource(R.string.search_result_add_to_current_queue)) },
                 onClick = { showMenu = false; onQueueEnd(song) }
             )
+            if (onCollectToPlaylist != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.classical_collect_to)) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, null) },
+                    onClick = {
+                        context.performHapticFeedback()
+                        showMenu = false
+                        onCollectToPlaylist(song)
+                    }
+                )
+            }
             if (biliTarget != null && onOpenBiliParts != null) {
                 DropdownMenuItem(
-                    text = { Text("查看分 P") },
+                    text = { Text(stringResource(R.string.mov_search_view_parts)) },
                     leadingIcon = { Icon(Icons.Outlined.ListAlt, null) },
                     onClick = {
                         context.performHapticFeedback()
@@ -498,6 +510,7 @@ private fun aggregateRowMenu(
 private fun LazyListScope.aggregateProviderRows(
     key: String,
     state: AggregateProviderState,
+    entitlements: moe.ouom.neriplayer.ui.viewmodel.tab.SearchEntitlements,
     query: String,
     onRequestPage: () -> Unit,
     onSongTap: (SongItem, List<SongItem>, Int) -> Unit,
@@ -508,15 +521,17 @@ private fun LazyListScope.aggregateProviderRows(
     onNext: (SongItem) -> Unit,
     onQueueEnd: (SongItem) -> Unit,
     onOpenBiliParts: ((SongItem, String) -> Unit)?,
+    onCollectToPlaylist: ((SongItem) -> Unit)?,
     selectionMode: Boolean,
     selectedKeys: Set<String>,
     onToggleSelect: (SongItem) -> Unit,
     onLongPressSong: (SongItem) -> Unit,
 ) {
-    val songs = state.items.mapNotNull { (it as? ExploreSearchResult.Song)?.song }
+    val orderedItems = moe.ouom.neriplayer.ui.viewmodel.tab.sortExploreResultsByPlayability(state.items, entitlements)
+    val songs = orderedItems.mapNotNull { (it as? ExploreSearchResult.Song)?.song }
     val songIndices = songs.mapIndexed { index, song -> song.stableKey() to index }.toMap()
     itemsIndexed(
-        items = state.items,
+        items = orderedItems,
         key = { _, item -> "$key:${item.stableKey}" }
     ) { index, item ->
         when (item) {
@@ -555,6 +570,7 @@ private fun LazyListScope.aggregateProviderRows(
                                 onNext = onNext,
                                 onQueueEnd = onQueueEnd,
                                 onOpenBiliParts = onOpenBiliParts,
+                                onCollectToPlaylist = onCollectToPlaylist,
                             )
                         }
                     },

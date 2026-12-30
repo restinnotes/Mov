@@ -86,28 +86,3 @@ fun SleepTimerDialog(
 ) {
     moe.ouom.neriplayer.ui.component.playback.SleepTimerDialog(onDismiss = onDismiss)
 }
-
-@Composable
-fun WaveformSlider(
-    value: Float,
-    onValueChange: (Float) -> Unit,
-    onValueChangeFinished: () -> Unit,
-    isPlaying: Boolean,
-    modifier: Modifier = Modifier,
-    onValueChangeStarted: (Float) -> Unit = {},
-    onValueChangeCanceled: () -> Unit = {},
-    enabled: Boolean = true,
-    isPlaybackWaiting: Boolean = false
-) {
-    moe.ouom.neriplayer.ui.component.playback.WaveformSlider(
-        value = value,
-        onValueChange = onValueChange,
-        onValueChangeFinished = onValueChangeFinished,
-        isPlaying = isPlaying,
-        onValueChangeStarted = onValueChangeStarted,
-        onValueChangeCanceled = onValueChangeCanceled,
-        enabled = enabled,
-        modifier = modifier,
-        isPlaybackWaiting = isPlaybackWaiting
-    )
-}

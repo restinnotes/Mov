@@ -341,7 +341,7 @@ internal fun PlaybackStatsContent(
             if (ClassicalCatalog.enabled && activePanel.hasAnyStats) {
                 moe.ouom.neriplayer.ui.component.classical.MovCoachHintBanner(
                     hintKey = "stats_listening_v1",
-                    text = "时长只算实际听过的部分。合演时，每位演奏者都计入这段时间。",
+                    text = stringResource(R.string.mov_stats_listen_rule_hint),
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }

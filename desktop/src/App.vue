@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
+import { ref, computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
+import { applyLocale } from '@/i18n'
 import { usePlayerStore } from '@/stores/player'
+import { useSourceInspectorStore } from '@/stores/sourceInspector'
+import { clearBiliVideoPagesCache } from '@/modules/playback/biliParts'
 import { useDownloadStore } from '@/stores/download'
 import { useTrackDownload } from '@/stores/trackDownload'
-import BiliPartsDialog from '@/components/BiliPartsDialog.vue'
 import { usePlaybackStatsStore } from '@/stores/playbackStats'
 import { installGlobalShortcuts } from '@/modules/shortcuts/globalShortcuts'
 import { useHandoffStore } from '@/stores/handoff'
@@ -24,17 +27,20 @@ import { invoke } from '@tauri-apps/api/core'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import AppToast from '@/components/AppToast.vue'
-import AddToPlaylistDialog from '@/components/AddToPlaylistDialog.vue'
 import MovRail from '@/components/mov/MovRail.vue'
 import MovTopBar from '@/components/mov/MovTopBar.vue'
 import MovFooter from '@/components/mov/MovFooter.vue'
-import MovSidePanel from '@/components/mov/MovSidePanel.vue'
-import MovListenView from '@/components/mov/MovListenView.vue'
-import MovSleepTimerModal from '@/components/mov/MovSleepTimerModal.vue'
-import MovOnboardingModal from '@/components/mov/MovOnboardingModal.vue'
 import MovCoachHint from '@/components/mov/MovCoachHint.vue'
-import MovOriginalTitleModal from '@/components/mov/MovOriginalTitleModal.vue'
-import MovNeteaseArtistPickerModal from '@/components/mov/MovNeteaseArtistPickerModal.vue'
+
+// 延迟加载非首屏必需的重型抽屉、全屏播放页与弹层，降低冷启动首包解析与挂载开销
+const BiliPartsDialog = defineAsyncComponent(() => import('@/components/BiliPartsDialog.vue'))
+const AddToPlaylistDialog = defineAsyncComponent(() => import('@/components/AddToPlaylistDialog.vue'))
+const MovSidePanel = defineAsyncComponent(() => import('@/components/mov/MovSidePanel.vue'))
+const MovListenView = defineAsyncComponent(() => import('@/components/mov/MovListenView.vue'))
+const MovSleepTimerModal = defineAsyncComponent(() => import('@/components/mov/MovSleepTimerModal.vue'))
+const MovOnboardingModal = defineAsyncComponent(() => import('@/components/mov/MovOnboardingModal.vue'))
+const MovOriginalTitleModal = defineAsyncComponent(() => import('@/components/mov/MovOriginalTitleModal.vue'))
+const MovNeteaseArtistPickerModal = defineAsyncComponent(() => import('@/components/mov/MovNeteaseArtistPickerModal.vue'))
 import { clearTrackClickHintRequest, trackClickHintRequested } from '@/modules/playback/trackRow'
 import { useMovWorkspaceStore } from '@/stores/movWorkspace'
 import { applyTheme } from '@/utils/theme'
@@ -56,14 +62,40 @@ const isMacPlatform = /Mac|iPhone|iPad/.test(
 )
 if (isMacPlatform) document.documentElement.classList.add('platform-mac')
 
+const { t } = useI18n()
 const player = usePlayerStore()
 const downloads = useDownloadStore()
 const trackDownload = useTrackDownload()
 const settingsStore = useSettingsStore()
 const likedSongs = useLikedSongsStore()
 const ws = useMovWorkspaceStore()
+const sourceInspector = useSourceInspectorStore()
 const route = useRoute()
 const router = useRouter()
+
+watch(
+  () => settingsStore.locale,
+  (nextLocale) => {
+    applyLocale(nextLocale)
+  },
+  { immediate: true },
+)
+
+watch(
+  () => [settingsStore.locale, settingsStore.biliTranslateEnabled] as const,
+  async (next, prev) => {
+    if (!settingsStore.isHydrated) return
+    if (prev && next[0] === prev[0] && next[1] === prev[1]) return
+    await settingsStore.persistNow()
+    clearBiliVideoPagesCache()
+    sourceInspector.invalidateTranslationCache()
+    const authStore = useAuthStore()
+    if (authStore.bilibili.loggedIn && ws.feedItems.length > 0) {
+      ws.resetMusicUpdates(true)
+      void ws.refreshMusicUpdates(true)
+    }
+  },
+)
 let uninstallShortcuts: (() => void) | null = null
 const contentRef = ref<HTMLElement | null>(null)
 const hasMiniPlayer = computed(() => hasVisiblePlaybackSession(
@@ -341,14 +373,33 @@ onMounted(async () => {
       if (ws.showSleepModal) { ws.showSleepModal = false; return true }
       const commentClose = document.querySelector<HTMLButtonElement>('.comment-overlay .source-heading button')
       if (commentClose) { commentClose.click(); return true }
+      const panelSelector = ws.listenOpen ? '#mov-listen' : (ws.sidePanelOpen ? '#mov-side' : '')
+      if (panelSelector) {
+        const searchClose = document.querySelector<HTMLButtonElement>(`${panelSelector} [data-queue-search-close]`)
+        if (searchClose) { searchClose.click(); return true }
+      }
       if (ws.sidePanelOpen) { ws.setSidePanel(false); return true }
       if (!ws.listenOpen) return false
       closeNowPlaying()
       return true
     },
     focusLocal: () => {
-      const panelOpen = ws.listenOpen || ws.sidePanelOpen
-      const input=document.querySelector<HTMLInputElement>(panelOpen ? '.mov-queue-filter' : 'main [data-shortcut-local],main input[type=search],main .search-bar input,main input[type=text]')
+      if (ws.listenOpen || ws.sidePanelOpen) {
+        const scope = ws.listenOpen ? '#mov-listen' : '#mov-side'
+        const existingInput = document.querySelector<HTMLInputElement>(`${scope} .mov-queue-filter`)
+        if (existingInput) {
+          existingInput.focus()
+          existingInput.select()
+          return true
+        }
+        const trigger = document.querySelector<HTMLButtonElement>(`${scope} [data-queue-search-trigger]:not(:disabled)`)
+        if (trigger) {
+          trigger.click()
+          return true
+        }
+        return false
+      }
+      const input = document.querySelector<HTMLInputElement>('main [data-shortcut-local],main input[type=search],main .search-bar input,main input[type=text]')
       if (!input) return false
       input.focus(); input.select(); return true
     },
@@ -363,6 +414,7 @@ onMounted(async () => {
   })
 
   await settingsStore.hydrate()
+  applyLocale(settingsStore.locale)
   applyTheme(settingsStore.darkMode, false)
   applyThemeColor(settingsStore.themeColor, undefined, false)
   // 首屏在预设主题之后应用动态取色，避免被 applyThemeColor 覆盖
@@ -474,8 +526,8 @@ onUnmounted(() => {
         <MovCoachHint
           hint-key="track_dblclick_v1"
           :active="trackClickHintRequested && settingsStore.trackClickMode === 'double'"
-          text="双击曲目即可播放，也可以在设置里切换为单击播放。"
-          action-label="前往设置"
+          :text="t('player.coach_dblclick_hint')"
+          :action-label="t('player.go_to_settings')"
           @action="router.push({ name: 'settings', query: { section: 'playback' } })"
           @dismiss="clearTrackClickHintRequest()"
         />
@@ -501,20 +553,21 @@ onUnmounted(() => {
     </transition>
 
     <!-- 睡眠定时器弹层 -->
-    <MovSleepTimerModal />
+    <MovSleepTimerModal v-if="ws.showSleepModal" />
     <!-- 首次启动新手引导 -->
-    <MovOnboardingModal />
+    <MovOnboardingModal v-if="ws.showOnboardingModal" />
     <BiliPartsDialog v-if="trackDownload.partsTarget" open download-only
       :video="trackDownload.partsTarget" @update:open="trackDownload.partsTarget = null" />
 
     <!-- 查看原标题弹层 -->
-    <MovOriginalTitleModal />
+    <MovOriginalTitleModal v-if="ws.showOriginalTitleModal" />
 
     <!-- 多歌手选择弹层（网易云） -->
-    <MovNeteaseArtistPickerModal />
+    <MovNeteaseArtistPickerModal v-if="ws.showArtistPickerModal" />
 
     <!-- 全局「收藏到歌单」弹窗 -->
     <AddToPlaylistDialog
+      v-if="ws.showSaveTrackModal"
       v-model:open="ws.showSaveTrackModal"
       :tracks="ws.saveModalTracks"
     />

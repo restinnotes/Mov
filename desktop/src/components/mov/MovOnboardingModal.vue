@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { invoke } from '@tauri-apps/api/core'
 import { useAuthStore } from '@/stores/auth'
 import { useSyncStore } from '@/stores/sync'
@@ -8,8 +9,9 @@ import { useOpenStatsStore } from '@/stores/openStats'
 import { useMovWorkspaceStore } from '@/stores/movWorkspace'
 import { useToastStore } from '@/stores/toast'
 import MovSourceMark from '@/components/mov/MovSourceMark.vue'
-import { generateMovRecoveryCode, markDesktopOnboardingDone } from '@/modules/onboarding/movOnboarding'
+import { markDesktopOnboardingDone } from '@/modules/onboarding/movOnboarding'
 
+const { t } = useI18n()
 const ws = useMovWorkspaceStore()
 const auth = useAuthStore()
 const syncStore = useSyncStore()
@@ -20,6 +22,7 @@ const toast = useToastStore()
 const TOTAL_STEPS = 2
 const step = ref(0)
 const openStatsDraft = ref(openStats.hasExplicitChoice ? openStats.enabled : true)
+const showOpenStatsInfo = ref(false)
 
 // QQ 音乐状态
 const qqId = ref('')
@@ -40,7 +43,7 @@ async function loginQq() {
   try {
     qqId.value = await invoke<string>('login_qq')
     if (qqId.value && qqId.value !== 'expired') {
-      toast.success('QQ 音乐已连接')
+      toast.success(t('onboarding.qq_connected_toast'))
     }
   } catch {
     // User closed login window or cancelled
@@ -55,12 +58,11 @@ const cloudMode = ref<'register' | 'login'>('register')
 const cloudUsername = ref('')
 const cloudPassword = ref('')
 const cloudPasswordConfirm = ref('')
-const cloudEncrypt = ref(true)
 const cloudSyncLibrary = ref(true)
 const cloudSyncPlatforms = ref(true)
-const recoveryCode = ref('')
-const savedCode = ref(false)
 const cloudSubmitting = ref(false)
+const legacyUnlockCode = ref('')
+const legacyUnlocking = ref(false)
 
 function openCloudForm(mode: 'register' | 'login') {
   syncStore.dialogError = null
@@ -68,19 +70,10 @@ function openCloudForm(mode: 'register' | 'login') {
   cloudUsername.value = ''
   cloudPassword.value = ''
   cloudPasswordConfirm.value = ''
-  cloudEncrypt.value = mode === 'register'
   cloudSyncLibrary.value = true
   cloudSyncPlatforms.value = true
-  recoveryCode.value = generateMovRecoveryCode()
-  savedCode.value = false
   showCloudForm.value = true
 }
-
-watch(cloudEncrypt, (enabled) => {
-  if (cloudMode.value === 'register' && !enabled) {
-    cloudSyncPlatforms.value = false
-  }
-})
 
 async function onTogglePlatformBinding(event: Event) {
   const checked = (event.target as HTMLInputElement).checked
@@ -91,42 +84,49 @@ async function onTogglePlatformBinding(event: Event) {
   }
 }
 
-function copyRecoveryCode() {
-  if (!recoveryCode.value) return
-  void navigator.clipboard?.writeText(recoveryCode.value).then(() => {
-    toast.success('已复制恢复码')
-  }).catch(() => {})
+async function submitLegacyUnlock() {
+  const code = legacyUnlockCode.value.trim()
+  if (!code || legacyUnlocking.value) return
+  legacyUnlocking.value = true
+  const ok = await syncStore.setKey(code, false)
+  legacyUnlocking.value = false
+  if (ok) {
+    legacyUnlockCode.value = ''
+    void accountBinding.autoSyncWithMasterKey(false)
+    void accountBinding.refreshStatus()
+  }
 }
 
 const canSubmitCloud = computed(() => {
   if (cloudSubmitting.value) return false
-  if (!cloudUsername.value.trim() || cloudPassword.value.length < 6) return false
+  if (!cloudUsername.value.trim()) return false
   if (cloudMode.value === 'register') {
+    if (cloudPassword.value.length < 8) return false
     if (cloudPassword.value !== cloudPasswordConfirm.value) return false
-    if (cloudEncrypt.value && !savedCode.value) return false
+    return true
   }
-  return true
+  return cloudPassword.value.length >= 6
 })
 
 async function submitCloudAuth() {
   const u = cloudUsername.value.trim()
   const p = cloudPassword.value
-  if (!u || p.length < 6) return
+  if (!u || !canSubmitCloud.value) return
   if (cloudMode.value === 'register' && p !== cloudPasswordConfirm.value) {
-    syncStore.dialogError = '两次输入的密码不一致'
+    syncStore.dialogError = t('settings.mov_cloud_password_mismatch')
     return
   }
-  if (cloudMode.value === 'register' && cloudEncrypt.value && !savedCode.value) return
   cloudSubmitting.value = true
   const ok = await syncStore.movCloudAuth(
     cloudMode.value,
     u,
     p,
     cloudSyncLibrary.value,
-    cloudMode.value === 'register' && cloudEncrypt.value ? recoveryCode.value : undefined,
+    undefined,
     {
       autoSync: cloudSyncLibrary.value,
-      syncPlatformCreds: cloudSyncPlatforms.value && (cloudMode.value !== 'register' || cloudEncrypt.value),
+      syncPlatformCreds: cloudSyncPlatforms.value,
+      encrypt: true,
     },
   )
   cloudSubmitting.value = false
@@ -139,34 +139,34 @@ async function submitCloudAuth() {
 const platforms = computed(() => [
   {
     key: 'bilibili',
-    title: '哔哩哔哩',
+    title: t('common.bilibili'),
     connected: auth.bilibili.loggedIn,
     expired: false,
     status: auth.bilibili.loggedIn
-      ? (auth.bilibili.nickname ? `已连接 · ${auth.bilibili.nickname}` : '已连接')
-      : auth.loggingIn === 'bilibili' ? '登录中…' : '',
+      ? (auth.bilibili.nickname ? t('onboarding.connected_with_name', { name: auth.bilibili.nickname }) : t('onboarding.connected'))
+      : auth.loggingIn === 'bilibili' ? t('onboarding.signing_in') : '',
     busy: auth.loggingIn === 'bilibili',
     action: () => void auth.loginBilibili(),
   },
   {
     key: 'netease',
-    title: '网易云音乐',
+    title: t('source.netease'),
     connected: auth.netease.loggedIn,
     expired: false,
     status: auth.netease.loggedIn
-      ? (auth.netease.nickname ? `已连接 · ${auth.netease.nickname}` : '已连接')
-      : auth.loggingIn === 'netease' ? '登录中…' : '',
+      ? (auth.netease.nickname ? t('onboarding.connected_with_name', { name: auth.netease.nickname }) : t('onboarding.connected'))
+      : auth.loggingIn === 'netease' ? t('onboarding.signing_in') : '',
     busy: auth.loggingIn === 'netease',
     action: () => void auth.loginNetease(),
   },
   {
     key: 'qq',
-    title: 'QQ 音乐',
+    title: t('qq.source'),
     connected: qqConnected.value,
     expired: qqId.value === 'expired',
     status: qqId.value === 'expired'
-      ? '已过期'
-      : qqConnected.value ? `已连接 · ${qqId.value}` : qqBusy.value ? '登录中…' : '',
+      ? t('onboarding.expired')
+      : qqConnected.value ? t('onboarding.connected_with_name', { name: qqId.value }) : qqBusy.value ? t('onboarding.signing_in') : '',
     busy: qqBusy.value,
     action: () => void loginQq(),
   },
@@ -197,7 +197,9 @@ function onKeydown(e: KeyboardEvent) {
   if (!ws.showOnboardingModal) return
   if (e.key === 'Escape') {
     e.preventDefault()
-    if (showCloudForm.value) {
+    if (showOpenStatsInfo.value) {
+      showOpenStatsInfo.value = false
+    } else if (showCloudForm.value) {
       showCloudForm.value = false
     } else {
       finish(false)
@@ -209,6 +211,7 @@ watch(() => ws.showOnboardingModal, (open) => {
   if (open) {
     step.value = 0
     showCloudForm.value = false
+    showOpenStatsInfo.value = false
     openStatsDraft.value = openStats.hasExplicitChoice ? openStats.enabled : true
     syncStore.dialogError = null
     void refreshQqStatus()
@@ -234,7 +237,7 @@ onUnmounted(() => {
         class="mov-modal-backdrop mov-onboard-backdrop"
         role="dialog"
         aria-modal="true"
-        aria-label="Mov. 新手引导"
+        :aria-label="t('onboarding.dialog_label')"
       >
         <div class="mov-onboard-card">
           <!-- Top header -->
@@ -244,7 +247,7 @@ onUnmounted(() => {
               <span class="brand-name">Mov.</span>
               <span class="step-pill">{{ step + 1 }} / {{ TOTAL_STEPS }}</span>
             </div>
-            <button type="button" class="skip-btn" @click="finish(false)">跳过</button>
+            <button type="button" class="skip-btn" @click="finish(false)">{{ t('onboarding.skip') }}</button>
           </header>
 
           <!-- 2-segment thin progress -->
@@ -256,9 +259,9 @@ onUnmounted(() => {
           <div class="onboard-body mov-scroll">
             <!-- Step 1: Connect Music Platforms -->
             <section v-if="step === 0" class="step-pane">
-              <h2 class="step-title">连接音乐平台</h2>
+              <h2 class="step-title">{{ t('onboarding.step1_title') }}</h2>
               <p class="step-sub">
-                跳过也能听本地和公开录音。
+                {{ t('onboarding.step1_sub') }}
               </p>
 
               <div class="platform-list">
@@ -288,21 +291,21 @@ onUnmounted(() => {
                     :disabled="p.busy"
                     @click="p.action()"
                   >
-                    {{ p.busy ? '登录中…' : p.connected ? '重新连接' : '连接' }}
+                    {{ p.busy ? t('onboarding.signing_in') : p.connected ? t('onboarding.reconnect') : t('onboarding.connect') }}
                   </button>
                 </div>
               </div>
 
               <button type="button" class="jump-account-link" @click="step = 1">
-                已有 Mov. 账号？直接登录 →
+                {{ t('onboarding.have_mov_account') }}
               </button>
             </section>
 
             <!-- Step 2: Mov. Account + Open Stats -->
             <section v-else class="step-pane">
-              <h2 class="step-title">Mov. 账号</h2>
+              <h2 class="step-title">{{ t('onboarding.step2_title') }}</h2>
               <p class="step-sub">
-                在手机和电脑间端到端加密同步歌单、听歌记录与平台登录态，两项均可单独开关。
+                {{ t('onboarding.step2_sub') }}
               </p>
 
               <!-- Mov. Cloud Card -->
@@ -313,16 +316,34 @@ onUnmounted(() => {
                       <span class="material-symbols-rounded">cloud_done</span>
                     </div>
                     <div class="feature-meta">
-                      <strong>已登录 · {{ syncStore.webdav.username || 'Mov. 账号' }}</strong>
+                      <strong>{{ t('onboarding.signed_in_account', { name: syncStore.webdav.username || t('settings.mov_cloud_account_default') }) }}</strong>
+                    </div>
+                  </div>
+                  <div v-if="syncStore.webdav.vault === 'locked'" class="recovery-box">
+                    <p class="recovery-hint">
+                      {{ t('onboarding.legacy_unlock_hint') }}
+                    </p>
+                    <div class="recovery-row">
+                      <input
+                        v-model="legacyUnlockCode"
+                        type="password"
+                        class="recovery-code"
+                        :placeholder="t('onboarding.enter_recovery_placeholder')"
+                        autocomplete="off"
+                        @keyup.enter="submitLegacyUnlock"
+                      />
+                      <button type="button" class="copy-btn" :disabled="!legacyUnlockCode.trim() || legacyUnlocking" @click="submitLegacyUnlock">
+                        {{ legacyUnlocking ? t('onboarding.unlocking') : t('onboarding.unlock') }}
+                      </button>
                     </div>
                   </div>
                   <div class="connected-toggles">
                     <label class="toggle-line">
-                      <span>同步歌单、听歌记录与跨设备续听</span>
+                      <span>{{ t('onboarding.sync_library_toggle') }}</span>
                       <input type="checkbox" v-model="syncStore.webdav.autoSync" />
                     </label>
                     <label class="toggle-line">
-                      <span>同步平台登录态（端到端加密）</span>
+                      <span>{{ t('onboarding.sync_platforms_toggle') }}</span>
                       <input
                         type="checkbox"
                         :checked="accountBinding.syncEnabled"
@@ -330,16 +351,19 @@ onUnmounted(() => {
                         @change="onTogglePlatformBinding"
                       />
                     </label>
+                    <p v-if="!accountBinding.hasMasterRecoveryCode && !accountBinding.hasCloudVault && syncStore.webdav.vault !== 'locked'" class="recovery-hint">
+                      {{ t('onboarding.legacy_unencrypted_hint') }}
+                    </p>
                   </div>
                 </template>
 
                 <template v-else-if="!showCloudForm">
                   <div class="cloud-cta-row">
                     <button type="button" class="btn-primary" @click="openCloudForm('register')">
-                      注册账号
+                      {{ t('onboarding.register_btn') }}
                     </button>
                     <button type="button" class="btn-outline" @click="openCloudForm('login')">
-                      登录已有账号
+                      {{ t('settings.mov_cloud_login_tab') }}
                     </button>
                   </div>
                 </template>
@@ -352,14 +376,14 @@ onUnmounted(() => {
                       :class="{ active: cloudMode === 'register' }"
                       @click="cloudMode = 'register'; syncStore.dialogError = null"
                     >
-                      注册账号
+                      {{ t('onboarding.register_btn') }}
                     </button>
                     <button
                       type="button"
                       :class="{ active: cloudMode === 'login' }"
                       @click="cloudMode = 'login'; syncStore.dialogError = null"
                     >
-                      登录已有账号
+                      {{ t('settings.mov_cloud_login_tab') }}
                     </button>
                   </div>
 
@@ -367,14 +391,14 @@ onUnmounted(() => {
                     <input
                       v-model="cloudUsername"
                       type="text"
-                      placeholder="用户名或邮箱"
+                      :placeholder="t('settings.username_or_email')"
                       autocomplete="username"
                       @keyup.enter="submitCloudAuth"
                     />
                     <input
                       v-model="cloudPassword"
                       type="password"
-                      placeholder="密码（至少 6 位）"
+                      :placeholder="cloudMode === 'register' ? t('settings.password_register_placeholder') : t('settings.password')"
                       :autocomplete="cloudMode === 'register' ? 'new-password' : 'current-password'"
                       @keyup.enter="submitCloudAuth"
                     />
@@ -382,7 +406,7 @@ onUnmounted(() => {
                       v-if="cloudMode === 'register'"
                       v-model="cloudPasswordConfirm"
                       type="password"
-                      placeholder="确认密码"
+                      :placeholder="t('settings.confirm_password')"
                       autocomplete="new-password"
                       @keyup.enter="submitCloudAuth"
                     />
@@ -391,59 +415,41 @@ onUnmounted(() => {
                   <div class="sync-option-group">
                     <label class="check-line">
                       <input type="checkbox" v-model="cloudSyncLibrary" />
-                      <span>同步歌单、听歌记录与跨设备续听{{ cloudMode === 'register' && cloudEncrypt ? '（端到端加密）' : '' }}</span>
+                      <span>{{ t('settings.mov_cloud_sync_library_opt') }}</span>
                     </label>
-                    <label class="check-line" :class="{ muted: cloudMode === 'register' && !cloudEncrypt }">
-                      <input
-                        type="checkbox"
-                        v-model="cloudSyncPlatforms"
-                        :disabled="cloudMode === 'register' && !cloudEncrypt"
-                      />
-                      <span>
-                        同步平台登录态（端到端加密）
-                        <template v-if="cloudMode === 'register' && !cloudEncrypt"> · 需先开启端到端加密</template>
-                      </span>
+                    <label class="check-line">
+                      <input type="checkbox" v-model="cloudSyncPlatforms" />
+                      <span>{{ t('settings.mov_cloud_sync_platforms_opt') }}</span>
                     </label>
                   </div>
 
-                  <template v-if="cloudMode === 'register'">
-                    <label class="check-line">
-                      <input type="checkbox" v-model="cloudEncrypt" />
-                      <span>端到端加密（推荐，同时加密歌单、记录与平台登录态）</span>
-                    </label>
-                    <div v-if="cloudEncrypt" class="recovery-box">
-                      <p class="recovery-hint">
-                        开启后不可退回未加密状态。账号密码不能解密，换设备或退出重登需输入恢复码；恢复码和已解锁设备同时丢失时无法找回。
-                      </p>
-                      <div class="recovery-row">
-                        <code class="recovery-code">{{ recoveryCode }}</code>
-                        <button type="button" class="copy-btn" @click="copyRecoveryCode">复制</button>
-                      </div>
-                      <label class="check-line">
-                        <input type="checkbox" v-model="savedCode" />
-                        <span>我已保存恢复码</span>
-                      </label>
-                    </div>
-                  </template>
+                  <p class="recovery-hint">
+                    <template v-if="cloudMode === 'register'">
+                      {{ t('onboarding.register_hint') }}
+                    </template>
+                    <template v-else>
+                      {{ t('onboarding.login_hint') }}
+                    </template>
+                  </p>
 
                   <p v-if="syncStore.dialogError" class="form-error">{{ syncStore.dialogError }}</p>
 
                   <div class="form-actions">
-                    <button type="button" class="btn-outline sm" @click="showCloudForm = false">收起</button>
+                    <button type="button" class="btn-outline sm" @click="showCloudForm = false">{{ t('onboarding.collapse') }}</button>
                     <button
                       type="button"
                       class="btn-primary sm"
                       :disabled="!canSubmitCloud"
                       @click="submitCloudAuth"
                     >
-                      {{ cloudSubmitting ? '处理中…' : cloudMode === 'register' ? '注册并同步' : '登录并同步' }}
+                      {{ cloudSubmitting ? t('onboarding.processing') : cloudMode === 'register' ? t('settings.register_and_sync') : t('settings.login_and_sync') }}
                     </button>
                   </div>
                 </div>
               </div>
 
               <p class="proxy-hint">
-                云同步走海外节点，直连失败请开代理，也可在设置改用坚果云 WebDAV。
+                {{ t('onboarding.proxy_hint') }}
               </p>
 
               <!-- Compact Single-Row Open Stats Toggle -->
@@ -453,10 +459,21 @@ onUnmounted(() => {
                     <span class="material-symbols-rounded">bar_chart</span>
                   </div>
                   <div class="feature-meta">
-                    <strong>参与社区收听统计（可随时关闭）</strong>
-                    <span class="meta-sub">完成引导后，使用独立随机编号按天上传音源、曲库标识、收听时长和播放次数。不上传账号、歌单、原标题或本地路径。</span>
+                    <div class="open-stats-title-row">
+                      <strong>{{ t('onboarding.open_stats_title') }}</strong>
+                      <button
+                        type="button"
+                        class="info-btn"
+                        :aria-label="t('onboarding.open_stats_info_label')"
+                        :title="t('onboarding.open_stats_info_label')"
+                        @click.stop="showOpenStatsInfo = true"
+                      >
+                        <span class="material-symbols-rounded">info</span>
+                      </button>
+                    </div>
+                    <span class="meta-sub">{{ t('onboarding.open_stats_desc') }}</span>
                   </div>
-                  <label class="mov-switch" aria-label="参与社区收听统计">
+                  <label class="mov-switch" :aria-label="t('onboarding.open_stats_aria')">
                     <input
                       type="checkbox"
                       v-model="openStatsDraft"
@@ -471,12 +488,31 @@ onUnmounted(() => {
 
           <!-- Footer navigation -->
           <footer class="onboard-foot">
-            <button v-if="step > 0" type="button" class="btn-outline" @click="prevStep">上一步</button>
+            <button v-if="step > 0" type="button" class="btn-outline" @click="prevStep">{{ t('onboarding.prev') }}</button>
             <span v-else />
             <button type="button" class="btn-primary foot-next" @click="nextStep">
-              {{ step === TOTAL_STEPS - 1 ? '开始使用 Mov.' : '下一步' }}
+              {{ step === TOTAL_STEPS - 1 ? t('onboarding.start_mov') : t('onboarding.next') }}
             </button>
           </footer>
+        </div>
+
+        <div
+          v-if="showOpenStatsInfo"
+          class="open-stats-info-backdrop"
+          role="dialog"
+          aria-modal="true"
+          :aria-label="t('onboarding.open_stats_info_title')"
+          @click.self="showOpenStatsInfo = false"
+        >
+          <div class="open-stats-info-dialog">
+            <h3>{{ t('onboarding.open_stats_info_title') }}</h3>
+            <p class="open-stats-info-body">{{ t('onboarding.open_stats_info_body') }}</p>
+            <div class="open-stats-info-foot">
+              <button type="button" class="btn-primary sm" @click="showOpenStatsInfo = false">
+                {{ t('common.close') }}
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </Transition>
@@ -1035,5 +1071,77 @@ onUnmounted(() => {
 
 .foot-next {
   min-width: 128px;
+}
+
+.open-stats-title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.info-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--mov-sub);
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease;
+
+  &:hover {
+    color: var(--mov-text);
+    background: var(--mov-hover);
+  }
+
+  .material-symbols-rounded {
+    font-size: 16px;
+  }
+}
+
+.open-stats-info-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 3700;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.open-stats-info-dialog {
+  width: min(460px, 92vw);
+  max-height: 80vh;
+  overflow: auto;
+  padding: 22px 24px;
+  border-radius: 18px;
+  border: 1px solid var(--mov-line);
+  background: var(--mov-card, var(--md-surface-container-high));
+  color: var(--mov-text);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
+
+  h3 {
+    margin: 0 0 12px;
+    font-size: 16.5px;
+    font-weight: 600;
+  }
+}
+
+.open-stats-info-body {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--mov-sub);
+  white-space: pre-line;
+}
+
+.open-stats-info-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 18px;
 }
 </style>

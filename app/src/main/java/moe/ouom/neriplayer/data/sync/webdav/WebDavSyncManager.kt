@@ -197,7 +197,7 @@ class WebDavSyncManager private constructor(context: Context) {
 
             val remoteSnapshot = remoteSnapshotResult.getOrThrow()
             if (official && remoteSnapshot == null && webDavStorage.requiredKeyId() != null) {
-                return Result.failure(IOException("找不到原加密快照，已停止同步。"))
+                return Result.failure(IOException(localizedContext.getString(R.string.mov_webdav_err_missing_encrypted_snapshot)))
             }
             val lastRemoteFingerprint = webDavStorage.getLastRemoteFingerprint()
             val isFirstSync = lastRemoteFingerprint == null
@@ -228,9 +228,9 @@ class WebDavSyncManager private constructor(context: Context) {
                             LocalSyncMutationConflictException("Local state changed during WebDAV sync")
                         )
                     }
-                    if (!sameAccount()) return@execute Result.failure(IOException("同步配置已变更"))
+                    if (!sameAccount()) return@execute Result.failure(IOException(localizedContext.getString(R.string.mov_webdav_err_config_changed)))
                     if (official && version.createOnly && webDavStorage.requiredKeyId() != null) {
-                        return@execute Result.failure(IOException("找不到原加密快照，已停止同步。"))
+                        return@execute Result.failure(IOException(localizedContext.getString(R.string.mov_webdav_err_missing_encrypted_snapshot)))
                     }
                     uploadLocalData(
                         encode = { if (key == null) it else MovEnvelope.seal(it, username, key) },
@@ -284,7 +284,7 @@ class WebDavSyncManager private constructor(context: Context) {
                 )
             }
 
-            if (!sameAccount()) return Result.failure(IOException("同步配置已变更"))
+            if (!sameAccount()) return Result.failure(IOException(localizedContext.getString(R.string.mov_webdav_err_config_changed)))
             val uploadResolution = uploadResolutionResult.getOrThrow()
             if (official) webDavStorage.verifiedSnapshot(key)
             var localMutatedDuringSync = storage.getSyncMutationVersion() != startMutationVersion
@@ -301,7 +301,7 @@ class WebDavSyncManager private constructor(context: Context) {
                 NPLogger.w(TAG, "Skip applying merged sync data because local state changed during sync")
             }
 
-            if (!sameAccount()) return Result.failure(IOException("同步配置已变更"))
+            if (!sameAccount()) return Result.failure(IOException(localizedContext.getString(R.string.mov_webdav_err_config_changed)))
             uploadResolution.remoteVersion.lastKnownFingerprint
                 ?.let(webDavStorage::saveLastRemoteFingerprint)
             if (localMutatedDuringSync) {
@@ -1331,7 +1331,7 @@ class WebDavSyncManager private constructor(context: Context) {
         if (currentSnapshot.isFailure) {
             return Result.failure(
                 currentSnapshot.exceptionOrNull()
-                    ?: IOException("无法重新读取 WebDAV 文件以确认并发状态")
+                    ?: IOException(LanguageManager.applyLanguage(appContext).getString(R.string.mov_webdav_err_reread_failed))
             )
         }
         val currentFingerprint = currentSnapshot.getOrThrow().fingerprint

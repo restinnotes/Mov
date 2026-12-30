@@ -9,6 +9,7 @@
       "allow": [
         { "url": "https://github.com/*" },
         { "url": "https://www.bilibili.com/video/*" },
+        { "url": "https://space.bilibili.com/*" },
         { "url": "https://mov-download.pages.dev/" },
         { "url": "https://mov-download.pages.dev/license" },
         { "url": "https://reproducible-builds.org/docs/definition/" }

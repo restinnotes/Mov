@@ -85,4 +85,70 @@ class MovEnvelopeTest {
                 .exceptionOrNull() is MovKeyException
         )
     }
+
+    @Test fun rfc9106Section53Argon2idVector() {
+        val password = ByteArray(32) { 0x01 }
+        val salt = ByteArray(16) { 0x02 }
+        val secret = ByteArray(8) { 0x03 }
+        val ad = ByteArray(12) { 0x04 }
+        fun toHex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
+
+        val h0 = MovPasswordE2ee.argon2H0(password, salt, secret, ad, 32, 3, 4, 32)
+        assertEquals(
+            "2889de487eb42ae500c0007ed9252f1069eadec40d5765b485de6dc2437a67b8546a2f0acc1a0882db8fcf74714b472e94df421a5da1112ffa11434370a1e997",
+            toHex(h0)
+        )
+        val tag = MovPasswordE2ee.argon2idRaw(password, salt, secret, ad, 32, 3, 4, 32)
+        assertEquals(
+            "0d640df58d78766c08c037a34a8b53c9d01ef0452d75b65eb52520e96b01e659",
+            toHex(tag)
+        )
+    }
+
+    @Test fun rfc5869Case1HkdfSha256Vector() {
+        val ikm = ByteArray(22) { 0x0b }
+        val salt = "000102030405060708090a0b0c".chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        val info = "f0f1f2f3f4f5f6f7f8f9".chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        val prk = MovPasswordE2ee.hkdfExtract(salt, ikm)
+        val okm = MovPasswordE2ee.hkdfExpand(prk, info, 42)
+        assertEquals(
+            "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865",
+            okm.joinToString("") { "%02x".format(it) }
+        )
+    }
+
+    @Test fun matchesRustPasswordE2eeVectorAndWrapsDekSafely() {
+        val keys = MovPasswordE2ee.deriveKeys(
+            "Alice",
+            "MovClassical!2026",
+            "00112233445566778899aabbccddeeff",
+            MovKdfParams()
+        )
+        assertEquals(
+            "d90f0e791505f2fc137441528ed0d1df39d589abd8f748d821ed5a64be0471bd",
+            keys.authKeyHex
+        )
+        assertEquals(
+            "7bfa098bebbfabb79e9b6f2837cd430fd175cd4446ab8b2f5010b8fcd8e3bee6",
+            keys.encKey.joinToString("") { "%02x".format(it) }
+        )
+
+        val dek = "42".repeat(32)
+        val keyId = MovEnvelope.keyId(dek)
+        val wrapped = MovPasswordE2ee.wrapDek("Alice", keys.encKey, dek)
+        assertEquals(dek, MovPasswordE2ee.unwrapDek("alice", keys.encKey, wrapped, keyId))
+        assertTrue(runCatching { MovPasswordE2ee.unwrapDek("bob", keys.encKey, wrapped, keyId) }.isFailure)
+        assertTrue(runCatching { MovPasswordE2ee.unwrapDek("alice", keys.encKey, wrapped, "00".repeat(32)) }.isFailure)
+        val altered = Base64.getDecoder().decode(wrapped)
+        altered[30] = (altered[30].toInt() xor 1).toByte()
+        assertTrue(
+            runCatching {
+                MovPasswordE2ee.unwrapDek("alice", keys.encKey, Base64.getEncoder().encodeToString(altered), keyId)
+            }.isFailure
+        )
+        assertNotNull(MovPasswordE2ee.validatePasswordForE2ee("alice", "1234567"))
+        assertNotNull(MovPasswordE2ee.validatePasswordForE2ee("alice", "12345678"))
+        assertNotNull(MovPasswordE2ee.validatePasswordForE2ee("alice", "alice"))
+        assertNull(MovPasswordE2ee.validatePasswordForE2ee("alice", "goodpass99"))
+    }
 }

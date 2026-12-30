@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 
 const identity = await import('../src/modules/sourceInspector/identity.ts')
-const { extractBiliSourceIdentity } = identity
+const { extractBiliSourceIdentity, extractCommentSourceIdentity } = identity
 
 const lruMod = await import('../src/modules/sourceInspector/lru.ts')
 const { LruCache } = lruMod
@@ -118,5 +118,33 @@ const clickable = segments.filter(seg => seg.positionMs !== null)
 assert.deepEqual(clickable.map(seg => seg.positionMs), [83_000, 372_000, 3_731_000])
 assert.ok(segments.every(seg => typeof seg.text === 'string' && seg.text.length > 0))
 assert.equal(splitTimestampSegments('12:60 无效', 4_000_000).filter(seg => seg.positionMs !== null).length, 0)
+
+// ---- 统一评论来源提取：bilibili / netease / qq ----
+assert.deepEqual(
+  extractCommentSourceIdentity({ id: 'netease:186016', source: 'netease' }),
+  { provider: 'netease', key: 'netease:186016', sourceId: '186016', bili: null },
+)
+assert.deepEqual(
+  extractCommentSourceIdentity({ id: 'qq:0039MnYb0qxYhV', source: 'qq' }),
+  { provider: 'qq', key: 'qq:0039MnYb0qxYhV', sourceId: '0039MnYb0qxYhV', bili: null },
+)
+assert.equal(
+  extractCommentSourceIdentity({ id: 'bilibili:BV1Q4y1x7x9z', syncPayload: { avid: 999 } })?.provider,
+  'bilibili',
+)
+assert.equal(extractCommentSourceIdentity({ id: 'local:/a.flac', source: 'local' }), null)
+
+// ---- 字符串游标保留 ----
+const cursorState = applyCommentPageSuccess(startInitialLoad(20), {
+  comments: [{ rpid: '10', mid: 1, uname: 'u', avatar: '', ctime: 1, message: 'hi', like: 0, rcount: 0 }],
+  pageNum: 1,
+  pageSize: 20,
+  total: 100,
+  hasMore: true,
+  nextCursor: 0,
+  cursor: 'normalHot#2',
+})
+assert.equal(cursorState.cursor, 'normalHot#2')
+assert.equal(canLoadCommentMore(cursorState), true)
 
 console.log('source inspector: ok')

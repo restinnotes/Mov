@@ -47,6 +47,7 @@ import moe.ouom.neriplayer.data.stats.PlaybackStatsPeriod
 import moe.ouom.neriplayer.data.stats.TrackStat
 import moe.ouom.neriplayer.ui.effect.glass.AdvancedGlassRole
 import moe.ouom.neriplayer.ui.effect.glass.AdvancedGlassSurface
+import moe.ouom.neriplayer.ui.theme.MovShapes
 import moe.ouom.neriplayer.util.media.offlineCachedImageRequest
 
 private val StatsPeriodOptions = listOf(
@@ -75,7 +76,8 @@ internal fun StatsPeriodSelector(
                 modifier = if (playbackLabels) Modifier.testTag("stats-period-${period.name}") else Modifier,
                 selected = selectedPeriod == period,
                 onClick = { onPeriodSelected(period) },
-                label = { Text(stringResource(if (playbackLabels) period.playbackLabelResId() else period.labelResId())) }
+                label = { Text(stringResource(if (playbackLabels) period.playbackLabelResId() else period.labelResId())) },
+                shape = MovShapes.Pill
             )
         }
     }
@@ -105,7 +107,7 @@ internal fun StatsOverviewCard(
     totalListenMs: Long,
     trackCount: Int
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = MovShapes.Card
     val baseColor = MaterialTheme.colorScheme.secondaryContainer
     AdvancedGlassSurface(
         role = AdvancedGlassRole.SemanticCard,
@@ -182,7 +184,7 @@ internal fun StatRankAndCover(rank: Int, coverUrl: String?, offlineMode: Boolean
             else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.width(32.dp)
         )
-        Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(48.dp).clip(MovShapes.RowArtwork), contentAlignment = Alignment.Center) {
             if (!coverUrl.isNullOrBlank()) {
                 AsyncImage(
                     model = offlineCachedImageRequest(context = context, data = coverUrl, offlineMode = offlineMode),
@@ -206,7 +208,7 @@ internal fun StatTrackRow(
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
+        shape = MovShapes.Row,
         colors = CardDefaults.cardColors(containerColor = Color.Transparent),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {

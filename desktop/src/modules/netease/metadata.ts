@@ -1,3 +1,5 @@
+import { tr } from '../../i18n/translate.ts'
+
 export interface NeteaseTrackLike {
   id?: string | null
   album?: string | null
@@ -206,16 +208,16 @@ export function resolveNeteaseAccessTag(
     return {
       kind: 'vip',
       badge: 'VIP',
-      label: '网易云 VIP 歌曲',
-      description: '网易云 VIP 歌曲，非会员可能仅可试听或无法完整播放',
+      label: tr('netease.vip_label', 'NetEase VIP track'),
+      description: tr('netease.vip_desc', 'NetEase VIP track — non-members may only hear a preview or cannot play in full'),
     }
   }
   if (fee === 4) {
     return {
       kind: 'paid',
-      badge: '付费',
-      label: '网易云付费专辑歌曲',
-      description: '网易云付费专辑歌曲，需购买专辑后完整播放',
+      badge: tr('netease.paid_badge', 'Paid'),
+      label: tr('netease.paid_label', 'NetEase paid album track'),
+      description: tr('netease.paid_desc', 'Paid NetEase album track — requires album purchase for full playback'),
     }
   }
   return null

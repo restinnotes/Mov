@@ -12,6 +12,23 @@ export interface SearchEntitlements {
 
 export type TrackPlayability = 'playable' | 'restricted' | 'unknown'
 
+export function hasPaywallFlag(item: { source?: string; fee?: number | null }): boolean {
+  const source = (item.source || '').toLowerCase()
+  const fee = typeof item.fee === 'number' && Number.isFinite(item.fee) ? item.fee : null
+  if (source === 'qq') return fee === 1 || fee === 2
+  if (source === 'netease') return fee === 1 || fee === 4
+  return false
+}
+
+export function playabilitySortOrder(
+  item: { source?: string; fee?: number | null },
+  playability: TrackPlayability,
+): number {
+  if (playability === 'restricted') return 2
+  if (playability === 'unknown' && hasPaywallFlag(item)) return 1
+  return 0
+}
+
 export const UNKNOWN_ENTITLEMENTS: SearchEntitlements = {
   qq: 'unknown',
   netease: 'unknown',

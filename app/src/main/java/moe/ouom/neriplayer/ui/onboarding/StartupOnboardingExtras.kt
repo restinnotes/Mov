@@ -80,8 +80,6 @@ import moe.ouom.neriplayer.data.settings.PlaybackControlLayoutPreferences
 import moe.ouom.neriplayer.data.settings.PlaybackControlSize
 import moe.ouom.neriplayer.data.settings.normalizeLyricFontScale
 import moe.ouom.neriplayer.data.settings.scaledLyricFontSize
-import moe.ouom.neriplayer.ui.component.lyrics.LyricEntry
-import moe.ouom.neriplayer.ui.component.playback.WaveformSlider
 import moe.ouom.neriplayer.ui.component.playback.scaleButtonSize
 import moe.ouom.neriplayer.ui.component.playback.scaleIconSize
 import moe.ouom.neriplayer.ui.effect.glass.AdvancedGlassRole
@@ -655,15 +653,7 @@ private fun LyricsPagePreview(
         stringResource(R.string.onboarding_controls_preview_lyric_11),
         stringResource(R.string.onboarding_controls_preview_lyric_12)
     )
-    val previewLyrics = remember(previewLyricTexts) {
-        previewLyricTexts.mapIndexed { index, text ->
-            LyricEntry(
-                text = text,
-                startTimeMs = index * 4_000L,
-                endTimeMs = (index + 1) * 4_000L
-            )
-        }
-    }
+    val previewLyrics = previewLyricTexts
 
     OnboardingGlassSurface(
         modifier = Modifier
@@ -707,7 +697,7 @@ private fun LyricsPagePreview(
                     ) {
                         previewLyrics.take(3).forEachIndexed { index, line ->
                             Text(
-                                text = line.text,
+                                text = line,
                                 style = MaterialTheme.typography.bodyLarge.copy(
                                     fontSize = (18f * lyricFontScale).sp
                                 ),
@@ -1148,13 +1138,14 @@ private fun PlaybackPreviewProgress() {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text("1:18", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-        WaveformSlider(
+        androidx.compose.material3.Slider(
             modifier = Modifier.weight(1f),
             value = 0.42f,
             onValueChange = {},
-            onValueChangeFinished = {},
-            isPlaying = true,
-            activeTint = colors.primary
+            colors = androidx.compose.material3.SliderDefaults.colors(
+                thumbColor = colors.primary,
+                activeTrackColor = colors.primary
+            )
         )
         Text("3:42", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
     }

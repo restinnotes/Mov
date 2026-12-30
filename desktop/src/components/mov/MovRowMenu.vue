@@ -1,15 +1,17 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import MovIcon from './MovIcon.vue'
 
+const { t } = useI18n()
 defineProps<{ busy?: boolean }>()
 const emit = defineEmits<{ open: [event: MouseEvent] }>()
 </script>
 
 <template>
-  <button type="button" class="mov-row-menu" aria-haspopup="menu" aria-label="更多操作"
-    :aria-busy="busy" :title="busy ? '正在加载分 P…' : '更多操作（也可右键）'"
+  <button type="button" class="mov-row-menu" aria-haspopup="menu" :aria-label="t('mov.more_actions')"
+    :aria-busy="busy" :title="busy ? t('mov.loading_parts') : t('mov.more_actions_title')"
     @pointerdown.stop @click.stop="emit('open', $event)" @dblclick.stop>
-    <span v-if="busy" class="parts-spinner" role="status" aria-label="正在加载分 P" />
+    <span v-if="busy" class="parts-spinner" role="status" :aria-label="t('mov.loading_parts')" />
     <MovIcon v-else name="info" :size="17" />
   </button>
 </template>

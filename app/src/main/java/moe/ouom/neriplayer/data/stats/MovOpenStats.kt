@@ -26,6 +26,10 @@ import moe.ouom.neriplayer.core.classical.catalog.ContentKind
 import moe.ouom.neriplayer.core.classical.catalog.RecordingRecognition
 import moe.ouom.neriplayer.core.classical.listening.LocalListeningEvidence
 import moe.ouom.neriplayer.core.classical.listening.listeningSources
+import moe.ouom.neriplayer.data.history.PlayHistoryRepository
+import moe.ouom.neriplayer.data.model.SongItem
+import moe.ouom.neriplayer.data.model.identity
+import moe.ouom.neriplayer.data.model.stableKey
 import moe.ouom.neriplayer.data.sync.github.SecureTokenStorage
 import moe.ouom.neriplayer.data.sync.webdav.MOV_CLOUD_SERVER_URL
 import moe.ouom.neriplayer.data.sync.webdav.MovCloudAuthClient
@@ -54,10 +58,17 @@ private val EARLIEST_DAY = LocalDate.of(2025, 1, 1)
 
 internal val OPEN_STATS_ENTITY_ID_RE = Regex("""^(?:local|wd|oo|mb):[a-zA-Z0-9._~-]{1,96}$""")
 internal val OPEN_STATS_CLUSTER_ID_RE = Regex("""^(?:ref:(?:local|mb|wd|oo):[a-zA-Z0-9._~-]{1,96}|take:[a-f0-9]{64})$""")
+private val OPEN_STATS_BILI_ITEM_ID_RE = Regex("""^BV[0-9A-Za-z]{10}(?::[0-9]{1,18})?$""")
+private val OPEN_STATS_BILI_BVID_RE = Regex("""^BV[0-9A-Za-z]{10}$""")
+private val OPEN_STATS_DIGITS_RE = Regex("""^[0-9]{1,19}$""")
+private val OPEN_STATS_YOUTUBE_URI_RE = Regex("""ytmusic://video/([A-Za-z0-9_-]{11})""")
+private val OPEN_STATS_YOUTUBE_ID_RE = Regex("""^[A-Za-z0-9_-]{11}$""")
+private val OPEN_STATS_QQ_MID_RE = Regex("""^[A-Za-z0-9]{6,32}$""")
 private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
 internal data class OpenStatsEntryData(
     val source: String,
+    val itemId: String? = null,
     val composerId: String? = null,
     val workIds: List<String> = emptyList(),
     val clusterId: String? = null,
@@ -67,6 +78,7 @@ internal data class OpenStatsEntryData(
 ) {
     fun key(): String = listOf(
         source,
+        itemId.orEmpty(),
         composerId.orEmpty(),
         workIds.joinToString(","),
         clusterId.orEmpty(),
@@ -78,6 +90,7 @@ internal data class OpenStatsEntryData(
             .put("source", source)
             .put("listenMs", listenMs)
             .put("plays", plays)
+        if (itemId != null) obj.put("itemId", itemId)
         if (composerId != null) obj.put("composerId", composerId)
         if (workIds.isNotEmpty()) obj.put("workIds", JSONArray(workIds))
         if (clusterId != null) obj.put("clusterId", clusterId)
@@ -121,6 +134,45 @@ internal fun openStatsSourceFor(bucket: PlaybackStatBucket, channelId: String?):
     }
 }
 
+internal fun openStatsItemIdFor(
+    bucket: PlaybackStatBucket,
+    source: String,
+    song: SongItem? = null,
+): String? = when (source) {
+    "bilibili" -> {
+        val albumParts = (song?.album ?: bucket.album).split('|')
+        val rawBvid = albumParts.getOrNull(2)?.trim()
+            ?.takeIf { OPEN_STATS_BILI_BVID_RE.matches(it) }
+            ?: bucket.album.split('|').getOrNull(2)?.trim()
+                ?.takeIf { OPEN_STATS_BILI_BVID_RE.matches(it) }
+        if (rawBvid == null) {
+            null
+        } else {
+            val rawCid = song?.subAudioId?.trim()
+                ?.takeIf { OPEN_STATS_DIGITS_RE.matches(it) && it.toLongOrNull()?.let { v -> v > 0L } == true }
+                ?: albumParts.getOrNull(1)?.trim()
+                    ?.takeIf { OPEN_STATS_DIGITS_RE.matches(it) && it.toLongOrNull()?.let { v -> v > 0L } == true }
+                ?: bucket.album.split('|').getOrNull(1)?.trim()
+                    ?.takeIf { OPEN_STATS_DIGITS_RE.matches(it) && it.toLongOrNull()?.let { v -> v > 0L } == true }
+            val candidate = if (rawCid != null) "$rawBvid:$rawCid" else rawBvid
+            candidate.takeIf { OPEN_STATS_BILI_ITEM_ID_RE.matches(it) }
+        }
+    }
+    "youtube" -> {
+        val fromUri = listOfNotNull(song?.mediaUri, bucket.mediaUri)
+            .firstNotNullOfOrNull { OPEN_STATS_YOUTUBE_URI_RE.find(it)?.groupValues?.getOrNull(1) }
+        fromUri ?: song?.audioId?.trim()?.takeIf { OPEN_STATS_YOUTUBE_ID_RE.matches(it) }
+    }
+    "netease" -> {
+        val fromAudio = song?.audioId?.trim()?.takeIf { OPEN_STATS_DIGITS_RE.matches(it) && it != "0" }
+        fromAudio ?: bucket.id.takeIf { it > 0L }?.toString()?.takeIf { OPEN_STATS_DIGITS_RE.matches(it) }
+    }
+    "qq" -> {
+        song?.audioId?.trim()?.takeIf { OPEN_STATS_QQ_MID_RE.matches(it) }
+    }
+    else -> null
+}
+
 private fun uniqueValidIds(ids: Iterable<String>, maxLen: Int): List<String> =
     ids.map { it.trim() }
         .filter { OPEN_STATS_ENTITY_ID_RE.matches(it) }
@@ -137,6 +189,7 @@ internal fun buildOpenStatsDays(
     nowMillis: Long,
     zone: ZoneId = ZoneId.systemDefault(),
     windowDays: Int = 30,
+    songByIdentity: Map<String, SongItem> = emptyMap(),
 ): List<OpenStatsDayData> {
     val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
     val earliest = maxOf(EARLIEST_DAY, today.minusDays(windowDays.coerceIn(1, 400).toLong() - 1L))
@@ -154,7 +207,9 @@ internal fun buildOpenStatsDays(
         val plays = shards.sumOf { it.playCount.coerceAtLeast(0) }.coerceIn(0, MAX_PLAYS_PER_ENTRY)
         if (listenMs < MIN_ENTRY_LISTEN_MS) continue
 
-        val source = openStatsSourceFor(bucket, channelByIdentity[bucket.identityKey])
+        val song = songByIdentity[bucket.identityKey]
+        val source = openStatsSourceFor(bucket, channelByIdentity[bucket.identityKey] ?: song?.channelId)
+        val itemId = openStatsItemIdFor(bucket, source, song)
         val rec = evidence[bucket.identityKey]?.takeIf { it.kind == ContentKind.PERFORMANCE }
         val composerId = rec?.composers?.singleOrNull()?.id?.takeIf { OPEN_STATS_ENTITY_ID_RE.matches(it) }
         val workIds = rec?.let { uniqueValidIds(it.works.map { w -> w.id }, MAX_WORKS_PER_ENTRY) }.orEmpty()
@@ -163,6 +218,7 @@ internal fun buildOpenStatsDays(
 
         val entry = OpenStatsEntryData(
             source = source,
+            itemId = itemId,
             composerId = composerId,
             workIds = workIds,
             clusterId = clusterId,
@@ -287,8 +343,33 @@ internal class OpenStatsManager(private val context: Context) {
         val snapshot = repo.syncCounterSnapshot()
         val localDeviceId = runCatching { SecureTokenStorage(app).getOrCreateDeviceId() }.getOrDefault("local")
         val songs = listeningSources(emptyList(), buckets)
+        val historyByIdentity = runCatching {
+            val map = linkedMapOf<String, SongItem>()
+            for (h in PlayHistoryRepository.getInstance(app).historyFlow.value) {
+                val item = SongItem(
+                    id = h.id,
+                    name = h.name,
+                    artist = h.artist,
+                    album = h.album,
+                    albumId = h.albumId,
+                    durationMs = h.durationMs,
+                    coverUrl = h.coverUrl,
+                    mediaUri = h.mediaUri,
+                    localFileName = h.localFileName,
+                    localFilePath = h.localFilePath,
+                    channelId = h.channelId,
+                    audioId = h.audioId,
+                    subAudioId = h.subAudioId,
+                    sourceStableKey = h.sourceStableKey,
+                )
+                map.putIfAbsent(item.stableKey(), item)
+                h.sourceStableKey?.trim()?.takeIf { it.isNotEmpty() }?.let { map.putIfAbsent(it, item) }
+            }
+            map
+        }.getOrDefault(emptyMap())
+        val mergedSongs = songs.mapValues { (key, song) -> historyByIdentity[key] ?: song }
         val evidence = LocalListeningEvidence().resolve(app, songs)
-        val channels = songs.mapValues { (_, song) -> song.channelId }
+        val channels = mergedSongs.mapValues { (_, song) -> song.channelId }
         val days = buildOpenStatsDays(
             buckets = buckets,
             counterSnapshot = snapshot,
@@ -297,6 +378,7 @@ internal class OpenStatsManager(private val context: Context) {
             channelByIdentity = channels,
             nowMillis = System.currentTimeMillis(),
             windowDays = windowDays,
+            songByIdentity = mergedSongs,
         )
         summarizeOpenStats(days)
     }

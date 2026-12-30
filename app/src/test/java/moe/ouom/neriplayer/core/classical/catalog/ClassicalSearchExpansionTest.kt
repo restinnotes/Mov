@@ -131,4 +131,60 @@ class ClassicalSearchExpansionTest {
             qqQueries.any { it.contains("第九交响曲") || it.contains("Symphony No. 9", ignoreCase = true) }
         )
     }
+
+    @Test
+    fun `surname-first translations, multi-performers and english youtube queries stay conservative`() {
+        val bartok = ClassicalSearchExpansion.buildPlan("vegh quartet bartok", bootstrapDict)
+        assertEquals(listOf("vegh quartet bartok", "维格四重奏 巴托克"), bartok.queriesFor(ClassicalSearchPlatform.BILIBILI))
+        assertEquals(listOf("vegh quartet bartok"), bartok.queriesFor(ClassicalSearchPlatform.YOUTUBE))
+        assertFalse(bartok.composerKeys.contains("贝拉"))
+
+        val fricsay = ClassicalSearchExpansion.buildPlan("fricsay mozart", bootstrapDict)
+        assertTrue(fricsay.queriesFor(ClassicalSearchPlatform.BILIBILI).contains("弗里乔伊 莫扎特"))
+        assertFalse(fricsay.allVariants.any { it.contains("费伦茨") })
+
+        val szigeti = ClassicalSearchExpansion.buildPlan("szigeti bach", bootstrapDict)
+        assertTrue(szigeti.queriesFor(ClassicalSearchPlatform.BILIBILI).contains("西盖蒂 巴赫"))
+        assertFalse(szigeti.allVariants.any { it.contains("约瑟夫") })
+
+        val duo = ClassicalSearchExpansion.buildPlan("oistrakh richter", bootstrapDict)
+        assertTrue(duo.allVariants.all { it.contains("richter", ignoreCase = true) })
+
+        val goldberg = ClassicalSearchExpansion.buildPlan("gould goldberg", bootstrapDict)
+        assertTrue(goldberg.allVariants.all { it.contains("goldberg", ignoreCase = true) })
+    }
+
+    @Test
+    fun `mergeClassicalVariantResults strongly prioritizes original query over expanded-only double hits`() {
+        val plan = ClassicalSearchExpansion.buildPlan("vegh quartet bartok", bootstrapDict)
+        fun song(id: Long, title: String) = ExploreSearchResult.Song(
+            SongItem(
+                id = id,
+                name = title,
+                artist = "up",
+                album = "",
+                albumId = 0L,
+                durationMs = 180_000L,
+                coverUrl = null,
+                channelId = "bilibili",
+                audioId = id.toString(),
+            )
+        )
+        val origTop = song(1L, "【Végh Quartet】巴托克：弦乐四重奏全集")
+        val origNoise = song(2L, "完全无关的游戏视频")
+        val expandedDouble = song(3L, "维格四重奏 巴托克弦乐四重奏全集")
+
+        val merged = mergeClassicalVariantResults(
+            variantLists = listOf(
+                listOf(origTop, origNoise),
+                listOf(expandedDouble),
+                listOf(expandedDouble),
+            ),
+            plan = plan,
+            originalVariantIdx = 0,
+        )
+        assertEquals(origTop.stableKey, merged[0].stableKey)
+        assertEquals(expandedDouble.stableKey, merged[1].stableKey)
+        assertEquals(origNoise.stableKey, merged.last().stableKey)
+    }
 }

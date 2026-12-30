@@ -29,6 +29,33 @@ enum class TrackPlayability {
     UNKNOWN,
 }
 
+fun hasSongPaywallFlag(song: SongItem): Boolean = when (song.channelId?.lowercase().orEmpty()) {
+    "qq" -> song.qqAccess?.lowercase() in setOf("vip", "unavailable", "preview")
+    "netease" -> song.neteaseFee == 1 || song.neteaseFee == 4
+    else -> false
+}
+
+/**
+ * Stable sort tier for placing playable/unflagged tracks ahead of
+ * unknown-entitlement VIP/paid tracks and confirmed restricted tracks.
+ */
+fun playabilitySortTier(song: SongItem?, playability: TrackPlayability): Int = when {
+    playability == TrackPlayability.RESTRICTED -> 2
+    playability == TrackPlayability.UNKNOWN && song != null && hasSongPaywallFlag(song) -> 1
+    else -> 0
+}
+
+internal fun sortExploreResultsByPlayability(
+    items: List<ExploreSearchResult>,
+    entitlements: SearchEntitlements,
+): List<ExploreSearchResult> {
+    if (items.size <= 1) return items
+    return items.sortedBy { item ->
+        val song = (item as? ExploreSearchResult.Song)?.song ?: return@sortedBy 0
+        playabilitySortTier(song, classifySongPlayability(song, entitlements))
+    }
+}
+
 /**
  * Conservative entitlement classification for aggregate search.
  * Only folds tracks confirmed unavailable or VIP-gated when the account is confirmed

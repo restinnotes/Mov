@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { usePlayerStore } from '@/stores/player'
 import { useLikedSongsStore } from '@/stores/likedSongs'
 import { useMovWorkspaceStore } from '@/stores/movWorkspace'
@@ -16,6 +17,7 @@ import MovSourceMark from './MovSourceMark.vue'
 
 const emit = defineEmits<{ expand: [] }>()
 
+const { t } = useI18n()
 const player = usePlayerStore()
 const liked = useLikedSongsStore()
 const ws = useMovWorkspaceStore()
@@ -50,8 +52,8 @@ const progressPct = computed(() => durationMs.value > 0 ? Math.min(100, (display
 const volumePct = computed(() => Math.round((player.volume || 0) * 100))
 const footerSleepBadge = computed(() => {
   if (!player.isSleepTimerActive) return ''
-  if (player.sleepTimerMode === 'end_of_track') return '曲末'
-  if (player.sleepTimerMode === 'end_of_queue') return '列末'
+  if (player.sleepTimerMode === 'end_of_track') return t('mov.sleep_end_of_track_short')
+  if (player.sleepTimerMode === 'end_of_queue') return t('mov.sleep_end_of_queue_short')
   const sec = Math.max(0, player.sleepRemainingSeconds)
   const h = Math.floor(sec / 3600)
   const m = Math.floor((sec % 3600) / 60)
@@ -101,7 +103,7 @@ function toggleMute() {
     <button
       class="now-btn"
       :disabled="!currentTrack"
-      :title="currentTrack ? `${currentTrack.title} · 展开播放页 (↑)` : '暂无播放'"
+      :title="currentTrack ? t('mov.expand_player_hint', { title: currentTrack.title }) : t('mov.nothing_playing_title')"
       @click="currentTrack && emit('expand')"
     >
       <span class="now-pic">
@@ -112,8 +114,8 @@ function toggleMute() {
         <MovSourceMark v-if="currentTrack" :source="currentSource" badge />
       </span>
       <span class="now-text">
-        <span class="now-title mov-trunc">{{ footerDisplay ? footerDisplay.title : '未在播放' }}</span>
-        <span class="now-meta mov-trunc">{{ footerDisplay ? footerDisplay.subtitle : '选择一首录音开始聆听' }}</span>
+        <span class="now-title mov-trunc">{{ footerDisplay ? footerDisplay.title : t('mov.not_playing') }}</span>
+        <span class="now-meta mov-trunc">{{ footerDisplay ? footerDisplay.subtitle : t('mov.pick_recording_hint') }}</span>
       </span>
     </button>
 
@@ -121,13 +123,13 @@ function toggleMute() {
     <div class="bar-center">
       <div class="controls">
         <MovPlaybackModeButton mode="shuffle" :size="18" />
-        <button class="icon-btn" title="上一首" :disabled="!currentTrack" @click="player.previous()">
+        <button class="icon-btn" :title="t('mov.prev_track')" :disabled="!currentTrack" @click="player.previous()">
           <MovIcon name="prev" :size="19" />
         </button>
         <button
           class="major-btn"
           :class="{ loading: player.isLoadingAudioSlow }"
-          :title="player.isLoadingAudio ? '正在加载音频…' : (player.isPlaying ? '暂停' : '播放')"
+          :title="player.isLoadingAudio ? t('mov.loading_audio') : (player.isPlaying ? t('mov.pause') : t('mov.play'))"
           :aria-busy="player.isLoadingAudio || undefined"
           :disabled="!currentTrack"
           @click="player.togglePlayPause()"
@@ -135,7 +137,7 @@ function toggleMute() {
           <span v-if="player.isLoadingAudioSlow" class="btn-spinner" aria-hidden="true" />
           <MovIcon v-else :name="player.isPlaying ? 'pause' : 'play'" :size="20" />
         </button>
-        <button class="icon-btn" title="下一首" :disabled="!currentTrack" @click="player.next()">
+        <button class="icon-btn" :title="t('mov.next_track')" :disabled="!currentTrack" @click="player.next()">
           <MovIcon name="next" :size="19" />
         </button>
         <MovPlaybackModeButton mode="repeat" :size="18" />
@@ -145,7 +147,7 @@ function toggleMute() {
         <input
           type="range"
           class="mov-range scrub-range"
-          aria-label="播放进度"
+          :aria-label="t('mov.seek_bar')"
           :min="0"
           :max="Math.max(1, durationMs)"
           :value="displayPosMs"
@@ -164,19 +166,19 @@ function toggleMute() {
       <button
         class="icon-btn"
         :class="{ on: isLiked }"
-        title="喜欢"
+        :title="t('mov.like')"
         :disabled="!currentTrack"
         @click="currentTrack && liked.toggleTrack(currentTrack)"
       >
         <MovIcon name="heart" :filled="isLiked" :size="18" />
       </button>
-      <button class="icon-btn" title="静音" @click="toggleMute">
+      <button class="icon-btn" :title="t('mov.mute')" @click="toggleMute">
         <MovIcon :name="volumePct > 0 ? 'volume' : 'mute'" :size="18" />
       </button>
       <input
         type="range"
         class="mov-range vol-range"
-        aria-label="音量"
+        :aria-label="t('mov.volume')"
         min="0"
         max="100"
         :value="volumePct"
@@ -187,7 +189,7 @@ function toggleMute() {
       <button
         v-if="canOpenBili"
         class="icon-btn"
-        title="打开 B 站原视频"
+        :title="t('mov.open_bili_video')"
         @click="openOriginal(currentTrack)"
       >
         <MovIcon name="out" :size="17" />
@@ -195,7 +197,7 @@ function toggleMute() {
       <button
         v-else-if="youtubeUrl"
         class="icon-btn"
-        title="打开 YouTube 原视频"
+        :title="t('mov.open_youtube_video')"
         @click="openYouTubeOriginal"
       >
         <MovIcon name="out" :size="17" />
@@ -203,7 +205,7 @@ function toggleMute() {
       <button
         v-if="player.isSleepTimerActive"
         class="sleep-pill"
-        title="睡眠定时器"
+        :title="t('mov.sleep_timer')"
         @click="ws.showSleepModal = true"
       >
         <MovIcon name="clock" :size="15" />
@@ -212,7 +214,7 @@ function toggleMute() {
       <button
         class="icon-btn"
         :class="{ on: ws.sidePanelOpen }"
-        title="简介与队列"
+        :title="t('mov.info_and_queue')"
         :disabled="!currentTrack"
         @click="ws.toggleSidePanel()"
       >
@@ -220,7 +222,7 @@ function toggleMute() {
       </button>
       <button
         class="icon-btn"
-        title="打开播放页 (↑)"
+        :title="t('mov.open_player_shortcut')"
         :disabled="!currentTrack"
         @click="currentTrack && emit('expand')"
       >
@@ -271,7 +273,7 @@ function toggleMute() {
   position: relative;
   width: clamp(46px, 6vh, 62px);
   height: clamp(46px, 6vh, 62px);
-  border-radius: 6px;
+  border-radius: var(--mov-radius-artwork);
   overflow: hidden;
   flex: none;
   background: var(--mov-surface);

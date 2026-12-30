@@ -37,7 +37,14 @@ header{justify-content:space-between;height:80px;position:relative;z-index:2;bor
 .mark img{border-radius:24%;box-shadow:0 4px 10px rgba(34,28,23,.14)}
 nav{gap:clamp(18px,3vw,36px);font-size:15px;font-weight:500;color:var(--body)}
 nav a:hover{color:var(--ink)}
-nav a:last-child{color:var(--accent);font-weight:600}
+nav a[href="#download"]{color:var(--accent);font-weight:600}
+.lang-switch{font-size:13px;font-weight:600;color:var(--muted);padding:3px 10px;border:1px solid var(--line);border-radius:999px;background:var(--card);line-height:1.4;white-space:nowrap}
+.lang-switch:hover{color:var(--ink);border-color:var(--accent)}
+.textpage-bar{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.textpage .lang-switch{text-decoration:none;color:var(--muted)}
+.textpage .lang-switch:hover{color:var(--ink)}
+html[lang="en"] .lead{max-width:30em}
+html[lang="en"] .beat-copy p,html[lang="en"] .downloads p{max-width:34em}
 
 /* Hero */
 .hero{isolation:isolate;position:relative;overflow:hidden;background:radial-gradient(ellipse at 82% 70%,rgba(220,203,180,.5),transparent 56%),linear-gradient(var(--paper),var(--paper-deep))}
@@ -185,3 +192,5 @@ footer .mark{margin-right:auto;font-size:26px;color:var(--ink)}
   .button:hover,.win:hover{background:var(--accent-hover);color:#171513;border-color:var(--accent-hover)}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+.domain-notice{background:rgba(214,146,62,.14);border-bottom:1px solid rgba(214,146,62,.35);padding:10px 16px;text-align:center;font-size:14px;line-height:1.5;color:var(--ink)}
+.domain-notice a{color:var(--accent);font-weight:600;text-decoration:underline;text-underline-offset:2px;margin-left:6px}

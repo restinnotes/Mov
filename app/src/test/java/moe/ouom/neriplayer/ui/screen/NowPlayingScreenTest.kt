@@ -21,23 +21,6 @@ import kotlin.math.pow
 class NowPlayingScreenTest {
 
     @Test
-    fun `collapsed stored lyrics bypass direct renderer parsing`() {
-        val collapsedLyrics = """
-            [00:00.00]First line
-            [00:00.00]Second line
-            [00:00.00]Third line
-        """.trimIndent()
-
-        assertTrue(shouldBypassCollapsedStoredLyric(collapsedLyrics))
-        assertFalse(
-            shouldBypassCollapsedStoredLyric(
-                "[00:00.00]First line\n[00:12.00]Second line\n[00:24.00]Third line"
-            )
-        )
-        assertFalse(shouldBypassCollapsedStoredLyric(null))
-    }
-
-    @Test
     fun `wide lyrics use synced renderer when advanced lyrics are disabled`() {
         assertEquals(
             NowPlayingWideLyricsMode.SYNCED,
@@ -362,47 +345,29 @@ class NowPlayingScreenTest {
     }
 
     @Test
-    fun `download action remains visible when completed task exists but local file is gone`() {
-        assertFalse(
-            shouldHideDownloadActionForSong(
-                hasLocalDownload = false,
-                currentTask = null
-            )
-        )
+    fun `downloaded status survives task cleanup and resets after removing the copy`() {
+        val completed = DownloadTask(testSong(1L, "Song"), null, DownloadStatus.COMPLETED)
+        for (task in listOf(completed, null)) {
+            assertEquals(SongDownloadAction.DOWNLOADED, songDownloadAction(true, task))
+            assertEquals(SongDownloadAction.DOWNLOAD, songDownloadAction(false, task))
+        }
     }
 
     @Test
-    fun `download action hides only when actual local download exists`() {
-        assertTrue(
-            shouldHideDownloadActionForSong(
-                hasLocalDownload = true,
-                currentTask = null
-            )
+    fun `unfinished tasks keep their action even when a local file is already visible`() {
+        val song = testSong(1L, "Song")
+        val actions = mapOf(
+            DownloadStatus.QUEUED to SongDownloadAction.CANCEL,
+            DownloadStatus.DOWNLOADING to SongDownloadAction.CANCEL,
+            DownloadStatus.WAITING_NETWORK to SongDownloadAction.CANCEL,
+            DownloadStatus.CANCELLED to SongDownloadAction.RESUME,
+            DownloadStatus.FAILED to SongDownloadAction.RETRY
         )
-    }
-
-    @Test
-    fun `unfinished task keeps download action visible even when local download probe hits`() {
-        val task = DownloadTask(
-            song = SongItem(
-                id = 1L,
-                name = "Song",
-                artist = "Artist",
-                album = "Album",
-                albumId = 1L,
-                durationMs = 1_000L,
-                coverUrl = null
-            ),
-            progress = null,
-            status = DownloadStatus.DOWNLOADING
-        )
-
-        assertFalse(
-            shouldHideDownloadActionForSong(
-                hasLocalDownload = true,
-                currentTask = task
-            )
-        )
+        for ((status, action) in actions) {
+            val task = DownloadTask(song, null, status)
+            assertEquals(action, songDownloadAction(true, task))
+            assertEquals(action, songDownloadAction(false, task))
+        }
     }
 
     @Test

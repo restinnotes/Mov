@@ -3,6 +3,7 @@ export const OPEN_STATS_THRESHOLD = 10
 const SOURCES = new Set(['bilibili', 'netease', 'youtube', 'qq', 'local', 'other'])
 const ALLOWED_ENTRY_KEYS = new Set([
   'source',
+  'itemId',
   'composerId',
   'workIds',
   'clusterId',
@@ -12,6 +13,10 @@ const ALLOWED_ENTRY_KEYS = new Set([
 ])
 const ENTITY_ID_RE = /^(?:local|wd|oo|mb):[a-zA-Z0-9._~-]{1,96}$/
 const CLUSTER_ID_RE = /^(?:ref:(?:local|mb|wd|oo):[a-zA-Z0-9._~-]{1,96}|take:[a-f0-9]{64})$/
+const BILI_ITEM_ID_RE = /^BV[0-9A-Za-z]{10}(?::[0-9]{1,18})?$/
+const YOUTUBE_ITEM_ID_RE = /^[A-Za-z0-9_-]{11}$/
+const NETEASE_ITEM_ID_RE = /^[0-9]{1,19}$/
+const QQ_ITEM_ID_RE = /^[A-Za-z0-9]{6,32}$/
 const DAY_RE = /^(\d{4})-(\d{2})-(\d{2})$/
 const EARLIEST_DAY = '2025-01-01'
 const MAX_BODY_BYTES = 64 * 1024
@@ -27,12 +32,28 @@ const MINE_LIMIT_DAYS = 90
 
 export interface OpenStatsEntry {
   source: string
+  itemId?: string
   composerId?: string
   workIds?: string[]
   clusterId?: string
   performerIds?: string[]
   listenMs: number
   plays: number
+}
+
+function isValidItemId(source: string, itemId: string): boolean {
+  switch (source) {
+    case 'bilibili':
+      return BILI_ITEM_ID_RE.test(itemId)
+    case 'youtube':
+      return YOUTUBE_ITEM_ID_RE.test(itemId)
+    case 'netease':
+      return NETEASE_ITEM_ID_RE.test(itemId)
+    case 'qq':
+      return QQ_ITEM_ID_RE.test(itemId)
+    default:
+      return false
+  }
 }
 
 interface DayPayload {
@@ -83,6 +104,10 @@ function sanitizeEntry(raw: unknown): OpenStatsEntry | null {
     source: obj.source,
     listenMs: obj.listenMs,
     plays: obj.plays,
+  }
+  if (obj.itemId !== undefined) {
+    if (typeof obj.itemId !== 'string' || !isValidItemId(obj.source, obj.itemId)) return null
+    entry.itemId = obj.itemId
   }
   if (obj.composerId !== undefined) {
     if (typeof obj.composerId !== 'string' || !ENTITY_ID_RE.test(obj.composerId)) return null
@@ -284,6 +309,24 @@ export async function handleOpenStats(
       .bind(from, to, OPEN_STATS_THRESHOLD)
       .all<{ id: string; listenMs: number; plays: number; listeners: number }>()
 
+    const items = await db
+      .prepare(
+        `SELECT json_extract(e.value, '$.source') AS source,
+                json_extract(e.value, '$.itemId') AS itemId,
+                SUM(json_extract(e.value, '$.listenMs')) AS listenMs,
+                SUM(json_extract(e.value, '$.plays')) AS plays,
+                COUNT(DISTINCT d.contributor) AS listeners
+         FROM open_stats_daily d, json_each(d.entries) e
+         WHERE d.day >= ? AND d.day <= ?
+           AND json_extract(e.value, '$.itemId') IS NOT NULL
+         GROUP BY json_extract(e.value, '$.source'), json_extract(e.value, '$.itemId')
+         HAVING COUNT(DISTINCT d.contributor) >= ?
+         ORDER BY listenMs DESC, json_extract(e.value, '$.source'), json_extract(e.value, '$.itemId')
+         LIMIT 20`,
+      )
+      .bind(from, to, OPEN_STATS_THRESHOLD)
+      .all<{ source: string; itemId: string; listenMs: number; plays: number; listeners: number }>()
+
     const sourcesRows = await db
       .prepare(
         `SELECT json_extract(e.value, '$.source') AS source,
@@ -321,6 +364,7 @@ export async function handleOpenStats(
       works: works.results,
       recordings: recordings.results,
       performers: performers.results,
+      items: items.results,
       sources,
     })
   }

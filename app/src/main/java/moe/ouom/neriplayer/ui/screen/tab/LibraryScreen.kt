@@ -197,6 +197,7 @@ import org.burnoutcrew.reorderable.ItemPosition
 import org.burnoutcrew.reorderable.ReorderableItem
 import org.burnoutcrew.reorderable.detectReorder
 import org.burnoutcrew.reorderable.rememberReorderableLazyListState
+import moe.ouom.neriplayer.ui.theme.MovShapes
 import org.burnoutcrew.reorderable.reorderable
 
 private const val NETEASE_CATEGORY_PLAYLIST = 0
@@ -206,8 +207,8 @@ private const val FAVORITE_CATEGORY_ARTIST = 1
 private const val FAVORITE_CATEGORY_HOT = 2
 private const val LIBRARY_UI_PREFS = "library_ui_preferences"
 private const val KEY_LOCAL_ARTIST_SORT_MODE = "local_artist_sort_mode"
-private val LibraryPrimaryTabShape = RoundedCornerShape(20.dp)
-private val LibrarySearchFieldShape = RoundedCornerShape(16.dp)
+private val LibraryPrimaryTabShape = MovShapes.TabContainer
+private val LibrarySearchFieldShape = MovShapes.SearchField
 
 private val HotPlaylistPeriods = listOf(
     PlaybackStatsPeriod.WEEK,
@@ -277,7 +278,8 @@ private fun LibraryTab?.isRefreshable(): Boolean {
         LibraryTab.QQMUSIC,
         LibraryTab.BILI,
         LibraryTab.YTMUSIC,
-        LibraryTab.NETEASE -> true
+        LibraryTab.NETEASE,
+        LibraryTab.OFFLINE -> true
         else -> false
     }
 }
@@ -430,6 +432,8 @@ fun LibraryScreen(
         }
     }
 
+    var createLocalPlaylistTrigger by remember { mutableIntStateOf(0) }
+
     @Composable
     fun PersonalPlaylists() {
         LocalPlaylistList(
@@ -456,6 +460,8 @@ fun LibraryScreen(
             onReorder = { order ->
                 vm.reorderLocalPlaylists(order)
             },
+            externalSearchQuery = if (classical) shelfQuery else null,
+            createRequestTrigger = createLocalPlaylistTrigger,
             offlineMode = offlineMode
         )
     }
@@ -531,6 +537,7 @@ fun LibraryScreen(
                 vm.refreshNeteasePlaylists()
                 vm.refreshNeteaseAlbums()
             }
+            LibraryTab.OFFLINE -> moe.ouom.neriplayer.core.download.GlobalDownloadManager.refreshDownloadedSongsForManager(context)
             else -> Unit
         }
     }
@@ -545,18 +552,27 @@ fun LibraryScreen(
             title = { Text(stringResource(R.string.library_title)) },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
             actions = {
-                HapticIconButton(onClick = { showLinkImportDialog = true }) {
-                    Icon(Icons.Outlined.Link, contentDescription = "通过链接添加歌单")
+                if (currentTab == LibraryTab.LOCAL) {
+                    HapticIconButton(onClick = { createLocalPlaylistTrigger++ }) {
+                        Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.playlist_create))
+                    }
+                } else if (currentTab == LibraryTab.OFFLINE) {
+                    HapticIconButton(onClick = { onOpenOfflineFolder(LibraryOfflineFolder.MY_FILES) }) {
+                        Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.mov_import_audio))
+                    }
+                }
+                if (currentTab != LibraryTab.OFFLINE) {
+                    HapticIconButton(onClick = { showLinkImportDialog = true }) {
+                        Icon(Icons.Outlined.Link, contentDescription = stringResource(R.string.mov_lib_add_by_link))
+                    }
                 }
                 if (currentTab.isRefreshable() && !(currentTab == LibraryTab.QQMUSIC && offlineMode)) {
                     HapticIconButton(onClick = refreshCurrentSource) {
                         Icon(Icons.Filled.Refresh, stringResource(R.string.action_refresh))
                     }
                 }
-                if (currentTab != LibraryTab.LOCAL) {
-                    HapticIconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) shelfQuery = "" }) {
-                        Icon(Icons.Outlined.Search, stringResource(R.string.mov_library_search))
-                    }
+                HapticIconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) shelfQuery = "" }) {
+                    Icon(Icons.Outlined.Search, stringResource(R.string.mov_library_search))
                 }
             }
         ) else LargeTopAppBar(
@@ -568,7 +584,7 @@ fun LibraryScreen(
             ),
             actions = {
                 HapticIconButton(onClick = { showLinkImportDialog = true }) {
-                    Icon(Icons.Outlined.Link, contentDescription = "通过链接添加歌单")
+                    Icon(Icons.Outlined.Link, contentDescription = stringResource(R.string.mov_lib_add_by_link))
                 }
                 HapticIconButton(onClick = onOpenStats) {
                     Icon(
@@ -606,7 +622,7 @@ fun LibraryScreen(
                     MovLibrarySourceTabs(orderedTabs, selectedIndex, selectTab)
                     moe.ouom.neriplayer.ui.component.classical.MovCoachHintBanner(
                         hintKey = "library_mix_sync_v1",
-                        text = "不同平台的录音和本地文件，可以放进同一张自建歌单。",
+                        text = stringResource(R.string.mov_lib_mixed_sources_hint),
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                     )
                 } else {
@@ -619,7 +635,7 @@ fun LibraryScreen(
                     )
                 }
 
-                if (classical && searchOpen && currentTab != LibraryTab.LOCAL) {
+                if (classical && searchOpen) {
                     OutlinedTextField(
                         value = shelfQuery,
                         onValueChange = { shelfQuery = it },
@@ -713,11 +729,11 @@ fun LibraryScreen(
     if (showLinkImportDialog) {
         val detected = remember(linkImportInput) { recognizeExploreLink(linkImportInput) }
         val detectedLabel = when (detected) {
-            is ExploreLinkTarget.YouTubePlaylist -> "已识别：YouTube 公开歌单"
-            is ExploreLinkTarget.YouTubeVideo -> if (detected.playlistId != null) "已识别：YouTube 歌单" else "暂仅支持歌单链接（视频请使用探索页链接识别）"
-            is ExploreLinkTarget.NeteasePlaylist -> "已识别：网易云歌单"
-            is ExploreLinkTarget.BiliFavoriteFolder -> "已识别：B 站收藏夹"
-            else -> if (linkImportInput.isBlank()) "支持 YouTube、YouTube Music、网易云歌单、B 站收藏夹链接" else "暂未识别到可打开的歌单链接"
+            is ExploreLinkTarget.YouTubePlaylist -> stringResource(R.string.mov_lib_link_yt_public)
+            is ExploreLinkTarget.YouTubeVideo -> if (detected.playlistId != null) stringResource(R.string.mov_lib_link_yt_playlist) else stringResource(R.string.mov_lib_link_yt_video_only)
+            is ExploreLinkTarget.NeteasePlaylist -> stringResource(R.string.mov_lib_link_netease)
+            is ExploreLinkTarget.BiliFavoriteFolder -> stringResource(R.string.mov_lib_link_bili_folder)
+            else -> if (linkImportInput.isBlank()) stringResource(R.string.mov_lib_link_supported_hint) else stringResource(R.string.mov_lib_link_unrecognized)
         }
         val canOpen = detected is ExploreLinkTarget.YouTubePlaylist ||
             (detected is ExploreLinkTarget.YouTubeVideo && !detected.playlistId.isNullOrBlank()) ||
@@ -725,13 +741,13 @@ fun LibraryScreen(
             detected is ExploreLinkTarget.BiliFavoriteFolder
         AlertDialog(
             onDismissRequest = { showLinkImportDialog = false },
-            title = { Text("通过链接添加歌单") },
+            title = { Text(stringResource(R.string.mov_lib_add_by_link)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = linkImportInput,
                         onValueChange = { linkImportInput = it },
-                        placeholder = { Text("粘贴歌单链接或分享文案") },
+                        placeholder = { Text(stringResource(R.string.mov_lib_link_placeholder)) },
                         singleLine = false,
                         maxLines = 4,
                         modifier = Modifier.fillMaxWidth(),
@@ -789,7 +805,7 @@ fun LibraryScreen(
                         linkImportInput = ""
                         showLinkImportDialog = false
                     }
-                ) { Text("打开歌单") }
+                ) { Text(stringResource(R.string.mov_lib_open_playlist)) }
             },
             dismissButton = {
                 HapticTextButton(onClick = { showLinkImportDialog = false }) {
@@ -920,12 +936,12 @@ private fun YouTubeMusicPlaylistList(
                         supportingContent = {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
-                                    text = "公开 YouTube 歌单无需登录即可通过链接打开或导入；仅私人歌单需要连接账号。",
+                                    text = stringResource(R.string.mov_lib_yt_public_no_login_hint),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     HapticTextButton(onClick = onImportLink) {
-                                        Text(text = "通过链接添加公开歌单")
+                                        Text(text = stringResource(R.string.mov_lib_add_public_by_link))
                                     }
                                     if (error != null) {
                                         HapticTextButton(onClick = onRetry) {
@@ -1012,7 +1028,7 @@ private fun YouTubeMusicPlaylistList(
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .size(56.dp)
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(MovShapes.RowArtwork)
                             )
                         } else {
                             Icon(
@@ -1275,7 +1291,7 @@ private fun BiliPlaylistList(
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .size(56.dp)
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(MovShapes.RowArtwork)
                             )
                         } else {
                             Icon(
@@ -1303,6 +1319,8 @@ private fun LocalPlaylistList(
     onDelete: (List<Long>) -> Unit = {},
     onReorder: (List<Long>) -> Unit = {},
     onOpenSavedCollections: (() -> Unit)? = null,
+    externalSearchQuery: String? = null,
+    createRequestTrigger: Int = 0,
     offlineMode: Boolean
 ) {
     val context = LocalContext.current
@@ -1310,13 +1328,19 @@ private fun LocalPlaylistList(
     val showLocalArtists = ClassicalLowPower.localArtistDirectoryEnabled
     var savedLocalCategory by rememberSaveable { mutableIntStateOf(LOCAL_CATEGORY_PLAYLIST) }
     val selectedLocalCategory = visibleLocalLibraryCategory(savedLocalCategory, showLocalArtists)
-    var localSearchQuery by rememberSaveable { mutableStateOf("") }
+    var localSearchQueryState by rememberSaveable { mutableStateOf("") }
+    val localSearchQuery = externalSearchQuery ?: localSearchQueryState
     var localArtistSortMode by rememberSaveable {
         mutableStateOf(
             if (showLocalArtists) readLocalArtistSortMode(context) else LocalArtistSortMode.SONG_COUNT
         )
     }
     var showDialog by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(createRequestTrigger) {
+        if (createRequestTrigger > 0) {
+            showDialog = true
+        }
+    }
     var newName by rememberSaveable { mutableStateOf("") }
     var nameError by rememberSaveable { mutableStateOf<String?>(null) }
     var selectionMode by rememberSaveable { mutableStateOf(false) }
@@ -1541,32 +1565,34 @@ private fun LocalPlaylistList(
             .reorderable(reorderState)
     ) {
         val cardShape = RoundedCornerShape(12.dp)
-        item(key = "local_library_header") {
-            LocalLibraryHeaderContent(
-                selectedLocalCategory = selectedLocalCategory,
-                showLocalArtists = showLocalArtists,
-                selectionMode = selectionMode,
-                searchQuery = localSearchQuery,
-                onSearchQueryChange = { localSearchQuery = it },
-                onCreatePlaylist = { showDialog = true },
-                artistSortMode = localArtistSortMode,
-                onArtistSortModeChange = { sortMode ->
-                    localArtistSortMode = sortMode
-                    persistLocalArtistSortMode(context, sortMode)
-                },
-                onPlaylistSelected = {
-                    if (selectedLocalCategory != LOCAL_CATEGORY_PLAYLIST) {
-                        exitSelection()
-                        savedLocalCategory = LOCAL_CATEGORY_PLAYLIST
+        if (!ClassicalLowPower.enabled || showLocalArtists) {
+            item(key = "local_library_header") {
+                LocalLibraryHeaderContent(
+                    selectedLocalCategory = selectedLocalCategory,
+                    showLocalArtists = showLocalArtists,
+                    selectionMode = selectionMode,
+                    searchQuery = localSearchQuery,
+                    onSearchQueryChange = { localSearchQueryState = it },
+                    onCreatePlaylist = { showDialog = true },
+                    artistSortMode = localArtistSortMode,
+                    onArtistSortModeChange = { sortMode ->
+                        localArtistSortMode = sortMode
+                        persistLocalArtistSortMode(context, sortMode)
+                    },
+                    onPlaylistSelected = {
+                        if (selectedLocalCategory != LOCAL_CATEGORY_PLAYLIST) {
+                            exitSelection()
+                            savedLocalCategory = LOCAL_CATEGORY_PLAYLIST
+                        }
+                    },
+                    onArtistSelected = {
+                        if (selectedLocalCategory != LOCAL_CATEGORY_ARTIST) {
+                            exitSelection()
+                            savedLocalCategory = LOCAL_CATEGORY_ARTIST
+                        }
                     }
-                },
-                onArtistSelected = {
-                    if (selectedLocalCategory != LOCAL_CATEGORY_ARTIST) {
-                        exitSelection()
-                        savedLocalCategory = LOCAL_CATEGORY_ARTIST
-                    }
-                }
-            )
+                )
+            }
         }
 
         if (selectedLocalCategory == LOCAL_CATEGORY_ARTIST) {
@@ -1773,7 +1799,7 @@ private fun LocalPlaylistList(
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier
                                             .size(56.dp)
-                                            .clip(RoundedCornerShape(8.dp))
+                                            .clip(MovShapes.RowArtwork)
                                     )
                                 } else {
                                     Icon(
@@ -1895,7 +1921,7 @@ private fun LocalPlaylistList(
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier
                                             .size(56.dp)
-                                            .clip(RoundedCornerShape(8.dp))
+                                            .clip(MovShapes.RowArtwork)
                                     )
                                 } else {
                                     Icon(
@@ -2071,7 +2097,7 @@ private fun LocalPlaylistList(
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier
                                             .size(56.dp)
-                                            .clip(RoundedCornerShape(8.dp))
+                                            .clip(MovShapes.RowArtwork)
                                     )
                                 } else {
                                     Icon(
@@ -2779,7 +2805,7 @@ private fun NeteasePlaylistRow(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .size(56.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(MovShapes.RowArtwork)
                 )
             }
         )
@@ -2829,7 +2855,7 @@ private fun NeteaseAlbumRow(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .size(56.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(MovShapes.RowArtwork)
                 )
             }
         )
@@ -2986,7 +3012,7 @@ private fun NeteasePlaylistList(
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .size(56.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(MovShapes.RowArtwork)
                         )
                     }
                 )
@@ -3141,7 +3167,7 @@ private fun NeteaseAlbumList(
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .size(56.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(MovShapes.RowArtwork)
                         )
                     }
                 )
@@ -3661,7 +3687,7 @@ private fun FavoritePlaylistList(
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier
                                             .size(56.dp)
-                                            .clip(RoundedCornerShape(8.dp))
+                                            .clip(MovShapes.RowArtwork)
                                     )
                                 } else {
                                     Icon(

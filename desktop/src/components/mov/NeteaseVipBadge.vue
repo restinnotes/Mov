@@ -38,7 +38,7 @@ const tag = computed(() =>
   flex: none;
   padding: 0 5px;
   height: 17px;
-  border-radius: 4px;
+  border-radius: var(--mov-radius-badge, 4px);
   font-size: 10px;
   font-weight: 700;
   line-height: 1;

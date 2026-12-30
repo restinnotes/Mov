@@ -109,6 +109,7 @@ export function usePointerListReorder(options: PointerListReorderOptions) {
     }
 
     const listRect = list.getBoundingClientRect()
+    const scrollTop = list.scrollTop
     const rows = [...list.querySelectorAll<HTMLElement>(options.itemSelector)]
     const draggedIndex = rows.findIndex(row => (row.dataset.dragKey || '') === draggedKey)
     dragPrevSiblingKey = draggedIndex > 0 ? rows[draggedIndex - 1].dataset.dragKey || null : null
@@ -116,12 +117,13 @@ export function usePointerListReorder(options: PointerListReorderOptions) {
       ? rows[draggedIndex + 1].dataset.dragKey || null
       : null
     // 用布局位置（offsetTop）而非 getBoundingClientRect：目标行的位移过渡带 transform，
-    // 若采样含 transform 会把视觉位移反馈进目标计算，造成边界处目标来回翻转闪烁
+    // 若采样含 transform 会把视觉位移反馈进目标计算，造成边界处目标来回翻转闪烁；
+    // 当列表容器自身可滚动时减去 scrollTop，把坐标换算回视口坐标系。
     dragRowSnapshots = rows
       .map(row => {
         const layoutTop = row.offsetTop
         const layoutHeight = row.offsetHeight
-        const top = listRect.top + layoutTop
+        const top = listRect.top + layoutTop - scrollTop
         const key = row.dataset.dragKey || ''
         return {
           key,

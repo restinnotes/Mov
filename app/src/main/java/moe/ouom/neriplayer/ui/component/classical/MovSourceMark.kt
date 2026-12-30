@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material3.Icon
@@ -20,6 +19,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.classical.MovRecordingSource
+import moe.ouom.neriplayer.ui.theme.MovShapes
 
 internal fun movSourceMarkTint(source: MovRecordingSource, fallback: Color): Color = when (source) {
     MovRecordingSource.BILIBILI, MovRecordingSource.YOUTUBE, MovRecordingSource.QQ -> Color.Unspecified
@@ -65,7 +65,7 @@ internal fun MovCoverSourceBadge(
         modifier = modifier
             .padding(3.dp)
             .size(18.dp)
-            .clip(RoundedCornerShape(5.dp))
+            .clip(MovShapes.Badge)
             .background(Color.Black.copy(alpha = 0.62f)),
         contentAlignment = Alignment.Center
     ) {

@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import style from '../../assets/manual/manual.css?inline'
 
+const { t, locale } = useI18n()
 const props = defineProps<{ start: 'guide' | 'privacy' }>()
 const emit = defineEmits<{ close: [], external: [url: string] }>()
-const pages = import.meta.glob<string>('../../assets/manual/*.html', {
+const pages = import.meta.glob<string>('../../assets/manual/**/*.html', {
   query: '?raw', import: 'default', eager: true,
 })
 const pictures = import.meta.glob<string>('../../assets/manual/*.webp', {
@@ -17,7 +19,38 @@ const history: { file: string, top: number }[] = []
 const canGoBack = ref(false)
 let current = ''
 let root: ShadowRoot
-const path = (name: string) => '../../assets/manual/' + name
+let manualSheet: CSSStyleSheet | null = null
+
+function applyManualStyles() {
+  if ('adoptedStyleSheets' in root && typeof CSSStyleSheet !== 'undefined') {
+    if (!manualSheet) {
+      manualSheet = new CSSStyleSheet()
+      manualSheet.replaceSync(style)
+    }
+    root.adoptedStyleSheets = [manualSheet]
+    return true
+  }
+  return false
+}
+
+function normalizeFileName(name: string): string {
+  return name.replace(/^(\.\.\/|\.\/)+/, '').replace(/^en\//, '')
+}
+
+function resolvePageHtml(file: string): string | undefined {
+  const clean = normalizeFileName(file)
+  const isZh = locale.value.toLowerCase().startsWith('zh')
+  if (!isZh) {
+    const enHtml = pages[`../../assets/manual/en/${clean}`]
+    if (enHtml) return enHtml
+  }
+  return pages[`../../assets/manual/${clean}`]
+}
+
+function resolvePictureUrl(src: string): string | undefined {
+  const base = src.split('/').pop() || src
+  return pictures[`../../assets/manual/${base}`]
+}
 
 function scrollToAnchor(hash: string) {
   if (!hash) return
@@ -31,16 +64,24 @@ function scrollToAnchor(hash: string) {
 
 // Only assemble the bundled manual. Its CSS and page anchors stay inside the reader.
 function show(file: string, top = 0, hash = '') {
+  const clean = normalizeFileName(file)
+  const html = resolvePageHtml(clean)
+  if (!html) return
   const template = document.createElement('template')
-  template.innerHTML = pages[path(file)]
+  template.innerHTML = html
   const article = template.content.querySelector('main')!
   for (const img of article.querySelectorAll('img')) {
-    img.src = pictures[path(img.getAttribute('src')!)]
+    const resolved = resolvePictureUrl(img.getAttribute('src') || '')
+    if (resolved) img.src = resolved
   }
-  const css = document.createElement('style')
-  css.textContent = style
-  root.replaceChildren(css, article)
-  current = file
+  if (applyManualStyles()) {
+    root.replaceChildren(article)
+  } else {
+    const css = document.createElement('style')
+    css.textContent = style
+    root.replaceChildren(css, article)
+  }
+  current = clean
   canGoBack.value = history.length > 0
   if (hash) {
     scrollToAnchor(hash)
@@ -60,10 +101,11 @@ function follow(event: Event) {
     emit('external', dest)
   } else {
     const [file, hash = ''] = dest.split('#')
-    if (pages[path(file)]) {
-      if (file !== current) history.push({ file: current, top: holder.value!.scrollTop })
-      show(file, 0, hash)
-    } else if (pictures[path(file)]) {
+    if (resolvePageHtml(file)) {
+      const clean = normalizeFileName(file)
+      if (clean !== current) history.push({ file: current, top: holder.value!.scrollTop })
+      show(clean, 0, hash)
+    } else if (resolvePictureUrl(file)) {
       enlarged.value = link.querySelector('img')!
     }
   }
@@ -85,14 +127,14 @@ onMounted(() => {
 
 <template>
   <Teleport to="body">
-    <dialog ref="dialog" class="manual-dialog" aria-label="Mov. 帮助" @keydown.stop
+    <dialog ref="dialog" class="manual-dialog" :aria-label="t('manual.title')" @keydown.stop
       @cancel.prevent="enlarged ? enlarged = undefined : emit('close')" @click.self="emit('close')">
       <div class="manual-bar">
-        <button v-if="canGoBack" type="button" @click="back">← 返回</button>
-        <button type="button" @click="emit('close')">关闭 ✕</button>
+        <button v-if="canGoBack" type="button" @click="back">{{ t('manual.back') }}</button>
+        <button type="button" @click="emit('close')">{{ t('manual.close') }}</button>
       </div>
       <div ref="holder" class="manual-scroll" tabindex="0" />
-      <button v-if="enlarged" type="button" class="manual-photo" aria-label="关闭大图" @click="enlarged = undefined">
+      <button v-if="enlarged" type="button" class="manual-photo" :aria-label="t('manual.close_preview')" @click="enlarged = undefined">
         <img :src="enlarged.src" :alt="enlarged.alt">
       </button>
     </dialog>
@@ -100,12 +142,14 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.manual-dialog { margin: auto; border: 0; padding: 0; overflow: hidden; border-radius: 16px; width: min(94vw,1160px); height: 91vh; }
+.manual-dialog { margin: auto; border: 0; padding: 0; overflow: hidden; border-radius: 16px; width: min(94vw,1160px); height: 91vh; background: #141210; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55); }
 .manual-dialog::backdrop { background: #0008; }
 .manual-bar { display: flex; align-items: center; height: 42px; background: #1e1b18; color: #f2ede6; border-bottom: 1px solid rgba(234, 215, 188, 0.12); }
-.manual-bar button { color: inherit; cursor: pointer; padding: 8px 20px; background: none; border: 0; }
+.manual-bar button { color: inherit; cursor: pointer; padding: 8px 20px; background: none; border: 0; outline: none; border-radius: 8px; }
+.manual-bar button:hover { background: rgba(244, 239, 232, 0.08); }
+.manual-bar button:focus-visible { outline: 2px solid #f0ba78; outline-offset: -3px; }
 .manual-bar button:last-child { margin-left: auto; }
-.manual-scroll { height: calc(100% - 42px); overflow: auto; overscroll-behavior: contain; }
+.manual-scroll { height: calc(100% - 42px); overflow: auto; overscroll-behavior: contain; background: #141210; }
 .manual-photo { position: absolute; inset: 0; background: #141210ee; width: 100%; height: 100%; cursor: zoom-out; border: none; }
 .manual-photo img { width: 100%; height: 100%; object-fit: contain; }
 </style>

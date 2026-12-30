@@ -783,6 +783,149 @@ impl NeteaseClient {
             &params,
         ).await
     }
+
+    /// 拉取网易云歌曲评论（v2 接口）：featured=true 精选/最热(sortType=2)，false 最新(sortType=3)。
+    pub async fn get_song_comments(
+        &self,
+        song_id: u64,
+        featured: bool,
+        page_num: u64,
+        page_size: u64,
+        cursor: &str,
+    ) -> AppResult<crate::api::comments::SourceCommentPage> {
+        let sort_type = if featured { "2" } else { "3" };
+        let pn = page_num.max(1).to_string();
+        let ps = page_size.clamp(1, 50).to_string();
+        let cur = if page_num > 1 && !cursor.trim().is_empty() {
+            cursor.trim().to_string()
+        } else {
+            "0".to_string()
+        };
+        let thread_id = format!("R_SO_4_{song_id}");
+        let resp = self
+            .http
+            .send(|client| {
+                client
+                    .get(format!("{BASE_URL}/api/v2/resource/comments"))
+                    .query(&[
+                        ("threadId", thread_id.as_str()),
+                        ("pageNo", pn.as_str()),
+                        ("pageSize", ps.as_str()),
+                        ("sortType", sort_type),
+                        ("cursor", cur.as_str()),
+                    ])
+                    .header("User-Agent", USER_AGENT)
+                    .header("Referer", "https://music.163.com/")
+                    .header("X-Real-IP", DEFAULT_REAL_IP)
+                    .header("X-Forwarded-For", DEFAULT_REAL_IP)
+            })
+            .await?;
+        let root = parse_json_response(resp, "netease comments").await?;
+        crate::api::comments::parse_netease_comments_page(&root, page_num.max(1), page_size.clamp(1, 50))
+    }
+
+    /// 拉取网易云歌曲评论楼中楼回复（cursor 为空或 "-1" 表示第一页）。
+    pub async fn get_song_comment_replies(
+        &self,
+        song_id: u64,
+        parent_comment_id: &str,
+        page_size: u64,
+        cursor: &str,
+    ) -> AppResult<crate::api::comments::SourceCommentPage> {
+        let ps = page_size.clamp(1, 50).to_string();
+        let time = if cursor.trim().is_empty() {
+            "-1"
+        } else {
+            cursor.trim()
+        };
+        let thread_id = format!("R_SO_4_{song_id}");
+        let resp = self
+            .http
+            .send(|client| {
+                client
+                    .get(format!("{BASE_URL}/api/resource/comment/floor/get"))
+                    .query(&[
+                        ("parentCommentId", parent_comment_id),
+                        ("threadId", thread_id.as_str()),
+                        ("limit", ps.as_str()),
+                        ("time", time),
+                    ])
+                    .header("User-Agent", USER_AGENT)
+                    .header("Referer", "https://music.163.com/")
+                    .header("X-Real-IP", DEFAULT_REAL_IP)
+                    .header("X-Forwarded-For", DEFAULT_REAL_IP)
+            })
+            .await?;
+        let root = parse_json_response(resp, "netease floor replies").await?;
+        crate::api::comments::parse_netease_floor_replies_page(
+            &root,
+            parent_comment_id,
+            page_size.clamp(1, 50),
+        )
+    }
+
+    /// 发送网易云歌曲评论或回复（WEAPI，依赖登录态 MUSIC_U / __csrf）。
+    pub async fn send_song_comment(
+        &self,
+        song_id: u64,
+        content: &str,
+        parent_comment_id: Option<&str>,
+    ) -> AppResult<crate::api::comments::SourceCommentItem> {
+        let trimmed = content.trim();
+        if trimmed.is_empty() {
+            return Err(AppError::Api(
+                crate::i18n::msg("评论内容不能为空", "Comment cannot be empty.").into(),
+            ));
+        }
+        let parent = parent_comment_id.map(str::trim).filter(|s| !s.is_empty());
+        let (path, params) = if let Some(pid) = parent {
+            (
+                format!("{BASE_URL}/weapi/resource/comments/reply"),
+                json!({
+                    "threadId": format!("R_SO_4_{song_id}"),
+                    "commentId": pid,
+                    "content": trimmed
+                }),
+            )
+        } else {
+            (
+                format!("{BASE_URL}/weapi/resource/comments/add"),
+                json!({
+                    "threadId": format!("R_SO_4_{song_id}"),
+                    "content": trimmed
+                }),
+            )
+        };
+        let mut root = self.weapi_post_write(&path, &params).await?;
+        if matches!(root["code"].as_i64(), Some(301 | 302)) {
+            self.ensure_weapi_session().await;
+            root = self.weapi_post_write(&path, &params).await?;
+        }
+        let code = root["code"].as_i64().unwrap_or(-1);
+        if code != 200 {
+            let msg = root["message"]
+                .as_str()
+                .or_else(|| root["msg"].as_str())
+                .unwrap_or("");
+            return Err(AppError::Api(crate::api::comments::map_netease_send_error(code, msg)));
+        }
+        if let Some(item) = crate::api::comments::parse_netease_comment_item(&root["comment"], parent) {
+            return Ok(item);
+        }
+        Ok(crate::api::comments::SourceCommentItem {
+            rpid: format!("local-{}", chrono::Utc::now().timestamp_millis()),
+            mid: 0,
+            uname: crate::i18n::msg("我", "Me").into(),
+            avatar: String::new(),
+            ctime: chrono::Utc::now().timestamp(),
+            message: trimmed.to_string(),
+            like: 0,
+            rcount: 0,
+            root: parent.map(str::to_string),
+            parent: parent.map(str::to_string),
+            replies_preview: Vec::new(),
+        })
+    }
 }
 
 fn parse_song_url_response(body: &Value) -> NeteaseSongUrl {

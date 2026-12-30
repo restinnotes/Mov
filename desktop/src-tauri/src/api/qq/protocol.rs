@@ -133,7 +133,13 @@ pub async fn import_raw(client: &QqMusicClient, raw: &Value) -> AppResult<String
     match client.verify(&v).await {
         Ok(()) => {}
         Err(AppError::Api(msg)) if msg == "qq_expired" => {
-            return Err(AppError::Api("QQ 音乐云端凭据已过期，请重新登录".into()));
+            return Err(AppError::Api(
+                crate::i18n::msg(
+                    "QQ 音乐云端凭据已过期，请重新登录",
+                    "QQ Music cloud credentials have expired. Please sign in again.",
+                )
+                .into(),
+            ));
         }
         Err(err) => {
             log::warn!(target: "qq", "QQ 凭据在线校验失败，先保留已解析的云端凭据: {err}");

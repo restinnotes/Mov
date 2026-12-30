@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { useMovWorkspaceStore } from '@/stores/movWorkspace'
 import { useClassicalCatalogStore } from '@/stores/classicalCatalog'
 import { useSourceInspectorStore } from '@/stores/sourceInspector'
@@ -33,6 +34,7 @@ import MovIcon from './MovIcon.vue'
 import MovSourceMark from './MovSourceMark.vue'
 import NeteaseVipBadge from './NeteaseVipBadge.vue'
 
+const { t } = useI18n()
 const router = useRouter()
 const ws = useMovWorkspaceStore()
 const classical = useClassicalCatalogStore()
@@ -111,10 +113,10 @@ const uploaderOrArtist = computed(() => {
 const sourceName = computed(() => {
   switch (source.value) {
     case 'bilibili': return 'Bilibili'
-    case 'netease': return '网易云音乐'
+    case 'netease': return t('source.netease')
     case 'youtube': return 'YouTube'
-    case 'qq': return 'QQ 音乐'
-    case 'local': return '本地文件'
+    case 'qq': return t('qq.source')
+    case 'local': return t('original_title.local_file')
     default: return ''
   }
 })
@@ -123,13 +125,13 @@ const durationText = computed(() =>
   track.value?.durationMs ? formatTrackDuration(track.value.durationMs) : '',
 )
 
-async function copyText(text: string, label = '原标题') {
+async function copyText(text: string, label?: string) {
   if (!text) return
   try {
     await navigator.clipboard.writeText(text)
-    toast.show(`已复制${label}`)
+    toast.show(t('original_title.copied', { label: label || t('original_title.original_title') }))
   } catch {
-    toast.error('复制失败')
+    toast.error(t('original_title.copy_failed'))
   }
 }
 
@@ -156,13 +158,13 @@ function openNeteaseArtist() {
       class="mov-modal-backdrop"
       @click.self="ws.closeOriginalTitleDialog()"
     >
-      <div class="orig-card" role="dialog" aria-modal="true" aria-label="查看原标题">
+      <div class="orig-card" role="dialog" aria-modal="true" :aria-label="t('original_title.title')">
         <div class="orig-head">
           <div class="orig-head-title">
             <MovSourceMark :source="source" :size="16" />
-            <h3>查看原标题</h3>
+            <h3>{{ t('original_title.title') }}</h3>
           </div>
-          <button class="mov-modal-close" title="关闭 (Esc)" @click="ws.closeOriginalTitleDialog()">
+          <button class="mov-modal-close" :title="t('original_title.close_esc')" @click="ws.closeOriginalTitleDialog()">
             <MovIcon name="close" :size="18" />
           </button>
         </div>
@@ -173,7 +175,7 @@ function openNeteaseArtist() {
             v-if="normalizedTitle && normalizedTitle.toLowerCase() !== rawTrackTitle.toLowerCase()"
             class="orig-normalized"
           >
-            <span class="orig-label">当前规范化展示</span>
+            <span class="orig-label">{{ t('original_title.normalized_display') }}</span>
             <p class="orig-norm-title">{{ normalizedTitle }}</p>
             <p v-if="normalizedSub" class="orig-norm-sub">{{ normalizedSub }}</p>
           </div>
@@ -181,10 +183,10 @@ function openNeteaseArtist() {
           <!-- 投稿原题（B站且与分P不同时） -->
           <div v-if="hasDistinctSubmission" class="orig-block">
             <div class="orig-block-head">
-              <span class="orig-label">投稿原题</span>
-              <button class="copy-mini" @click="copyText(submissionTitle, '投稿原题')">
+              <span class="orig-label">{{ t('original_title.submission_title') }}</span>
+              <button class="copy-mini" @click="copyText(submissionTitle, t('original_title.submission_title'))">
                 <MovIcon name="copy" :size="13" />
-                <span>复制</span>
+                <span>{{ t('original_title.copy') }}</span>
               </button>
             </div>
             <p class="orig-raw">{{ submissionTitle }}</p>
@@ -194,11 +196,11 @@ function openNeteaseArtist() {
           <div class="orig-block">
             <div class="orig-block-head">
               <span class="orig-label">
-                {{ source === 'bilibili' ? (hasDistinctSubmission ? '当前分 P 原题' : '投稿原题') : '原始标题' }}
+                {{ source === 'bilibili' ? (hasDistinctSubmission ? t('original_title.current_part_title') : t('original_title.submission_title')) : t('original_title.raw_title') }}
               </span>
-              <button class="copy-mini" @click="copyText(rawTrackTitle, '原标题')">
+              <button class="copy-mini" @click="copyText(rawTrackTitle, t('original_title.original_title'))">
                 <MovIcon name="copy" :size="13" />
-                <span>复制</span>
+                <span>{{ t('original_title.copy') }}</span>
               </button>
             </div>
             <p class="orig-raw">{{ rawTrackTitle || '—' }}</p>
@@ -207,7 +209,7 @@ function openNeteaseArtist() {
           <!-- 曲目元信息 -->
           <dl class="orig-meta">
             <div v-if="uploaderOrArtist">
-              <dt>{{ source === 'bilibili' ? 'UP 主' : '歌手' }}</dt>
+              <dt>{{ source === 'bilibili' ? t('original_title.uploader') : t('source.artist') }}</dt>
               <dd>
                 <button v-if="isNetease" type="button" class="orig-meta-link" @click="openNeteaseArtist">
                   {{ uploaderOrArtist }}
@@ -216,27 +218,27 @@ function openNeteaseArtist() {
               </dd>
             </div>
             <div v-if="albumLabel || isNetease">
-              <dt>专辑</dt>
+              <dt>{{ t('source.album') }}</dt>
               <dd>
                 <button v-if="isNetease" type="button" class="orig-meta-link" @click="openNeteaseAlbum">
-                  {{ albumLabel || '查看所属专辑' }}
+                  {{ albumLabel || t('source.viewBelongingAlbum') }}
                 </button>
                 <template v-else>{{ albumLabel }}</template>
               </dd>
             </div>
             <div v-if="sourceName">
-              <dt>来源</dt>
+              <dt>{{ t('original_title.source') }}</dt>
               <dd>{{ sourceName }}</dd>
             </div>
             <div v-if="neteaseAccessTag">
-              <dt>播放权限</dt>
+              <dt>{{ t('original_title.playback_access') }}</dt>
               <dd class="orig-vip-dd">
                 <NeteaseVipBadge :track="track" />
                 <span>{{ neteaseAccessTag.description }}</span>
               </dd>
             </div>
             <div v-if="durationText">
-              <dt>时长</dt>
+              <dt>{{ t('original_title.duration') }}</dt>
               <dd class="tnum">{{ durationText }}</dd>
             </div>
             <div v-if="bvid">
@@ -262,19 +264,19 @@ function openNeteaseArtist() {
           <template v-else-if="isNetease">
             <button class="orig-btn ghost" @click="openNeteaseAlbum">
               <MovIcon name="album" :size="14" />
-              <span>查看专辑</span>
+              <span>{{ t('source.viewAlbum') }}</span>
             </button>
             <button class="orig-btn ghost" @click="openNeteaseArtist">
               <MovIcon name="artist" :size="14" />
-              <span>查看歌手</span>
+              <span>{{ t('source.viewArtist') }}</span>
             </button>
           </template>
           <div class="orig-foot-spacer" />
-          <button class="orig-btn ghost" @click="copyText(primaryCopyText, '原标题')">
+          <button class="orig-btn ghost" @click="copyText(primaryCopyText, t('original_title.original_title'))">
             <MovIcon name="copy" :size="14" />
-            <span>复制原题</span>
+            <span>{{ t('original_title.copy_original') }}</span>
           </button>
-          <button class="orig-btn primary" @click="ws.closeOriginalTitleDialog()">关闭</button>
+          <button class="orig-btn primary" @click="ws.closeOriginalTitleDialog()">{{ t('common.close') }}</button>
         </div>
       </div>
     </div>
@@ -472,7 +474,7 @@ function openNeteaseArtist() {
   gap: 6px;
   height: 34px;
   padding: 0 14px;
-  border-radius: 7px;
+  border-radius: var(--mov-radius-control);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;

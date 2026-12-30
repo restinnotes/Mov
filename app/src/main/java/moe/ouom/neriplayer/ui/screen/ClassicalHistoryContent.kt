@@ -44,6 +44,7 @@ import moe.ouom.neriplayer.ui.component.classical.MovRecordingContent
 import moe.ouom.neriplayer.ui.component.overlay.DensityScaledAlertDialog as AlertDialog
 import moe.ouom.neriplayer.ui.effect.glass.AdvancedGlassRole
 import moe.ouom.neriplayer.ui.effect.glass.AdvancedGlassSurface
+import moe.ouom.neriplayer.ui.theme.MovShapes
 
 private val HistoryTopic.category: Int get() = when (dimension) {
     ListeningDimension.COMPOSER -> R.string.classical_stat_composer
@@ -195,7 +196,7 @@ internal fun ExploreDiscoveryContent(
             if (!topics.isNullOrEmpty()) {
                 moe.ouom.neriplayer.ui.component.classical.MovCoachHintBanner(
                     hintKey = "smart_review_v1",
-                    text = "演奏者分错了？用「AI 整理」校对，原标题会保留。"
+                    text = stringResource(R.string.mov_history_ai_review_hint)
                 )
                 Row(
                     Modifier.fillMaxWidth()
@@ -459,6 +460,7 @@ internal fun HistoryToolsContent(
                                 SuggestionChip(
                                     onClick = { browseKey = tag.key },
                                     modifier = Modifier.testTag("discover:${tag.key}"),
+                                    shape = MovShapes.Pill,
                                     label = {
                                         Text(
                                             tag.displayLabel(),
@@ -773,6 +775,7 @@ private fun HistoryBatchDialog(
                             selected = filterDim == dim,
                             onClick = { filterDim = dim },
                             label = { Text(stringResource(labelId)) },
+                            shape = MovShapes.Pill,
                         )
                     }
                 }

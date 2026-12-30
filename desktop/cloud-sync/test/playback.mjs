@@ -7,11 +7,11 @@ import worker from '../src/index.ts'
 
 function setup(onPrepare = () => {}) {
   const db = new DatabaseSync(':memory:')
-  for (const migration of ['0001_init', '0002_playback', '0003_privacy', '0005_account_binding']) {
+  for (const migration of ['0001_init', '0002_playback', '0003_privacy', '0005_account_binding', '0006_password_e2ee']) {
     db.exec(readFileSync(new URL('../migrations/' + migration + '.sql', import.meta.url), 'utf8'))
   }
   for (const name of ['one', 'two']) {
-    db.prepare("INSERT INTO users VALUES (?, ?, ?, '', '', 0, 0)").run(name, name, name)
+    db.prepare("INSERT INTO users (id, username, display_name, password_salt, password_hash, created_at, updated_at) VALUES (?, ?, ?, '', '', 0, 0)").run(name, name, name)
     db.prepare("INSERT INTO sessions (token_hash, user_id, device_name, created_at, last_used_at, session_id, platform, cred_trusted) VALUES (?, ?, '', 0, 0, ?, 'android', 0)")
       .run(createHash('sha256').update(name).digest('hex'), name, 'sess-' + name + '-000001')
   }

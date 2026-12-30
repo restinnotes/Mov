@@ -6,8 +6,9 @@ import { AUTH_CHANGED_EVENT, useAuthStore } from './auth'
 import { useToastStore } from './toast'
 import type { TrackInfo } from './player'
 import type { NeteaseArtistRef } from '@/modules/netease/navigation'
-import { LIKED_NAMES, LOCAL_NAMES } from '@/modules/library/shelves'
+import { LIKED_NAMES, LOCAL_NAMES, displayPlaylistName } from '@/modules/library/shelves'
 import { toBackendTrack } from '@/modules/lyrics/syncTrackPayload'
+import { t } from '@/i18n'
 
 export interface BiliMusicUpdateItem {
   bvid: string
@@ -213,18 +214,68 @@ export const useMovWorkspaceStore = defineStore('movWorkspace', () => {
     artistPickerCandidates.value = []
   }
 
+  function persistRecentBrowsed(list: RecentBrowsedItem[]) {
+    try {
+      localStorage.setItem(BROWSED_CACHE_KEY, JSON.stringify(list))
+    } catch {
+      try {
+        // 自定义封面可能是较大的 base64 data URL；超配额时剥离本地歌单的内联封面，启动后会由 railPlaylists 自动补回
+        const slim = list.map(entry =>
+          entry.key.startsWith('local:') && entry.coverUrl.startsWith('data:')
+            ? { ...entry, coverUrl: '' }
+            : entry,
+        )
+        localStorage.setItem(BROWSED_CACHE_KEY, JSON.stringify(slim))
+      } catch { /* ignore */ }
+    }
+  }
+
+  function syncBrowsedFromRailPlaylists(playlists: RailPlaylistItem[]) {
+    if (!recentBrowsed.value.length) return
+    const byKey = new Map<string, RailPlaylistItem>()
+    for (const pl of playlists) {
+      byKey.set(`local:${pl.id}`, pl)
+    }
+    let changed = false
+    const next = recentBrowsed.value.map((entry) => {
+      const pl = byKey.get(entry.key)
+      if (!pl) return entry
+      const nextTitle = displayPlaylistName(pl.name, t)
+      const nextCover = pl.cover_url || ''
+      const nextSubtitle = t('mov.track_count_short', { count: pl.track_count })
+      if (
+        entry.title === nextTitle
+        && entry.coverUrl === nextCover
+        && entry.subtitle === nextSubtitle
+      ) {
+        return entry
+      }
+      changed = true
+      return {
+        ...entry,
+        title: nextTitle,
+        coverUrl: nextCover,
+        subtitle: nextSubtitle,
+      }
+    })
+    if (changed) {
+      recentBrowsed.value = next
+      persistRecentBrowsed(next)
+    }
+  }
+
   function recordBrowsed(item: Omit<RecentBrowsedItem, 'visitedAt'>) {
     const next: RecentBrowsedItem[] = [
       { ...item, visitedAt: Date.now() },
       ...recentBrowsed.value.filter(entry => entry.key !== item.key),
     ].slice(0, MAX_BROWSED)
     recentBrowsed.value = next
-    try { localStorage.setItem(BROWSED_CACHE_KEY, JSON.stringify(next)) } catch { /* ignore */ }
+    persistRecentBrowsed(next)
   }
 
   function removeBrowsed(key: string) {
     recentBrowsed.value = recentBrowsed.value.filter(entry => entry.key !== key)
-    try { localStorage.setItem(BROWSED_CACHE_KEY, JSON.stringify(recentBrowsed.value)) } catch { /* ignore */ }
+    persistRecentBrowsed(recentBrowsed.value)
   }
 
   function refreshAfterWrite() {
@@ -243,6 +294,7 @@ export const useMovWorkspaceStore = defineStore('movWorkspace', () => {
       }
       normal.sort((a, b) => (b.modified_at || 0) - (a.modified_at || 0))
       railPlaylists.value = [...liked, ...normal]
+      syncBrowsedFromRailPlaylists(railPlaylists.value)
     } catch { /* ignore */ }
   }
 
@@ -257,10 +309,10 @@ export const useMovWorkspaceStore = defineStore('movWorkspace', () => {
           tracks: tracks.map(toBackendTrack),
         })
       }
-      useToastStore().show(playlistName ? `已收藏到「${playlistName}」` : '已收藏到歌单')
+      useToastStore().show(playlistName ? t('workspace.saved_to_named', { name: playlistName }) : t('workspace.saved_to_playlist'))
       refreshAfterWrite()
     } catch (e: any) {
-      useToastStore().error(e?.toString() || '收藏失败')
+      useToastStore().error(e?.toString() || t('workspace.save_failed'))
     }
   }
 
@@ -319,11 +371,11 @@ export const useMovWorkspaceStore = defineStore('movWorkspace', () => {
         feedOffset.value = ''
         feedHasMore.value = false
         feedLastLoadedAt.value = 0
-        feedError.value = 'B 站登录已过期或尚未生效，请重新登录 B 站。'
+        feedError.value = t('feed.bili_expired')
         try { localStorage.removeItem(FEED_CACHE_KEY) } catch { /* ignore */ }
       } else {
         // 刷新失败不清空已有缓存（对齐手机端）
-        feedError.value = e?.toString() || '获取音乐区动态失败'
+        feedError.value = e?.toString() || t('workspace.feed_fetch_failed')
       }
     } finally {
       if (seq === feedRequestSeq) feedLoading.value = false
@@ -355,9 +407,9 @@ export const useMovWorkspaceStore = defineStore('movWorkspace', () => {
         feedItems.value = []
         feedOffset.value = ''
         feedHasMore.value = false
-        feedError.value = 'B 站登录已过期或尚未生效，请重新登录 B 站。'
+        feedError.value = t('feed.bili_expired')
       } else {
-        feedError.value = e?.toString() || '加载更多投稿失败'
+        feedError.value = e?.toString() || t('workspace.feed_more_failed')
       }
     } finally {
       if (seq === feedRequestSeq) feedLoading.value = false

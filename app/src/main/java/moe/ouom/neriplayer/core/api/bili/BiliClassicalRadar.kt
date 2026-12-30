@@ -85,12 +85,21 @@ internal fun parseRadarVideos(
         if ((requireGotoAv && item.optString("goto") != "av") || !item.isNull("ad_info")) continue
         val bvid = item.optString("bvid").trim()
         val aid = item.optLong("id", item.optLong("aid"))
-        val title = item.optString("title").trim()
-        if (!bvid.startsWith("BV") || aid <= 0 || title.isEmpty() || item.isNull("title")) continue
-        if (exclusionPattern != null && exclusionPattern.containsMatchIn(title)) continue
+        val rawTitle = item.optString("title").trim()
+        val translatedTitle = item.optString("translated_title").trim().takeIf { it.isNotEmpty() }
+        if (!bvid.startsWith("BV") || aid <= 0 || rawTitle.isEmpty() || item.isNull("title")) continue
+        val matchesExclusion = exclusionPattern != null && (
+            exclusionPattern.containsMatchIn(rawTitle) ||
+                (translatedTitle != null && exclusionPattern.containsMatchIn(translatedTitle))
+            )
+        if (matchesExclusion) continue
         val owner = item.optJSONObject("owner")
         val author = owner?.optString("name").orEmpty().trim()
-        if (!pattern.containsMatchIn(title) && !pattern.containsMatchIn(author)) continue
+        val matchesPattern = pattern.containsMatchIn(rawTitle) ||
+            (translatedTitle != null && pattern.containsMatchIn(translatedTitle)) ||
+            pattern.containsMatchIn(author)
+        if (!matchesPattern) continue
+        val (title, originalTitle) = BiliLocale.preferTranslated(translatedTitle, rawTitle)
         val pic = item.optString("pic")
         add(
             UploaderVideo(
@@ -103,6 +112,7 @@ internal fun parseRadarVideos(
                 uploaderName = author,
                 play = item.optJSONObject("stat")?.optLong("view"),
                 pubdate = item.optLong("pubdate").takeIf { it > 0L },
+                originalTitle = originalTitle,
             )
         )
     }

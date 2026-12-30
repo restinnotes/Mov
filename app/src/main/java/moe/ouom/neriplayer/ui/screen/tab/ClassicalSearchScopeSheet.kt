@@ -20,7 +20,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -84,6 +83,7 @@ import moe.ouom.neriplayer.ui.effect.glass.AdvancedGlassSurface
 import moe.ouom.neriplayer.ui.haptic.HapticIconButton
 import moe.ouom.neriplayer.ui.haptic.HapticTextButton
 import moe.ouom.neriplayer.ui.haptic.performHapticFeedback
+import moe.ouom.neriplayer.ui.theme.MovShapes
 import moe.ouom.neriplayer.ui.viewmodel.tab.NeteaseExploreSearchType
 import moe.ouom.neriplayer.ui.viewmodel.tab.classicalNeteaseSearchTypes
 import moe.ouom.neriplayer.ui.viewmodel.tab.forClassical
@@ -93,8 +93,8 @@ internal const val CLASSICAL_SCOPE_SHEET = "classical_scope_sheet"
 internal const val CLASSICAL_SCOPE_DONE = "classical_scope_done"
 internal const val CLASSICAL_SCOPE_LINK = "classical_scope_link"
 
-private val ClassicalSourceTabsShape = RoundedCornerShape(20.dp)
-private val ClassicalSubTypePillShape = RoundedCornerShape(16.dp)
+private val ClassicalSourceTabsShape = MovShapes.TabContainer
+private val ClassicalSubTypePillShape = MovShapes.Pill
 
 @Composable
 private fun classicalModeLabel(mode: ClassicalDefaultSearchMode): String = stringResource(
@@ -126,7 +126,9 @@ internal fun ClassicalSearchSourceBar(
     enabledSources: moe.ouom.neriplayer.data.settings.EnabledSources = moe.ouom.neriplayer.data.settings.EnabledSourcesGate.get(),
     onSelectMode: (ClassicalDefaultSearchMode) -> Unit,
     onSelectNeteaseType: (NeteaseExploreSearchType) -> Unit,
-    onOpenAggregateFilter: () -> Unit
+    onOpenAggregateFilter: () -> Unit,
+    qqKind: moe.ouom.neriplayer.core.api.qq.QqKind = moe.ouom.neriplayer.core.api.qq.QqKind.SONG,
+    onSelectQqKind: (moe.ouom.neriplayer.core.api.qq.QqKind) -> Unit = {}
 ) {
     val context = LocalContext.current
     val options = classicalSearchModeOptions(youtubeAvailable, enabledSources)
@@ -226,6 +228,47 @@ internal fun ClassicalSearchSourceBar(
                     ) {
                         Text(
                             text = neteaseSearchTypeLabel(option),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                        )
+                    }
+                }
+            }
+        }
+        if (mode == ClassicalDefaultSearchMode.QQ) {
+            val qqKinds = listOf(
+                moe.ouom.neriplayer.core.api.qq.QqKind.SONG to R.string.qq_song,
+                moe.ouom.neriplayer.core.api.qq.QqKind.ALBUM to R.string.qq_album,
+                moe.ouom.neriplayer.core.api.qq.QqKind.SINGER to R.string.qq_singer,
+                moe.ouom.neriplayer.core.api.qq.QqKind.PLAYLIST to R.string.qq_playlist,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                qqKinds.forEach { (option, labelRes) ->
+                    val selected = qqKind == option
+                    Surface(
+                        shape = ClassicalSubTypePillShape,
+                        color = if (selected) MaterialTheme.colorScheme.secondaryContainer
+                        else MaterialTheme.colorScheme.surfaceContainerLow,
+                        contentColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .clip(ClassicalSubTypePillShape)
+                            .selectable(selected = selected, role = Role.Tab) {
+                                context.performHapticFeedback()
+                                onSelectQqKind(option)
+                            }
+                            .testTag("classical_qq_type_${option.name}")
+                    ) {
+                        Text(
+                            text = stringResource(labelRes),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)

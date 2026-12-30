@@ -883,7 +883,7 @@ object ClassicalSearchExpansion {
                     enName = enName,
                     zhName = zhFull,
                     enShort = deriveShortEnPerson(enName),
-                    zhShort = deriveShortZhPerson(zhFull, enName, kind),
+                    zhShort = deriveShortZhPerson(zhFull, enName, kind, names),
                     keys = keys,
                 )
                 for (k in keys) {
@@ -919,14 +919,28 @@ object ClassicalSearchExpansion {
         return total.takeIf { it in 1..999 }
     }
 
-    private fun deriveShortZhPerson(zhName: String, enName: String, kind: String): String {
+    private fun deriveShortZhPerson(
+        zhName: String,
+        enName: String,
+        kind: String,
+        aliases: List<String> = emptyList(),
+    ): String {
         val enNorm = stripDiacritics(enName).lowercase(Locale.ROOT).trim()
-        if (kind == "composer") {
-            composerZhShortOverrides[enNorm]?.let { return it }
-        }
+        composerZhShortOverrides[enNorm]?.let { return it }
+        if (!isHanText(zhName)) return deriveShortEnPerson(enName)
         if (zhEnsembleSuffixRegex.containsMatchIn(zhName)) return zhName
         val parts = zhName.split('·', '・', ' ').filter(String::isNotBlank)
-        if (parts.size >= 2 && parts.last().length >= 2) return parts.last()
+        if (parts.size >= 2) {
+            val first = parts.first()
+            val last = parts.last()
+            if (aliases.isNotEmpty() && first.length >= 2) {
+                val aliasKeys = aliases.mapTo(HashSet()) { CatalogKeys.normalize(it) }
+                if (CatalogKeys.normalize(first) in aliasKeys && CatalogKeys.normalize(last) !in aliasKeys) {
+                    return first
+                }
+            }
+            if (last.length >= 2) return last
+        }
         return zhName
     }
 
@@ -1085,6 +1099,7 @@ object ClassicalSearchExpansion {
                 if (ref.kind == "composer") {
                     val c = dictionary.composer(ref.id) ?: continue
                     val staticMatch = staticPeople.byKey[CatalogKeys.normalize(c.name)]?.firstOrNull { it.kind == "composer" }
+                        ?: staticPeople.byKey[CatalogKeys.normalize(c.name)]?.firstOrNull()
                     val zhName = staticMatch?.zhName ?: if (isHanText(phrase)) phrase else c.name
                     val keys = (staticMatch?.keys ?: emptySet()) + setOf(key, CatalogKeys.normalize(c.name))
                     out += PersonRecord(
@@ -1093,12 +1108,13 @@ object ClassicalSearchExpansion {
                         enName = c.name,
                         zhName = zhName,
                         enShort = deriveShortEnPerson(c.name),
-                        zhShort = deriveShortZhPerson(zhName, c.name, "composer"),
+                        zhShort = staticMatch?.zhShort ?: deriveShortZhPerson(zhName, c.name, "composer"),
                         keys = keys.filter { it.length >= 2 }.toSet(),
                     )
                 } else {
                     val p = dictionary.performer(ref.id) ?: continue
                     val staticMatch = staticPeople.byKey[CatalogKeys.normalize(p.name)]?.firstOrNull { it.kind == "performer" }
+                        ?: staticPeople.byKey[CatalogKeys.normalize(p.name)]?.firstOrNull()
                     val zhName = staticMatch?.zhName ?: if (isHanText(phrase)) phrase else p.name
                     val keys = (staticMatch?.keys ?: emptySet()) + setOf(key, CatalogKeys.normalize(p.name))
                     out += PersonRecord(
@@ -1107,7 +1123,7 @@ object ClassicalSearchExpansion {
                         enName = p.name,
                         zhName = zhName,
                         enShort = deriveShortEnPerson(p.name),
-                        zhShort = deriveShortZhPerson(zhName, p.name, "performer"),
+                        zhShort = staticMatch?.zhShort ?: deriveShortZhPerson(zhName, p.name, "performer"),
                         keys = keys.filter { it.length >= 2 }.toSet(),
                     )
                 }
@@ -1504,15 +1520,23 @@ object ClassicalSearchExpansion {
         val unmatchedTokens = ArrayList<String>()
         if (matchedWork == null) {
             val tokens = splitGluedHanTokens(splitSmartTokens(working), dictionary)
+            val claimed = BooleanArray(tokens.size)
             val consumed = BooleanArray(tokens.size)
 
-            data class PersonCand(val phrase: String, val composer: PersonRecord?, val performer: PersonRecord?, val ambiguous: Boolean)
+            data class PersonCand(
+                val start: Int,
+                val span: Int,
+                val phrase: String,
+                val composer: PersonRecord?,
+                val performer: PersonRecord?,
+                val ambiguous: Boolean,
+            )
             val candidates = ArrayList<PersonCand>()
             for (i in tokens.indices) {
-                if (consumed[i]) continue
+                if (claimed[i]) continue
                 for (span in 3 downTo 1) {
                     if (i + span > tokens.size) continue
-                    if ((i until i + span).any { consumed[it] }) continue
+                    if ((i until i + span).any { claimed[it] }) continue
                     val phrase = tokens.subList(i, i + span).joinToString(" ")
                     val hits = lookupPeople(phrase, dictionary)
                     if (hits.isEmpty()) continue
@@ -1520,8 +1544,8 @@ object ClassicalSearchExpansion {
                     val perf = hits.firstOrNull { it.kind == "performer" }
                     if (comp != null || perf != null) {
                         val distinctNames = hits.map(::canonicalPersonKey).toSet()
-                        candidates += PersonCand(phrase, comp, perf, distinctNames.size > 1)
-                        for (k in i until i + span) consumed[k] = true
+                        candidates += PersonCand(i, span, phrase, comp, perf, distinctNames.size > 1)
+                        for (k in i until i + span) claimed[k] = true
                         break
                     }
                 }
@@ -1571,6 +1595,19 @@ object ClassicalSearchExpansion {
                     }
                     used += idx
                 }
+            }
+            candidates.forEachIndexed { idx, c ->
+                if (idx in used) return@forEachIndexed
+                if (
+                    (c.composer != null && canonicalPersonKey(c.composer) in usedPersonKeys) ||
+                    (c.performer != null && canonicalPersonKey(c.performer) in usedPersonKeys)
+                ) {
+                    used += idx
+                }
+            }
+            for (idx in used) {
+                val c = candidates[idx]
+                for (k in c.start until c.start + c.span) consumed[k] = true
             }
 
             if (matchedComposer == null && matchedCatPrefix.isNotEmpty()) {
@@ -1799,7 +1836,7 @@ object ClassicalSearchExpansion {
         val ytCandidates = if (origIsHan) {
             if (ytEnOnly.size >= 2) ytEnOnly else ytEnOnly + original
         } else {
-            listOf(original, enTitleQuery, enAltTitleQuery, enCatalogueQuery, zhTitleQuery)
+            listOf(original, enTitleQuery, enAltTitleQuery, enCatalogueQuery)
         }
         val neteaseCandidates = if (origIsHan) {
             listOf(original, zhTitleQuery, enTitleQuery, enCatalogueQuery, zhCatalogueQuery)
@@ -1859,6 +1896,8 @@ object ClassicalSearchExpansion {
         )
     }
 
+    private val origTokenSplitRegex = Regex("""[\s,，、；;：:·•/\\|()（）\[\]【】《》「」]+""")
+
     fun relevanceAdjustment(
         title: String,
         artist: String,
@@ -1869,19 +1908,28 @@ object ClassicalSearchExpansion {
         if (!plan.isClassical || plan.relevanceKeys.isEmpty()) return 0
         val haystack = CatalogKeys.normalize("$title $artist $album")
         if (haystack.isEmpty()) return 0
+        val orig = plan.original.trim()
+        val origKey = CatalogKeys.normalize(orig)
+        val hasOriginalWhole = origKey.length >= 2 && haystack.contains(origKey)
+        val origTokens = orig.split(origTokenSplitRegex)
+            .map(CatalogKeys::normalize)
+            .filter { it.length >= 2 }
+        val matchedOrigTokens = origTokens.count { haystack.contains(it) }
+        val origTokenBonus = (matchedOrigTokens * 16).coerceAtMost(48) +
+            if (origTokens.size > 1 && matchedOrigTokens == origTokens.size) 20 else 0
+
         val hasComposer = plan.composerKeys.any { haystack.contains(it) }
         val hasWork = plan.workKeys.any { haystack.contains(it) }
         val hasPerformer = plan.performerKeys.any { haystack.contains(it) }
-        val origKey = CatalogKeys.normalize(plan.original)
-        val hasOriginal = origKey.length >= 2 && haystack.contains(origKey)
-        var bonus = 0
+
+        var bonus = maxOf(if (hasOriginalWhole) 36 else 0, origTokenBonus)
         if (hasComposer) bonus += 24
         if (hasWork) bonus += 28
         if (hasPerformer) bonus += 24
-        if (!hasComposer && !hasWork && !hasPerformer && !hasOriginal) {
+        if (!hasComposer && !hasWork && !hasPerformer && !hasOriginalWhole && matchedOrigTokens == 0) {
             // Demote zero-relevance fuzzy recall noise from BOTH primary and expanded queries
             // so genuine classical recordings in expanded variants always outrank unrelated videos.
-            bonus -= 110
+            bonus -= 180
         }
         return bonus
     }

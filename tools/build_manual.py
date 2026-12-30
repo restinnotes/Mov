@@ -1,10 +1,12 @@
 ﻿"""Run python tools/build_manual.py [--check] after editing docs/MOV_*.md.
 Requires markdown-it-py 4.2.0.
 
-Generates platform-tailored offline help bundles from a single Markdown source:
-  - website/help/                Full dual-platform HTML + CSS + used screenshots (Web)
-  - desktop/src/assets/manual/   Windows-only HTML + CSS + desktop screenshots (Windows)
-  - app/src/main/assets/manual/  Android-only structured manual.json + phone screenshots (Android)
+Generates platform-tailored offline help bundles (Chinese + English) from Markdown sources:
+  - website/help/                    Full dual-platform Chinese HTML + CSS + screenshots (Web)
+  - website/help/en/                 Full dual-platform English HTML referencing ../manual.css & ../*.webp (Web)
+  - desktop/src/assets/manual/       Windows-only Chinese HTML + CSS + desktop screenshots (Windows)
+  - desktop/src/assets/manual/en/    Windows-only English HTML referencing basename *.webp (Windows)
+  - app/src/main/assets/manual/      Android-only structured manual.json & manual_en.json + phone screenshots (Android)
 
 Supported Markdown directive blocks:
   ::: android        Shown in Android and Web
@@ -30,21 +32,92 @@ WEB_OUT = ROOT / "website/help"
 DESKTOP_OUT = ROOT / "desktop/src/assets/manual"
 ANDROID_OUT = ROOT / "app/src/main/assets/manual"
 SITE_ORIGIN = "https://mov-download.pages.dev/"
+SITE_ORIGIN_EN = "https://mov-download.pages.dev/en/"
 
-PAGES = {
-    "guide": ("MOV_GUIDE.md", "功能与操作"),
-    "advanced": ("MOV_ADVANCED.md", "账号与同步"),
-    "faq": ("MOV_FAQ.md", "常见问题"),
-    "features": ("MOV_FEATURES.md", "功能与操作"),
-    "privacy": ("MOV_DISCLOSURE.md", "隐私与联网"),
-}
-NAV_TABS = [
-    ("guide", "功能与操作"),
-    ("advanced", "账号与同步"),
-    ("faq", "常见问题"),
-    ("privacy", "隐私与联网"),
-]
 CONTENT_PAGES = ("guide", "advanced", "faq", "privacy")
+
+LOCALES = {
+    "zh": {
+        "html_lang": "zh-CN",
+        "site_origin": SITE_ORIGIN,
+        "pages": {
+            "guide": ("MOV_GUIDE.md", "功能与操作"),
+            "advanced": ("MOV_ADVANCED.md", "账号与同步"),
+            "faq": ("MOV_FAQ.md", "常见问题"),
+            "features": ("MOV_FEATURES.md", "功能与操作"),
+            "privacy": ("MOV_DISCLOSURE.md", "隐私与联网"),
+        },
+        "nav_tabs": [
+            ("guide", "功能与操作"),
+            ("advanced", "账号与同步"),
+            ("faq", "常见问题"),
+            ("privacy", "隐私与联网"),
+        ],
+        "title_suffix": "｜Mov. 帮助",
+        "kicker": "Mov. 帮助文档",
+        "nav_aria": "帮助文档",
+        "brand_aria": "Mov. 官网",
+        "jump_aria": "本页章节",
+        "toc_aria": "本页目录",
+        "toc_label": "本页目录",
+        "zoom_prefix": "放大图片：",
+        "back_top": "回到顶部 ↑",
+        "site_link": "Mov. 官网 ↗",
+        "next_map": {
+            "guide": '<a href="advanced.html">下一篇：账号与同步 →</a>',
+            "advanced": '<a href="faq.html">下一篇：常见问题 →</a>',
+            "faq": '<a href="privacy.html">下一篇：隐私与联网 →</a>',
+            "privacy": '<a href="guide.html">返回：功能与操作 →</a>',
+        },
+        "privacy_default_lead": "<p>直连各音乐平台，无第三方统计 SDK。</p>",
+        "features_heading": "功能说明已并入「功能与操作」",
+        "features_body": "帮助文档已按功能与操作、账号与同步、常见问题、隐私与联网整理。",
+        "features_button": "进入功能与操作 →",
+        "web_lang_switch": lambda page: (
+            f'<a class="manual-lang" href="en/{page}.html" lang="en" aria-label="Switch to English">EN</a>'
+        ),
+    },
+    "en": {
+        "html_lang": "en",
+        "site_origin": SITE_ORIGIN_EN,
+        "pages": {
+            "guide": ("MOV_GUIDE_EN.md", "Features & Guide"),
+            "advanced": ("MOV_ADVANCED_EN.md", "Accounts & Sync"),
+            "faq": ("MOV_FAQ_EN.md", "FAQ"),
+            "features": ("MOV_FEATURES_EN.md", "Features & Guide"),
+            "privacy": ("MOV_DISCLOSURE_EN.md", "Privacy & Network"),
+        },
+        "nav_tabs": [
+            ("guide", "Features & Guide"),
+            ("advanced", "Accounts & Sync"),
+            ("faq", "FAQ"),
+            ("privacy", "Privacy & Network"),
+        ],
+        "title_suffix": " | Mov. Help",
+        "kicker": "Mov. Help",
+        "nav_aria": "Help documentation",
+        "brand_aria": "Mov. Website",
+        "jump_aria": "Sections on this page",
+        "toc_aria": "Table of contents",
+        "toc_label": "On this page",
+        "zoom_prefix": "Zoom image: ",
+        "back_top": "Back to top ↑",
+        "site_link": "Mov. Website ↗",
+        "next_map": {
+            "guide": '<a href="advanced.html">Next: Accounts &amp; Sync →</a>',
+            "advanced": '<a href="faq.html">Next: FAQ →</a>',
+            "faq": '<a href="privacy.html">Next: Privacy &amp; Network →</a>',
+            "privacy": '<a href="guide.html">Back to: Features &amp; Guide →</a>',
+        },
+        "privacy_default_lead": "<p>Connects directly to each music platform with zero third-party analytics SDKs.</p>",
+        "features_heading": "Features Have Moved to Features &amp; Guide",
+        "features_body": "The help documentation is now organized into Features &amp; Guide, Accounts &amp; Sync, FAQ, and Privacy &amp; Network.",
+        "features_button": "Go to Features &amp; Guide →",
+        "web_lang_switch": lambda page: (
+            f'<a class="manual-lang" href="../{page}.html" lang="zh-CN" aria-label="Switch to Chinese">中文</a>'
+        ),
+    },
+}
 
 md = MarkdownIt("commonmark", {"html": False}).enable("table")
 
@@ -122,9 +195,9 @@ def strip_anchor(text: str, fallback: str) -> tuple[str, str]:
     return text.strip(), fallback
 
 
-def normalize_links(source: str) -> str:
+def normalize_links(source: str, locale: str) -> str:
     source = re.sub(r"\*\*(「[^*\n]+」)\*\*", r" **\1** ", source)
-    for key, (file, _) in PAGES.items():
+    for key, (file, _) in LOCALES[locale]["pages"].items():
         source = re.sub(
             rf"\]\({re.escape(file)}(#[a-zA-Z0-9_-]+)?\)",
             rf"]({key}.html\1)",
@@ -133,7 +206,8 @@ def normalize_links(source: str) -> str:
     return source
 
 
-def gallery_html(shots: list[tuple[str, str]]) -> str:
+def gallery_html(shots: list[tuple[str, str]], locale: str, img_prefix: str) -> str:
+    zoom_prefix = LOCALES[locale]["zoom_prefix"]
     figures = []
     all_phone = True
     for caption, name in shots:
@@ -146,24 +220,31 @@ def gallery_html(shots: list[tuple[str, str]]) -> str:
         if not phone:
             all_phone = False
         classes = f"shot-{shot}" + (" phone" if phone else " wide")
+        src = f"{img_prefix}{name}"
         figures.append(
-            f'<figure class="{classes}"><a href="{name}" aria-label="放大图片：{escape(caption)}">'
-            f'<img width="{w}" height="{h}" loading="lazy" src="{name}" alt="{escape(caption)}"></a>'
+            f'<figure class="{classes}"><a href="{src}" aria-label="{escape(zoom_prefix + caption)}">'
+            f'<img width="{w}" height="{h}" loading="lazy" src="{src}" alt="{escape(caption)}"></a>'
             f"<figcaption>{escape(caption)}</figcaption></figure>"
         )
     grid_cls = "manual-shots phones-only" if (shots and all_phone) else "manual-shots"
     return f'<div class="{grid_cls}">' + "".join(figures) + "</div>"
 
 
-def render_markdown_html(source: str, filename: str, used_shots: set[str]) -> str:
-    source = normalize_links(source)
+def render_markdown_html(
+    source: str,
+    filename: str,
+    used_shots: set[str],
+    locale: str,
+    img_prefix: str,
+) -> str:
+    source = normalize_links(source, locale)
     groups: list[str] = []
 
     def collect(match):
         shots = SHOT_RE.findall(match[0])
         for _, name in shots:
             used_shots.add(name)
-        groups.append(gallery_html(shots))
+        groups.append(gallery_html(shots, locale, img_prefix))
         return f"MANUALSHOT{len(groups)}\n"
 
     source = re.sub(
@@ -181,7 +262,12 @@ def render_markdown_html(source: str, filename: str, used_shots: set[str]) -> st
         if token.type == "table_open":
             headers = []
         elif token.type == "th_open":
-            headers.append(tokens[i + 1].content)
+            inline_tok = tokens[i + 1]
+            if inline_tok.children:
+                label = "".join(c.content for c in inline_tok.children if c.type in ("text", "code_inline"))
+            else:
+                label = inline_tok.content.replace("`", "")
+            headers.append(label)
         elif token.type == "tr_open":
             column = 0
         elif token.type == "td_open":
@@ -215,7 +301,7 @@ def stylize_shortcuts(table_html: str) -> str:
     def repl_td(m):
         return m.group(1) + re.sub(r"<code>(.*?)</code>", r"<kbd>\1</kbd>", m.group(2)) + m.group(3)
 
-    return re.sub(r'(<td data-label="按键">)(.*?)(</td>)', repl_td, table_html, flags=re.S)
+    return re.sub(r'(<td data-label="(?:按键|Shortcut)">)(.*?)(</td>)', repl_td, table_html, flags=re.S)
 
 
 def render_accordions(content: str) -> str:
@@ -238,7 +324,9 @@ def build_doc_layout(
     lead: str,
     toc_items: list[tuple[str, str, list[tuple[str, str]]]],
     sections_html: list[str],
+    locale: str,
 ) -> str:
+    cfg = LOCALES[locale]
     mobile_chips = "".join(
         f'<a href="#{anchor}"><span>{idx:02d}</span>{heading}</a>'
         for idx, (anchor, heading, _) in enumerate(toc_items, 1)
@@ -246,10 +334,10 @@ def build_doc_layout(
     hero = (
         '<header class="doc-hero">'
         '<div class="doc-hero-inner">'
-        '<div class="doc-kicker">Mov. 帮助文档</div>'
-        f"<h1>{title}</h1>"
+        f'<div class="doc-kicker">{escape(cfg["kicker"])}</div>'
+        f"<h1>{escape(title)}</h1>"
         f'<div class="doc-lead">{lead}</div>'
-        f'<nav class="doc-jump-bar" aria-label="本页章节">{mobile_chips}</nav>'
+        f'<nav class="doc-jump-bar" aria-label="{escape(cfg["jump_aria"])}">{mobile_chips}</nav>'
         "</div>"
         "</header>"
     )
@@ -267,32 +355,26 @@ def build_doc_layout(
             f"</div>"
         )
     aside = (
-        '<aside class="doc-toc" aria-label="本页目录">'
-        '<div class="toc-label">本页目录</div>'
+        f'<aside class="doc-toc" aria-label="{escape(cfg["toc_aria"])}">'
+        f'<div class="toc-label">{escape(cfg["toc_label"])}</div>'
         f'<nav>{"".join(toc_blocks)}</nav>'
         "</aside>"
     )
 
-    next_map = {
-        "guide": '<a href="advanced.html">下一篇：账号与同步 →</a>',
-        "advanced": '<a href="faq.html">下一篇：常见问题 →</a>',
-        "faq": '<a href="privacy.html">下一篇：隐私与联网 →</a>',
-        "privacy": '<a href="guide.html">返回：功能与操作 →</a>',
-    }
     article = (
         '<article class="doc-article">'
         f'{"".join(sections_html)}'
         '<footer class="manual-foot">'
-        '<a href="#manual-top">回到顶部 ↑</a>'
-        f"{next_map[page]}"
-        f'<a href="{SITE_ORIGIN}">Mov. 官网 ↗</a>'
+        f'<a href="#manual-top">{escape(cfg["back_top"])}</a>'
+        f'{cfg["next_map"][page]}'
+        f'<a href="{cfg["site_origin"]}">{escape(cfg["site_link"])}</a>'
         "</footer>"
         "</article>"
     )
     return f'{hero}<div class="doc-shell">{aside}{article}</div>'
 
 
-def build_guide_page(page: str, body: str) -> str:
+def build_guide_page(page: str, body: str, locale: str) -> str:
     h1_split = re.split(r"</h1>", body, maxsplit=1)
     after_h1 = h1_split[1] if len(h1_split) == 2 else body
     chunks = re.split(r'<h2 id="([^"]+)">(.+?)</h2>', after_h1)
@@ -351,10 +433,11 @@ def build_guide_page(page: str, body: str) -> str:
             f"</section>"
         )
 
-    return build_doc_layout(page, PAGES[page][1], lead, toc_items, sections_html)
+    return build_doc_layout(page, LOCALES[locale]["pages"][page][1], lead, toc_items, sections_html, locale)
 
 
-def build_privacy_page(body: str) -> str:
+def build_privacy_page(body: str, locale: str) -> str:
+    cfg = LOCALES[locale]
     chunks = re.split(r'<h2 id="([^"]+)">(.+?)</h2>', body)
     intro = chunks[0].split("</h1>", 1)[-1].replace("<hr />", "").strip()
     toc_items: list[tuple[str, str, list[tuple[str, str]]]] = []
@@ -387,59 +470,67 @@ def build_privacy_page(body: str) -> str:
             f"</section>"
         )
 
-    lead = intro if intro else "<p>直连各音乐平台，无第三方统计 SDK。</p>"
-    return build_doc_layout("privacy", "隐私与联网", lead, toc_items, sections_html)
+    lead = intro if intro else cfg["privacy_default_lead"]
+    return build_doc_layout("privacy", cfg["pages"]["privacy"][1], lead, toc_items, sections_html, locale)
 
 
-def build_features_redirect() -> str:
+def build_features_redirect(locale: str) -> str:
+    cfg = LOCALES[locale]
     return (
         '<div class="redirect-shell">'
-        "<h1>功能说明已并入「功能与操作」</h1>"
-        "<p>帮助文档已按功能与操作、账号与同步、常见问题、隐私与联网整理。</p>"
-        '<p><a class="btn-primary" href="guide.html">进入功能与操作 →</a></p>'
+        f'<h1>{cfg["features_heading"]}</h1>'
+        f'<p>{cfg["features_body"]}</p>'
+        f'<p><a class="btn-primary" href="guide.html">{cfg["features_button"]}</a></p>'
         "</div>"
     )
 
 
-def render_html_page(page: str, target: str, used_shots: set[str]) -> str:
-    filename, title = PAGES[page]
+def render_html_page(page: str, target: str, used_shots: set[str], locale: str = "zh") -> str:
+    cfg = LOCALES[locale]
+    filename, title = cfg["pages"][page]
+    css_href = "../manual.css" if locale == "en" else "manual.css"
+    img_prefix = "../" if (locale == "en" and target == "web") else ""
+
     if page == "features":
-        body = build_features_redirect()
+        body = build_features_redirect(locale)
         extra_head = '<meta http-equiv="refresh" content="0; url=guide.html">\n<link rel="canonical" href="guide.html">\n'
     else:
         raw = (DOCS_DIR / filename).read_text(encoding="utf-8")
         filtered = filter_for_target(raw, target, filename)
-        rendered = render_markdown_html(filtered, filename, used_shots)
+        rendered = render_markdown_html(filtered, filename, used_shots, locale, img_prefix)
         if page in ("guide", "advanced", "faq"):
-            body = build_guide_page(page, rendered)
+            body = build_guide_page(page, rendered, locale)
         else:
-            body = build_privacy_page(rendered)
+            body = build_privacy_page(rendered, locale)
         extra_head = ""
 
     active_key = "guide" if page == "features" else page
     links = []
-    for key, label in NAV_TABS:
+    for key, label in cfg["nav_tabs"]:
         current = ' aria-current="page"' if key == active_key else ""
-        links.append(f'<a href="{key}.html"{current}>{label}</a>')
+        links.append(f'<a href="{key}.html"{current}>{escape(label)}</a>')
+
+    lang_switch = cfg["web_lang_switch"](active_key) if target == "web" else ""
 
     return (
         "<!doctype html>\n"
-        '<html lang="zh-CN">\n'
+        f'<html lang="{cfg["html_lang"]}">\n'
         "<head>\n"
         '<meta charset="utf-8">\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
         '<meta name="theme-color" content="#f7f3ed" media="(prefers-color-scheme: light)">\n'
         '<meta name="theme-color" content="#171513" media="(prefers-color-scheme: dark)">\n'
         f"{extra_head}"
-        f"<title>{title}｜Mov. 帮助</title>\n"
-        '<link rel="stylesheet" href="manual.css">\n'
+        f'<title>{escape(title)}{escape(cfg["title_suffix"])}</title>\n'
+        f'<link rel="stylesheet" href="{css_href}">\n'
         "</head>\n"
         '<body class="manual-page">\n'
         '<main class="mov-manual" id="manual-top">\n'
         '<header class="manual-topbar">\n'
-        f'  <nav class="manual-nav" aria-label="帮助文档">'
-        f'<a class="manual-brand" href="{SITE_ORIGIN}" aria-label="Mov. 官网">Mov.</a>'
+        f'  <nav class="manual-nav" aria-label="{escape(cfg["nav_aria"])}">'
+        f'<a class="manual-brand" href="{cfg["site_origin"]}" aria-label="{escape(cfg["brand_aria"])}">Mov.</a>'
         f'<div class="manual-nav-links">{"".join(links)}</div>'
+        f"{lang_switch}"
         "</nav>\n"
         "</header>\n"
         f"{body}\n"
@@ -603,10 +694,10 @@ def parse_blocks(tokens, start: int, end: int, used_shots: set[str], groups: dic
     return blocks
 
 
-def build_android_page(page: str, used_shots: set[str]) -> dict:
-    filename, title = PAGES[page]
+def build_android_page(page: str, used_shots: set[str], locale: str = "zh") -> dict:
+    filename, title = LOCALES[locale]["pages"][page]
     raw = (DOCS_DIR / filename).read_text(encoding="utf-8")
-    source = normalize_links(filter_for_target(raw, "android", filename))
+    source = normalize_links(filter_for_target(raw, "android", filename), locale)
     groups: dict[str, list[dict]] = {}
     counter = 0
 
@@ -717,7 +808,12 @@ def build_android_page(page: str, used_shots: set[str]) -> dict:
     }
 
 
-def validate_html_links(target: str, html_map: dict[str, str]):
+def validate_html_links(
+    target: str,
+    html_map: dict[str, str],
+    peer_html_map: dict[str, str] | None = None,
+    locale: str = "zh",
+):
     anchors_by_file: dict[str, set[str]] = {}
     for fname, html in html_map.items():
         anchors_by_file[fname] = set(re.findall(r'\bid="([^"]+)"', html))
@@ -725,21 +821,30 @@ def validate_html_links(target: str, html_map: dict[str, str]):
         for href in re.findall(r'href="([^"]+)"', html):
             if href.startswith(("https://", "http://", "mailto:")):
                 continue
-            if href.endswith(".webp"):
+            if href.endswith((".webp", ".css")):
                 continue
             if href.startswith("#"):
                 anchor = href[1:]
                 if anchor not in anchors_by_file[fname]:
-                    raise ValueError(f"[{target}] {fname}: broken anchor #{anchor}")
+                    raise ValueError(f"[{target}:{locale}] {fname}: broken anchor #{anchor}")
             elif ".html" in href:
                 page_file, _, anchor = href.partition("#")
-                if page_file not in html_map:
-                    raise ValueError(f"[{target}] {fname}: broken link {href}")
-                if anchor and anchor not in anchors_by_file[page_file]:
-                    raise ValueError(f"[{target}] {fname}: broken link anchor {href}")
+                if locale == "zh" and page_file.startswith("en/") and peer_html_map is not None:
+                    peer_file = page_file[3:]
+                    if peer_file not in peer_html_map:
+                        raise ValueError(f"[{target}:{locale}] {fname}: broken cross-locale link {href}")
+                elif locale == "en" and page_file.startswith("../") and peer_html_map is not None:
+                    peer_file = page_file[3:]
+                    if peer_file not in peer_html_map:
+                        raise ValueError(f"[{target}:{locale}] {fname}: broken cross-locale link {href}")
+                else:
+                    if page_file not in html_map:
+                        raise ValueError(f"[{target}:{locale}] {fname}: broken link {href}")
+                    if anchor and anchor not in anchors_by_file[page_file]:
+                        raise ValueError(f"[{target}:{locale}] {fname}: broken link anchor {href}")
 
 
-def validate_android_links(pages: list[dict]):
+def validate_android_links(pages: list[dict], locale: str = "zh"):
     anchors_by_file: dict[str, set[str]] = {}
     for p in pages:
         anchors: set[str] = set()
@@ -756,9 +861,9 @@ def validate_android_links(pages: list[dict]):
                 continue
             page_file, _, anchor = href.partition("#")
             if page_file not in anchors_by_file:
-                raise ValueError(f"[android] {page_id}: broken link {href}")
+                raise ValueError(f"[android:{locale}] {page_id}: broken link {href}")
             if anchor and anchor not in anchors_by_file[page_file]:
-                raise ValueError(f"[android] {page_id}: broken link anchor {href}")
+                raise ValueError(f"[android:{locale}] {page_id}: broken link anchor {href}")
 
     def check_blocks(page_id: str, blocks: list[dict]):
         for b in blocks:
@@ -816,43 +921,59 @@ def main():
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
 
-    # 1. Website (full dual-platform HTML)
+    # 1. Website (full dual-platform HTML: zh in website/help/, en in website/help/en/)
     web_shots: set[str] = set()
-    web_html: dict[str, str] = {}
-    for page in PAGES:
-        web_html[f"{page}.html"] = render_html_page(page, "web", web_shots)
-    validate_html_links("web", web_html)
-    for fname, html in web_html.items():
+    web_html_zh: dict[str, str] = {}
+    web_html_en: dict[str, str] = {}
+    for page in LOCALES["zh"]["pages"]:
+        web_html_zh[f"{page}.html"] = render_html_page(page, "web", web_shots, locale="zh")
+    for page in LOCALES["en"]["pages"]:
+        web_html_en[f"{page}.html"] = render_html_page(page, "web", web_shots, locale="en")
+    validate_html_links("web", web_html_zh, peer_html_map=web_html_en, locale="zh")
+    validate_html_links("web", web_html_en, peer_html_map=web_html_zh, locale="en")
+    for fname, html in web_html_zh.items():
         sync_file(WEB_OUT / fname, html, args.check)
-    web_expected = set(web_html.keys()) | {"manual.css"} | web_shots
-    prune_dir(WEB_OUT, web_expected, args.check)
+    for fname, html in web_html_en.items():
+        sync_file(WEB_OUT / "en" / fname, html, args.check)
+    prune_dir(WEB_OUT, set(web_html_zh.keys()) | {"manual.css"} | web_shots, args.check)
+    prune_dir(WEB_OUT / "en", set(web_html_en.keys()), args.check)
 
     # 2. Windows desktop bundle (Windows-only HTML + CSS + desktop screenshots)
     win_shots: set[str] = set()
-    win_html: dict[str, str] = {}
+    win_html_zh: dict[str, str] = {}
+    win_html_en: dict[str, str] = {}
     for page in CONTENT_PAGES:
-        win_html[f"{page}.html"] = render_html_page(page, "windows", win_shots)
-    validate_html_links("windows", win_html)
-    for fname, html in win_html.items():
+        win_html_zh[f"{page}.html"] = render_html_page(page, "windows", win_shots, locale="zh")
+        win_html_en[f"{page}.html"] = render_html_page(page, "windows", win_shots, locale="en")
+    validate_html_links("windows", win_html_zh, locale="zh")
+    validate_html_links("windows", win_html_en, locale="en")
+    for fname, html in win_html_zh.items():
         sync_file(DESKTOP_OUT / fname, html, args.check)
+    for fname, html in win_html_en.items():
+        sync_file(DESKTOP_OUT / "en" / fname, html, args.check)
     sync_file(DESKTOP_OUT / "manual.css", (WEB_OUT / "manual.css").read_text(encoding="utf-8"), args.check)
     for name in sorted(win_shots):
         sync_binary(DESKTOP_OUT / name, WEB_OUT / name, args.check)
-    prune_dir(DESKTOP_OUT, set(win_html.keys()) | {"manual.css"} | win_shots, args.check)
+    prune_dir(DESKTOP_OUT, set(win_html_zh.keys()) | {"manual.css"} | win_shots, args.check)
+    prune_dir(DESKTOP_OUT / "en", set(win_html_en.keys()), args.check)
 
     # 3. Android bundle (Android-only structured JSON + phone screenshots)
     android_shots: set[str] = set()
-    android_pages = [build_android_page(page, android_shots) for page in CONTENT_PAGES]
-    validate_android_links(android_pages)
-    android_json = json.dumps({"pages": android_pages}, ensure_ascii=False, indent=2) + "\n"
-    sync_file(ANDROID_OUT / "manual.json", android_json, args.check)
+    android_pages_zh = [build_android_page(page, android_shots, locale="zh") for page in CONTENT_PAGES]
+    android_pages_en = [build_android_page(page, android_shots, locale="en") for page in CONTENT_PAGES]
+    validate_android_links(android_pages_zh, locale="zh")
+    validate_android_links(android_pages_en, locale="en")
+    android_json_zh = json.dumps({"pages": android_pages_zh}, ensure_ascii=False, indent=2) + "\n"
+    android_json_en = json.dumps({"pages": android_pages_en}, ensure_ascii=False, indent=2) + "\n"
+    sync_file(ANDROID_OUT / "manual.json", android_json_zh, args.check)
+    sync_file(ANDROID_OUT / "manual_en.json", android_json_en, args.check)
     for name in sorted(android_shots):
         sync_binary(ANDROID_OUT / name, WEB_OUT / name, args.check)
-    prune_dir(ANDROID_OUT, {"manual.json"} | android_shots, args.check)
+    prune_dir(ANDROID_OUT, {"manual.json", "manual_en.json"} | android_shots, args.check)
 
     print(
         f"Manual {'verified' if args.check else 'built'}: "
-        f"web={len(web_shots)} shots, windows={len(win_shots)} shots, android={len(android_shots)} shots"
+        f"web={len(web_shots)} shots, windows={len(win_shots)} shots, android={len(android_shots)} shots (zh + en)"
     )
 
 
