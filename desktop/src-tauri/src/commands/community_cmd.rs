@@ -18,7 +18,12 @@ pub async fn mov_check_update(state: State<'_, AppState>) -> AppResult<Value> {
         .timeout(std::time::Duration::from_secs(8)).send().await?.error_for_status()?.json().await?;
     let built = chrono::NaiveDateTime::parse_from_str(env!("BUILD_TIMESTAMP"), "%Y-%m-%d %H:%M:%S UTC")
         .map_err(|_| AppError::Other("无法读取本地构建日期".into()))? + chrono::Duration::hours(8);
-    Ok(json!({"current":built.format("%Y%m%d%H%M").to_string(), "latest":manifest["windows"]}))
+    Ok(platform_update(&manifest, std::env::consts::OS, built.format("%Y%m%d%H%M").to_string()))
+}
+
+// An unpublished platform is not up to date and must never inherit an unrelated installer.
+fn platform_update(manifest: &Value, platform: &str, current: String) -> Value {
+    json!({"current": current, "platform": platform, "latest": manifest.get(platform)})
 }
 
 // Collect ONLY this device's daily counters so cloud-synced devices never double-count.
@@ -270,6 +275,21 @@ pub async fn mov_withdraw_contribution(state: State<'_, AppState>, year: i32) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn updates_are_selected_only_for_the_running_platform() {
+        let mut manifest = json!({"windows": {"build": 202612271411_u64}, "android": {"build": 202612271403_u64}});
+        let current = "202612251000";
+        assert!(platform_update(&manifest, "macos", current.into())["latest"].is_null());
+        assert!(platform_update(&manifest, "linux", current.into())["latest"].is_null());
+        manifest["macos"] = json!({"build": 202612281200_u64});
+        let mac = platform_update(&manifest, "macos", current.into());
+        assert_eq!(mac["latest"], manifest["macos"]);
+        assert_eq!(mac["platform"], "macos");
+        assert_eq!(mac["current"], current);
+        assert_eq!(platform_update(&manifest, "windows", current.into())["latest"], manifest["windows"]);
+    }
+
     #[test]
     fn annual_is_per_calendar_year_and_local_device() {
         let mut store = StatsStore::default();
