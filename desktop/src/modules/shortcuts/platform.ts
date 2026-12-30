@@ -6,6 +6,7 @@
 export type DesktopPlatform = 'mac' | 'windows' | 'linux'
 
 function rawPlatform(): string {
+  if (typeof navigator === 'undefined') return ''
   const data = (navigator as unknown as { userAgentData?: { platform?: string } }).userAgentData
   return (data?.platform || navigator.platform || navigator.userAgent || '').toLowerCase()
 }
@@ -41,6 +42,15 @@ export function hasNoModifier(event: KeyboardEvent): boolean {
 
 /// 展示用的修饰键符号
 export const primaryModifierLabel = isMacPlatform ? '⌘' : 'Ctrl'
+
+export function primaryShortcut(key: string): string {
+  return isMacPlatform ? `⌘${key}` : `Ctrl+${key}`
+}
+
+// Control-click is a secondary click on macOS, even if the DOM reports button 0.
+export function isPrimaryPointer(event: Pick<MouseEvent, 'button' | 'ctrlKey'>): boolean {
+  return event.button === 0 && !(isMacPlatform && event.ctrlKey)
+}
 
 /// 焦点是否落在可输入元素上，是则让位给输入
 export function isEditableTarget(target: EventTarget | null): boolean {

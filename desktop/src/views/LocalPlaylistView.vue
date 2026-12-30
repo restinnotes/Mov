@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isPrimaryPointer } from '@/modules/shortcuts/platform'
 import { useTrackDownload } from '@/stores/trackDownload'
 import MovRowMenu from '@/components/mov/MovRowMenu.vue'
 import { useBiliPartsActivation } from '@/composables/useBiliPartsActivation'
@@ -660,7 +661,7 @@ function invertSelectionVisible() {
 
 function onTrackDragPointerDown(e: PointerEvent, track: TrackInfo) {
   if (!selectionMode.value || isPersistingTrackOrder.value) return
-  if (e.pointerType === 'mouse' && e.button !== 0) return
+  if (e.pointerType === 'mouse' && !isPrimaryPointer(e)) return
   e.preventDefault()
   clearDragLandingState()
   dragTrackKey.value = trackSelectionKey(track)
@@ -696,7 +697,7 @@ function autoScrollWhileDragging(e: PointerEvent) {
   // 优先滚详情页容器，找不到再滚主内容区
   const scroller =
     trackListRef.value?.closest('.detail-view') as HTMLElement | null
-    || document.querySelector('.content') as HTMLElement | null
+    || document.querySelector('#mov-content, .content') as HTMLElement | null
   if (!scroller) return
 
   const rect = scroller.getBoundingClientRect()

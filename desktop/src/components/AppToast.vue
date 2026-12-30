@@ -78,6 +78,7 @@ function onAction(msg: ToastMessage) {
   min-width: 200px;
   max-width: min(460px, calc(100vw - 32px));
   user-select: none;
+  -webkit-backdrop-filter: blur(18px);
   backdrop-filter: blur(18px);
 }
 

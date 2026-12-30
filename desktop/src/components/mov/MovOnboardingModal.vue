@@ -528,6 +528,7 @@ onUnmounted(() => {
   place-items: center;
   padding: 20px;
   background: rgba(14, 12, 10, 0.72);
+  -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
 }
 

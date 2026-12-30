@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isMacPlatform as isMac, primaryShortcut } from '@/modules/shortcuts/platform'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -9,14 +10,12 @@ import { usePlayerStore } from '@/stores/player'
 import MovIcon from './MovIcon.vue'
 
 const { t } = useI18n()
+const emit = defineEmits<{ search: [] }>()
 const route = useRoute()
 const router = useRouter()
 const ws = useMovWorkspaceStore()
 const player = usePlayerStore()
 
-const isMac = /Mac|iPhone|iPad/.test(
-  (navigator as any).userAgentData?.platform || navigator.platform || navigator.userAgent,
-)
 const isMaximized = ref(false)
 let unlistenResize: UnlistenFn | null = null
 const appWindow = getCurrentWindow()
@@ -61,12 +60,16 @@ const sleepBadgeText = computed(() => {
     : `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
 })
 
-async function refreshMaximized() {
+let disposed = false
+let stateRead = 0
+async function refreshWindowState() {
+  const read = ++stateRead
   try {
-    isMaximized.value = await appWindow.isMaximized()
-  } catch {
-    isMaximized.value = false
-  }
+    const state = isMac ? await appWindow.isFullscreen() : await appWindow.isMaximized()
+    if (disposed || read !== stateRead) return
+    if (isMac) document.documentElement.classList.toggle('mac-fullscreen', state === true)
+    else isMaximized.value = state
+  } catch { /* Stay in the safe windowed layout without a native bridge. */ }
 }
 
 // Vue Router updates the history entry before afterEach, including on popstate.
@@ -76,23 +79,23 @@ const stopHistorySync = router.afterEach(() => {
 })
 onUnmounted(stopHistorySync)
 
-function openGlobalSearch() {
-  window.dispatchEvent(new CustomEvent('mov:focus-search'))
-}
-
 function minimize() { appWindow.minimize().catch(() => {}) }
-function toggleMaximize() { appWindow.toggleMaximize().then(refreshMaximized).catch(() => {}) }
+function toggleMaximize() { appWindow.toggleMaximize().then(refreshWindowState).catch(() => {}) }
 function close() { appWindow.close().catch(() => {}) }
 
 onMounted(async () => {
-  await refreshMaximized()
   try {
-    unlistenResize = await appWindow.onResized(() => refreshMaximized())
-  } catch { /* ignore */ }
+    const stop = await appWindow.onResized(refreshWindowState)
+    if (disposed) { stop(); return }
+    unlistenResize = stop
+  } catch { /* Browser previews have no native resize event. */ }
+  void refreshWindowState()
 })
 
 onUnmounted(() => {
-  if (unlistenResize) unlistenResize()
+  disposed = true
+  unlistenResize?.()
+  if (isMac) document.documentElement.classList.remove('mac-fullscreen')
 })
 </script>
 
@@ -101,7 +104,7 @@ onUnmounted(() => {
     <button class="top-icon-btn flip" :title="t('mov.toggle_rail')" data-tauri-drag-region="false" @click="ws.toggleRail()">
       <MovIcon name="panel" :size="18" />
     </button>
-    <span class="top-divider" />
+    <span class="top-divider" data-tauri-drag-region />
     <button class="top-icon-btn" :title="t('mov.nav_back')" data-tauri-drag-region="false" :disabled="!historyState.back" @click="router.back()">
       <MovIcon name="left" :size="18" />
     </button>
@@ -112,10 +115,10 @@ onUnmounted(() => {
 
     <div class="top-spacer" data-tauri-drag-region />
 
-    <button class="global-search-btn" :title="t('mov.global_search_title')" data-tauri-drag-region="false" @click="openGlobalSearch">
+    <button class="global-search-btn" :title="t('mov.global_search_title')" data-tauri-drag-region="false" @click="emit('search')">
       <MovIcon name="search" :size="16" />
       <span class="global-search-label">{{ t('mov.global_search_placeholder') }}</span>
-      <kbd>Ctrl K</kbd>
+      <kbd>{{ primaryShortcut('K') }}</kbd>
     </button>
 
     <button
@@ -175,6 +178,8 @@ onUnmounted(() => {
   z-index: 4;
   min-width: 0;
 }
+
+html.platform-mac #mov-top { padding-inline-end: var(--mov-side-pad); }
 
 .top-icon-btn {
   width: 30px;
@@ -254,7 +259,7 @@ onUnmounted(() => {
   }
 
   kbd {
-    font: 11px "Segoe UI", sans-serif;
+    font: 11px var(--font-family);
     border: 1px solid var(--mov-line);
     padding: 1px 5px;
     border-radius: var(--mov-radius-badge);

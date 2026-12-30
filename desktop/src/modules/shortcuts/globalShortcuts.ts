@@ -72,6 +72,10 @@ export function installGlobalShortcuts(actions: ShortcutActions): () => void {
     // 弹层打开时不劫持全局播放键（含空格），交给弹层内部交互
     if (actions.isOverlayOpen()) return
 
+    // Space activates the focused native control; never toggle the player as well.
+    if ((event.key === ' ' || event.key === 'Spacebar') && event.target instanceof Element
+      && event.target.closest('button, a[href], input, summary, [role=button], [role=menuitem]')) return
+
     if (hasOnlyPrimaryModifier(event)) {
       switch (event.key.toLowerCase()) {
         case 'arrowright':

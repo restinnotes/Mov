@@ -530,6 +530,7 @@ function close() {
   position: fixed;
   inset: 0;
   background: rgba(11, 9, 8, 0.72);
+  -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
   z-index: 1100;
   display: flex;

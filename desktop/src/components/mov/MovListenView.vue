@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isMacPlatform as isMac } from '@/modules/shortcuts/platform'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
@@ -66,9 +67,6 @@ const inspector = useSourceInspectorStore()
 const toast = useToastStore()
 const settings = useSettingsStore()
 
-const isMac = /Mac|iPhone|iPad/.test(
-  (navigator as any).userAgentData?.platform || navigator.platform || navigator.userAgent,
-)
 const appWindow = getCurrentWindow()
 
 const draggingSeek = ref<number | null>(null)
@@ -406,7 +404,7 @@ function closeWin() { appWindow.close().catch(() => {}) }
       </button>
 
       <div class="origin mov-trunc" data-tauri-drag-region>
-        <span>{{ t('mov.now_playing') }}</span>
+        <span data-tauri-drag-region>{{ t('mov.now_playing') }}</span>
         <button
           v-if="isNeteaseCurrent"
           type="button"
@@ -418,7 +416,7 @@ function closeWin() { appWindow.close().catch(() => {}) }
         <span v-else-if="originText" class="origin-text">{{ originText }}</span>
       </div>
 
-      <div class="top-right" data-tauri-drag-region="false">
+      <div class="top-right" data-tauri-drag-region>
         <div v-if="!isMac" class="win-controls">
           <button class="win-btn" type="button" :title="t('mov.win_minimize')" @click="minimize">
             <svg width="11" height="11" viewBox="0 0 12 12"><rect x="1.5" y="5.5" width="9" height="1" fill="currentColor" /></svg>
@@ -779,6 +777,10 @@ function closeWin() { appWindow.close().catch(() => {}) }
   padding: 0 0 0 12px;
   color: rgba(244, 242, 238, 0.88);
   user-select: none;
+}
+
+html.platform-mac .listen-top {
+  padding-inline: max(24px, var(--mov-traffic-inset));
 }
 
 /* 宽屏固定在左下角，对齐底栏封面展开热区；无 backdrop-filter 防 WebGL 收起过渡闪跳 */

@@ -1340,7 +1340,6 @@ export const usePlayerStore = defineStore('player', () => {
       handleTrackEnded()
     })
 
-    // 系统媒体键事件（SMTC / MPRIS，来自 Rust 后端）
     // 曲中断流: 后端发 stalled 而非 track-ended, 从当前位置重试当前曲, 超限再跳（PB-02）
     listen<{ positionMs: number; requestGeneration: number }>('player:playback-stalled', (e) => {
       if (e.payload.requestGeneration !== playbackRequestToken) return
@@ -1375,8 +1374,17 @@ export const usePlayerStore = defineStore('player', () => {
         .finally(() => { _stallRecovering = false })
     })
 
+    initMediaCommands()
+  }
+
+  // AppKit's Playback menu can be used before the first play() call, e.g. on a
+  // paused/restored queue. Attach once without starting the interpolation loop.
+  let mediaCommandsInitialized = false
+  function initMediaCommands() {
+    if (mediaCommandsInitialized) return
+    mediaCommandsInitialized = true
     listen('media:play', () => {
-      void resume()
+      if (currentTrack.value) void resume()
     })
 
     listen('media:pause', () => {
@@ -1384,7 +1392,7 @@ export const usePlayerStore = defineStore('player', () => {
     })
 
     listen('media:toggle', () => {
-      void togglePlayPause()
+      if (currentTrack.value) void togglePlayPause()
     })
 
     listen('media:next', () => {
@@ -3740,7 +3748,7 @@ export const usePlayerStore = defineStore('player', () => {
     toggleRepeatMode, toggleShuffle, cyclePlayMode, applyListenTogetherPlaybackMode,
     playMode, setVolume, setSpeed, setListenTogetherSyncPlaybackRate, getCurrentStreamUrl,
     setLoudnessGain, setEqualizer, setEqualizerPreset, resetAudioEffects,
-    applyPersistedSettings,
+    applyPersistedSettings, initMediaCommands,
     startSleepTimer, extendSleepTimer, startSleepTimerEndOfTrack, startSleepTimerEndOfQueue,
     cancelSleepTimer, setSleepTimerFinishCurrentOnExpiry,
     playSourceList, playListRow, addTracksToQueueNext, jumpTo, canRestoreQueue, restorePreviousQueue,
