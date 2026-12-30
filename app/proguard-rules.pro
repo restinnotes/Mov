@@ -13,9 +13,21 @@
 
 # Gson 的泛型 token 和入口类保留，仅对真正经由 Gson 反射序列化的 DTO 保留字段与构造器
 -keep class com.google.gson.reflect.TypeToken { *; }
+-keep class * extends com.google.gson.reflect.TypeToken { *; }
 -keep class com.google.gson.Gson { *; }
 -keepclassmembers class * {
     @com.google.gson.annotations.SerializedName <fields>;
+}
+-keep class moe.ouom.neriplayer.data.sync.model.SyncPlaybackCounterShard {
+    <fields>;
+    <init>(...);
+}
+-keep class moe.ouom.neriplayer.data.playlist.usage.UsageEntry,
+    moe.ouom.neriplayer.data.playlist.usage.LocalPlaylistPlayBucket,
+    moe.ouom.neriplayer.data.playlist.usage.LocalPlaylistPlaybackStat,
+    moe.ouom.neriplayer.data.playlist.usage.LocalPlaylistPlaybackSyncSnapshot {
+    <fields>;
+    <init>(...);
 }
 -keepclassmembers,allowoptimization class moe.ouom.neriplayer.data.model.** {
     <fields>;

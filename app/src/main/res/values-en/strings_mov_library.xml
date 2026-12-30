@@ -28,4 +28,13 @@
     <string name="mov_playlist_organize_classical">Sort by classical works</string>
     <string name="mov_playlist_organize_done">Playlist order updated</string>
     <string name="mov_playlist_organize_unchanged">Playlist order is already organized</string>
+    <string name="mov_offline_source_other">Other</string>
+    <string name="mov_offline_delete_download_action">Delete download</string>
+    <string name="mov_offline_remove_import_action">Remove from list</string>
+    <string name="mov_offline_remove_import_title">Remove local file</string>
+    <string name="mov_offline_remove_import_confirm">Remove "%1$s" from your local files list? The original file on your device will not be deleted.</string>
+    <string name="mov_offline_remove_imports_confirm">Remove %1$d tracks from your local files list? Original files on your device will not be deleted.</string>
+    <string name="mov_offline_remove_mixed_confirm">Delete %1$d downloaded copies and remove %2$d imported local files from the list? Original files stay on your device.</string>
+    <string name="mov_offline_removed_imports">Removed %1$d local files</string>
+    <string name="mov_offline_cancel_all_downloads">Cancel all</string>
 </resources>

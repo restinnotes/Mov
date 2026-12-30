@@ -32,25 +32,34 @@ internal fun decodeClassicalAggregateSources(stored: Set<String>?): Set<Classica
         .filterTo(linkedSetOf()) { it.name in stored.orEmpty() }
         .ifEmpty { defaultClassicalAggregateSources }
 
-internal fun classicalSearchModeOptions(youtubeAvailable: Boolean): List<ClassicalDefaultSearchMode> =
+internal fun classicalSearchModeOptions(
+    youtubeAvailable: Boolean,
+    enabledSources: moe.ouom.neriplayer.data.settings.EnabledSources = moe.ouom.neriplayer.data.settings.EnabledSourcesGate.get()
+): List<ClassicalDefaultSearchMode> =
     buildList {
-        add(ClassicalDefaultSearchMode.AGGREGATE)
-        add(ClassicalDefaultSearchMode.BILIBILI)
-        add(ClassicalDefaultSearchMode.NETEASE)
-        add(ClassicalDefaultSearchMode.QQ)
-        if (youtubeAvailable) add(ClassicalDefaultSearchMode.YOUTUBE)
+        if (enabledSources.enabledCount > 0) add(ClassicalDefaultSearchMode.AGGREGATE)
+        if (enabledSources.bilibili) add(ClassicalDefaultSearchMode.BILIBILI)
+        if (enabledSources.netease) add(ClassicalDefaultSearchMode.NETEASE)
+        if (enabledSources.qq) add(ClassicalDefaultSearchMode.QQ)
+        if (youtubeAvailable && enabledSources.youtube) add(ClassicalDefaultSearchMode.YOUTUBE)
     }
 
-internal fun classicalAggregateAvailableSources(youtubeAvailable: Boolean): Set<ClassicalAggregateSource> =
-    if (youtubeAvailable) ClassicalAggregateSource.entries.toSet()
-    else defaultClassicalAggregateSources + ClassicalAggregateSource.QQ
+internal fun classicalAggregateAvailableSources(
+    youtubeAvailable: Boolean,
+    enabledSources: moe.ouom.neriplayer.data.settings.EnabledSources = moe.ouom.neriplayer.data.settings.EnabledSourcesGate.get()
+): Set<ClassicalAggregateSource> =
+    ClassicalAggregateSource.entries.filterTo(linkedSetOf()) { source ->
+        enabledSources.isEnabled(source) && (source != ClassicalAggregateSource.YOUTUBE || youtubeAvailable)
+    }
 
-/** Gating a source must not erase its saved choice. Bilibili is always a safe fallback. */
+/** Gating a source must not erase its saved choice. Falls back to the first available source. */
 internal fun resolveClassicalAggregateSources(
     preferred: Set<ClassicalAggregateSource>,
     available: Set<ClassicalAggregateSource>
 ): Set<ClassicalAggregateSource> =
-    preferred.intersect(available).ifEmpty { linkedSetOf(ClassicalAggregateSource.BILIBILI) }
+    preferred.intersect(available).ifEmpty {
+        available.firstOrNull()?.let { linkedSetOf(it) } ?: linkedSetOf(ClassicalAggregateSource.BILIBILI)
+    }
 
 internal fun canToggleClassicalAggregateSource(
     source: ClassicalAggregateSource,
@@ -71,11 +80,15 @@ internal fun toggleClassicalAggregateSource(
 
 internal fun normalizeDefaultSearchMode(
     raw: String?,
-    youtubeAvailable: Boolean
+    youtubeAvailable: Boolean,
+    enabledSources: moe.ouom.neriplayer.data.settings.EnabledSources = moe.ouom.neriplayer.data.settings.EnabledSourcesGate.get()
 ): ClassicalDefaultSearchMode {
     val mode = ClassicalDefaultSearchMode.fromStorage(raw) ?: ClassicalDefaultSearchMode.BILIBILI
-    if (mode == ClassicalDefaultSearchMode.YOUTUBE && !youtubeAvailable) {
-        return ClassicalDefaultSearchMode.BILIBILI
+    val availableModes = classicalSearchModeOptions(youtubeAvailable, enabledSources)
+    if (mode !in availableModes) {
+        return availableModes.firstOrNull { it != ClassicalDefaultSearchMode.AGGREGATE }
+            ?: availableModes.firstOrNull()
+            ?: ClassicalDefaultSearchMode.AGGREGATE
     }
     return mode
 }

@@ -13,7 +13,8 @@ interface PrefetchEntry {
   expiresAt: number
 }
 
-const DEFAULT_TTL_MS = 90_000
+// 默认 8 分钟，低于 10 分钟 URL_EXPIRY_MS，且足以覆盖多数乐章；超长录音在尾声会再次触发预热
+const DEFAULT_TTL_MS = 8 * 60 * 1000
 const DEFAULT_MAX_ENTRIES = 16
 
 export class PlaybackPrefetchManager {

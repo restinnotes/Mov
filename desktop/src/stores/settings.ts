@@ -6,6 +6,7 @@ import { ClassicalLowPower } from '@/classical'
 export type ThemeMode = 'system' | 'dark' | 'light'
 export type CoverStyle = 'disc' | 'card'
 export type ClassicalMetadataLanguage = 'en' | 'zh'
+export type TrackClickMode = 'double' | 'single'
 
 export interface AppSettings {
   formatVersion: number
@@ -31,6 +32,7 @@ export interface AppSettings {
   crossfadeOutDuration: number
   keepProgress: boolean
   keepPlaybackMode: boolean
+  trackClickMode: TrackClickMode
   showTranslation: boolean
   lyricBlur: boolean
   lyricBlurAmount: number
@@ -50,6 +52,10 @@ export interface AppSettings {
   biliQuality: string
   bypassProxy: boolean
   internationalizationEnabled: boolean
+  bilibiliEnabled: boolean
+  neteaseEnabled: boolean
+  qqEnabled: boolean
+  youtubeEnabled: boolean
   backgroundImageUri: string
   backgroundImageBlur: number
   backgroundImageAlpha: number
@@ -111,6 +117,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   crossfadeOutDuration: 500,
   keepProgress: true,
   keepPlaybackMode: true,
+  trackClickMode: 'double',
   showTranslation: true,
   lyricBlur: true,
   lyricBlurAmount: 1.5,
@@ -130,6 +137,10 @@ const DEFAULT_SETTINGS: AppSettings = {
   biliQuality: 'high',
   bypassProxy: true,
   internationalizationEnabled: typeof navigator !== 'undefined' && !navigator.language.startsWith('zh'),
+  bilibiliEnabled: true,
+  neteaseEnabled: true,
+  qqEnabled: true,
+  youtubeEnabled: true,
   backgroundImageUri: '',
   backgroundImageBlur: 20,
   backgroundImageAlpha: 0.3,
@@ -174,6 +185,7 @@ const LEGACY_KEYS: Partial<Record<SettingKey, string>> = {
   crossfadeOutDuration: 'crossfade_out_duration',
   keepProgress: 'keep_progress',
   keepPlaybackMode: 'keep_mode',
+  trackClickMode: 'track_click_mode',
   showTranslation: 'show_translation',
   lyricBlur: 'lyric_blur',
   lyricBlurAmount: 'lyric_blur_amount',
@@ -192,6 +204,10 @@ const LEGACY_KEYS: Partial<Record<SettingKey, string>> = {
   biliQuality: 'bili_quality',
   bypassProxy: 'bypass_proxy',
   internationalizationEnabled: 'intl_enabled',
+  bilibiliEnabled: 'source_bilibili_enabled',
+  neteaseEnabled: 'source_netease_enabled',
+  qqEnabled: 'source_qq_enabled',
+  youtubeEnabled: 'source_youtube_enabled',
   backgroundImageUri: 'bg_image_uri',
   backgroundImageBlur: 'bg_image_blur',
   backgroundImageAlpha: 'bg_image_alpha',
@@ -285,6 +301,7 @@ function normalizeSnapshot(input: unknown): AppSettings {
 
   if (!['system', 'dark', 'light'].includes(result.darkMode)) result.darkMode = DEFAULT_SETTINGS.darkMode
   if (!['disc', 'card'].includes(result.coverStyle)) result.coverStyle = DEFAULT_SETTINGS.coverStyle
+  if (!['double', 'single'].includes(result.trackClickMode)) result.trackClickMode = DEFAULT_SETTINGS.trackClickMode
   if (!['home', 'explore', 'library'].includes(result.defaultScreen)) result.defaultScreen = DEFAULT_SETTINGS.defaultScreen
   if (!['zh-CN', 'zh-TW', 'en', 'ja'].includes(result.locale)) result.locale = DEFAULT_SETTINGS.locale
   if (result.classicalMetadataLanguage !== 'zh' && result.classicalMetadataLanguage !== 'en') {
@@ -377,6 +394,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const crossfadeOutDuration = ref(initial.crossfadeOutDuration)
   const keepProgress = ref(initial.keepProgress)
   const keepPlaybackMode = ref(initial.keepPlaybackMode)
+  const trackClickMode = ref<TrackClickMode>(initial.trackClickMode)
   const showTranslation = ref(initial.showTranslation)
   const lyricBlur = ref(initial.lyricBlur)
   const lyricBlurAmount = ref(initial.lyricBlurAmount)
@@ -396,6 +414,10 @@ export const useSettingsStore = defineStore('settings', () => {
   const biliQuality = ref(initial.biliQuality)
   const bypassProxy = ref(initial.bypassProxy)
   const internationalizationEnabled = ref(initial.internationalizationEnabled)
+  const bilibiliEnabled = ref(initial.bilibiliEnabled)
+  const neteaseEnabled = ref(initial.neteaseEnabled)
+  const qqEnabled = ref(initial.qqEnabled)
+  const youtubeEnabled = ref(initial.youtubeEnabled)
   const backgroundImageUri = ref(initial.backgroundImageUri)
   const backgroundImageBlur = ref(initial.backgroundImageBlur)
   const backgroundImageAlpha = ref(initial.backgroundImageAlpha)
@@ -422,11 +444,12 @@ export const useSettingsStore = defineStore('settings', () => {
     showNowPlayingTitle, showToolbarDock, showQualitySwitch, showAudioCodec,
     showAudioSpec, lyricFontScale, crossfade, normalizeVolume, fadeIn,
     fadeInDuration, fadeOutDuration, crossfadeNext, crossfadeInDuration,
-    crossfadeOutDuration, keepProgress, keepPlaybackMode, showTranslation,
+    crossfadeOutDuration, keepProgress, keepPlaybackMode, trackClickMode, showTranslation,
     lyricBlur, lyricBlurAmount, cloudMusicOffset, qqMusicOffset, coverStyle,
     advancedLyrics, dynamicBackground, dynamicColor, audioReactive, coverBlurBg,
     coverBlurAmount, coverBlurDarken, neteaseQuality, qqMusicQuality,
     youtubeQuality, biliQuality, bypassProxy, internationalizationEnabled,
+    bilibiliEnabled, neteaseEnabled, qqEnabled, youtubeEnabled,
     backgroundImageUri, backgroundImageBlur, backgroundImageAlpha, devModeEnabled,
     logToFile, logLevel,
     maxCacheSize, downloadNameTemplate, downloadDir, ltServerUrl, ltNickname,
@@ -501,18 +524,53 @@ export const useSettingsStore = defineStore('settings', () => {
 
   watch(Object.values(settingRefs), schedulePersist, { deep: true })
 
+  function isSourceEnabled(source: string): boolean {
+    switch (source) {
+      case 'bilibili':
+      case 'bili':
+        return bilibiliEnabled.value
+      case 'netease':
+      case 'neteaseAlbum':
+        return neteaseEnabled.value
+      case 'qq':
+        return qqEnabled.value
+      case 'youtube':
+      case 'youtubeMusic':
+        return youtubeEnabled.value
+      default:
+        return true
+    }
+  }
+
+  function enabledSourceCount(): number {
+    return [bilibiliEnabled.value, neteaseEnabled.value, qqEnabled.value, youtubeEnabled.value].filter(Boolean).length
+  }
+
+  function setSourceEnabled(source: 'bilibili' | 'netease' | 'qq' | 'youtube', enabled: boolean): boolean {
+    if (!enabled && isSourceEnabled(source) && enabledSourceCount() <= 1) {
+      return false
+    }
+    if (source === 'bilibili') bilibiliEnabled.value = enabled
+    else if (source === 'netease') neteaseEnabled.value = enabled
+    else if (source === 'qq') qqEnabled.value = enabled
+    else if (source === 'youtube') youtubeEnabled.value = enabled
+    return true
+  }
+
   return {
     isHydrated, hydrate, snapshot, applySnapshot,
+    isSourceEnabled, setSourceEnabled, enabledSourceCount,
     darkMode, themeColor, locale, classicalMetadataLanguage, coverStyle,
     defaultScreen, showCoverBadge, showNowPlayingTitle, showToolbarDock,
     showQualitySwitch, showAudioCodec, showAudioSpec, lyricFontScale,
     crossfade, normalizeVolume, fadeIn, fadeInDuration, fadeOutDuration,
     crossfadeNext, crossfadeInDuration, crossfadeOutDuration,
-    keepProgress, keepPlaybackMode, showTranslation, lyricBlur, lyricBlurAmount,
+    keepProgress, keepPlaybackMode, trackClickMode, showTranslation, lyricBlur, lyricBlurAmount,
     cloudMusicOffset, qqMusicOffset, advancedLyrics, dynamicBackground,
     dynamicColor, audioReactive, coverBlurBg, coverBlurAmount, coverBlurDarken,
     neteaseQuality, qqMusicQuality, youtubeQuality, biliQuality, bypassProxy,
-    internationalizationEnabled, backgroundImageUri, backgroundImageBlur,
+    internationalizationEnabled, bilibiliEnabled, neteaseEnabled, qqEnabled, youtubeEnabled,
+    backgroundImageUri, backgroundImageBlur,
     backgroundImageAlpha, devModeEnabled, logToFile, logLevel, maxCacheSize, downloadNameTemplate,
     downloadDir, ltServerUrl, ltNickname, ltAllowMemberControl,
     ltAutoPauseOnMemberChange, ltShareAudioLinks, volume, playbackSpeed,

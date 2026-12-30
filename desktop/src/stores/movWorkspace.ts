@@ -37,6 +37,7 @@ export interface RailPlaylistItem {
   track_count: number
   modified_at: number
   cover_url: string | null
+  custom_cover_url?: string | null
 }
 
 export interface OriginalTitleTarget {
@@ -50,6 +51,12 @@ const BROWSED_CACHE_KEY = 'mov:recent-browsed-v1'
 const RAIL_SLIM_KEY = 'mov:rail-slim'
 const MAX_BROWSED = 12
 const FEED_REFRESH_TTL_MS = 10 * 60_000
+
+function isDemoStubActive(): boolean {
+  return import.meta.env.VITE_MOV_DEMO_STUB === 'true' ||
+    (import.meta.env.DEV && typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('demoStub') === '1')
+}
 
 export const useMovWorkspaceStore = defineStore('movWorkspace', () => {
   const railSlim = ref(localStorage.getItem(RAIL_SLIM_KEY) === '1')
@@ -76,7 +83,18 @@ export const useMovWorkspaceStore = defineStore('movWorkspace', () => {
   const feedError = ref<string | null>(null)
   const feedExpired = ref(false)
   const feedLastLoadedAt = ref(0)
-  const focusedAuthor = ref('')
+  const focusedAuthors = ref<string[]>([])
+  function toggleFocusedAuthor(name: string) {
+    const idx = focusedAuthors.value.indexOf(name)
+    if (idx >= 0) {
+      focusedAuthors.value = focusedAuthors.value.filter(a => a !== name)
+    } else {
+      focusedAuthors.value = [...focusedAuthors.value, name]
+    }
+  }
+  function clearFocusedAuthors() {
+    focusedAuthors.value = []
+  }
   let feedRequestSeq = 0
 
   // 首页「最近浏览」
@@ -96,7 +114,7 @@ export const useMovWorkspaceStore = defineStore('movWorkspace', () => {
     feedError.value = null
     feedExpired.value = false
     feedLastLoadedAt.value = 0
-    focusedAuthor.value = ''
+    focusedAuthors.value = []
     if (clearCache) {
       try { localStorage.removeItem(FEED_CACHE_KEY) } catch { /* ignore */ }
     }
@@ -214,6 +232,7 @@ export const useMovWorkspaceStore = defineStore('movWorkspace', () => {
   }
 
   async function refreshRailPlaylists() {
+    if (isDemoStubActive()) return
     try {
       const raw = await invoke<RailPlaylistItem[]>('list_playlists')
       const liked: RailPlaylistItem[] = []
@@ -251,6 +270,7 @@ export const useMovWorkspaceStore = defineStore('movWorkspace', () => {
   }
 
   async function ensureMusicUpdatesLoaded() {
+    if (isDemoStubActive()) return
     if (!auth.bilibili.loggedIn || feedLoading.value || feedExpired.value) return
     const fresh = feedLastLoadedAt.value > 0
       && Date.now() - feedLastLoadedAt.value < FEED_REFRESH_TTL_MS
@@ -260,6 +280,7 @@ export const useMovWorkspaceStore = defineStore('movWorkspace', () => {
   }
 
   async function refreshMusicUpdates(force = false) {
+    if (isDemoStubActive()) return
     if (!auth.bilibili.loggedIn) {
       resetMusicUpdates(true)
       return
@@ -390,7 +411,9 @@ export const useMovWorkspaceStore = defineStore('movWorkspace', () => {
     feedLoading,
     feedError,
     feedExpired,
-    focusedAuthor,
+    focusedAuthors,
+    toggleFocusedAuthor,
+    clearFocusedAuthors,
     recentBrowsed,
     toggleRail,
     setSidePanel,

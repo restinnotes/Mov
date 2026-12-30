@@ -34,19 +34,19 @@ class PlayerGestureGuideTest {
     }
 
     @Test
-    fun `first frame starts five seconds and a new player stays quiet`() = runTest {
+    fun `first frame starts 5500 ms and a new player stays quiet`() = runTest {
         val guide = PlayerGestureGuide()
-        launch(clock) { guide.showOnce(context) }
+        launch(clock) { guide.showOnce(context, hasParts = false) }
         awaitingFrame.await()
         clock.sendFrame(0L)
         runCurrent()
-        advanceTimeBy(4_999)
+        advanceTimeBy(5_499)
         assertTrue(guide.visible)
         advanceTimeBy(1)
         runCurrent()
         assertFalse(guide.visible)
         val reopened = PlayerGestureGuide()
-        reopened.showOnce(context)
+        reopened.showOnce(context, hasParts = false)
         assertFalse(reopened.visible)
         verify(editor, times(1)).apply()
     }
@@ -54,7 +54,7 @@ class PlayerGestureGuideTest {
     @Test
     fun `touch dismisses immediately and leaving early does not replay the guide`() = runTest {
         val guide = PlayerGestureGuide()
-        val job = launch(clock) { guide.showOnce(context) }
+        val job = launch(clock) { guide.showOnce(context, hasParts = false) }
         awaitingFrame.await()
         clock.sendFrame(0L)
         runCurrent()
@@ -62,14 +62,14 @@ class PlayerGestureGuideTest {
         guide.dismiss()
         assertFalse(guide.visible)
         job.cancelAndJoin()
-        guide.showOnce(context)
+        guide.showOnce(context, hasParts = false)
         assertFalse(guide.visible)
     }
 
     @Test
     fun `leaving before first frame does not consume the guide`() = runTest {
         val guide = PlayerGestureGuide()
-        val job = launch(clock) { guide.showOnce(context) }
+        val job = launch(clock) { guide.showOnce(context, hasParts = false) }
         awaitingFrame.await()
         job.cancelAndJoin()
         assertFalse(guide.visible)

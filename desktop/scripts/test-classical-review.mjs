@@ -40,7 +40,7 @@ assert.throws(()=>preview(reply([1,2,'delete','all','test'])))
 assert.throws(()=>preview('{"batch":"other","changes":[]}'))
 assert.throws(()=>acceptReview(state,batch,preview(reply([1,1,'+p','https://invalid','test']))))
 const local = preview(reply([1,2,'+p','Georges Janzer','credit'],[1,1,'+c','Eduard Schütt','composer']))
-assert.deepEqual(local[0].localNames,['Georges Janzer','Eduard Schütt'])
+assert.deepEqual(local[0].localNames,['Eduard Schütt','Georges Janzer'])
 state = JSON.parse(JSON.stringify(acceptReview(state,batch,local)))
 assert.deepEqual(rows.map(x=>engine.recognize(basicSourceFromTrack(x.track))),original)
 const measured = prepareSmartSources(rows,cat)
@@ -65,4 +65,86 @@ const [fixed]=previewReview(trial,JSON.stringify({batch:trial.batch,changes:[[1,
 assert.deepEqual(fixed.errors,[])
 assert.equal(fixed.result.composer.id,'local:kreisler')
 assert.equal(fixed.result.works.length,0)
+const wrappedFenced = `好的，整理结果如下：\n\`\`\`json\n${reply([1,1,'+p','Georges Janzer','含{花括号}'])}\n\`\`\`\n希望有帮助！`
+const wrappedProse = `说明 {注}：${reply([1,1,'+p','Georges Janzer','credit'])} 完成。`
+const wrappedUnclosed = `注意 { 这是结果 ${reply([1,1,'+p','Georges Janzer','credit'])} 完毕`
+for (const wrapped of [wrappedFenced, wrappedProse, wrappedUnclosed]) {
+  const rowsFromWrap = preview(wrapped)
+  assert.equal(rowsFromWrap.length, 1)
+  assert.deepEqual(rowsFromWrap[0].errors, [])
+  assert.equal(rowsFromWrap[0].localNames[0], 'Georges Janzer')
+}
+assert.throws(() => preview('没有 JSON 对象'))
+assert.throws(() => preview(`提示：{"batch":"other","changes":[]}`), /批次/)
+
+// +w: catalog lookup (scoped by composer added in same batch, even if +w precedes +c)
+const unk = { ...original[0], composer: null, programComposers: [], works: [], source: { ...original[0].source, id: 'bili:unk:1', partTitle: 'No.8 in E Minor, Op.59-2 "Rasumowsky"' } }
+const unkBatch = await reviewBatch([unk], 0)
+assert.ok(unkBatch.prompt.includes('+w/-w'))
+const [resScoped] = previewReview(unkBatch, JSON.stringify({
+  batch: unkBatch.batch,
+  changes: [
+    [1, 1, '+w', 'String Quartet No. 8 in E minor, Op. 59 No. 2', 'catalogue match'],
+    [1, 1, '+c', 'Ludwig van Beethoven', 'composer'],
+  ],
+}), dictionary)
+assert.deepEqual(resScoped.errors, [])
+assert.equal(resScoped.result.works.length, 1)
+assert.equal(resScoped.result.works[0].id, 'local:beethoven-op59sub2')
+
+// +w: ambiguous title without composer must error, never silently guess or duplicate
+const [resAmbig] = previewReview(unkBatch, JSON.stringify({
+  batch: unkBatch.batch,
+  changes: [[1, 1, '+w', 'Symphony No. 5', 'missing composer']],
+}), dictionary)
+assert.ok(resAmbig.errors.length > 0)
+
+// +w: URL injection rejected
+const [resUrl] = previewReview(unkBatch, JSON.stringify({
+  batch: unkBatch.batch,
+  changes: [[1, 1, '+w', 'https://evil.example/work', 'bad']],
+}), dictionary)
+assert.ok(resUrl.errors.length > 0)
+
+// +w: work not present as a single catalog entry falls back to composer-scoped revieww: ID and survives reload
+const [resLocalW] = previewReview(unkBatch, JSON.stringify({
+  batch: unkBatch.batch,
+  changes: [
+    [1, 1, '+c', 'Johann Sebastian Bach', 'composer'],
+    [1, 1, '+w', 'Well-Tempered Clavier, Book II, No. 9, BWV 878', 'exact movement'],
+  ],
+}), dictionary)
+assert.deepEqual(resLocalW.errors, [])
+assert.deepEqual(resLocalW.localNames, ['Well-Tempered Clavier, Book II, No. 9, BWV 878'])
+assert.ok(resLocalW.edits.w[0].startsWith('revieww:'))
+const localState = JSON.parse(JSON.stringify(acceptReview(emptyReview(), unkBatch, [resLocalW])))
+const reloaded = applyEdits(unk, localState.entries[unk.source.id], dictionary)
+assert.equal(reloaded.works.length, 1)
+assert.equal(reloaded.works[0].name, 'Well-Tempered Clavier, Book II, No. 9, BWV 878')
+assert.equal(reloaded.works[0].composerId, reloaded.composer.id)
+
+// +w: catalog work alias matches Goldberg Variations directly
+const [resDirect] = previewReview(unkBatch, JSON.stringify({
+  batch: unkBatch.batch,
+  changes: [
+    [1, 1, '+c', 'Johann Sebastian Bach', 'composer'],
+    [1, 1, '+w', 'Goldberg Variations, BWV 988', 'direct alias'],
+  ],
+}), dictionary)
+assert.deepEqual(resDirect.errors, [])
+assert.equal(resDirect.result.works[0].id, 'local:bach-bwv988')
+
+// +w: removing a wrong work and adding a replacement work together succeeds
+const [resSwap] = previewReview(trial, JSON.stringify({
+  batch: trial.batch,
+  changes: [
+    [1, 1, '-c', 'Wrong', 'wrong'],
+    [1, 1, '+c', 'Johann Sebastian Bach', 'bach'],
+    [1, 1, '-w', 'Wrong Work', 'wrong work'],
+    [1, 1, '+w', 'Goldberg Variations, BWV 988', 'right work'],
+  ],
+}), dictionary)
+assert.deepEqual(resSwap.errors, [])
+assert.equal(resSwap.result.works[0].id, 'local:bach-bwv988')
+
 console.log('Classical review round trip passed')

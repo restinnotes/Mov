@@ -27,6 +27,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -66,7 +67,11 @@ import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Link
 import moe.ouom.neriplayer.ui.component.overlay.DensityScaledAlertDialog as AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -156,6 +161,9 @@ import moe.ouom.neriplayer.core.api.qq.QqMusic
 import moe.ouom.neriplayer.data.model.displayArtist
 import moe.ouom.neriplayer.data.model.displayName
 import moe.ouom.neriplayer.ui.LocalMiniPlayerHeight
+import moe.ouom.neriplayer.data.sync.webdav.SyncIssue
+import moe.ouom.neriplayer.ui.screen.tab.settings.state.formatSyncTime
+import moe.ouom.neriplayer.ui.viewmodel.WebDavSyncViewModel
 import moe.ouom.neriplayer.ui.screen.LOCAL_CATEGORY_ARTIST
 import moe.ouom.neriplayer.ui.screen.LOCAL_CATEGORY_PLAYLIST
 import moe.ouom.neriplayer.ui.screen.visibleLocalLibraryCategory
@@ -168,6 +176,8 @@ import moe.ouom.neriplayer.ui.viewmodel.tab.BiliPlaylist
 import moe.ouom.neriplayer.ui.viewmodel.tab.BiliPlaylistKind
 import moe.ouom.neriplayer.ui.viewmodel.tab.LibraryViewModel
 import moe.ouom.neriplayer.ui.viewmodel.tab.PlaylistSummary
+import moe.ouom.neriplayer.ui.viewmodel.tab.ExploreLinkTarget
+import moe.ouom.neriplayer.ui.viewmodel.tab.recognizeExploreLink
 import moe.ouom.neriplayer.ui.viewmodel.tab.YouTubeMusicPlaylist
 import moe.ouom.neriplayer.ui.viewmodel.tab.favoriteId
 import moe.ouom.neriplayer.ui.util.rememberPlaylistDisplayCoverUrl
@@ -290,6 +300,7 @@ fun LibraryScreen(
     onSongPlayNext: (SongItem) -> Unit = {},
     onSongAddToQueueEnd: (SongItem) -> Unit = {},
     onOpenOfflineFolder: (LibraryOfflineFolder) -> Unit = {},
+    onBrowseLegacyDownloads: (() -> Unit)? = null,
     onLocalArtistClick: (LocalArtistSummary) -> Unit = {},
     onHotPlaylistClick: (PlaybackStatsPeriod) -> Unit = {},
     onNeteasePlaylistClick: (PlaylistSummary) -> Unit = {},
@@ -312,21 +323,37 @@ fun LibraryScreen(
         .collectAsStateWithLifecycle(initialValue = false)
     val youtubeEnabled by AppContainer.settingsRepo.youtubeEnabledFlow
         .collectAsStateWithLifecycle(initialValue = YouTubeFeatureGate.isEnabled())
-    val orderedTabs = remember(isInternational, youtubeEnabled, ui.neteaseLoggedIn) {
+    val enabledSources by AppContainer.settingsRepo.enabledSourcesFlow
+        .collectAsStateWithLifecycle(initialValue = moe.ouom.neriplayer.data.settings.EnabledSourcesGate.get())
+    val orderedTabs = remember(isInternational, youtubeEnabled, enabledSources, ui.neteaseLoggedIn) {
         libraryTabDisplayOrder(
             isInternational = isInternational,
             youtubeEnabled = youtubeEnabled,
             classical = ClassicalLowPower.enabled,
-            neteaseLoggedIn = ui.neteaseLoggedIn
+            neteaseLoggedIn = ui.neteaseLoggedIn,
+            enabledSources = enabledSources
         )
     }
+    var showLinkImportDialog by remember { mutableStateOf(false) }
+    var linkImportInput by remember { mutableStateOf("") }
     val classical = ClassicalLowPower.enabled
+    val webDavVm: WebDavSyncViewModel? = if (classical) viewModel() else null
+    val webDavState by webDavVm?.uiState?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(moe.ouom.neriplayer.ui.viewmodel.WebDavSyncUiState()) }
+    LaunchedEffect(webDavVm, context) {
+        webDavVm?.initialize(context)
+    }
     val initialPage = remember(orderedTabs, initialTab) {
         orderedTabs.indexOf(initialTab.asVisibleLibraryTab(classical)).takeIf { it >= 0 } ?: 0
     }
 
     val pagerState = key(if (classical) "collection_offline_pager" else "library_pager") {
         rememberPagerState(initialPage = initialPage, pageCount = { orderedTabs.size })
+    }
+    LaunchedEffect(orderedTabs.size) {
+        if (orderedTabs.isNotEmpty() && pagerState.currentPage >= orderedTabs.size) {
+            pagerState.scrollToPage(orderedTabs.lastIndex)
+        }
     }
     var selectedNeteaseCategory by rememberSaveable {
         mutableIntStateOf(NETEASE_CATEGORY_PLAYLIST)
@@ -518,6 +545,9 @@ fun LibraryScreen(
             title = { Text(stringResource(R.string.library_title)) },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
             actions = {
+                HapticIconButton(onClick = { showLinkImportDialog = true }) {
+                    Icon(Icons.Outlined.Link, contentDescription = "通过链接添加歌单")
+                }
                 if (currentTab.isRefreshable() && !(currentTab == LibraryTab.QQMUSIC && offlineMode)) {
                     HapticIconButton(onClick = refreshCurrentSource) {
                         Icon(Icons.Filled.Refresh, stringResource(R.string.action_refresh))
@@ -537,6 +567,9 @@ fun LibraryScreen(
                 scrolledContainerColor = Color.Transparent
             ),
             actions = {
+                HapticIconButton(onClick = { showLinkImportDialog = true }) {
+                    Icon(Icons.Outlined.Link, contentDescription = "通过链接添加歌单")
+                }
                 HapticIconButton(onClick = onOpenStats) {
                     Icon(
                         Icons.Filled.BarChart,
@@ -571,6 +604,11 @@ fun LibraryScreen(
                 }
                 if (classical) {
                     MovLibrarySourceTabs(orderedTabs, selectedIndex, selectTab)
+                    moe.ouom.neriplayer.ui.component.classical.MovCoachHintBanner(
+                        hintKey = "library_mix_sync_v1",
+                        text = "不同平台的录音和本地文件，可以放进同一张自建歌单。",
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                    )
                 } else {
                     LibraryMainTabs(
                         tabs = orderedTabs,
@@ -626,9 +664,15 @@ fun LibraryScreen(
                         LibraryTab.LOCAL -> PersonalPlaylists()
                         LibraryTab.FAVORITE -> SavedCollections()
                         LibraryTab.COLLECTION -> SavedCollections()
-                        LibraryTab.OFFLINE -> MovOfflineShelf(ui.localPlaylists, shelfQuery, onSongClick,
+                        LibraryTab.OFFLINE -> MovOfflineShelf(
+                            playlists = ui.localPlaylists,
+                            query = shelfQuery,
+                            onPlay = onSongClick,
+                            onPlayNext = onSongPlayNext,
+                            onAddToQueueEnd = onSongAddToQueueEnd,
                             onImport = { onOpenOfflineFolder(LibraryOfflineFolder.MY_FILES) },
-                            onManageDownloads = { onOpenOfflineFolder(LibraryOfflineFolder.DOWNLOADS) })
+                            onBrowseLegacyDownloads = onBrowseLegacyDownloads
+                        )
                         LibraryTab.NETEASE,
                         LibraryTab.NETEASEALBUM -> NeteaseLibraryList(
                             playlists = ui.neteasePlaylists,
@@ -648,6 +692,7 @@ fun LibraryScreen(
                             listState = youtubeMusicListState,
                             onClick = onYouTubeMusicPlaylistClick,
                             onRetry = { vm.refreshYouTubeMusicPlaylists() },
+                            onImportLink = { showLinkImportDialog = true },
                             offlineMode = offlineMode
                         )
 
@@ -664,6 +709,94 @@ fun LibraryScreen(
                 }
             }
         }
+    }
+    if (showLinkImportDialog) {
+        val detected = remember(linkImportInput) { recognizeExploreLink(linkImportInput) }
+        val detectedLabel = when (detected) {
+            is ExploreLinkTarget.YouTubePlaylist -> "已识别：YouTube 公开歌单"
+            is ExploreLinkTarget.YouTubeVideo -> if (detected.playlistId != null) "已识别：YouTube 歌单" else "暂仅支持歌单链接（视频请使用探索页链接识别）"
+            is ExploreLinkTarget.NeteasePlaylist -> "已识别：网易云歌单"
+            is ExploreLinkTarget.BiliFavoriteFolder -> "已识别：B 站收藏夹"
+            else -> if (linkImportInput.isBlank()) "支持 YouTube、YouTube Music、网易云歌单、B 站收藏夹链接" else "暂未识别到可打开的歌单链接"
+        }
+        val canOpen = detected is ExploreLinkTarget.YouTubePlaylist ||
+            (detected is ExploreLinkTarget.YouTubeVideo && !detected.playlistId.isNullOrBlank()) ||
+            detected is ExploreLinkTarget.NeteasePlaylist ||
+            detected is ExploreLinkTarget.BiliFavoriteFolder
+        AlertDialog(
+            onDismissRequest = { showLinkImportDialog = false },
+            title = { Text("通过链接添加歌单") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = linkImportInput,
+                        onValueChange = { linkImportInput = it },
+                        placeholder = { Text("粘贴歌单链接或分享文案") },
+                        singleLine = false,
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = detectedLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                HapticTextButton(
+                    enabled = canOpen,
+                    onClick = {
+                        when (val target = detected) {
+                            is ExploreLinkTarget.YouTubePlaylist -> {
+                                val pid = target.playlistId
+                                val bid = if (pid.startsWith("VL") || pid.startsWith("MP") || pid.startsWith("FE")) pid else "VL$pid"
+                                onYouTubeMusicPlaylistClick(
+                                    YouTubeMusicPlaylist(
+                                        browseId = bid,
+                                        playlistId = pid,
+                                        title = "YouTube Playlist",
+                                        subtitle = "",
+                                        coverUrl = "",
+                                    )
+                                )
+                            }
+                            is ExploreLinkTarget.YouTubeVideo -> {
+                                val pid = target.playlistId ?: return@HapticTextButton
+                                val bid = if (pid.startsWith("VL") || pid.startsWith("MP") || pid.startsWith("FE")) pid else "VL$pid"
+                                onYouTubeMusicPlaylistClick(
+                                    YouTubeMusicPlaylist(
+                                        browseId = bid,
+                                        playlistId = pid,
+                                        title = "YouTube Playlist",
+                                        subtitle = "",
+                                        coverUrl = "",
+                                    )
+                                )
+                            }
+                            is ExploreLinkTarget.NeteasePlaylist -> {
+                                onNeteasePlaylistClick(
+                                    PlaylistSummary(id = target.id, name = "NetEase Playlist", picUrl = "", playCount = 0L, trackCount = 0)
+                                )
+                            }
+                            is ExploreLinkTarget.BiliFavoriteFolder -> {
+                                onBiliPlaylistClick(
+                                    BiliPlaylist(mediaId = target.mediaId, fid = target.mediaId, mid = 0L, title = "Bilibili Folder", count = 0, coverUrl = "", kind = BiliPlaylistKind.CREATED_FAVORITE)
+                                )
+                            }
+                            else -> Unit
+                        }
+                        linkImportInput = ""
+                        showLinkImportDialog = false
+                    }
+                ) { Text("打开歌单") }
+            },
+            dismissButton = {
+                HapticTextButton(onClick = { showLinkImportDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
     }
 }
 
@@ -729,6 +862,7 @@ private fun YouTubeMusicPlaylistList(
     listState: LazyListState,
     onClick: (YouTubeMusicPlaylist) -> Unit,
     onRetry: () -> Unit,
+    onImportLink: () -> Unit = {},
     offlineMode: Boolean
 ) {
     val miniPlayerHeight = LocalMiniPlayerHeight.current
@@ -786,12 +920,17 @@ private fun YouTubeMusicPlaylistList(
                         supportingContent = {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
-                                    text = stringResource(R.string.library_youtube_music_hint),
+                                    text = "公开 YouTube 歌单无需登录即可通过链接打开或导入；仅私人歌单需要连接账号。",
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                if (error != null) {
-                                    HapticTextButton(onClick = onRetry) {
-                                        Text(text = stringResource(R.string.action_retry))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    HapticTextButton(onClick = onImportLink) {
+                                        Text(text = "通过链接添加公开歌单")
+                                    }
+                                    if (error != null) {
+                                        HapticTextButton(onClick = onRetry) {
+                                            Text(text = stringResource(R.string.action_retry))
+                                        }
                                     }
                                 }
                             }

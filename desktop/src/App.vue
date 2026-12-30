@@ -13,12 +13,11 @@ import { useOpenStatsStore } from '@/stores/openStats'
 import { syncFrequencyDelayMs, useSyncStore } from '@/stores/sync'
 import { useAuthStore } from '@/stores/auth'
 import { useSettingsStore } from '@/stores/settings'
-import { HISTORY_CHANGED_EVENT, useHistoryStore } from '@/stores/history'
+import { HISTORY_CHANGED_EVENT } from '@/stores/history'
 import { useLikedSongsStore } from '@/stores/likedSongs'
 import {
   isDesktopOnboardingDone,
   markDesktopOnboardingDone,
-  shouldShowDesktopOnboarding,
 } from '@/modules/onboarding/movOnboarding'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { invoke } from '@tauri-apps/api/core'
@@ -33,15 +32,24 @@ import MovSidePanel from '@/components/mov/MovSidePanel.vue'
 import MovListenView from '@/components/mov/MovListenView.vue'
 import MovSleepTimerModal from '@/components/mov/MovSleepTimerModal.vue'
 import MovOnboardingModal from '@/components/mov/MovOnboardingModal.vue'
+import MovCoachHint from '@/components/mov/MovCoachHint.vue'
 import MovOriginalTitleModal from '@/components/mov/MovOriginalTitleModal.vue'
 import MovNeteaseArtistPickerModal from '@/components/mov/MovNeteaseArtistPickerModal.vue'
+import { clearTrackClickHintRequest, trackClickHintRequested } from '@/modules/playback/trackRow'
 import { useMovWorkspaceStore } from '@/stores/movWorkspace'
-import { setLocale } from '@/i18n'
 import { applyTheme } from '@/utils/theme'
 import { applyThemeColor } from '@/utils/themeColor'
 import { getTrackCoverUrl } from '@/utils/trackCover'
 import { applyDynamicColorFromCover, clearDynamicColor, reapplyDynamicColorForTheme } from '@/utils/colorExtractor'
 import { hasVisiblePlaybackSession } from '@/modules/playback/playbackRequest'
+
+function isDesktopDemoStub(): boolean {
+  if (import.meta.env.VITE_MOV_DEMO_STUB === 'true') return true
+  if (import.meta.env.DEV && typeof window !== 'undefined') {
+    return new URLSearchParams(window.location.search).get('demoStub') === '1'
+  }
+  return false
+}
 
 const isMacPlatform = /Mac|iPhone|iPad/.test(
   (navigator as any).userAgentData?.platform || navigator.platform || navigator.userAgent
@@ -56,7 +64,6 @@ const likedSongs = useLikedSongsStore()
 const ws = useMovWorkspaceStore()
 const route = useRoute()
 const router = useRouter()
-let volumeBeforeMute = 0.5
 let uninstallShortcuts: (() => void) | null = null
 const contentRef = ref<HTMLElement | null>(null)
 const hasMiniPlayer = computed(() => hasVisiblePlaybackSession(
@@ -187,21 +194,65 @@ function scheduleHistorySync(event: Event) {
 const KEEP_ALIVE_ROUTE_NAMES = ['home', 'explore', 'library']
 const _scrollPositions = new Map<string, number>()
 let _prevRouteName = route.name as string | undefined
+let _prevRoutePath = route.path
+let _pendingScrollRoute: string | undefined
+let _pendingFocusSearch = false
+
+function focusExploreSearchInput() {
+  requestAnimationFrame(() => {
+    const input = document.querySelector<HTMLInputElement>('[data-shortcut-search]')
+    if (!input) return
+    input.focus()
+    input.select()
+  })
+}
+
+function applyRouteScrollRestore(routeName: string | undefined) {
+  if (!contentRef.value) return
+  const restore = routeName && KEEP_ALIVE_ROUTE_NAMES.includes(routeName)
+    ? _scrollPositions.get(routeName) ?? 0
+    : 0
+  contentRef.value.scrollTo({ top: restore, left: 0 })
+}
+
+function requestGlobalSearchFocus() {
+  if (ws.listenOpen) ws.listenOpen = false
+  ws.setSidePanel(false)
+  if (route.name === 'explore') {
+    _pendingFocusSearch = false
+    focusExploreSearchInput()
+    return
+  }
+  _pendingFocusSearch = true
+  void router.push({ name: 'explore' })
+}
+
+function onRouteEnter() {
+  const entering = _pendingScrollRoute ?? (route.name as string | undefined)
+  _pendingScrollRoute = undefined
+  applyRouteScrollRestore(entering)
+  if (_pendingFocusSearch && route.name === 'explore') {
+    _pendingFocusSearch = false
+    focusExploreSearchInput()
+  }
+}
+
 watch(() => route.fullPath, async () => {
   // flush:'pre'——此刻 DOM 尚未切换，contentRef.scrollTop 仍是离开页的真实滚动量
   if (_prevRouteName && contentRef.value) {
     _scrollPositions.set(_prevRouteName, contentRef.value.scrollTop)
   }
   const entering = route.name as string | undefined
+  const samePath = route.path === _prevRoutePath
   _prevRouteName = entering
-  await nextTick()
-  requestAnimationFrame(() => {
-    if (!contentRef.value) return
-    const restore = entering && KEEP_ALIVE_ROUTE_NAMES.includes(entering)
-      ? _scrollPositions.get(entering) ?? 0
-      : 0
-    contentRef.value.scrollTo({ top: restore, left: 0 })
-  })
+  _prevRoutePath = route.path
+  if (samePath) {
+    await nextTick()
+    requestAnimationFrame(() => applyRouteScrollRestore(entering))
+  } else {
+    // 路由切换带 mode="out-in" 100ms 离场动画，延迟到 @enter 新视图入场时再恢复滚动与聚焦
+    _pendingScrollRoute = entering
+  }
 }, { flush: 'pre' })
 
 // 动态取色：跟随封面主题色。解析当前深浅色，供令牌生成使用
@@ -255,44 +306,29 @@ onMounted(async () => {
     togglePlay: () => void player.togglePlayPause(),
     next: () => void player.next(),
     previous: () => void player.previous(),
-    seekBy: (deltaMs) => {
-      if (!player.hasPlaybackSession) return
-      const target = Math.max(0, Math.min(player.durationMs, player.positionMs + deltaMs))
-      void player.seekTo(target)
+    openNowPlaying: () => {
+      if (ws.listenOpen || !player.hasPlaybackSession) return false
+      void openNowPlaying()
+      return true
     },
-    adjustVolume: (delta) => {
-      void player.setVolume(Math.max(0, Math.min(1, player.volume + delta)))
+    closeNowPlaying: () => {
+      if (!ws.listenOpen) return false
+      void closeNowPlaying()
+      return true
     },
-    toggleMute: () => {
-      if (player.volume > 0) {
-        volumeBeforeMute = player.volume
-        void player.setVolume(0)
-      } else {
-        void player.setVolume(volumeBeforeMute || 0.5)
+    navigateBack: () => {
+      if (ws.listenOpen) {
+        void closeNowPlaying()
+        return true
       }
+      if (!router.options.history.state.back) return false
+      router.back()
+      return true
     },
-    toggleNowPlaying: () => {
-      const opened = ws.listenOpen
-      if (opened) void closeNowPlaying()
-      else if (player.hasPlaybackSession) void openNowPlaying()
-    },
-    expandDetail: () => {
-      const opened = ws.listenOpen
-      // ↑：详情页关闭时展开它；已打开时按旧行为调高音量
-      if (!opened && player.hasPlaybackSession) void openNowPlaying()
-      else void player.setVolume(Math.max(0, Math.min(1, player.volume + 0.05)))
-    },
-    collapseDetail: () => {
-      const opened = ws.listenOpen
-      // ↓：详情页打开时收起它；已收起时按旧行为调低音量
-      if (opened) void closeNowPlaying()
-      else void player.setVolume(Math.max(0, Math.min(1, player.volume - 0.05)))
-    },
-    toggleInspectorTab: () => {
-      if (!player.hasPlaybackSession) return
-      const opened = ws.listenOpen
-      if (opened) document.querySelector<HTMLInputElement>('.mov-queue-filter')?.focus()
-      else ws.toggleSidePanel()
+    navigateForward: () => {
+      if (ws.listenOpen || !router.options.history.state.forward) return false
+      router.forward()
+      return true
     },
     closeOverlay: () => {
       if (ws.showOnboardingModal) {
@@ -317,18 +353,8 @@ onMounted(async () => {
       input.focus(); input.select(); return true
     },
     focusSearch: () => {
-      ws.listenOpen = false
-      ws.setSidePanel(false)
-      void router.push({ name: 'explore' }).then(() => {
-        requestAnimationFrame(() => {
-          const input = document.querySelector<HTMLInputElement>('[data-shortcut-search]')
-          input?.focus()
-          input?.select()
-        })
-      })
+      requestGlobalSearchFocus()
     },
-    toggleShuffle: () => player.toggleShuffle(),
-    cycleRepeat: () => player.toggleRepeatMode(),
     // 覆盖所有实际存在的弹层根类；旧选择器 .dialog-overlay/.m3-dialog-scrim 均不存在，
     // 导致弹层打开时全局播放快捷键仍生效（UI-002）
     isOverlayOpen: () => document.querySelector(
@@ -344,7 +370,6 @@ onMounted(async () => {
     const cover = player.hasPlaybackSession ? getTrackCoverUrl(player.currentTrack) : ''
     if (cover) void applyDynamicColorFromCover(cover, resolveDynamicIsDark())
   }
-  setLocale(settingsStore.locale, false)
   await player.applyPersistedSettings()
   if (route.name === 'home' && settingsStore.defaultScreen !== 'home') {
     await router.replace({ name: settingsStore.defaultScreen })
@@ -356,6 +381,13 @@ onMounted(async () => {
   }
 
   // 并行加载
+  if (import.meta.env.DEV || import.meta.env.VITE_MOV_DEMO_STUB === 'true') {
+    if (isDesktopDemoStub()) {
+      const { applyDesktopDemoStub } = await import('@/demo/movDemoStub')
+      await applyDesktopDemoStub()
+      return
+    }
+  }
   await Promise.allSettled([
     syncStore.loadConfigs(),
     authStore.checkStatus(),
@@ -363,27 +395,9 @@ onMounted(async () => {
     ws.init(),
   ])
 
-  // 首次启动新手引导（老用户升级已有账号/历史时静默跳过，避免打扰）
+  // 0.2.0 新手引导（v2 升级用户也会再展示一次，完成或跳过后不再自动弹出）
   if (!isDesktopOnboardingDone()) {
-    let hasQqAuth = false
-    try {
-      const qqId = await invoke<string>('qq_account', { action: 'status', input: null })
-      hasQqAuth = Boolean(qqId)
-    } catch {
-      hasQqAuth = false
-    }
-    const historyStore = useHistoryStore()
-    const shouldShow = shouldShowDesktopOnboarding({
-      completed: false,
-      hasMovCloud: syncStore.isMovCloudConnected || syncStore.webdav.configured,
-      hasAnyPlatformAuth: authStore.isAnyLoggedIn || hasQqAuth,
-      hasPlayHistory: historyStore.entries.length > 0,
-    })
-    if (shouldShow) {
-      ws.showOnboardingModal = true
-    } else {
-      markDesktopOnboardingDone()
-    }
+    ws.showOnboardingModal = true
   }
 
   if (authStore.bilibili.loggedIn) {
@@ -417,9 +431,11 @@ onMounted(async () => {
 
   // 监听前端播放历史变更事件，触发历史自动同步
   window.addEventListener(HISTORY_CHANGED_EVENT, scheduleHistorySync as EventListener)
+  window.addEventListener('mov:focus-search', requestGlobalSearchFocus)
 })
 
 onUnmounted(() => {
+  window.removeEventListener('mov:focus-search', requestGlobalSearchFocus)
   window.removeEventListener('online', useSyncStore().reconnect)
   stopHandoff?.()
   stopOpenStats?.()
@@ -454,8 +470,18 @@ onUnmounted(() => {
     <MovTopBar />
 
     <main id="mov-content" ref="contentRef" class="mov-scroll">
+      <div class="mov-floating-coach">
+        <MovCoachHint
+          hint-key="track_dblclick_v1"
+          :active="trackClickHintRequested && settingsStore.trackClickMode === 'double'"
+          text="双击曲目即可播放，也可以在设置里切换为单击播放。"
+          action-label="前往设置"
+          @action="router.push({ name: 'settings', query: { section: 'playback' } })"
+          @dismiss="clearTrackClickHintRequest()"
+        />
+      </div>
       <router-view v-slot="{ Component, route }">
-        <transition name="fade" mode="out-in">
+        <transition name="fade" mode="out-in" @enter="onRouteEnter">
           <keep-alive :include="['HomeView', 'ExploreView', 'LibraryView']">
             <component :is="Component" :key="route.path" />
           </keep-alive>
@@ -556,6 +582,24 @@ onUnmounted(() => {
   position: relative;
   z-index: 2;
   background: var(--mov-base);
+}
+
+.mov-floating-coach {
+  position: sticky;
+  top: 12px;
+  z-index: 30;
+  height: 0;
+  overflow: visible;
+  display: flex;
+  justify-content: center;
+  padding: 0 var(--mov-side-pad);
+  pointer-events: none;
+
+  :deep(.mov-coach-banner) {
+    margin: 0;
+    pointer-events: auto;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+  }
 }
 
 @media (max-width: 820px) {

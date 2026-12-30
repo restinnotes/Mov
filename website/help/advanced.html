@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f7f3ed" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#171513" media="(prefers-color-scheme: dark)">
+<title>账号与同步｜Mov. 帮助</title>
+<link rel="stylesheet" href="manual.css">
+</head>
+<body class="manual-page">
+<main class="mov-manual" id="manual-top">
+<header class="manual-topbar">
+  <nav class="manual-nav" aria-label="帮助文档"><a class="manual-brand" href="https://mov-download.pages.dev/" aria-label="Mov. 官网">Mov.</a><div class="manual-nav-links"><a href="guide.html">功能与操作</a><a href="advanced.html" aria-current="page">账号与同步</a><a href="faq.html">常见问题</a><a href="privacy.html">隐私与联网</a></div></nav>
+</header>
+<header class="doc-hero"><div class="doc-hero-inner"><div class="doc-kicker">Mov. 帮助文档</div><h1>账号与同步</h1><div class="doc-lead"><p>不注册 Mov. 账号也能正常听歌。需要多设备同步、加密备份或导入本地音乐时，看这一页就够了。</p></div><nav class="doc-jump-bar" aria-label="本页章节"><a href="#accounts"><span>01</span>账号与音源</a><a href="#sync"><span>02</span>云同步、加密与换机</a><a href="#offline"><span>03</span>本地音频、备份与音频输出</a></nav></div></header><div class="doc-shell"><aside class="doc-toc" aria-label="本页目录"><div class="toc-label">本页目录</div><nav><div class="toc-group"><a class="toc-h2" href="#accounts"><span class="toc-num">01</span><span>账号与音源</span></a><div class="toc-sublist"><a class="toc-sub" href="#sec-1-1">Mov. 账号和音乐平台账号不是一回事</a><a class="toc-sub" href="#sec-1-2">YouTube 与关闭不用的平台</a></div></div><div class="toc-group"><a class="toc-h2" href="#sync"><span class="toc-num">02</span><span>云同步、加密与换机</span></a><div class="toc-sublist"><a class="toc-sub" href="#handoff">自动同步与跨设备续听</a><a class="toc-sub" href="#e2ee">端到端加密与 64 位恢复码</a><a class="toc-sub" href="#binding">加密同步平台登录态</a><a class="toc-sub" href="#sec-2-4">改用自建同步（WebDAV / GitHub）</a></div></div><div class="toc-group"><a class="toc-h2" href="#offline"><span class="toc-num">03</span><span>本地音频、备份与音频输出</span></a><div class="toc-sublist"><a class="toc-sub" href="#sec-3-1">本地音频与离线下载</a><a class="toc-sub" href="#sec-3-2">备份歌单与完整配置</a><a class="toc-sub" href="#sec-3-3">音频输出与社区统计</a></div></div></nav></aside><article class="doc-article"><section class="doc-section" id="accounts"><div class="sec-head"><span class="sec-num">01</span><h2>账号与音源</h2></div><div class="topic-stack"><div class="doc-topic" id="sec-1-1"><h3>Mov. 账号和音乐平台账号不是一回事</h3><ul>
+<li><strong>音乐平台账号</strong>（B 站、网易云、QQ 音乐、YouTube）：只用来同步你在这些平台原本的收藏、关注和会员音质。登录凭据默认只存在当前设备里，直接连接各平台。</li>
+<li><strong>Mov. 账号</strong>：只用来在手机和电脑之间同步自建歌单、听歌记录和播放进度。退出 Mov. 账号不会影响本机已经登录的音乐平台账号。</li>
+</ul></div><div class="doc-topic" id="sec-1-2"><h3>YouTube 与关闭不用的平台</h3><p>搜 YouTube 公开内容、播公开歌单都不需要登录；只有想同步私人歌单时，才需要到「高级选项」里连接 YouTube 账号。</p>
+<p>如果你平时根本不用某个平台，可以在「启用的音源」里把它关掉（至少保留 1 个），界面会更清爽，聚合搜索也不会再去搜它。</p></div></div></section><section class="doc-section" id="sync"><div class="sec-head"><span class="sec-num">02</span><h2>云同步、加密与换机</h2></div><div class="topic-stack"><div class="doc-topic has-shots" id="handoff"><h3>自动同步与跨设备续听</h3><p>双端登录同一 Mov. 账号并打开「自动同步」和「跨设备续听」：</p>
+<div class="manual-shots"><figure class="shot-handoff wide"><a href="handoff.webp" aria-label="放大图片：Windows · 在此继续"><img width="1440" height="902" loading="lazy" src="handoff.webp" alt="Windows · 在此继续"></a><figcaption>Windows · 在此继续</figcaption></figure></div></div><div class="doc-topic" id="e2ee"><h3>端到端加密与 64 位恢复码</h3><p>默认未加密同步时，服务端需要读写你的歌单和续听记录。如果你希望连服务器也看不到你听了什么，可以开启端到端加密：</p>
+<ul>
+<li><strong>Android</strong>：「设置 → Mov. 账号与同步 → 高级与安全 → 加密与恢复」</li>
+<li><strong>Windows</strong>：「设置 → 账号与同步 → 端到端加密」</li>
+</ul>
+<p>开启后会生成一组 <strong>64 位恢复码</strong>，所有同步内容会先在本机加密再上传。</p>
+<p>开启前请务必留意三件事：</p>
+<ul>
+<li><strong>开完不能退回未加密</strong>：开启后无法切回普通明文同步。</li>
+<li><strong>退出账号会删掉本机密钥</strong>：之后重新登录，或换新手机、新电脑时，都需要输入这组 64 位恢复码才能解锁同步。</li>
+<li><strong>账号密码解不开</strong>：恢复码只由你自己保管。只要还有一台已解锁的设备，就能随时重新备份恢复码；如果恢复码和所有已解锁设备全都丢了，就只能清空云端重新上传。</li>
+</ul></div><div class="doc-topic has-shots" id="binding"><h3>加密同步平台登录态</h3><p>YouTube 默认不勾；新设备输入 64 位恢复码解锁后会自动恢复登录态，旧设备可在「已登录设备」随时撤销。</p>
+<div class="manual-shots"><figure class="shot-binding wide"><a href="binding.webp" aria-label="放大图片：Windows · 加密同步平台登录"><img width="1440" height="902" loading="lazy" src="binding.webp" alt="Windows · 加密同步平台登录"></a><figcaption>Windows · 加密同步平台登录</figcaption></figure></div></div><div class="doc-topic" id="sec-2-4"><h3>改用自建同步（WebDAV / GitHub）</h3><p>如果官方同步节点在你当前网络下经常超时，或者你更习惯把数据存在自己手里：</p>
+<p>可以在同步设置里（Windows 在「其他备选同步与本地备份」中）改用：</p>
+<ul>
+<li><strong>坚果云等 WebDAV</strong>：用坚果云时请填网页端生成的<strong>应用密码</strong>，不要填账号登录密码。</li>
+<li><strong>GitHub 仓库</strong>：务必设为<strong>私有仓库</strong>，避免把个人听歌记录公开出去。</li>
+</ul></div></div></section><section class="doc-section" id="offline"><div class="sec-head"><span class="sec-num">03</span><h2>本地音频、备份与音频输出</h2></div><div class="topic-stack"><div class="doc-topic" id="sec-3-1"><h3>本地音频与离线下载</h3><ul>
+<li><strong>Android</strong>：在「媒体库 → 离线」导入本地音频，并按来源筛选或删除下载曲目（移出本地导入文件不会删掉手机原文件）。</li>
+<li><strong>Windows</strong>：在「媒体库 → 本地」添加本地文件夹；下载目录和命名规则可在「设置 → 存储与网络」修改。</li>
+</ul>
+<p>云同步<strong>不会上传音频文件本身</strong>（只同步歌单和听歌记录），本地音乐需要自行拷贝到另一台设备。</p></div><div class="doc-topic" id="sec-3-2"><h3>备份歌单与完整配置</h3><ul>
+<li><strong>导出歌单（JSON）</strong>：只保存歌单列表，适合长期留底，不含任何账号信息。</li>
+<li><strong>导出完整配置</strong>：包含音乐平台登录态、同步凭据和密钥，只适合自己换机迁移，<strong>千万不要发给别人</strong>。</li>
+</ul></div><div class="doc-topic" id="sec-3-3"><h3>音频输出与社区统计</h3><ul>
+<li><strong>Android</strong>：外接 USB 解码器可在「设置 → 播放与音质」开启独占输出；匿名统计在「设置 → 关于 → 开放统计」里开关和撤回。</li>
+<li><strong>Windows</strong>：切换系统默认音频设备会自动热切换；匿名统计在「设置 → 关于 → 参与社区收听统计」里开关和撤回。</li>
+</ul>
+<p>匿名统计的具体上报内容与隐私边界，详见 <a href="privacy.html">隐私与联网</a>。</p></div></div></section><footer class="manual-foot"><a href="#manual-top">回到顶部 ↑</a><a href="faq.html">下一篇：常见问题 →</a><a href="https://mov-download.pages.dev/">Mov. 官网 ↗</a></footer></article></div>
+</main>
+</body>
+</html>

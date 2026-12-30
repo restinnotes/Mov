@@ -25,7 +25,14 @@ impl BiliClient {
                 "https://api.bilibili.com/x/web-interface/wbi/index/top/feed/rcmd",
                 params,
             )
-            .await?;
+            .await
+            .map_err(|err| {
+                if err.to_string().contains("(-101)") {
+                    AppError::Other("BILI_RADAR_LOGIN_REQUIRED".into())
+                } else {
+                    err
+                }
+            })?;
         let items = response["data"]["item"]
             .as_array()
             .ok_or_else(|| AppError::Api("Missing Bilibili home feed".into()))?;
@@ -39,9 +46,11 @@ impl BiliClient {
         }
         let params = BTreeMap::from([("bvid".into(), bvid.to_string())]);
         let response = self
-            .wbi_get(
+            .plain_get_with_origin(
                 "https://api.bilibili.com/x/web-interface/archive/related",
-                params,
+                &params,
+                "https://www.bilibili.com/",
+                "https://www.bilibili.com",
             )
             .await?;
         let items = response["data"]

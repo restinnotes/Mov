@@ -18,7 +18,8 @@ internal fun libraryTabDisplayOrder(
     isInternational: Boolean,
     youtubeEnabled: Boolean = true,
     classical: Boolean = false,
-    neteaseLoggedIn: Boolean = false
+    neteaseLoggedIn: Boolean = false,
+    enabledSources: moe.ouom.neriplayer.data.settings.EnabledSources = moe.ouom.neriplayer.data.settings.EnabledSources()
 ): List<LibraryTab> {
     val orderedTabs = if (classical) {
         listOf(
@@ -46,7 +47,15 @@ internal fun libraryTabDisplayOrder(
             LibraryTab.BILI
         )
     }
-    return if (youtubeEnabled) orderedTabs else orderedTabs - LibraryTab.YTMUSIC
+    return orderedTabs.filter { tab ->
+        when (tab) {
+            LibraryTab.YTMUSIC -> youtubeEnabled && enabledSources.youtube
+            LibraryTab.BILI -> enabledSources.bilibili
+            LibraryTab.NETEASE, LibraryTab.NETEASEALBUM -> enabledSources.netease
+            LibraryTab.QQMUSIC -> enabledSources.qq
+            else -> true
+        }
+    }
 }
 
 /** Old saved tabs still open their corresponding shelf; no playlist IDs or contents change. */

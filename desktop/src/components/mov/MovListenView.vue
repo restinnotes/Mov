@@ -143,6 +143,19 @@ function openSourceExternal() {
     void openNeteaseTrackArtist(track.value, router, ws, toast)
     return
   }
+  if (currentSource.value === 'bilibili') {
+    const ownerMid = inspector.info?.ownerMid
+    if (ownerMid && ownerMid > 0) {
+      ws.listenOpen = false
+      ws.setSidePanel(false)
+      void router.push({
+        name: 'bili-uploader',
+        params: { mid: ownerMid },
+        query: verifiedUploader.value ? { name: verifiedUploader.value } : undefined,
+      })
+      return
+    }
+  }
   void openExternalVideo(track.value)
 }
 
@@ -292,7 +305,7 @@ function closeWin() { appWindow.close().catch(() => {}) }
             v-if="displaySecondaryByline"
             class="np-byline"
             :class="{ clickable: canOpenByline }"
-            :title="isNeteaseCurrent ? `查看歌手：${displaySecondaryByline}` : (canOpenYouTube ? '打开 YouTube 原视频' : (canOpenBili ? '打开 B 站原视频' : displaySecondaryByline))"
+            :title="isNeteaseCurrent ? `查看歌手：${displaySecondaryByline}` : (canOpenYouTube ? '打开 YouTube 原视频' : (canOpenBili ? (inspector.info?.ownerMid ? `查看 UP 主：${displaySecondaryByline}` : '打开 B 站原视频') : displaySecondaryByline))"
             @click="canOpenByline && openSourceExternal()"
           >
             <MovSourceMark v-if="currentSource !== 'unknown' && sourceMarkBeforeCredit" :source="currentSource" :size="14" class="credit-mark" />

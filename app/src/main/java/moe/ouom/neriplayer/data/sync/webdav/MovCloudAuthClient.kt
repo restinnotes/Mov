@@ -84,7 +84,12 @@ object MovCloudAuthClient {
             .post(payload.toRequestBody(jsonMediaType))
             .build()
 
-        client.newCall(request).execute().use { response ->
+        val response = try {
+            client.newCall(request).execute()
+        } catch (_: IOException) {
+            throw IOException("无法连接云同步服务，请检查网络或代理设置")
+        }
+        response.use { response ->
             val rawBody = response.body.string()
             val json = runCatching { JSONObject(rawBody) }.getOrNull()
             if (!response.isSuccessful) {

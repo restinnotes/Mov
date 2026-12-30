@@ -276,7 +276,9 @@ fun HomeScreen(
     onOpenHistory: () -> Unit = {},
     onOpenStats: () -> Unit = {},
     onOpenLibrary: () -> Unit = {},
-    onOpenLocalPlaylist: (Long) -> Unit = {}
+    onOpenLocalPlaylist: (Long) -> Unit = {},
+    onOpenTopicKey: ((String) -> Unit)? = null,
+    onSearchTopic: ((String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val appContext = remember(context) { context.applicationContext }
@@ -290,8 +292,17 @@ fun HomeScreen(
     )
     val ui by vm.uiState.collectAsStateWithLifecycle()
     val classical = ClassicalLowPower.enabled
-    val musicUpdates = if (classical) rememberMusicUpdates(offlineMode) else null
+    val enabledSources by AppContainer.settingsRepo.enabledSourcesFlow
+        .collectAsStateWithLifecycle(initialValue = moe.ouom.neriplayer.data.settings.EnabledSourcesGate.get())
+    val musicUpdates = if (classical && enabledSources.bilibili) rememberMusicUpdates(offlineMode) else null
     val history by AppContainer.playHistoryRepo.historyFlow.collectAsStateWithLifecycle()
+    val homeWebDavVm: moe.ouom.neriplayer.ui.viewmodel.WebDavSyncViewModel? =
+        if (classical && !offlineMode) viewModel() else null
+    LaunchedEffect(homeWebDavVm, context) {
+        homeWebDavVm?.initialize(context)
+    }
+    val homeWebDavState by homeWebDavVm?.uiState?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(moe.ouom.neriplayer.ui.viewmodel.WebDavSyncUiState()) }
     val remote by MovPlayback.remote.collectAsStateWithLifecycle()
     val handoff = remote.takeUnless { offlineMode || !showContinueCard }
     val currentClassicalSong = if (classical) {
@@ -459,6 +470,10 @@ fun HomeScreen(
             preferredCid = null,
             onDismiss = { homeParts = null; closeUpdates = null },
             onPlay = ::playHomeSong,
+            onPlaySelection = { songs ->
+                closeUpdates?.invoke()
+                onSongClick(songs, 0)
+            },
             snackbarHostState = snackbarHostState,
             feedbackScope = scope,
             resolvedInfo = info,
@@ -621,12 +636,110 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(gridSpacing),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    if (handoff != null) {
+                    if (!classical && handoff != null) {
                         item(key = registerGridItemKey("home:handoff"), span = { GridItemSpan(maxLineSpan) }) {
                             PlaybackHandoffCard(handoff)
                         }
                     }
                     if (classical) {
+                        item(
+                            key = registerGridItemKey("home:classical:recent:header"),
+                            span = { GridItemSpan(maxLineSpan) }
+                        ) {
+                            SectionHeader(
+                                icon = Icons.Outlined.History,
+                                title = stringResource(R.string.library_recent_played),
+                                onSeeAll = onOpenHistory,
+                                statusBadge = if (homeWebDavState.isConfigured && !offlineMode) {
+                                    {
+                                        val hasFailure = !homeWebDavState.isSyncing &&
+                                            (homeWebDavState.requiresRecovery ||
+                                                (homeWebDavState.syncIssue != null &&
+                                                    homeWebDavState.syncIssue != moe.ouom.neriplayer.data.sync.webdav.SyncIssue.PENDING))
+                                        val relativeTime = if (homeWebDavState.lastSyncTime > 0L) {
+                                            moe.ouom.neriplayer.ui.screen.tab.settings.state.formatSyncTime(homeWebDavState.lastSyncTime)
+                                        } else null
+                                        val label = when {
+                                            homeWebDavState.isSyncing -> "同步中…"
+                                            homeWebDavState.requiresRecovery -> "需恢复码"
+                                            hasFailure -> "同步失败"
+                                            relativeTime != null -> "${relativeTime}同步"
+                                            else -> "未同步"
+                                        }
+                                        val bgColor = if (hasFailure) {
+                                            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f)
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)
+                                        }
+                                        val fgColor = if (hasFailure) {
+                                            MaterialTheme.colorScheme.onErrorContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                        androidx.compose.material3.Surface(
+                                            onClick = {
+                                                if (!homeWebDavState.isSyncing && !homeWebDavState.requiresRecovery) {
+                                                    homeWebDavVm?.performSync(context)
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = bgColor
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                if (homeWebDavState.isSyncing) {
+                                                    CircularProgressIndicator(
+                                                        modifier = Modifier.size(11.dp),
+                                                        strokeWidth = 1.5.dp,
+                                                        color = fgColor
+                                                    )
+                                                }
+                                                Text(
+                                                    text = label,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = fgColor,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    null
+                                }
+                            )
+                        }
+                        if (handoff != null || history.isEmpty() || recentWorks.isNotEmpty()) item(
+                            key = registerGridItemKey("home:classical:recent:content"),
+                            span = { GridItemSpan(maxLineSpan) }
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                if (handoff != null) {
+                                    PlaybackHandoffCard(handoff)
+                                }
+                                if (recentWorks.isNotEmpty()) {
+                                    ClassicalRecentShelf(
+                                        recordings = recentWorks,
+                                        offlineMode = offlineMode,
+                                        maxItems = 3
+                                    ) { song ->
+                                        playHomeSong(song)
+                                    }
+                                } else if (handoff == null) {
+                                    Text(
+                                        stringResource(R.string.recent_no_history),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp)
+                                    )
+                                }
+                            }
+                        }
                         if (musicUpdates != null) {
                             item(
                                 key = registerGridItemKey("home:classical:musicUpdates"),
@@ -644,35 +757,13 @@ fun HomeScreen(
                                     onPlay = ::playHomeSong,
                                     onBrowse = { video, onPlayed ->
                                         browseHomeVideo(video.bvid, video.coverUrl, onPlayed)
-                                    }
+                                    },
+                                    onOpenTopic = onOpenTopicKey?.let { open ->
+                                        { topic -> open(topic.key) }
+                                    },
+                                    onSearchTopic = onSearchTopic,
+                                    onMessage = showHomeSnackbar
                                 )
-                            }
-                        }
-                        item(
-                            key = registerGridItemKey("home:classical:recent:header"),
-                            span = { GridItemSpan(maxLineSpan) }
-                        ) {
-                            SectionHeader(
-                                icon = Icons.Outlined.History,
-                                title = stringResource(R.string.library_recent_played),
-                                onSeeAll = onOpenHistory
-                            )
-                        }
-                        if (history.isEmpty() || recentWorks.isNotEmpty()) item(
-                            key = registerGridItemKey("home:classical:recent:content"),
-                            span = { GridItemSpan(maxLineSpan) }
-                        ) {
-                            if (recentWorks.isEmpty()) {
-                                Text(
-                                    stringResource(R.string.recent_no_history),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp)
-                                )
-                            } else {
-                                ClassicalRecentShelf(recentWorks, offlineMode) { song ->
-                                    playHomeSong(song)
-                                }
                             }
                         }
                     }
@@ -1236,7 +1327,8 @@ private fun neteaseSongSectionIcon(source: NeteaseHomeSongSource): ImageVector {
 private fun SectionHeader(
     icon: ImageVector,
     title: String,
-    onSeeAll: (() -> Unit)? = null
+    onSeeAll: (() -> Unit)? = null,
+    statusBadge: (@Composable () -> Unit)? = null
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -1252,8 +1344,13 @@ private fun SectionHeader(
             text = title,
             style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
             color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 8.dp).weight(1f)
+            modifier = Modifier.padding(start = 8.dp, end = if (statusBadge != null) 8.dp else 0.dp)
+                .then(if (statusBadge == null) Modifier.weight(1f) else Modifier)
         )
+        if (statusBadge != null) {
+            statusBadge()
+            Spacer(modifier = Modifier.weight(1f))
+        }
         if (onSeeAll != null) {
             HapticTextButton(onClick = onSeeAll, modifier = Modifier.height(36.dp)) {
                 Text(stringResource(R.string.common_all))

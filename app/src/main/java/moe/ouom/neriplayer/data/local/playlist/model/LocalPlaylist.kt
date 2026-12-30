@@ -31,7 +31,8 @@ data class LocalPlaylist(
     val songs: MutableList<SongItem> = mutableListOf(),
     val modifiedAt: Long = System.currentTimeMillis(),
     val customCoverUrl: String? = null,
-    val songOrderVersion: Int = DISPLAY_ORDER_SONG_ORDER_VERSION
+    val songOrderVersion: Int = DISPLAY_ORDER_SONG_ORDER_VERSION,
+    val customCoverUpdatedAt: Long = 0L
 )
 
 const val LEGACY_SONG_ORDER_VERSION = 0

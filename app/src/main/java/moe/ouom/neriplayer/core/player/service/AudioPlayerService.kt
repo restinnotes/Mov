@@ -87,6 +87,7 @@ import moe.ouom.neriplayer.core.download.GlobalDownloadManager
 import moe.ouom.neriplayer.core.logging.NPLogger
 import moe.ouom.neriplayer.core.player.PlayerManager
 import moe.ouom.neriplayer.core.player.PlayerManager.externalBluetoothLyricLineFlow
+import moe.ouom.neriplayer.core.player.lifecycle.preloadMediaCacheOnIo
 import moe.ouom.neriplayer.core.player.audio.focus.StartupAudioFocusController
 import moe.ouom.neriplayer.core.player.lifecycle.recoverUsbExclusivePlaybackIfUnhealthy
 import moe.ouom.neriplayer.core.player.lifecycle.scheduleUsbExclusivePlaybackResumeAfterDeviceAttach
@@ -747,7 +748,7 @@ class AudioPlayerService : Service() {
         line = null,
     )
     private var floatingLyricsEnabledForNotification = false
-    private var usbDeviceAttachHandlingEnabled = true
+    private var usbDeviceAttachHandlingEnabled = false
     private var usbExclusiveKeepAliveJob: Job? = null
     private var usbExclusiveKeepAliveTick: Long = 0L
     private var lastUsbExclusiveKeepAliveAtMs: Long = 0L
@@ -1377,6 +1378,9 @@ class AudioPlayerService : Service() {
                 keepLastPlaybackProgressEnabled = playbackPreferences.keepLastPlaybackProgress,
                 keepPlaybackModeStateEnabled = playbackPreferences.keepPlaybackModeState,
             )
+            withContext(Dispatchers.IO) {
+                PlayerManager.preloadMediaCacheOnIo(app, playbackPreferences.maxCacheSizeBytes)
+            }
             PlayerManager.initializePreloaded(
                 app = app,
                 startupPlaybackPreferences = playbackPreferences,

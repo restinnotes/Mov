@@ -11,7 +11,7 @@
 
 <h3 align="center"><a href="https://mov-download.pages.dev/">下载 Android / Windows 版</a></h3>
 <p align="center">Android 9+ arm64 · Windows 10 / 11 x64</p>
-<p align="center"><a href="https://mov-download.pages.dev/help/features">功能一览</a> · <a href="https://mov-download.pages.dev/help/guide">使用指南</a> · <a href="https://mov-download.pages.dev/help/privacy">隐私与联网</a></p>
+<p align="center"><a href="https://mov-download.pages.dev/help/guide.html">使用指南</a> · <a href="https://mov-download.pages.dev/help/privacy.html">隐私与联网</a></p>
 
 ---
 
@@ -24,8 +24,8 @@
 <p align="center"><img src="docs/screenshots/04-home.png" width="248" alt="首页上方是最近浏览的封面，下方是最近播放的录音"></p>
 
 <h3 align="center">聚合搜索</h3>
-<p align="center">在「探索」里选「聚合」，搜一次曲名就能分开看 B 站、网易云和 YouTube 的结果。</p>
-<p align="center"><img src="docs/screenshots/05-search.png" width="248" alt="探索页的聚合搜索和按来源排列的结果"></p>
+<p align="center">聚合搜索把所选平台的录音按相关程度排在一起，也可切换为按平台分组。</p>
+<p align="center"><img src="website/assets/search.webp" width="720" alt="搜索 Alfred Cortot 和科尔托，按相关程度查看各平台的录音"></p>
 
 <h3 align="center">播放列表</h3>
 <p align="center">播放时向左滑，同一作品的分 P 按原顺序排在一起，也能自己调整顺序。</p>

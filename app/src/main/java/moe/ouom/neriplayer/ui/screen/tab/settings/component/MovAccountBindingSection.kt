@@ -43,6 +43,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import moe.ouom.neriplayer.data.sync.webdav.MovBoundProvider
 import moe.ouom.neriplayer.data.sync.webdav.MovEnvelope
 import moe.ouom.neriplayer.ui.screen.tab.settings.miuix.MiuixSettingsButton
@@ -75,7 +76,7 @@ internal fun MovAccountBindingOverviewCard(
     ) {
         MiuixSettingsSectionIntro(
             title = "Mov. 账号",
-            description = "绑定一次平台账号，换设备登录 Mov. 后按需加密恢复"
+            description = "使用 Mov. 总恢复码端到端加密同步 4 平台登录态，换设备输入总恢复码即可自动恢复"
         )
 
         state.errorMessage?.let { error ->
@@ -136,20 +137,13 @@ internal fun MovAccountBindingOverviewCard(
                 leadingContent = {
                     Icon(Icons.Outlined.Devices, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 },
-                headlineContent = { Text("已授权设备") },
+                headlineContent = { Text("已登录设备") },
                 supportingContent = {
-                    val pending = state.pendingApprovalCount
-                    Text(
-                        if (pending > 0) {
-                            "共 ${state.deviceCount} 台设备 · $pending 台等待确认"
-                        } else {
-                            "共 ${state.deviceCount} 台登录设备（${state.trustedDeviceCount} 台已授权凭据）"
-                        }
-                    )
+                    Text("共 ${state.deviceCount} 台设备登录了此 Mov. 账号，可随时撤销旧设备")
                 },
                 trailingContent = {
                     MiuixSettingsTextButton(onClick = onOpenDevicesDialog) {
-                        Text(if (state.pendingApprovalCount > 0) "去确认" else "管理")
+                        Text("管理")
                     }
                 },
                 modifier = Modifier.settingsItemClickable(onClick = onOpenDevicesDialog),
@@ -197,7 +191,7 @@ internal fun MovAccountBindingSyncAndSecurityCards(
     ) {
         MiuixSettingsSectionIntro(
             title = "账号同步",
-            description = "使用独立凭据加密密钥在本机加密后再上传，不保存平台明文密码"
+            description = "共用 Mov. 总恢复码在本机端到端加密后上传，换设备输一次总恢复码自动同步全部"
         )
 
         ListItem(
@@ -208,9 +202,10 @@ internal fun MovAccountBindingSyncAndSecurityCards(
             supportingContent = {
                 Text(
                     when {
-                        state.needsUnlock -> "云端已有凭据库，请先确认设备或输入凭据恢复码解锁"
-                        state.syncEnabled && state.hasLocalRecoveryCode -> "已开启 · 独立 AES-256-GCM 端到端加密"
-                        else -> "开启后可将已登录平台授权加密保存到 Mov. 账号"
+                        state.legacyKeyMismatch -> "云端检测到旧版独立凭据库，可输入旧凭据恢复码解锁，或清空后改用总恢复码"
+                        !state.hasMasterRecoveryCode && !state.hasLocalRecoveryCode -> "平台登录态不支持未加密上传。请先在「云同步 → 加密与恢复」开启端到端加密并保存 64 位恢复码"
+                        state.syncEnabled && state.hasLocalRecoveryCode && state.currentDeviceTrusted -> "已开启 · 与总恢复码共用端到端加密"
+                        else -> "开启后将已登录平台加密保存到 Mov. 账号，换设备自动恢复"
                     }
                 )
             },
@@ -219,13 +214,10 @@ internal fun MovAccountBindingSyncAndSecurityCards(
                     checked = state.syncEnabled && state.hasLocalRecoveryCode && state.currentDeviceTrusted,
                     onCheckedChange = { checked ->
                         if (checked) {
-                            if (state.cloudKeyId != null && (!state.hasLocalRecoveryCode || !state.currentDeviceTrusted)) {
+                            if (state.legacyKeyMismatch) {
                                 showRecoveryDialog = true
-                            } else if (!state.hasLocalRecoveryCode || state.cloudKeyId == null) {
-                                showSetupVaultDialog = true
                             } else {
-                                vm.toggleSyncEnabled(context, true)
-                                vm.syncNow(context)
+                                vm.enableWithMasterKey(context)
                             }
                         } else {
                             vm.toggleSyncEnabled(context, false)
@@ -237,7 +229,16 @@ internal fun MovAccountBindingSyncAndSecurityCards(
         )
 
         if (state.hasLocalRecoveryCode && state.currentDeviceTrusted && state.syncEnabled) {
-            MovBoundProvider.entries.forEach { provider ->
+            val enabledSources by moe.ouom.neriplayer.core.di.AppContainer.settingsRepo.enabledSourcesFlow
+                .collectAsStateWithLifecycle(initialValue = moe.ouom.neriplayer.data.settings.EnabledSourcesGate.get())
+            MovBoundProvider.entries.filter { provider ->
+                when (provider) {
+                    MovBoundProvider.BILIBILI -> enabledSources.bilibili
+                    MovBoundProvider.NETEASE -> enabledSources.netease
+                    MovBoundProvider.QQ -> enabledSources.qq
+                    MovBoundProvider.YOUTUBE -> enabledSources.youtube
+                }
+            }.forEach { provider ->
                 val enabled = state.providerSyncEnabled[provider] != false
                 val inCloud = state.cloudProviders.containsKey(provider)
                 ListItem(
@@ -255,46 +256,6 @@ internal fun MovAccountBindingSyncAndSecurityCards(
                 )
             }
         }
-
-        ListItem(
-            headlineContent = { Text("新设备登录时需要确认") },
-            supportingContent = { Text("新设备必须经由原设备确认或输入独立凭据恢复码才能解密") },
-            trailingContent = {
-                MiuixSettingsSwitch(
-                    checked = state.requireDeviceApproval,
-                    onCheckedChange = {
-                        if (state.cloudKeyId != null && state.currentDeviceTrusted) {
-                            vm.toggleRequireDeviceApproval(context, it)
-                        }
-                    }
-                )
-            },
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-        )
-
-        ListItem(
-            headlineContent = { Text("自动恢复有效授权") },
-            supportingContent = { Text("解锁凭据库后自动恢复其他设备同步的有效平台授权") },
-            trailingContent = {
-                MiuixSettingsSwitch(
-                    checked = state.autoRestoreEnabled,
-                    onCheckedChange = { vm.toggleAutoRestore(context, it) }
-                )
-            },
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-        )
-
-        ListItem(
-            headlineContent = { Text("自动更新平台登录状态") },
-            supportingContent = { Text("平台授权续期或重新登录后自动更新云端加密凭据") },
-            trailingContent = {
-                MiuixSettingsSwitch(
-                    checked = state.autoRefreshEnabled,
-                    onCheckedChange = { vm.toggleAutoRefresh(context, it) }
-                )
-            },
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-        )
 
         if (state.hasLocalRecoveryCode && state.currentDeviceTrusted) {
             Row(
@@ -318,7 +279,7 @@ internal fun MovAccountBindingSyncAndSecurityCards(
                     Text("从云端恢复")
                 }
             }
-        } else if (state.needsUnlock) {
+        } else if (state.legacyKeyMismatch) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -327,27 +288,18 @@ internal fun MovAccountBindingSyncAndSecurityCards(
             ) {
                 MiuixSettingsButton(
                     enabled = !state.isSyncing,
-                    onClick = { vm.startDeviceApprovalRequest(context) },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("原设备确认解锁")
-                }
-                OutlinedButton(
-                    enabled = !state.isSyncing,
                     onClick = { showRecoveryDialog = true },
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("恢复码解锁")
+                    Text("输入旧凭据恢复码")
                 }
-            }
-            state.pendingRequestCode?.let { code ->
-                Text(
-                    text = "等待原设备确认 · 核对验证码：$code",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                )
+                OutlinedButton(
+                    enabled = !state.isSyncing,
+                    onClick = { showDeleteCloudDialog = true },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("清空改用总恢复码")
+                }
             }
         }
 
@@ -355,37 +307,16 @@ internal fun MovAccountBindingSyncAndSecurityCards(
 
         MiuixSettingsSectionIntro(
             title = "安全",
-            description = "管理已授权设备、独立凭据恢复码与云端凭据"
+            description = "管理已登录设备与云端平台授权"
         )
 
         ListItem(
             leadingContent = {
                 Icon(Icons.Outlined.Devices, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             },
-            headlineContent = { Text("管理已授权设备") },
-            supportingContent = { Text("查看所有登录设备、确认新设备或撤销授权") },
+            headlineContent = { Text("管理已登录设备") },
+            supportingContent = { Text("查看所有登录此 Mov. 账号的设备，或随时撤销旧设备") },
             modifier = Modifier.settingsItemClickable { onShowDevicesDialogChange(true) },
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-        )
-
-        ListItem(
-            leadingContent = {
-                Icon(Icons.Outlined.Key, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            },
-            headlineContent = { Text("凭据恢复码与加密") },
-            supportingContent = {
-                Text(
-                    if (state.hasLocalRecoveryCode) "查看独立凭据恢复码（与音乐库恢复码隔离）"
-                    else "输入独立凭据恢复码解锁本设备"
-                )
-            },
-            modifier = Modifier.settingsItemClickable {
-                if (state.cloudKeyId == null && !state.hasLocalRecoveryCode) {
-                    showSetupVaultDialog = true
-                } else {
-                    showRecoveryDialog = true
-                }
-            },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent)
         )
 
@@ -508,7 +439,7 @@ internal fun MovAccountBindingSyncAndSecurityCards(
         LaunchedEffect(Unit) { vm.refresh(context) }
         AlertDialog(
             onDismissRequest = { onShowDevicesDialogChange(false) },
-            title = { Text("已授权设备") },
+            title = { Text("已登录设备") },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -528,7 +459,7 @@ internal fun MovAccountBindingSyncAndSecurityCards(
                                 )
                                 Text(
                                     text = buildString {
-                                        append(if (device.credTrusted) "已授权凭据同步" else "未授权凭据")
+                                        append(if (device.credTrusted) "已同步加密凭据" else "已登录 Mov. 账号")
                                         if (device.lastUsedAt > 0L) {
                                             append(" · 最近活跃 ")
                                             append(formatSyncTime(device.lastUsedAt))

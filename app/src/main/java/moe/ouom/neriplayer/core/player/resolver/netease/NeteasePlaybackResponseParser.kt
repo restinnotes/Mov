@@ -36,7 +36,8 @@ internal object NeteasePlaybackResponseParser {
 
     internal data class DownloadInfo(
         val url: String,
-        val type: String?
+        val type: String?,
+        val isPreview: Boolean = false
     )
 
     fun parsePlayback(rawResponse: String, originalDurationMs: Long): PlaybackResult {
@@ -78,7 +79,8 @@ internal object NeteasePlaybackResponseParser {
         val url = data.optMediaUrl() ?: return null
         return DownloadInfo(
             url = url,
-            type = data.optCleanString("type")
+            type = data.optCleanString("type"),
+            isPreview = isPreviewClip(data, originalDurationMs = 0L)
         )
     }
 

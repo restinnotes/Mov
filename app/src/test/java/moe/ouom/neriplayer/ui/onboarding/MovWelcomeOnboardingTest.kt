@@ -31,8 +31,8 @@ class MovWelcomeOnboardingTest {
     }
 
     @Test
-    fun `existing active user upgrading is not interrupted by first-run onboarding`() {
-        assertFalse(
+    fun `existing active user upgrading to v2 sees Mov welcome onboarding once`() {
+        assertTrue(
             shouldShowMovWelcomeOnboarding(
                 completed = false,
                 hasMovCloud = true,
@@ -40,7 +40,7 @@ class MovWelcomeOnboardingTest {
                 hasPlayHistory = false
             )
         )
-        assertFalse(
+        assertTrue(
             shouldShowMovWelcomeOnboarding(
                 completed = false,
                 hasMovCloud = false,
@@ -48,7 +48,7 @@ class MovWelcomeOnboardingTest {
                 hasPlayHistory = false
             )
         )
-        assertFalse(
+        assertTrue(
             shouldShowMovWelcomeOnboarding(
                 completed = false,
                 hasMovCloud = false,

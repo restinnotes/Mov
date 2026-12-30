@@ -47,8 +47,11 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -56,6 +59,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.automirrored.outlined.AltRoute
 import androidx.compose.material.icons.outlined.AspectRatio
@@ -63,6 +67,8 @@ import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.BrightnessAuto
 import androidx.compose.material.icons.outlined.Brightness4
 import androidx.compose.material.icons.outlined.Colorize
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.DashboardCustomize
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.FormatSize
@@ -91,6 +97,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
@@ -684,7 +691,7 @@ fun SettingsScreen(
 
     // 各种对话框和弹窗的显示状态 //
     var showQualityDialog by remember { mutableStateOf(false) }
-    var showNeteaseSheet by remember { mutableStateOf(false) }
+    var showNeteaseSheet by rememberSaveable { mutableStateOf(false) }
     var showYouTubeQualityDialog by remember { mutableStateOf(false) }
     var showBiliQualityDialog by remember { mutableStateOf(false) }
     var showMobileDataNeteaseQualityDialog by remember { mutableStateOf(false) }
@@ -693,11 +700,11 @@ fun SettingsScreen(
     var showDefaultStartDestinationDialog by remember { mutableStateOf(false) }
     var showConfirmDialog by remember { mutableStateOf(false) }
     var showNeteaseSavedCookieDialog by remember { mutableStateOf(false) }
-    var showBiliSheet by remember { mutableStateOf(false) }
+    var showBiliSheet by rememberSaveable { mutableStateOf(false) }
     var showBiliSavedCookieDialog by remember { mutableStateOf(false) }
-    var showYouTubeSheet by remember { mutableStateOf(false) }
+    var showYouTubeSheet by rememberSaveable { mutableStateOf(false) }
     var showYouTubeSavedCookieDialog by remember { mutableStateOf(false) }
-    var showQqSheet by remember { mutableStateOf(false) }
+    var showQqSheet by rememberSaveable { mutableStateOf(false) }
     var showQqSavedCookieDialog by remember { mutableStateOf(false) }
     var qqSheetInitialTab by rememberSaveable { mutableIntStateOf(0) }
     var qqAccountId by remember { mutableStateOf("") }
@@ -1204,6 +1211,23 @@ fun SettingsScreen(
     val detailListStates = SettingsPage.entries.associateWith {
         rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
     }
+    if (moe.ouom.neriplayer.core.demo.MovDemoStub.enabled) {
+        val demoScreen by moe.ouom.neriplayer.core.demo.MovDemoStub.pendingScreen.collectAsStateWithLifecycle()
+        val demoSeq by moe.ouom.neriplayer.core.demo.MovDemoStub.pendingScreenSeq.collectAsStateWithLifecycle()
+        LaunchedEffect(demoScreen, demoSeq) {
+            when (demoScreen) {
+                "binding" -> {
+                    activeSettingsPage = SettingsPage.Backup
+                    showMovDevicesDialog = false
+                }
+                "approve" -> {
+                    activeSettingsPage = SettingsPage.Backup
+                    kotlinx.coroutines.delay(350)
+                    showMovDevicesDialog = true
+                }
+            }
+        }
+    }
     var settingsSearchQuery by rememberSaveable { mutableStateOf("") }
     var settingsHighlightTargetId by rememberSaveable { mutableStateOf<String?>(null) }
     var settingsHighlightPulse by rememberSaveable { mutableIntStateOf(0) }
@@ -1332,6 +1356,53 @@ fun SettingsScreen(
                         onPageClick = { page -> activeSettingsPage = page },
                         selectedPage = selected?.movHomeEntry()?.first ?: selected
                     )
+                }
+            }
+        }
+        if (ClassicalLowPower.enabled) {
+            item(key = "settings_manual_top_level") {
+                val showManual = remember { mutableStateOf(false) }
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable { showManual.value = true },
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.58f)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 64.dp)
+                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        Box(modifier = Modifier.size(42.dp), contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.MenuBook,
+                                contentDescription = null,
+                                modifier = Modifier.size(22.dp),
+                                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.86f)
+                            )
+                        }
+                        Text(
+                            text = "使用指南",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                            contentDescription = null,
+                            modifier = Modifier.size(24.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.64f)
+                        )
+                    }
+                }
+                if (showManual.value) {
+                    moe.ouom.neriplayer.ui.screen.tab.settings.about.MovManualDialog { showManual.value = false }
                 }
             }
         }
@@ -1585,12 +1656,8 @@ fun SettingsScreen(
                 }
 
                 SettingsPage.Accounts -> {
-                    miuixSettingsSectionCardItem("${selectedPage.name}:mov_account") {
-                        MovAccountBindingOverviewCard(
-                            vm = movAccountBindingVm,
-                            onOpenMovLogin = { showWebDavConfigDialog = true },
-                            onOpenDevicesDialog = { showMovDevicesDialog = true }
-                        )
+                    miuixSettingsSectionCardItem("${selectedPage.name}:enabled_sources") {
+                        EnabledSourcesSettingsCard(scope = scope)
                     }
                     miuixSettingsSectionCardItem("${selectedPage.name}:content") {
                         SettingsLoginExpandedContent(
@@ -1645,15 +1712,6 @@ fun SettingsScreen(
                                 showNeteaseSheet = true
                             }
                         )
-                    }
-                    if (movAccountBindingState.isMovLoggedIn) {
-                        miuixSettingsSectionCardItem("${selectedPage.name}:mov_sync_security") {
-                            MovAccountBindingSyncAndSecurityCards(
-                                vm = movAccountBindingVm,
-                                showDevicesDialog = showMovDevicesDialog,
-                                onShowDevicesDialogChange = { showMovDevicesDialog = it }
-                            )
-                        }
                     }
                 }
 
@@ -2218,7 +2276,7 @@ fun SettingsScreen(
                 }
 
                 SettingsPage.Backup -> {
-                    for (cardIndex in 0..4) {
+                    for (cardIndex in listOf(3, 0, 1, 2, 4)) {
                         item(key = "${selectedPage.name}:card:$cardIndex") {
                             SettingsBackupRestoreSection(
                                 expanded = true,
@@ -2269,7 +2327,19 @@ fun SettingsScreen(
                                 cardIndex = cardIndex,
                                 highlightTargetId = settingsHighlightTargetId,
                                 highlightPulse = settingsHighlightPulse,
-                                onHighlightFinished = onSettingsHighlightFinished
+                                onHighlightFinished = onSettingsHighlightFinished,
+                                forceExpandAdvanced = showMovDevicesDialog,
+                                advancedSecurityContent = if (cardIndex == 3 && movAccountBindingState.isMovLoggedIn) {
+                                    {
+                                        MovAccountBindingSyncAndSecurityCards(
+                                            vm = movAccountBindingVm,
+                                            showDevicesDialog = showMovDevicesDialog,
+                                            onShowDevicesDialogChange = { showMovDevicesDialog = it }
+                                        )
+                                    }
+                                } else {
+                                    null
+                                }
                             )
                         }
                     }
@@ -4447,6 +4517,10 @@ private fun SettingsLoginExpandedContent(
     }
 
     LaunchedEffect(qqAccountRevision) {
+        if (moe.ouom.neriplayer.core.demo.MovDemoStub.enabled) {
+            onQqAccountStateLoaded("mov_demo", false, false)
+            return@LaunchedEffect
+        }
         onQqAccountStateLoaded(null, true, false)
         try {
             val id = QqMusic.account()
@@ -4458,7 +4532,10 @@ private fun SettingsLoginExpandedContent(
         }
     }
 
-    val qqStatusText = when {
+    val isDemoStub = moe.ouom.neriplayer.core.demo.MovDemoStub.enabled
+    val demoConnectedStatus = "已连接 · 云端已同步"
+
+    val qqStatusText = if (isDemoStub) demoConnectedStatus else when {
         qqAccountChecking -> stringResource(R.string.qq_loading)
         qqAccountCheckFailed -> stringResource(R.string.qq_check_failed)
         qqAccountId.isEmpty() -> stringResource(R.string.settings_qq_status_missing)
@@ -4466,7 +4543,7 @@ private fun SettingsLoginExpandedContent(
         else -> stringResource(R.string.qq_check) + " " + qqAccountId
     }
 
-    val biliStatusText = when (biliAuthUiState.health.state) {
+    val biliStatusText = if (isDemoStub) demoConnectedStatus else when (biliAuthUiState.health.state) {
         SavedCookieAuthState.Valid -> {
             val relativeTime = biliAuthUiState.health.savedAt
                 .takeIf { it > 0L }
@@ -4489,7 +4566,7 @@ private fun SettingsLoginExpandedContent(
             }
         }
     }
-    val neteaseStatusText = when (neteaseAuthUiState.health.state) {
+    val neteaseStatusText = if (isDemoStub) demoConnectedStatus else when (neteaseAuthUiState.health.state) {
         SavedCookieAuthState.Valid -> {
             val relativeTime = neteaseAuthUiState.health.savedAt
                 .takeIf { it > 0L }
@@ -4512,7 +4589,7 @@ private fun SettingsLoginExpandedContent(
             }
         }
     }
-    val youtubeStatusText = when (youtubeAuthUiState.health.state) {
+    val youtubeStatusText = if (isDemoStub) demoConnectedStatus else when (youtubeAuthUiState.health.state) {
         YouTubeAuthState.Valid -> {
             val relativeTime = youtubeAuthUiState.health.savedAt
                 .takeIf { it > 0L }
@@ -4535,6 +4612,9 @@ private fun SettingsLoginExpandedContent(
             .background(Color.Transparent)
             .padding(start = 16.dp, end = 8.dp, bottom = 8.dp)
     ) {
+        val enabledSources by AppContainer.settingsRepo.enabledSourcesFlow
+            .collectAsStateWithLifecycle(initialValue = moe.ouom.neriplayer.data.settings.EnabledSourcesGate.get())
+        if (enabledSources.bilibili) {
         ListItem(
             leadingContent = {
                 Icon(
@@ -4546,7 +4626,7 @@ private fun SettingsLoginExpandedContent(
             },
             headlineContent = { Text(stringResource(R.string.platform_bilibili)) },
             supportingContent = {
-                val badge = providerSyncBadge(bindingState, MovBoundProvider.BILIBILI, biliAuthUiState.hasSavedCookies)
+                val badge = if (isDemoStub) null else providerSyncBadge(bindingState, MovBoundProvider.BILIBILI, biliAuthUiState.hasSavedCookies)
                 Text(if (badge != null) "$biliStatusText · $badge" else biliStatusText)
             },
             modifier = Modifier.settingsItemClickable(
@@ -4560,7 +4640,9 @@ private fun SettingsLoginExpandedContent(
             ),
             colors = ListItemDefaults.colors(containerColor = Color.Transparent)
         )
+        }
 
+        if (enabledSources.netease) {
         ListItem(
             leadingContent = {
                 Icon(
@@ -4572,7 +4654,7 @@ private fun SettingsLoginExpandedContent(
             },
             headlineContent = { Text(stringResource(R.string.platform_netease)) },
             supportingContent = {
-                val badge = providerSyncBadge(bindingState, MovBoundProvider.NETEASE, neteaseAuthUiState.hasSavedCookies)
+                val badge = if (isDemoStub) null else providerSyncBadge(bindingState, MovBoundProvider.NETEASE, neteaseAuthUiState.hasSavedCookies)
                 Text(if (badge != null) "$neteaseStatusText · $badge" else neteaseStatusText)
             },
             modifier = Modifier.settingsItemClickable(
@@ -4586,7 +4668,9 @@ private fun SettingsLoginExpandedContent(
             ),
             colors = ListItemDefaults.colors(containerColor = Color.Transparent)
         )
+        }
 
+        if (enabledSources.qq) {
         ListItem(
             leadingContent = {
                 Icon(
@@ -4598,7 +4682,7 @@ private fun SettingsLoginExpandedContent(
             },
             headlineContent = { Text(stringResource(R.string.qq_source)) },
             supportingContent = {
-                val badge = providerSyncBadge(bindingState, MovBoundProvider.QQ, qqAccountId.isNotEmpty() && qqAccountId != "expired")
+                val badge = if (isDemoStub) null else providerSyncBadge(bindingState, MovBoundProvider.QQ, qqAccountId.isNotEmpty() && qqAccountId != "expired")
                 Text(if (badge != null) "$qqStatusText · $badge" else qqStatusText)
             },
             modifier = Modifier.settingsItemClickable(
@@ -4612,7 +4696,41 @@ private fun SettingsLoginExpandedContent(
             ),
             colors = ListItemDefaults.colors(containerColor = Color.Transparent)
         )
+        }
 
+        if (enabledSources.youtube) {
+        var expandAdvancedYouTube by rememberSaveable(youtubeAuthUiState.hasSavedAuth) {
+            mutableStateOf(youtubeAuthUiState.hasSavedAuth)
+        }
+        ListItem(
+            headlineContent = {
+                Text(
+                    "高级选项 · YouTube 账号（可选）",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            supportingContent = {
+                Text(
+                    "公开搜索、播放与公开歌单无需登录；仅私人歌单需要连接账号。",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            },
+            trailingContent = {
+                Icon(
+                    imageVector = if (expandAdvancedYouTube) {
+                        androidx.compose.material.icons.Icons.Filled.KeyboardArrowUp
+                    } else {
+                        androidx.compose.material.icons.Icons.Filled.KeyboardArrowDown
+                    },
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            modifier = Modifier.settingsItemClickable { expandAdvancedYouTube = !expandAdvancedYouTube },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        )
+        if (expandAdvancedYouTube) {
         ListItem(
             leadingContent = {
                 Icon(
@@ -4624,7 +4742,7 @@ private fun SettingsLoginExpandedContent(
             },
             headlineContent = { Text(stringResource(R.string.common_youtube)) },
             supportingContent = {
-                val badge = providerSyncBadge(bindingState, MovBoundProvider.YOUTUBE, youtubeAuthUiState.hasSavedAuth)
+                val badge = if (isDemoStub) null else providerSyncBadge(bindingState, MovBoundProvider.YOUTUBE, youtubeAuthUiState.hasSavedAuth)
                 Text(if (badge != null) "$youtubeStatusText · $badge" else youtubeStatusText)
             },
             modifier = Modifier.settingsItemClickable(
@@ -4638,6 +4756,60 @@ private fun SettingsLoginExpandedContent(
             ),
             colors = ListItemDefaults.colors(containerColor = Color.Transparent)
         )
+        }
+        }
+    }
+}
+
+@Composable
+private fun EnabledSourcesSettingsCard(scope: kotlinx.coroutines.CoroutineScope) {
+    val enabledSources by AppContainer.settingsRepo.enabledSourcesFlow
+        .collectAsStateWithLifecycle(initialValue = moe.ouom.neriplayer.data.settings.EnabledSourcesGate.get())
+    val items = listOf(
+        Triple(moe.ouom.neriplayer.data.settings.AudioPlatform.BILIBILI, R.string.platform_bilibili, R.drawable.ic_bilibili),
+        Triple(moe.ouom.neriplayer.data.settings.AudioPlatform.NETEASE, R.string.platform_netease, R.drawable.ic_netease_cloud_music),
+        Triple(moe.ouom.neriplayer.data.settings.AudioPlatform.QQ, R.string.qq_source, R.drawable.ic_qq_music),
+        Triple(moe.ouom.neriplayer.data.settings.AudioPlatform.YOUTUBE, R.string.common_youtube, R.drawable.ic_youtube)
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 4.dp)
+    ) {
+        moe.ouom.neriplayer.ui.screen.tab.settings.page.MiuixSettingsSectionIntro(
+            title = "启用的音源",
+            description = "关闭不使用的平台后，搜索、聚合、媒体库、账号登录等处将隐藏该音源（至少保留 1 个）"
+        )
+        items.forEach { (platform, labelRes, iconRes) ->
+            val checked = enabledSources.isEnabled(platform)
+            val canToggle = !checked || enabledSources.enabledCount > 1
+            ListItem(
+                leadingContent = {
+                    Icon(
+                        painter = painterResource(id = iconRes),
+                        contentDescription = stringResource(labelRes),
+                        modifier = Modifier.size(22.dp),
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                },
+                headlineContent = { Text(stringResource(labelRes)) },
+                supportingContent = if (!canToggle) {
+                    { Text("至少保留一个音源") }
+                } else null,
+                trailingContent = {
+                    moe.ouom.neriplayer.ui.screen.tab.settings.miuix.MiuixSettingsSwitch(
+                        checked = checked,
+                        enabled = canToggle,
+                        onCheckedChange = { enabled ->
+                            scope.launch {
+                                AppContainer.settingsRepo.setSourceEnabled(platform, enabled)
+                            }
+                        }
+                    )
+                },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+            )
+        }
     }
 }
 

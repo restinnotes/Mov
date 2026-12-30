@@ -218,4 +218,6 @@
     <string name="classical_unlike_song">从我喜欢的音乐移除，长按收藏到歌单</string>
     <string name="player_match_metadata">搜索匹配封面与信息</string>
     <string name="player_edit_metadata">编辑标题与封面</string>
+    <string name="queue_restore_previous">恢复上一个播放队列</string>
+    <string name="queue_replaced">已切换播放队列</string>
 </resources>

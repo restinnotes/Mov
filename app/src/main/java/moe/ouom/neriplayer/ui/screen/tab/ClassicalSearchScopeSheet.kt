@@ -123,12 +123,13 @@ internal fun ClassicalSearchSourceBar(
     mode: ClassicalDefaultSearchMode,
     neteaseType: NeteaseExploreSearchType,
     youtubeAvailable: Boolean,
+    enabledSources: moe.ouom.neriplayer.data.settings.EnabledSources = moe.ouom.neriplayer.data.settings.EnabledSourcesGate.get(),
     onSelectMode: (ClassicalDefaultSearchMode) -> Unit,
     onSelectNeteaseType: (NeteaseExploreSearchType) -> Unit,
     onOpenAggregateFilter: () -> Unit
 ) {
     val context = LocalContext.current
-    val options = classicalSearchModeOptions(youtubeAvailable)
+    val options = classicalSearchModeOptions(youtubeAvailable, enabledSources)
     val selectedIndex = options.indexOf(mode).coerceAtLeast(0)
     Column(
         modifier = Modifier
@@ -301,19 +302,20 @@ internal fun ClassicalSearchScopeSheet(
     neteaseType: NeteaseExploreSearchType,
     preferredSources: Set<ClassicalAggregateSource>,
     youtubeAvailable: Boolean,
+    enabledSources: moe.ouom.neriplayer.data.settings.EnabledSources = moe.ouom.neriplayer.data.settings.EnabledSourcesGate.get(),
     onDismiss: () -> Unit,
     onApply: (ClassicalDefaultSearchMode, NeteaseExploreSearchType, Set<ClassicalAggregateSource>) -> Unit,
     onOpenLink: () -> Unit,
     sheetMaxWidth: Dp = BottomSheetDefaults.SheetMaxWidth
 ) {
     val context = LocalContext.current
-    val available = classicalAggregateAvailableSources(youtubeAvailable)
+    val available = classicalAggregateAvailableSources(youtubeAvailable, enabledSources)
     var draftMode by rememberSaveable(mode) { mutableStateOf(mode) }
     var draftType by rememberSaveable(neteaseType) { mutableStateOf(neteaseType.forClassical()) }
     var draftSourceNames by rememberSaveable(preferredSources) {
         mutableStateOf(ArrayList(preferredSources.map { it.name }))
     }
-    val shownMode = normalizeDefaultSearchMode(draftMode.name, youtubeAvailable)
+    val shownMode = normalizeDefaultSearchMode(draftMode.name, youtubeAvailable, enabledSources)
     val draftSources = decodeClassicalAggregateSources(draftSourceNames.toSet())
     val selectedSources = resolveClassicalAggregateSources(draftSources, available)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -350,7 +352,7 @@ internal fun ClassicalSearchScopeSheet(
             ) {
                 ScopeSectionTitle(stringResource(R.string.explore_classical_sources))
                 Column(Modifier.selectableGroup()) {
-                    classicalSearchModeOptions(youtubeAvailable).forEach { option ->
+                    classicalSearchModeOptions(youtubeAvailable, enabledSources).forEach { option ->
                         val selected = shownMode == option
                         Row(
                             modifier = Modifier.fillMaxWidth()
@@ -401,7 +403,7 @@ internal fun ClassicalSearchScopeSheet(
                             modifier = Modifier.padding(bottom = 4.dp)
                         )
                         ClassicalAggregateSource.entries
-                            .filter { it != ClassicalAggregateSource.YOUTUBE || youtubeAvailable }
+                            .filter { it in available }
                             .forEach { source ->
                                 val checked = source in selectedSources
                                 val canToggle = canToggleClassicalAggregateSource(source, selectedSources, available)

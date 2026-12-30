@@ -129,7 +129,11 @@ internal fun BBPlayerPlaybackPortraitContent(
     val coverSize = minOf((screenWidthDp - 64.dp).value, configuration.screenHeightDp * 0.40f)
         .coerceIn(160f, 320f).dp
     val guide = rememberPlayerGestureGuide(
-        active = playerVisible && pagerCurrentPage == 1 && currentSong != null
+        active = playerVisible && pagerCurrentPage == 1 && currentSong != null,
+        hasParts = onOpenParts != null
+    )
+    val coverPartsGuide = rememberCoverPartsGuide(
+        active = playerVisible && pagerCurrentPage == 1 && currentSong != null && onOpenParts != null && !guide.visible
     )
 
     Column(
@@ -137,7 +141,7 @@ internal fun BBPlayerPlaybackPortraitContent(
             .fillMaxSize()
             .then(if (embedded) Modifier else Modifier.windowInsetsPadding(WindowInsets.statusBars)
                 .windowInsetsPadding(WindowInsets.navigationBars))
-            .dismissGuideOnTouch(guide)
+            .dismissGuideOnTouch(guide, coverPartsGuide)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -202,7 +206,15 @@ internal fun BBPlayerPlaybackPortraitContent(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            PlayerSwipeHints(guide.visible, Modifier.matchParentSize())
+            PlayerSwipeHints(
+                visible = guide.visible,
+                hasParts = onOpenParts != null,
+                modifier = Modifier.matchParentSize()
+            )
+            CoverLongPressPartsHint(
+                visible = coverPartsGuide.visible && !guide.visible,
+                modifier = Modifier.matchParentSize()
+            )
         }
 
         Spacer(Modifier.height(16.dp))

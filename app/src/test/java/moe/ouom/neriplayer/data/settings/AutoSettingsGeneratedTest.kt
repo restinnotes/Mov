@@ -395,12 +395,12 @@ class AutoSettingsGeneratedTest {
     }
 
     @Test
-    fun usbDeviceAttachHandlingDefaultsToEnabledInGeneralSettings() {
+    fun usbDeviceAttachHandlingDefaultsToDisabledInGeneralSettings() {
         val setting = AutoSettingsSchema.general.usbDeviceAttachHandlingEnabled
         val metadata = AutoSettingsMetadata.setting(setting.key)
 
         assertEquals("usb_device_attach_handling_enabled", setting.preferencesKey.name)
-        assertEquals(true, setting.defaultValue)
+        assertEquals(false, setting.defaultValue)
         assertEquals(SettingValueType.Boolean, metadata?.valueType)
         assertEquals(SettingUiType.Switch, metadata?.ui)
         assertEquals(AutoSettingsSections.general, metadata?.section)

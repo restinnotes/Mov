@@ -578,6 +578,15 @@ object AppContainer {
                 DynamicProxySelector.bypassProxy = enabled
                 sharedOkHttpClient.connectionPool.evictAll()
                 neteaseClient.evictConnections()
+                if (youtubeMusicClientDelegate.isInitialized()) {
+                    youtubeMusicClient.clearBootstrapCache()
+                }
+                if (youtubeMusicPlaybackRepositoryDelegate.isInitialized()) {
+                    youtubeMusicPlaybackRepository.clearProxyRegionCache()
+                }
+                if (youtubeMusicDownloadPlaybackRepositoryDelegate.isInitialized()) {
+                    youtubeMusicDownloadPlaybackRepository.clearProxyRegionCache()
+                }
                 AudioDownloadManager.notifyRecoveryOpportunity("proxy_changed")
             }
             .launchIn(scope)
@@ -607,6 +616,12 @@ object AppContainer {
         settingsRepo.downloadFileNameTemplateFlow
             .onEach { template ->
                 ManagedDownloadStorage.updateDownloadFileNameTemplate(template)
+            }
+            .launchIn(scope)
+
+        settingsRepo.enabledSourcesFlow
+            .onEach { sources ->
+                moe.ouom.neriplayer.data.settings.EnabledSourcesGate.update(sources)
             }
             .launchIn(scope)
 

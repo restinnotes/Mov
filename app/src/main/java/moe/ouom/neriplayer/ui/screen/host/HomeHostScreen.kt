@@ -53,10 +53,8 @@ import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import moe.ouom.neriplayer.core.api.bili.BiliClient
 import moe.ouom.neriplayer.core.classical.ClassicalLowPower
 import moe.ouom.neriplayer.ui.screen.restoredLocalArtistName
-import moe.ouom.neriplayer.core.player.PlayerManager
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.data.platform.youtube.stableYouTubeMusicId
 import moe.ouom.neriplayer.data.playlist.usage.PlaylistUsageRepository
@@ -81,7 +79,6 @@ import moe.ouom.neriplayer.ui.viewmodel.tab.BiliPlaylist
 import moe.ouom.neriplayer.ui.viewmodel.tab.BiliPlaylistKind
 import moe.ouom.neriplayer.ui.viewmodel.tab.PlaylistSummary
 import moe.ouom.neriplayer.ui.viewmodel.tab.YouTubeMusicPlaylist
-import moe.ouom.neriplayer.ui.viewmodel.playlist.BiliVideoItem
 import moe.ouom.neriplayer.ui.util.restoreBiliPlaylist
 import moe.ouom.neriplayer.ui.util.restoreAlbumSummary
 import moe.ouom.neriplayer.ui.util.restorePlaylistSummary
@@ -143,22 +140,13 @@ fun HomeHostScreen(
     onOpenHistory: () -> Unit = {},
     onOpenStats: () -> Unit = {},
     onOpenLibrary: () -> Unit = {},
+    onOpenTopicKey: ((String) -> Unit)? = null,
+    onSearchTopic: ((String) -> Unit)? = null,
     runtimeState: HomeHostRuntimeState = rememberHomeHostRuntimeState(),
     onSongClick: (List<SongItem>, Int) -> Unit = { _, _ -> },
     onSongPlayPreservingQueue: (SongItem) -> Unit = { onSongClick(listOf(it), 0) },
     onSongClickWithSourceRoute: (List<SongItem>, Int, String?) -> Unit = { songs, index, _ ->
         onSongClick(songs, index)
-    },
-    onPlayBiliAudioWithSourceRoute: (List<BiliVideoItem>, Int, String?) -> Unit = { videos, index, _ ->
-        PlayerManager.playBiliVideoAsAudio(videos, index)
-    },
-    onPlayBiliPartsWithSourceRoute: (
-        BiliClient.VideoBasicInfo,
-        Int,
-        String,
-        String?
-    ) -> Unit = { videoInfo, index, coverUrl, _ ->
-        PlayerManager.playBiliVideoParts(videoInfo, index, coverUrl)
     },
     neteasePlaylistSourceRoute: (PlaylistSummary) -> String? = { null },
     neteaseAlbumSourceRoute: (AlbumSummary) -> String? = { null },
@@ -181,8 +169,6 @@ fun HomeHostScreen(
     var skipDetailCloseAnimation by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var pendingNeteaseCoverWarmupJob by remember { mutableStateOf<Job?>(null) }
-    var pendingNeteaseCoverWarmupToken by remember { mutableIntStateOf(0) }
     val gridState = runtimeState.gridState
 
     fun clearPendingHomeScrollRestore() {
@@ -211,53 +197,17 @@ fun HomeHostScreen(
         }
     }
 
-    fun cancelPendingNeteaseCoverWarmup() {
-        pendingNeteaseCoverWarmupToken += 1
-        pendingNeteaseCoverWarmupJob?.cancel()
-        pendingNeteaseCoverWarmupJob = null
-    }
-
-    fun openAfterNeteaseCoverWarmup(
-        coverUrl: String?,
-        item: HomeSelectedItem
-    ) {
-        val token = pendingNeteaseCoverWarmupToken + 1
-        pendingNeteaseCoverWarmupToken = token
-        pendingNeteaseCoverWarmupJob?.cancel()
-        pendingNeteaseCoverWarmupJob = scope.launch {
-            CoverArtColorCache.preload(context, coverUrl, offlineMode)
-            if (pendingNeteaseCoverWarmupToken == token) {
-                ensureHomeScrollPositionCaptured()
-                selected = item
-                pendingNeteaseCoverWarmupJob = null
-            }
-        }
-    }
-
     fun openHomeSelectedItem(item: HomeSelectedItem) {
-        when (item) {
-            is HomeSelectedItem.Netease -> {
-                openAfterNeteaseCoverWarmup(item.playlist.picUrl, item)
-            }
-            is HomeSelectedItem.NeteaseAlbumList -> {
-                openAfterNeteaseCoverWarmup(item.album.picUrl, item)
-            }
-            else -> {
-                cancelPendingNeteaseCoverWarmup()
-                ensureHomeScrollPositionCaptured()
-                selected = item
-            }
-        }
+        ensureHomeScrollPositionCaptured()
+        selected = item
     }
 
     fun closeSelectedDetail() {
-        cancelPendingNeteaseCoverWarmup()
         skipDetailCloseAnimation = false
         selected = null
     }
 
     fun closeDeletedLocalPlaylist() {
-        cancelPendingNeteaseCoverWarmup()
         skipDetailCloseAnimation = true
         selected = null
     }
@@ -461,7 +411,9 @@ fun HomeHostScreen(
                                     skipDetailCloseAnimation = false
                                     captureHomeScrollPosition()
                                     openHomeSelectedItem(HomeSelectedItem.Local(playlistId))
-                                }
+                                },
+                                onOpenTopicKey = onOpenTopicKey,
+                                onSearchTopic = onSearchTopic
                             )
                         }
                     } else {
@@ -525,20 +477,8 @@ fun HomeHostScreen(
                                 BiliPlaylistDetailScreen(
                                     playlist = current.playlist,
                                     onBack = { selected = null },
-                                    onPlayAudio = { videos, index ->
-                                        onPlayBiliAudioWithSourceRoute(
-                                            videos,
-                                            index,
-                                            biliPlaylistSourceRoute(current.playlist)
-                                        )
-                                    },
-                                    onPlayParts = { videoInfo, index, coverUrl ->
-                                        onPlayBiliPartsWithSourceRoute(
-                                            videoInfo,
-                                            index,
-                                            coverUrl,
-                                            biliPlaylistSourceRoute(current.playlist)
-                                        )
+                                    onSongClick = { songs, index ->
+                                        onSongClickWithSourceRoute(songs, index, biliPlaylistSourceRoute(current.playlist))
                                     },
                                     offlineMode = offlineMode
                                 )

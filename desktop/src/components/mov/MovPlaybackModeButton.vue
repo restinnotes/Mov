@@ -18,9 +18,8 @@ const repeat = computed(() => ({
     type="button"
     class="icon-btn mov-mode mov-shuffle"
     aria-label="随机播放"
-    aria-keyshortcuts="S"
     :aria-pressed="player.shuffleEnabled"
-    :title="player.shuffleEnabled ? '随机播放已开启，点击关闭 (S)' : '随机播放已关闭，点击开启 (S)'"
+    :title="player.shuffleEnabled ? '随机播放已开启，点击关闭' : '随机播放已关闭，点击开启'"
     @click="player.toggleShuffle()"
   >
     <MovIcon name="shuffle" :size="size" />
@@ -30,9 +29,8 @@ const repeat = computed(() => ({
     type="button"
     class="icon-btn mov-mode mov-repeat"
     :aria-label="repeat.label"
-    aria-keyshortcuts="R"
     :aria-pressed="player.repeatMode !== 'off'"
-    :title="`${repeat.label}，点击${repeat.action} (R)`"
+    :title="`${repeat.label}，点击${repeat.action}`"
     @click="player.toggleRepeatMode()"
   >
     <MovIcon :name="player.repeatMode === 'one' ? 'loopOne' : 'loop'" :size="size + 2" />

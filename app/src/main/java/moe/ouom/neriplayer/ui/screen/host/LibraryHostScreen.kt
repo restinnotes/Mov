@@ -74,17 +74,14 @@ import moe.ouom.neriplayer.ui.viewmodel.tab.AlbumSummary
 import moe.ouom.neriplayer.ui.viewmodel.tab.PlaylistSummary
 import moe.ouom.neriplayer.ui.viewmodel.tab.BiliPlaylist
 import moe.ouom.neriplayer.ui.viewmodel.tab.YouTubeMusicPlaylist
-import moe.ouom.neriplayer.ui.viewmodel.playlist.BiliVideoItem
 import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.data.stats.PlaybackStatsPeriod
-import moe.ouom.neriplayer.core.api.bili.BiliClient
 import moe.ouom.neriplayer.core.classical.ClassicalLowPower
 import moe.ouom.neriplayer.ui.screen.restoredLocalArtistName
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.data.model.displayCoverUrl
 import moe.ouom.neriplayer.data.playlist.usage.PlaylistUsageRepository
 import moe.ouom.neriplayer.data.platform.youtube.stableYouTubeMusicId
-import moe.ouom.neriplayer.core.player.PlayerManager
 import moe.ouom.neriplayer.ui.effect.glass.AdvancedGlassSceneMotion
 import moe.ouom.neriplayer.ui.effect.glass.advancedGlassHostNavigationTransition
 import moe.ouom.neriplayer.ui.effect.glass.animateAdvancedGlassSceneMotion
@@ -155,17 +152,6 @@ fun LibraryHostScreen(
     onSongClickWithSourceRoute: (List<SongItem>, Int, String?) -> Unit = { songs, index, _ ->
         onSongClick(songs, index)
     },
-    onPlayBiliAudioWithSourceRoute: (List<BiliVideoItem>, Int, String?) -> Unit = { videos, index, _ ->
-        PlayerManager.playBiliVideoAsAudio(videos, index)
-    },
-    onPlayBiliPartsWithSourceRoute: (
-        BiliClient.VideoBasicInfo,
-        Int,
-        String,
-        String?
-    ) -> Unit = { videoInfo, index, coverUrl, _ ->
-        PlayerManager.playBiliVideoParts(videoInfo, index, coverUrl)
-    },
     neteasePlaylistSourceRoute: (PlaylistSummary) -> String? = { null },
     neteaseAlbumSourceRoute: (AlbumSummary) -> String? = { null },
     biliPlaylistSourceRoute: (BiliPlaylist) -> String? = { null },
@@ -202,51 +188,11 @@ fun LibraryHostScreen(
     val libraryStateHolder = rememberSaveableStateHolder()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var pendingNeteaseCoverWarmupJob by remember { mutableStateOf<Job?>(null) }
-    var pendingNeteaseCoverWarmupToken by remember { mutableIntStateOf(0) }
-
-    fun cancelPendingNeteaseCoverWarmup() {
-        pendingNeteaseCoverWarmupToken += 1
-        pendingNeteaseCoverWarmupJob?.cancel()
-        pendingNeteaseCoverWarmupJob = null
-    }
-
-    fun openAfterNeteaseCoverWarmup(
-        coverUrl: String?,
-        item: LibrarySelectedItem
-    ) {
-        val token = pendingNeteaseCoverWarmupToken + 1
-        pendingNeteaseCoverWarmupToken = token
-        pendingNeteaseCoverWarmupJob?.cancel()
-        pendingNeteaseCoverWarmupJob = scope.launch {
-            CoverArtColorCache.preload(context, coverUrl, offlineMode)
-            if (pendingNeteaseCoverWarmupToken == token) {
-                selected = item
-                pendingNeteaseCoverWarmupJob = null
-            }
-        }
-    }
-
     fun openLibrarySelectedItem(item: LibrarySelectedItem) {
-        when (item) {
-            is LibrarySelectedItem.Netease -> {
-                openAfterNeteaseCoverWarmup(item.playlist.picUrl, item)
-            }
-            is LibrarySelectedItem.NeteaseAlbum -> {
-                openAfterNeteaseCoverWarmup(item.album.picUrl, item)
-            }
-            is LibrarySelectedItem.NeteaseArtistAlbum -> {
-                openAfterNeteaseCoverWarmup(item.album.picUrl, item)
-            }
-            else -> {
-                cancelPendingNeteaseCoverWarmup()
-                selected = item
-            }
-        }
+        selected = item
     }
 
     fun closeSelectedDetail() {
-        cancelPendingNeteaseCoverWarmup()
         skipDetailCloseAnimation = false
         selected = when (val current = selected) {
             is LibrarySelectedItem.NeteaseArtistAlbum -> LibrarySelectedItem.NeteaseArtist(current.artist)
@@ -257,13 +203,11 @@ fun LibraryHostScreen(
     fun openNeteaseArtist(artist: NeteaseArtistSummary) {
         val currentArtist = (selected as? LibrarySelectedItem.NeteaseArtist)?.artist
         if (currentArtist?.id == artist.id) return
-        cancelPendingNeteaseCoverWarmup()
         skipDetailCloseAnimation = false
         selected = LibrarySelectedItem.NeteaseArtist(artist)
     }
 
     fun closeDeletedLocalPlaylist() {
-        cancelPendingNeteaseCoverWarmup()
         skipDetailCloseAnimation = true
         selected = null
     }
@@ -450,6 +394,7 @@ fun LibraryHostScreen(
                                 skipDetailCloseAnimation = false
                                 openLibrarySelectedItem(LibrarySelectedItem.Offline(folder))
                             },
+                            onBrowseLegacyDownloads = onBrowseLegacyDownloads,
                             onLocalPlaylistClick = { playlist ->
                                 skipDetailCloseAnimation = false
                                 captureLibraryScrollPosition(LibraryScrollSource.Local)
@@ -707,23 +652,11 @@ fun LibraryHostScreen(
                             BiliPlaylistDetailScreen(
                                 playlist = current.playlist,
                                 onBack = { selected = null },
-                                onPlayAudio = { videos, index ->
-                                    onPlayBiliAudioWithSourceRoute(
-                                        videos,
-                                        index,
-                                        biliPlaylistSourceRoute(current.playlist)
-                                    )
+                                onSongClick = { songs, index ->
+                                    onSongClickWithSourceRoute(songs, index, biliPlaylistSourceRoute(current.playlist))
                                 },
-                                    onPlayParts = { videoInfo, index, coverUrl ->
-                                        onPlayBiliPartsWithSourceRoute(
-                                        videoInfo,
-                                        index,
-                                        coverUrl,
-                                            biliPlaylistSourceRoute(current.playlist)
-                                        )
-                                    },
-                                    offlineMode = offlineMode
-                                )
+                                offlineMode = offlineMode
+                            )
                         }
                         }
                     }

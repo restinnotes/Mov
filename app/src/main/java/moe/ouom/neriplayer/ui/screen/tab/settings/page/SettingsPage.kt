@@ -147,30 +147,31 @@ internal val SettingsHomePageGroups: List<List<SettingsPage>> = listOf(
 internal data class MovSettingsEntry(
     val first: SettingsPage,
     val title: Int = first.titleRes,
-    val description: Int = first.descriptionRes,
-    val pages: List<SettingsPage> = listOf(first)
+    val description: Int? = null,
+    val pages: List<SettingsPage> = listOf(first),
+    val customTitle: String? = null
 )
 
 internal val movSettingsGroups = listOf(
     R.string.mov_group_accounts to listOf(
-        MovSettingsEntry(SettingsPage.Accounts, R.string.mov_home_accounts, R.string.mov_home_accounts_desc)
+        MovSettingsEntry(SettingsPage.Backup, customTitle = "Mov. 账号与同步"),
+        MovSettingsEntry(SettingsPage.Accounts, customTitle = "音源与平台登录")
     ),
     R.string.mov_group_listen to listOf(
-        MovSettingsEntry(SettingsPage.Playback, R.string.mov_home_playback, R.string.mov_home_playback_desc,
-            listOf(SettingsPage.Playback, SettingsPage.AudioQuality, SettingsPage.PlaybackSource)),
-        MovSettingsEntry(SettingsPage.Theme, R.string.mov_home_appearance, R.string.mov_home_appearance_desc,
-            listOf(SettingsPage.Theme, SettingsPage.Personalization))
+        MovSettingsEntry(SettingsPage.Playback, R.string.mov_home_playback,
+            pages = listOf(SettingsPage.Playback, SettingsPage.AudioQuality, SettingsPage.PlaybackSource)),
+        MovSettingsEntry(SettingsPage.Theme, R.string.mov_home_appearance,
+            pages = listOf(SettingsPage.Theme, SettingsPage.Personalization))
     ),
     R.string.mov_group_data to listOf(
-        MovSettingsEntry(SettingsPage.Downloads, R.string.mov_home_downloads, R.string.mov_home_downloads_desc,
-            listOf(SettingsPage.Downloads, SettingsPage.Storage, SettingsPage.TrafficManagement)),
-        MovSettingsEntry(SettingsPage.Backup, R.string.mov_home_backup),
+        MovSettingsEntry(SettingsPage.Downloads, R.string.mov_home_downloads,
+            pages = listOf(SettingsPage.Downloads, SettingsPage.Storage, SettingsPage.TrafficManagement)),
         MovSettingsEntry(SettingsPage.ListenTogether)
     ),
     R.string.mov_group_system to listOf(
         MovSettingsEntry(SettingsPage.General, R.string.mov_home_general),
-        MovSettingsEntry(SettingsPage.Network, R.string.mov_home_advanced, R.string.mov_home_advanced_desc,
-            listOf(SettingsPage.Network, SettingsPage.Motion)),
+        MovSettingsEntry(SettingsPage.Network, R.string.mov_home_advanced,
+            pages = listOf(SettingsPage.Network, SettingsPage.Motion)),
         MovSettingsEntry(SettingsPage.About)
     )
 )

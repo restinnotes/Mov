@@ -118,4 +118,17 @@ class ClassicalSearchExpansionTest {
         assertEquals(consensus.stableKey, merged[0].stableKey)
         assertEquals(expandedNoise.stableKey, merged.last().stableKey)
     }
+
+    @Test
+    fun `qq platform produces multilingual classical expansion variants`() {
+        val plan = ClassicalSearchExpansion.buildPlan("富特文格勒 贝九", bootstrapDict)
+        assertTrue(plan.isClassical)
+        val qqQueries = plan.queriesFor(ClassicalSearchPlatform.QQ)
+        assertTrue("Expected multiple QQ variants, got $qqQueries", qqQueries.size >= 2)
+        assertEquals("富特文格勒 贝九", qqQueries.first())
+        assertTrue(
+            "Expected canonical Chinese or English variant in $qqQueries",
+            qqQueries.any { it.contains("第九交响曲") || it.contains("Symphony No. 9", ignoreCase = true) }
+        )
+    }
 }

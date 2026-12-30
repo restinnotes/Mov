@@ -14,8 +14,10 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import moe.ouom.neriplayer.core.demo.MovDemoStub
 
 private const val SIDE_PAGE_WARMUP_DELAY_MS = 320L
 
@@ -40,12 +42,25 @@ internal fun ClassicalPlaybackPager(
     LaunchedEffect(visible) {
         if (visible) {
             warmSidePages = false
-            pager.scrollToPage(1)
+            pager.scrollToPage(
+                if (MovDemoStub.enabled && MovDemoStub.pendingScreen.value == "comment") 0 else 1
+            )
             // Defer side-page precomposition until the NowPlaying enter transition finishes.
             delay(SIDE_PAGE_WARMUP_DELAY_MS)
             warmSidePages = true
         } else {
             warmSidePages = false
+        }
+    }
+    if (MovDemoStub.enabled) {
+        val demoScreen by MovDemoStub.pendingScreen.collectAsStateWithLifecycle()
+        val demoSeq by MovDemoStub.pendingScreenSeq.collectAsStateWithLifecycle()
+        LaunchedEffect(visible, demoScreen, demoSeq) {
+            if (!visible) return@LaunchedEffect
+            when (demoScreen) {
+                "comment" -> pager.scrollToPage(0)
+                "player", "title" -> pager.scrollToPage(1)
+            }
         }
     }
     BackHandler(enabled = visible && pager.currentPage != 1) { returnToPlayer() }

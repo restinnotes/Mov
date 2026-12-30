@@ -3,6 +3,9 @@
 package moe.ouom.neriplayer.core.player.playback
 
 import moe.ouom.neriplayer.data.sync.webdav.MovPlayback
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.SystemClock
 import androidx.media3.common.Player
 import kotlinx.coroutines.Dispatchers
@@ -16,7 +19,6 @@ import moe.ouom.neriplayer.core.api.bili.BiliClient
 import moe.ouom.neriplayer.core.api.bili.buildBiliPartSong
 import moe.ouom.neriplayer.core.api.bili.biliBvidOrNull
 import moe.ouom.neriplayer.core.classical.ClassicalLowPower
-import moe.ouom.neriplayer.core.classical.queue.expandBiliSearchQueue
 import moe.ouom.neriplayer.core.classical.queue.expandBiliVideoPartsAfterCurrent
 import moe.ouom.neriplayer.core.logging.NPLogger
 import moe.ouom.neriplayer.core.player.PlayerManager
@@ -35,6 +37,7 @@ import moe.ouom.neriplayer.core.player.model.resolvePlayerRepeatAllShuffleOrder
 import moe.ouom.neriplayer.core.player.model.resolvePlayerSequentialShuffleOrder
 import moe.ouom.neriplayer.core.player.persistence.persistStateNow
 import moe.ouom.neriplayer.core.player.persistence.scheduleStatePersist
+import moe.ouom.neriplayer.core.player.prefetch.prefetchNextGenericTrackUrl
 import moe.ouom.neriplayer.core.player.policy.command.PlaybackCommandSource
 import moe.ouom.neriplayer.core.player.policy.command.PlaybackStartPlan
 import moe.ouom.neriplayer.core.player.policy.command.USB_TRACK_TRANSITION_PROTECTION_FADE_DURATION_MS
@@ -609,10 +612,83 @@ internal fun PlayerManager.handleTrackEnded() {
     }
 }
 
+private val offlineResumeLock = Any()
+@Volatile
+private var pendingOfflineResumeSongKey: String? = null
+private var offlineResumeCallback: ConnectivityManager.NetworkCallback? = null
+
+internal fun PlayerManager.isDeviceLikelyOnline(): Boolean {
+    if (!isApplicationInitialized()) return true
+    return runCatching {
+        val cm = application.getSystemService(ConnectivityManager::class.java) ?: return true
+        val activeNetwork = cm.activeNetwork ?: return false
+        val capabilities = cm.getNetworkCapabilities(activeNetwork) ?: return false
+        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }.getOrDefault(true)
+}
+
+internal fun PlayerManager.clearPendingOfflineResume() {
+    val callbackToUnregister = synchronized(offlineResumeLock) {
+        pendingOfflineResumeSongKey = null
+        val cb = offlineResumeCallback
+        offlineResumeCallback = null
+        cb
+    }
+    if (callbackToUnregister != null && isApplicationInitialized()) {
+        runCatching {
+            application.getSystemService(ConnectivityManager::class.java)
+                ?.unregisterNetworkCallback(callbackToUnregister)
+        }
+    }
+}
+
+private fun PlayerManager.scheduleOfflineResumeOnReconnect(songKey: String) {
+    if (!isApplicationInitialized()) return
+    val cm = runCatching { application.getSystemService(ConnectivityManager::class.java) }.getOrNull()
+        ?: return
+    clearPendingOfflineResume()
+    val callback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            val expectedKey = synchronized(offlineResumeLock) { pendingOfflineResumeSongKey }
+                ?: return
+            clearPendingOfflineResume()
+            mainScope.launch {
+                if (!initialized || !isPlayerInitialized()) return@launch
+                val current = _currentSongFlow.value ?: return@launch
+                if (current.stableKey() == expectedKey && !_isPlayingFlow.value) {
+                    NPLogger.d("NERI-PlayerManager", "network restored; resuming paused track: ${current.name}")
+                    play(PlaybackCommandSource.LOCAL_SAFETY)
+                }
+            }
+        }
+    }
+    synchronized(offlineResumeLock) {
+        pendingOfflineResumeSongKey = songKey
+        offlineResumeCallback = callback
+    }
+    runCatching {
+        cm.registerDefaultNetworkCallback(callback)
+    }.onFailure {
+        clearPendingOfflineResume()
+    }
+}
+
 internal fun PlayerManager.advanceAfterPlaybackFailure(
     source: String,
     commandSource: PlaybackCommandSource = activePlaybackCommandSource
 ) {
+    val failingSong = _currentSongFlow.value
+    if (failingSong != null && !isLocalSong(failingSong) && !isDeviceLikelyOnline()) {
+        NPLogger.w(
+            "NERI-PlayerManager",
+            "advanceAfterPlaybackFailure paused in place because device is offline: source=$source, song=${failingSong.name}"
+        )
+        persistCurrentLongFormPlaybackProgress()
+        stopPlaybackPreservingQueue(clearMediaUrl = false)
+        scheduleOfflineResumeOnReconnect(failingSong.stableKey())
+        return
+    }
+
     clearPendingSeekPosition()
     persistCurrentLongFormPlaybackProgress()
     _playbackPositionMs.value = 0L
@@ -656,7 +732,8 @@ internal fun PlayerManager.playPlaylistImpl(
     commandSource: PlaybackCommandSource = PlaybackCommandSource.LOCAL,
     bypassLoudVolumeWarning: Boolean = false,
     localPlaylistId: Long? = null,
-    handoffPositionMs: Long? = null
+    sourceRoute: String? = null,
+    restore: PlayerManager.QueueSnapshot? = null
 ) {
     ensureInitialized()
     check(initialized) { "Call PlayerManager.initialize(application) first." }
@@ -680,7 +757,7 @@ internal fun PlayerManager.playPlaylistImpl(
                     commandSource = commandSource,
                     bypassLoudVolumeWarning = true,
                     localPlaylistId = localPlaylistId,
-                    handoffPositionMs = handoffPositionMs
+                    sourceRoute = sourceRoute, restore = restore
                 )
             }
         )
@@ -693,17 +770,37 @@ internal fun PlayerManager.playPlaylistImpl(
     )
     suppressAutoResumeForCurrentSession = false
     consecutivePlayFailures = 0
-    localPlaylistPlaybackSource = localPlaylistId?.let { playlistId ->
+    if (restore != null && (previousQueue.value !== restore || isListenTogetherActive())) return
+    val local = commandSource == PlaybackCommandSource.LOCAL && !isListenTogetherActive()
+    previousQueue.value = if (local && restore == null && currentIndex in currentPlaylist.indices &&
+        (currentPlaylist != songs || queueSourceRoute.value != sourceRoute)
+    ) PlayerManager.QueueSnapshot(
+        currentPlaylist, currentIndex, _playbackPositionMs.value, queueSourceRoute.value,
+        localPlaylistPlaybackSource, player.shuffleModeEnabled, shuffleRestorePlaylistReference,
+        shuffleRestoreCurrentIndex, repeatModeSetting, queueSourceTracks
+    ) else null
+    notifiedSnapshot = null
+    queueSourceRoute.value = restore?.route ?: sourceRoute
+    localPlaylistPlaybackSource = restore?.localSource ?: localPlaylistId?.let { playlistId ->
         LocalPlaylistPlaybackSource(
             playlistId = playlistId,
             songKeys = songs.mapTo(LinkedHashSet(songs.size)) { song -> song.stableKey() }
         )
     }
-    currentPlaylist = songs
+    currentPlaylist = songs.toList()
+    queueSourceTracks = restore?.sourceTracks ?: currentPlaylist
     _currentQueueFlow.value = currentPlaylist
     currentIndex = startIndex.coerceIn(0, songs.lastIndex)
 
-    if (player.shuffleModeEnabled && commandSource != PlaybackCommandSource.REMOTE_SYNC) {
+    if (restore != null) {
+        player.shuffleModeEnabled = restore.shuffle
+        _shuffleModeFlow.value = restore.shuffle
+        shuffleRestorePlaylistReference = restore.shuffleOrder
+        shuffleRestoreCurrentIndex = restore.shuffleIndex
+        repeatModeSetting = restore.repeat
+        _repeatModeFlow.value = restore.repeat
+        syncExoRepeatMode()
+    } else if (player.shuffleModeEnabled && commandSource != PlaybackCommandSource.REMOTE_SYNC) {
         rememberShuffleRestoreQueueSnapshot()
         shuffleCurrentQueueForSequentialPlayback()
     } else {
@@ -711,8 +808,8 @@ internal fun PlayerManager.playPlaylistImpl(
     }
 
     playAtIndex(
-        currentIndex, resumePositionMs = handoffPositionMs ?: 0L, commandSource = commandSource,
-        allowRememberedLongFormPosition = handoffPositionMs == null && commandSource == PlaybackCommandSource.LOCAL
+        currentIndex, resumePositionMs = restore?.position ?: 0L, commandSource = commandSource,
+        allowRememberedLongFormPosition = restore == null && commandSource == PlaybackCommandSource.LOCAL
     )
     emitPlaybackCommand(
         type = "PLAY_PLAYLIST",
@@ -822,7 +919,7 @@ internal fun PlayerManager.playAtIndex(
     startPlanOverride: PlaybackStartPlan? = null,
     allowRememberedLongFormPosition: Boolean =
         commandSource == PlaybackCommandSource.LOCAL,
-    includeBiliSeason: Boolean = false
+    expandParts: Boolean = false
 ) {
     if (currentPlaylist.isEmpty() || index !in currentPlaylist.indices) {
         NPLogger.w("NERI-Player", "playAtIndex called with invalid index: $index")
@@ -893,15 +990,14 @@ internal fun PlayerManager.playAtIndex(
     cancelGenericUrlPrefetchUnlessReusableForSong(song, reason = "play_at_index")
     playbackRequestToken += 1
     val requestToken = playbackRequestToken
-    // All entry points (including search and Bili playlists) complete the work.
-    // Use the player lifetime so navigating away cannot cancel the expansion.
     biliQueueExpansionJob?.cancel()
-    biliQueueExpansionJob = if (ClassicalLowPower.enabled && song.biliBvidOrNull() != null &&
+    biliQueueExpansionJob = if (expandParts && ClassicalLowPower.enabled && song.biliBvidOrNull() != null &&
+        song.biliBvidOrNull() != currentPlaylist.getOrNull(index - 1)?.biliBvidOrNull() &&
         commandSource == PlaybackCommandSource.LOCAL && !isListenTogetherActive()
     ) {
+        val originalQueue = currentPlaylist
         ioScope.launch {
-            if (includeBiliSeason) expandBiliSearchQueue(song, biliClient)
-            else expandBiliVideoPartsAfterCurrent(song.stableKey(), biliClient)
+            expandBiliVideoPartsAfterCurrent(song.stableKey(), biliClient, expectedQueue = originalQueue)
         }
     } else null
     BiliSponsorBlockPlaybackController.onPlaybackRequestStarted(song, requestToken)
@@ -1681,6 +1777,7 @@ private fun PlayerManager.pauseInternal(
     flushPlayerOutput: Boolean,
 ) {
     pendingPauseJob = null
+    clearPendingOfflineResume()
     updateResumePlaybackRequested(false)
     val currentSong = _currentSongFlow.value
     val currentPosition = player.currentPosition.coerceAtLeast(0L)
@@ -1714,6 +1811,8 @@ private fun PlayerManager.pauseInternal(
         runCatching {
             player.seekTo(currentPosition.coerceAtMost(expectedDuration.coerceAtLeast(0L)))
         }
+    }
+    if (currentSong != null || player.currentMediaItem != null) {
         _playbackPositionMs.value = currentPosition
     }
     if (restoreVolumeAfterPause && !isAudioRouteMuteSuppressed()) {
@@ -2276,6 +2375,10 @@ internal fun PlayerManager.startProgressUpdates() {
             }
             if (!moe.ouom.neriplayer.core.classical.ClassicalLowPower.externalLyricsDisabled) {
                 updateExternalBluetoothLyricLine(positionMs)
+            }
+            // 长录音（如超过 10 分钟的古典乐章）起播时预热的下一首链接可能已过期，在临近尾声时刷新预取
+            if (durationMs > 90_000L && durationMs - positionMs in 1L..45_000L) {
+                prefetchNextGenericTrackUrl()
             }
             maybePersistPlaybackProgress(positionMs)
             maybePersistLongFormPlaybackProgress(positionMs)

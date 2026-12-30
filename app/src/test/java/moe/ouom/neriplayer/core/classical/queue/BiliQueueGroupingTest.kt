@@ -307,7 +307,7 @@ class BiliQueueGroupingTest {
             album = buildBiliSongAlbum(bvid = "BV1a"),
             subAudioId = null
         )
-        val plan = planQueueAppendAndPlay(parts, wholeVideo)
+        val plan = planQueueAppendAndPlay(parts, wholeVideo, 0)
         assertEquals(3, plan.queue.size)
         assertEquals(0, plan.targetIndex)
 

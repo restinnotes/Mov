@@ -58,7 +58,7 @@ Gustav Mahler|古斯塔夫·马勒|Mahler|马勒|古斯塔夫·馬勒
 Claude Debussy|克洛德·德彪西|Debussy|德彪西
 Maurice Ravel|莫里斯·拉威尔|Ravel|拉威尔|莫里斯·拉威爾
 Pyotr Ilyich Tchaikovsky|彼得·伊里奇·柴可夫斯基|Tchaikovsky|柴可夫斯基
-Sergei Rachmaninoff|谢尔盖·拉赫玛尼诺夫|Rachmaninoff|Rachmaninov|拉赫玛尼诺夫
+Sergei Rachmaninoff|谢尔盖·拉赫玛尼诺夫|Rachmaninoff|Rachmaninov|拉赫玛尼诺夫|拉赫马尼诺夫
 Jean Sibelius|让·西贝柳斯|Sibelius|西贝柳斯
 Antonio Vivaldi|安东尼奥·维瓦尔第|Vivaldi|维瓦尔第
 Anton Bruckner|安东·布鲁克纳|Bruckner|布鲁克纳

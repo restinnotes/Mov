@@ -1,145 +1,258 @@
-# 使用指南
+# 功能与操作
 
-## 只收藏几个分 P
+::: only android
+播放页手势、多 P 选集、混排歌单与 AI 整理图解。
+:::
 
-**Android** 在 B 站播放页长按封面。
+::: only windows
+右侧栏、多 P 选集、混排歌单、AI 整理与快捷键图解。
+:::
 
-![① 点右上角的「多选」](../website/help/parts.webp)
-![② 勾选分 P，点「加入歌单」](../website/help/selected.webp)
+::: web
+播放手势、多 P 选集、混排歌单、AI 整理与快捷键图解。
+:::
 
-### Windows 上怎么选？
+## 播放与分 P {#playback}
 
-点曲目旁的分 P 数量，打开「多选」。勾选要保留的分 P，再点右下角的「加入歌单」。
+### 点歌与队列规则
+
+- 搜索点歌会**临时插播**，播完自动接回原队列。
+- 逐首点「下一首播放」后点的排前面；多选后点保持原序。
+- 切错歌单可立刻点「撤销」，或在队列里点「恢复上一个播放队列」（保留最近一次）。
+
+### 播放页与队列
+
+::: only android
+队列里**长按曲目**可多选或拖拽排序（也可在右上角菜单进入）；封面原图在播放页右上角菜单查看。
+
+![Android · 播放页手势](../website/help/player.webp)
+:::
+
+::: only windows
+曲目标题上**右键**可「查看原稿标题」。
+
+![Windows · 队列与右侧栏](../website/help/queue.webp)
+:::
+
+::: web
+- **Android**：队列里长按曲目可多选或拖拽排序；封面原图在播放页右上角菜单查看。
+- **Windows**：曲目标题上**右键**可「查看原稿标题」。
+
+![Android · 播放页手势](../website/help/player.webp)
+
+![Windows · 队列与右侧栏](../website/help/queue.webp)
+:::
+
+### 原稿标题与乐章跳转
+
+::: only android
+带章节的投稿，进度条上也会标出乐章刻度。
+
+![Android · 章节与时间点](../website/help/chapters.webp)
+:::
+
+::: only windows
+带章节的投稿会在进度条标出乐章刻度；简介和评论里的蓝色时间点都能直接点跳。
+:::
+
+::: web
+带章节的投稿会在进度条标出乐章刻度；简介和评论里的蓝色时间点都能直接点跳。
+
+![Android · 章节与时间点](../website/help/chapters.webp)
+:::
+
+### 多 P 选集与只收几 P {#multip}
+
+点开多 P 投稿里的任意一 P，会自动按原顺序排入这条投稿剩下的分 P，不会把整个合集或整张专辑都塞进来。
+
+::: only android
+![Android · 打开选集并多选](../website/help/parts.webp)
+![Android · 勾选加入歌单](../website/help/selected.webp)
+:::
+
+::: only windows
+点分 P 徽标打开选集：
 
 ![Windows · 多选分 P](../website/help/selection.webp)
+:::
 
-## 下一首播放
+::: web
+Android 在播放页**长按封面**打开选集，Windows 点分 P 徽标打开选集：
 
-**Android** 在 QQ 音乐的曲目右侧点「⋮」，选「下一首播放」。
+![Android · 打开选集并多选](../website/help/parts.webp)
+![Android · 勾选加入歌单](../website/help/selected.webp)
 
-![QQ 音乐 · 曲目菜单入口](../website/help/tracks.webp)
+![Windows · 多选分 P](../website/help/selection.webp)
+:::
 
-**Windows** 右键搜索结果，选「下一首播放」。
+### 定时停止 {#timer}
 
-## 搜一首曲子
+::: only android
+![Android · 播完当前歌曲后停止](../website/help/timer.webp)
+:::
 
-在「探索」输入 `Bach` 或 `贝多芬 Op. 109`。选「聚合」对比各平台，或选 QQ 音乐、网易云查专辑。
+::: only windows
+除按分钟倒计时外，还可选「播完当前歌曲 / 播放列表后停止」，不掐断乐章。
+:::
 
-![Android · 点「专辑」查看整张唱片](../website/help/albums.webp)
+::: web
+![Android · 播完当前歌曲后停止](../website/help/timer.webp)
+:::
 
-**VIP** 曲目需要相应的播放权限。
+## 找歌与歌单 {#library}
 
-### Windows 聚合搜索
+### 跨平台混排歌单
 
+::: only android
+本地音频与四个平台可混进同一张歌单。
+
+![Android · 歌单批量管理与排序](../website/help/playlistandroid.webp)
+:::
+
+::: only windows
+![Windows · 跨平台混合歌单](../website/help/playlist.webp)
+:::
+
+::: web
+![Android · 歌单批量管理与排序](../website/help/playlistandroid.webp)
+
+![Windows · 跨平台混合歌单](../website/help/playlist.webp)
+:::
+
+### 聚合搜索与折叠结果
+
+需要会员或暂不可播的曲目默认折在搜索结果底部，点开可看。
+
+::: windows
 ![Windows · 聚合搜索](../website/help/search.webp)
+:::
 
-### 只看某位 UP 主
+::: only android
+### 贴链接、导入歌单与频道
 
-首页「更新」→ 登录哔哩哔哩 → 筛选 UP 主。取消筛选就能看全部。
+- **导入歌单**：媒体库点链接图标，粘贴 YouTube 公开、网易云或 B 站收藏夹链接。
+- **逛 YouTube 频道**：播放页点作者名可看该频道全部历史投稿。
 
-### 曲名没认出来
+![Android · 探索页粘贴链接直达](../website/help/explorelink.webp)
+:::
 
-曲目菜单 →「查看原稿标题」。识别不确定时，Mov. 保留原标题。中英文可在设置里切换。
+::: only windows
+### 导入外部歌单
 
-## 查看队列和评论
+媒体库点链接图标，粘贴 YouTube 公开、网易云、QQ 音乐或 B 站收藏夹链接即可导入。
+:::
 
-**Android** 在封面左滑看队列，右滑看简介和评论。点评论里的时间戳（如 `12:34`）可跳转。
+::: web
+### 贴链接、导入歌单与频道
 
-**Windows** 按 `Q` 切换右侧面板。
+- **导入歌单**：媒体库点链接图标，粘贴 YouTube 公开、网易云或 B 站收藏夹链接（Windows 同支持 QQ 音乐歌单）。
+- **逛 YouTube 频道（Android）**：播放页点作者名可翻看全部历史投稿。
 
-![Windows · 播放队列](../website/help/queue.webp)
+![Android · 探索页粘贴链接直达](../website/help/explorelink.webp)
+:::
 
-## 循环播放和睡眠定时
+### 首页筛选多位 UP 主
 
-**Android** 点播放页的循环键，切到箭头中有「1」的图标。**Windows** 按 `R` 切换循环。
+::: only android
+![Android · 首页筛选多位 UP 主](../website/help/feedfilter.webp)
+:::
 
-![① 点播放页底部的定时器](../website/help/player.webp)
-![② 选「播放完当前歌曲后停止」](../website/help/timer.webp)
+::: only windows
+首页「更新」里可同时勾选多位关注的 UP 主。
+:::
 
-## 建歌单和导入本地音乐
+::: web
+![Android · 首页筛选多位 UP 主](../website/help/feedfilter.webp)
+:::
 
-在「媒体库」新建歌单，可混排本地文件和在线录音。
+### 切换古典曲名中 / 英文
 
-### Android
+::: only android
+「设置 → 通用 → 语言」（切换后重启生效）。
+:::
 
-长按红心选歌单。导入音频时打开「媒体库 → 离线 / 本地」，允许读取音频。
+::: only windows
+「设置 → 外观与显示 → 古典曲目名称语言」。
+:::
 
-### Windows
+::: web
+- **Android**：「设置 → 通用 → 语言」（重启生效）。
+- **Windows**：「设置 → 外观与显示 → 古典曲目名称语言」。
+:::
 
-把曲目拖到侧栏歌单。导入音频时选「媒体库 → 扫描本地音乐目录」。
+## 智能歌单、统计与 AI 整理 {#smart}
 
-![Windows · 混合歌单](../website/help/playlist.webp)
+### 智能歌单
 
-### 下载后离线听
+::: only android
+![Android · 智能歌单](../website/help/smartandroid.webp)
+:::
 
-**Android 的 QQ 音乐曲目** 在「⋮」里选「分享」可发送歌曲页链接。选「前往 QQ 音乐下载」会打开官方歌曲页，能否下载由 QQ 音乐决定。Mov. 不会保存这首歌的离线副本，批量下载时会跳过它。
+::: only windows
+![Windows · 智能歌单](../website/help/smart.webp)
+:::
 
-Windows 右键曲目 →「下载」。在「下载管理」双击已下载的录音。多分 P 可先多选再下载。
+::: web
+![Android · 智能歌单](../website/help/smartandroid.webp)
 
-### 备份歌单
+![Windows · 智能歌单](../website/help/smart.webp)
+:::
 
-在设置的备份页导出歌单 JSON。**配置文件可能包含登录凭据和同步密钥，请勿分享。**
+### 实听时长统计与 AI 整理 {#review}
 
-## 找回听过的录音
+合演录音每位演奏者各自计入时长。AI 整理只修本机分类，不改原标题和歌单顺序，可随时撤销；Mov. 不会自动上传给任何 AI（曲目多时选「用文件整理」）。
 
-「智能歌单」→「作品」→ 搜作品名。也可以按作曲家或演奏者找。
+::: only android
+不想记录本机统计可在「设置 → 关于」关掉「记录本机收听统计」。
 
-新安装时记录较少，可先看「最近播放」。
+![Android · 实听时长统计](../website/help/reviewentry.webp)
+![Android · 导出清单](../website/help/reviewexport.webp)
+:::
 
-![Windows · 按作品找录音](../website/help/smart.webp)
+::: only windows
+![Windows · 播放统计与 AI 整理](../website/help/reviewpc.webp)
+:::
 
-### 看收听时长
+::: web
+Android 如不想记录本机统计，可在「设置 → 关于」关掉「记录本机收听统计」。
 
-「播放统计」→ 选时间范围。合演时，每位演奏者都会记入这段时长。
+![Android · 实听时长统计](../website/help/reviewentry.webp)
+![Android · 导出清单](../website/help/reviewexport.webp)
 
-Android 可在「设置 → 关于」暂停记录，已有统计会保留。
+![Windows · 播放统计与 AI 整理](../website/help/reviewpc.webp)
+:::
 
-## 换设备接着听
+::: web
+## 快捷键与双端差异 {#reference}
+:::
 
-1. 两台设备登录同一 Mov. 账号。
-2. 打开「自动同步」和「跨设备续听」。已加密的音乐库需先解锁。
-3. 播放在线录音，在另一台设备首页点「在此继续」。
+::: only windows
+## 快捷键 {#reference}
+:::
 
-两端都要有播放权限。本地文件需要自己复制。
+::: windows
+### Windows 快捷键
 
-「一起听（实验性）」让不同设备同时收听，尚未完成多设备实测，切歌和进度可能不同步。
+输入框、中文输入法候选态或弹窗打开时自动让位，不会误触。
 
-### 给音乐库加密
-
-先更新所有设备。在官方同步中开启加密，保存恢复码后完成首次同步。其他设备登录后输入恢复码。
-
-**请单独保管恢复码，不要分享。** 登录密码无法替代它。恢复码和已解锁设备都丢失时，音乐库将无法解密。
-
-[隐私与联网](MOV_DISCLOSURE.md)
-
-## Windows 快捷键
-
-| 按键 | 操作 |
+| 按键 | 作用 |
 | --- | --- |
 | `Space` | 播放 / 暂停 |
-| `←` / `→` | 后退 / 快进 5 秒 |
-| `Shift` + `←` / `→` | 后退 / 快进 30 秒 |
+| `↑` / `↓` | 展开 / 收起播放页 |
 | `Ctrl` + `←` / `→` | 上一首 / 下一首 |
-| `↑` / `↓` | 展开、收起或调音量 |
-| `Q` | 队列 / 评论 |
-| `M` | 静音 |
-| `S` / `R` | 随机 / 循环 |
-| `Ctrl` + `F` | 搜索 |
-| `Ctrl` + `P` | 打开 / 关闭播放页 |
-| `Esc` | 退出弹层 |
+| `Alt` + `←` / `→` | 返回上一页 / 前进一页 |
+| `Ctrl` + `F` | 页内筛选 / 队列搜索 |
+| `Ctrl` + `K` | 全局搜索 |
+| `Esc` | 退出输入 / 关闭弹窗或播放页 |
+:::
 
-## 登录和播放问题
+::: web
+### Android 与 Windows 差异
 
-### 一定要登录吗？
-
-搜索和本地播放无需 Mov. 账号。个人歌单、关注动态和会员权限需要登录对应平台。
-
-Mov. 同步歌单和播放进度时不会同步平台登录凭据。换设备或在正式版和测试版之间切换时，需要分别登录。Android 在同一应用内会保留登录状态，授权过期后可能需要重新扫码。
-
-### 熄屏就停了
-
-检查 Android 系统中 Mov. 的后台运行和电池限制。
-
-### 外接 USB 解码器
-
-连接兼容设备后，打开 Android「设置 → 播放」中的 USB 独占输出。
+| 方面 | Android | Windows |
+| --- | --- | --- |
+| 找歌与导入 | 探索页贴链接直达、点作者进 YouTube 频道 | 聚合搜索可勾选平台、支持导入 QQ 音乐歌单 |
+| 播放与整理 | 播放页手势、长按封面/红心、歌单古典排序、桌面小组件 | 右侧常驻栏、全局快捷键、拖拽进歌单 |
+| 音频与下载 | USB DAC 独占输出、均衡器、倍速 | 音频输出设备自动热切换、自定义下载目录与命名 |
+| 统计入口名 | 「设置 → 关于 → 开放统计」 | 「设置 → 关于 → 参与社区收听统计」 |
+:::

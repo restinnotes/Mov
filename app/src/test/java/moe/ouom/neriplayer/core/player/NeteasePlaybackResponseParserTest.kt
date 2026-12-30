@@ -126,6 +126,35 @@ class NeteasePlaybackResponseParserTest {
     }
 
     @Test
+    fun parseDownloadInfo_flagsPreviewClipFromFreeTrialInfo() {
+        val previewRaw = """
+            {
+              "code": 200,
+              "data": [{
+                "url": "https://m701.music.126.net/trial.mp3",
+                "type": "mp3",
+                "freeTrialInfo": {"start": 0, "end": 30}
+              }]
+            }
+        """.trimIndent()
+        val fullRaw = """
+            {
+              "code": 200,
+              "data": [{
+                "url": "https://m701.music.126.net/full.mp3",
+                "type": "mp3",
+                "freeTrialInfo": null
+              }]
+            }
+        """.trimIndent()
+
+        val preview = NeteasePlaybackResponseParser.parseDownloadInfo(previewRaw)
+        val full = NeteasePlaybackResponseParser.parseDownloadInfo(fullRaw)
+        assertTrue(preview != null && preview.isPreview)
+        assertTrue(full != null && !full.isPreview)
+    }
+
+    @Test
     fun parsePlayback_treatsCode404AsRestrictedResource() {
         val raw = """
             {

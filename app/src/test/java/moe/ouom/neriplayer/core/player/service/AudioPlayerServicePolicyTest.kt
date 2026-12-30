@@ -625,7 +625,7 @@ class AudioPlayerServicePolicyTest {
     @Test
     fun `USB attach alias follows handling setting`() {
         assertEquals(
-            PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
             usbDeviceAttachAliasComponentState(handlingEnabled = true)
         )
         assertEquals(

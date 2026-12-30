@@ -3,8 +3,9 @@ use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
+use reqwest::cookie::CookieStore;
 use tokio::sync::Mutex as TokioMutex;
 
 use crate::error::{AppError, AppResult};
@@ -12,19 +13,28 @@ use crate::api::transport::{parse_json_response, FallbackHttp};
 use super::wbi;
 
 mod radar;
+mod uploader;
+pub use uploader::{BiliUploaderProfile, BiliUploaderVideoPage};
 
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 const MIXIN_KEY_TTL: Duration = Duration::from_secs(10 * 60);
 
 type MixinKeyCache = TokioMutex<Option<(String, Instant)>>;
+type BuvidCache = TokioMutex<Option<(String, Instant)>>;
 
 fn mixin_key_cache() -> &'static MixinKeyCache {
     static CACHE: OnceLock<MixinKeyCache> = OnceLock::new();
     CACHE.get_or_init(|| TokioMutex::new(None))
 }
 
+fn buvid_cache() -> &'static BuvidCache {
+    static CACHE: OnceLock<BuvidCache> = OnceLock::new();
+    CACHE.get_or_init(|| TokioMutex::new(None))
+}
+
 pub struct BiliClient {
     http: FallbackHttp,
+    cookie_jar: Option<Arc<reqwest::cookie::Jar>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -225,7 +235,15 @@ impl BiliClient {
     }
 
     pub fn with_transport(http: FallbackHttp) -> Self {
-        Self { http }
+        Self {
+            http,
+            cookie_jar: None,
+        }
+    }
+
+    pub fn with_cookie_jar(mut self, cookie_jar: Arc<reqwest::cookie::Jar>) -> Self {
+        self.cookie_jar = Some(cookie_jar);
+        self
     }
 
     /// 获取或刷新 mixin_key
@@ -239,13 +257,19 @@ impl BiliClient {
             }
         }
 
+        let guest_buvid = self.ensure_guest_buvid().await;
         let resp: Value = self
             .http
             .send(|client| {
-                client
+                let req = client
                     .get("https://api.bilibili.com/x/web-interface/nav")
                     .header("User-Agent", USER_AGENT)
-                    .header("Referer", "https://www.bilibili.com")
+                    .header("Referer", "https://www.bilibili.com");
+                if let Some(ref cookie) = guest_buvid {
+                    req.header("Cookie", cookie)
+                } else {
+                    req
+                }
             })
             .await
             .map(|resp| parse_json_response::<Value>(resp, "bilibili nav"))?
@@ -267,6 +291,77 @@ impl BiliClient {
         Ok(key)
     }
 
+    /// 自动拉取并缓存 B 站 buvid3/buvid4，防止 playurl / view / search / rcmd 返回 HTTP 412。
+    /// 若挂载了共享 cookie_jar：仅在缺少 buvid3 时注入 jar（不覆盖已有 SESSDATA），绝不手动设置 Cookie 头。
+    async fn ensure_guest_buvid(&self) -> Option<String> {
+        if let Some(ref jar) = self.cookie_jar {
+            if Self::jar_has_buvid3(jar) {
+                return None;
+            }
+        }
+        let mut cache = buvid_cache().lock().await;
+        if let Some((cookie, expires_at)) = cache.as_ref() {
+            if *expires_at > Instant::now() {
+                if let Some(ref jar) = self.cookie_jar {
+                    Self::inject_guest_buvid_into_jar(jar, cookie);
+                    return None;
+                }
+                return Some(cookie.clone());
+            }
+        }
+        let resp = self
+            .http
+            .send(|client| {
+                client
+                    .get("https://api.bilibili.com/x/frontend/finger/spi")
+                    .header("User-Agent", USER_AGENT)
+                    .header("Referer", "https://www.bilibili.com/")
+            })
+            .await
+            .ok()?;
+        let body: Value = parse_json_response(resp, "bilibili spi").await.ok()?;
+        let b3 = body["data"]["b_3"].as_str().filter(|s| !s.is_empty())?;
+        let b4 = body["data"]["b_4"].as_str().unwrap_or("");
+        let cookie = if b4.is_empty() {
+            format!("buvid3={b3}")
+        } else {
+            format!("buvid3={b3}; buvid4={b4}")
+        };
+        *cache = Some((cookie.clone(), Instant::now() + Duration::from_secs(6 * 3600)));
+        if let Some(ref jar) = self.cookie_jar {
+            Self::inject_guest_buvid_into_jar(jar, &cookie);
+            return None;
+        }
+        Some(cookie)
+    }
+
+    fn jar_has_buvid3(jar: &reqwest::cookie::Jar) -> bool {
+        let Ok(url) = "https://api.bilibili.com/".parse::<reqwest::Url>() else {
+            return false;
+        };
+        jar.cookies(&url)
+            .and_then(|header| header.to_str().ok().map(str::to_owned))
+            .is_some_and(|text| {
+                text.split(';').any(|p| {
+                    p.trim()
+                        .strip_prefix("buvid3=")
+                        .is_some_and(|v| !v.is_empty())
+                })
+            })
+    }
+
+    fn inject_guest_buvid_into_jar(jar: &reqwest::cookie::Jar, cookie: &str) {
+        let Ok(url) = "https://www.bilibili.com/".parse::<reqwest::Url>() else {
+            return;
+        };
+        for pair in cookie.split(';') {
+            let trimmed = pair.trim();
+            if !trimmed.is_empty() {
+                jar.add_cookie_str(&format!("{trimmed}; Domain=.bilibili.com; Path=/"), &url);
+            }
+        }
+    }
+
     /// 带 Wbi 签名的 GET 请求（遇瞬时 403/412/网络抖动自动退避重试，最多 3 次）
     async fn wbi_get(&self, url: &str, params: BTreeMap<String, String>) -> AppResult<Value> {
         let mut last_err = None;
@@ -284,6 +379,7 @@ impl BiliClient {
                 }
                 Err(err) => return Err(err),
             };
+            let guest_buvid = self.ensure_guest_buvid().await;
             let mut signed = params.clone();
             wbi::sign_params(&mut signed, &mixin_key);
 
@@ -296,11 +392,16 @@ impl BiliClient {
             let resp = match self
                 .http
                 .send(|client| {
-                    client
+                    let req = client
                         .get(&full_url)
                         .header("User-Agent", USER_AGENT)
                         .header("Referer", "https://www.bilibili.com/")
-                        .header("Origin", "https://www.bilibili.com")
+                        .header("Origin", "https://www.bilibili.com");
+                    if let Some(ref cookie) = guest_buvid {
+                        req.header("Cookie", cookie)
+                    } else {
+                        req
+                    }
                 })
                 .await
             {
@@ -334,7 +435,11 @@ impl BiliClient {
                 continue;
             }
             if code != Some(0) {
-                return Err(AppError::Api(format!("Bili API error: {}", body["message"])));
+                let code_num = code.unwrap_or(-1);
+                return Err(AppError::Api(format!(
+                    "Bili API error ({code_num}): {}",
+                    body["message"]
+                )));
             }
             return Ok(body);
         }
@@ -343,6 +448,17 @@ impl BiliClient {
 
     /// 普通 GET 请求（收藏夹类接口对齐 Android BiliClient，不走冗余 WBI，减少风控 403/412）
     async fn plain_get(&self, url: &str, params: &BTreeMap<String, String>, referer: &str) -> AppResult<Value> {
+        self.plain_get_with_origin(url, params, referer, "https://space.bilibili.com").await
+    }
+
+    /// 可指定 Origin 的普通 GET 请求（供无需 WBI 签名的接口如 archive/related 使用）
+    async fn plain_get_with_origin(
+        &self,
+        url: &str,
+        params: &BTreeMap<String, String>,
+        referer: &str,
+        origin: &str,
+    ) -> AppResult<Value> {
         let mut last_err = None;
         for attempt in 0..2 {
             if attempt > 0 {
@@ -356,7 +472,7 @@ impl BiliClient {
                         .query(params)
                         .header("User-Agent", USER_AGENT)
                         .header("Referer", referer)
-                        .header("Origin", "https://space.bilibili.com")
+                        .header("Origin", origin)
                 })
                 .await?;
             let status = resp.status().as_u16();
@@ -367,11 +483,19 @@ impl BiliClient {
             let body: Value = parse_json_response(resp, "bilibili api").await?;
             let code = body["code"].as_i64();
             if matches!(code, Some(-403) | Some(-412) | Some(-352)) && attempt == 0 {
-                last_err = Some(AppError::Api(format!("Bili API error: {}", body["message"])));
+                last_err = Some(AppError::Api(format!(
+                    "Bili API error ({}): {}",
+                    code.unwrap_or(-1),
+                    body["message"]
+                )));
                 continue;
             }
             if code != Some(0) {
-                return Err(AppError::Api(format!("Bili API error: {}", body["message"])));
+                return Err(AppError::Api(format!(
+                    "Bili API error ({}): {}",
+                    code.unwrap_or(-1),
+                    body["message"]
+                )));
             }
             return Ok(body);
         }
@@ -1243,5 +1367,26 @@ mod tests {
         // 空页即使 is_end 缺失也不得返回 has_more，避免永久 loading
         let resp = json!({ "code": 0, "data": { "replies": [] } });
         assert!(!parse_main_comment_page(&resp, 2, 20).has_more);
+    }
+
+    #[test]
+    fn guest_buvid_injects_when_only_sessdata_is_present_and_preserves_login() {
+        use reqwest::cookie::CookieStore;
+        use std::sync::Arc;
+
+        let jar = Arc::new(reqwest::cookie::Jar::default());
+        let bili_url = "https://www.bilibili.com/".parse::<reqwest::Url>().unwrap();
+        let api_url = "https://api.bilibili.com/".parse::<reqwest::Url>().unwrap();
+        jar.add_cookie_str("SESSDATA=secret_session; Domain=.bilibili.com; Path=/", &bili_url);
+
+        assert!(!super::BiliClient::jar_has_buvid3(&jar));
+        super::BiliClient::inject_guest_buvid_into_jar(&jar, "buvid3=test_b3; buvid4=test_b4");
+        assert!(super::BiliClient::jar_has_buvid3(&jar));
+
+        let header = jar.cookies(&api_url).unwrap();
+        let text = header.to_str().unwrap();
+        assert!(text.contains("SESSDATA=secret_session"));
+        assert!(text.contains("buvid3=test_b3"));
+        assert!(text.contains("buvid4=test_b4"));
     }
 }

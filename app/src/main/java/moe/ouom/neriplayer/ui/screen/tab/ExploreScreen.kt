@@ -57,9 +57,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -99,6 +102,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -167,6 +171,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -208,6 +213,8 @@ import moe.ouom.neriplayer.data.search.resolveExploreSearchKeyword
 import moe.ouom.neriplayer.ui.effect.glass.AdvancedGlassRole
 import moe.ouom.neriplayer.ui.effect.glass.AdvancedGlassSurface
 import moe.ouom.neriplayer.core.player.PlayerManager
+import moe.ouom.neriplayer.core.player.source.toSongItem
+import moe.ouom.neriplayer.ui.viewmodel.artist.toBiliVideoItem
 import moe.ouom.neriplayer.data.local.playlist.system.FavoritesPlaylist
 import moe.ouom.neriplayer.data.local.playlist.system.LocalFilesPlaylist
 import moe.ouom.neriplayer.data.local.playlist.LocalPlaylistRepository
@@ -221,6 +228,7 @@ import moe.ouom.neriplayer.data.model.NeteaseArtistSummary
 import moe.ouom.neriplayer.data.playlist.favorite.FavoritePlaylistRepository
 import moe.ouom.neriplayer.ui.LocalMiniPlayerHeight
 import moe.ouom.neriplayer.ui.component.playlist.PlaylistExportSheet
+import moe.ouom.neriplayer.ui.component.playback.SelectionQueueMenu
 import moe.ouom.neriplayer.ui.component.playlist.showPlaylistBatchExportAddedResult
 import moe.ouom.neriplayer.ui.component.playlist.showPlaylistBatchExportCreatedResult
 import moe.ouom.neriplayer.ui.component.sheet.bottomSheetScrollGuard
@@ -256,7 +264,6 @@ import moe.ouom.neriplayer.ui.viewmodel.tab.SearchSource
 import moe.ouom.neriplayer.ui.viewmodel.tab.YouTubeExploreSearchType
 import moe.ouom.neriplayer.ui.viewmodel.tab.YouTubeMusicPlaylist
 import moe.ouom.neriplayer.ui.viewmodel.tab.shouldLoadExploreSearchMore
-import moe.ouom.neriplayer.ui.screen.ClassicalExploreDiscoveryPanel
 import moe.ouom.neriplayer.ui.util.currentWindowWidthDp
 import moe.ouom.neriplayer.ui.util.rememberSongDisplayCoverUrl
 import moe.ouom.neriplayer.core.classical.ClassicalLowPower
@@ -280,11 +287,12 @@ private val ExploreSearchFieldShape = RoundedCornerShape(16.dp)
 internal fun exploreSearchSourceDisplayOrder(
     isInternational: Boolean,
     youtubeEnabled: Boolean,
-    classical: Boolean = false
+    classical: Boolean = false,
+    enabledSources: moe.ouom.neriplayer.data.settings.EnabledSources = moe.ouom.neriplayer.data.settings.EnabledSources()
 ): List<SearchSource> {
     // Classical：Bilibili 默认首位，支持网易云与 YouTube；聚合是独立模式，不占 provider 位。
-    if (classical) {
-        return if (youtubeEnabled) {
+    val base = if (classical) {
+        if (youtubeEnabled) {
             listOf(
                 SearchSource.BILIBILI,
                 SearchSource.NETEASE, SearchSource.QQ,
@@ -298,8 +306,7 @@ internal fun exploreSearchSourceDisplayOrder(
                 SearchSource.LINK_RECOGNITION
             )
         }
-    }
-    return if (!youtubeEnabled) {
+    } else if (!youtubeEnabled) {
         listOf(SearchSource.NETEASE, SearchSource.QQ, SearchSource.BILIBILI, SearchSource.LINK_RECOGNITION)
     } else if (isInternational) {
         listOf(
@@ -315,6 +322,12 @@ internal fun exploreSearchSourceDisplayOrder(
             SearchSource.YOUTUBE_MUSIC,
             SearchSource.LINK_RECOGNITION
         )
+    }
+    return base.filter { source ->
+        source == SearchSource.LINK_RECOGNITION || (
+            enabledSources.isEnabled(source) &&
+                (source != SearchSource.YOUTUBE_MUSIC || youtubeEnabled)
+            )
     }
 }
 
@@ -440,7 +453,9 @@ internal fun ExploreScreen(
     onSongPlayPreservingQueue: (SongItem) -> Unit = {},
     onSongPlayNext: (SongItem) -> Unit = {},
     onSongAddToQueueEnd: (SongItem) -> Unit = {},
-    onPlayParts: (BiliClient.VideoBasicInfo, Int, String) -> Unit = { _, _, _ -> }
+    onPlayParts: (BiliClient.VideoBasicInfo, Int, String) -> Unit = { _, _, _ -> },
+    externalQqSinger: moe.ouom.neriplayer.core.api.qq.QqSingerRef? = null,
+    onExternalQqSingerConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val composeResources = LocalResources.current
@@ -456,10 +471,45 @@ internal fun ExploreScreen(
     )
     val ui by vm.uiState.collectAsStateWithLifecycle()
     val classical = ClassicalLowPower.enabled
+    val enabledSources by AppContainer.settingsRepo.enabledSourcesFlow
+        .collectAsStateWithLifecycle(initialValue = moe.ouom.neriplayer.data.settings.EnabledSourcesGate.get())
+    val updatesVm = if (classical && enabledSources.bilibili) rememberMusicUpdates(offlineMode) else null
+    val updatesState by updatesVm?.state?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(moe.ouom.neriplayer.ui.viewmodel.tab.MusicUpdates()) }
+    val radarState by updatesVm?.radar?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(moe.ouom.neriplayer.ui.viewmodel.tab.ClassicalRadar()) }
+    val radarGridState = rememberLazyGridState()
+    var exploreBiliLoginOpen by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(classical, offlineMode, updatesState.account, radarState.videos.isEmpty(), radarState.loading, radarState.expired, radarState.failed) {
+        if (classical &&
+            !offlineMode &&
+            updatesVm != null &&
+            updatesState.account > 0L &&
+            radarState.videos.isEmpty() &&
+            !radarState.loading &&
+            !radarState.expired &&
+            !radarState.failed
+        ) {
+            updatesVm.refreshRadar()
+        }
+    }
     val classicalLinkMode = classical && ui.selectedSearchSource == SearchSource.LINK_RECOGNITION
     var linkQuery by rememberSaveable { mutableStateOf("") }
     var showClassicalScope by rememberSaveable { mutableStateOf(false) }
     var exploreArtistPickerCandidates by remember { mutableStateOf<List<NeteaseArtistSummary>>(emptyList()) }
+    var pendingQqSinger by remember { mutableStateOf<moe.ouom.neriplayer.core.api.qq.QqSingerRef?>(null) }
+    LaunchedEffect(externalQqSinger) {
+        if (externalQqSinger != null) {
+            pendingQqSinger = externalQqSinger
+            vm.setClassicalSearchScope(
+                mode = ClassicalDefaultSearchMode.QQ,
+                neteaseType = ui.selectedNeteaseSearchType,
+                aggregateSources = ui.aggregatePreferredSources
+            )
+            onExternalQqSingerConsumed()
+        }
+    }
     val activeQuery = if (classicalLinkMode) linkQuery else searchQuery
     fun changeActiveQuery(query: String) {
         if (classicalLinkMode) linkQuery = query else onSearchQueryChange(query)
@@ -517,6 +567,8 @@ internal fun ExploreScreen(
     var classicalPartLookup by remember { mutableStateOf<Job?>(null) }
     var showPartsSheet by remember { mutableStateOf(false) }
     var partsInfo by remember { mutableStateOf<BiliClient.VideoBasicInfo?>(null) }
+    var aggregatePartsSong by remember { mutableStateOf<SongItem?>(null) }
+    var aggregatePartsQuery by remember { mutableStateOf("") }
     var clickedSongCoverUrl by remember { mutableStateOf("") }
     val partsSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -529,9 +581,22 @@ internal fun ExploreScreen(
     var selectedSearchSongKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showSearchExportSheet by remember { mutableStateOf(false) }
 
+    val aggregate = ui.aggregate
+    val unified = remember(aggregate.providers, aggregate.localPartHits, aggregate.keyword,
+        aggregate.plan, aggregate.entitlements, ui.aggregateEnabled, aggregate.unifiedMode) {
+        if (ui.aggregateEnabled && aggregate.unifiedMode) {
+            moe.ouom.neriplayer.ui.viewmodel.tab.buildUnifiedAggregateResults(
+                providers = aggregate.providers, localParts = aggregate.localPartHits, query = aggregate.keyword,
+                plan = aggregate.plan, entitlements = aggregate.entitlements
+            )
+        } else moe.ouom.neriplayer.ui.viewmodel.tab.UnifiedAggregateResults()
+    }
     val selectableSearchSongs = remember(classical, activeQuery, classicalLinkMode, ui.aggregateEnabled, ui.aggregate, ui.searchItems) {
         if (!classical || activeQuery.isBlank() || classicalLinkMode) {
             emptyList()
+        } else if (ui.aggregateEnabled && ui.aggregate.unifiedMode) {
+            unified.items.mapNotNull { (it.result as? ExploreSearchResult.Song)?.song }
+                .distinctBy { it.stableKey() }
         } else if (ui.aggregateEnabled) {
             ClassicalAggregateSource.entries.flatMap { source ->
                 ui.aggregate.providers[source]?.items.orEmpty()
@@ -575,11 +640,12 @@ internal fun ExploreScreen(
         .collectAsStateWithLifecycle(initialValue = false)
     val youtubeEnabled by AppContainer.settingsRepo.youtubeEnabledFlow
         .collectAsStateWithLifecycle(initialValue = YouTubeFeatureGate.isEnabled())
-    val orderedSearchSources = remember(isInternational, youtubeEnabled) {
+    val orderedSearchSources = remember(isInternational, youtubeEnabled, enabledSources) {
         exploreSearchSourceDisplayOrder(
             isInternational,
             youtubeEnabled,
-            classical = ClassicalLowPower.enabled
+            classical = ClassicalLowPower.enabled,
+            enabledSources = enabledSources
         )
     }
     val initialSearchPage = remember(orderedSearchSources, ui.selectedSearchSource) {
@@ -812,6 +878,12 @@ internal fun ExploreScreen(
         onSongPlayPreservingQueue(song)
     }
 
+    fun playSearchList(songs: List<SongItem>) {
+        if (songs.isEmpty()) return
+        classicalPartLookup?.cancel()
+        onSongClick(songs, 0)
+    }
+
     LaunchedEffect(
         currentSearchScrollContextKey,
         searchScrollContextKey
@@ -860,7 +932,7 @@ internal fun ExploreScreen(
         val current = vm.uiState.value
         if (current.selectedSearchSource == SearchSource.LINK_RECOGNITION ||
             current.defaultSearchMode == mode ||
-            mode !in classicalSearchModeOptions(youtubeEnabled)
+            mode !in classicalSearchModeOptions(youtubeEnabled, enabledSources)
         ) return false
         // The existing debounced effect is the sole requester for source changes.
         vm.setClassicalSearchScope(
@@ -876,7 +948,8 @@ internal fun ExploreScreen(
             currentMode = vm.uiState.value.defaultSearchMode,
             youtubeAvailable = youtubeEnabled,
             dragPx = dragPx,
-            thresholdPx = thresholdPx
+            thresholdPx = thresholdPx,
+            enabledSources = enabledSources
         )
         if (mode != null && selectClassicalSearchMode(mode)) {
             context.performHapticFeedback()
@@ -994,18 +1067,10 @@ internal fun ExploreScreen(
                                     )
                                 )
                             }
-                            HapticIconButton(
-                                onClick = {
-                                    selectedSearchSongs.forEach(onSongAddToQueueEnd)
-                                    exitSearchSelection()
-                                },
-                                enabled = selectedSearchSongs.isNotEmpty()
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Outlined.PlaylistPlay,
-                                    contentDescription = stringResource(R.string.search_result_add_to_current_queue)
-                                )
-                            }
+                            SelectionQueueMenu(
+                                selectedSearchSongs, ::playSearchList,
+                                onDone = ::exitSearchSelection
+                            )
                             HapticIconButton(
                                 onClick = {
                                     if (selectedSearchSongs.isNotEmpty()) showSearchExportSheet = true
@@ -1060,6 +1125,9 @@ internal fun ExploreScreen(
                         actions = {
                             if (!classicalLinkMode) {
                                 if (activeQuery.isNotBlank() && selectableSearchSongs.isNotEmpty()) {
+                                    HapticIconButton(onClick = { playSearchList(selectableSearchSongs) }) {
+                                        Icon(Icons.Filled.PlayCircle, stringResource(R.string.player_play_all))
+                                    }
                                     HapticIconButton(
                                         onClick = {
                                             focusManager.clearFocus()
@@ -1119,6 +1187,13 @@ internal fun ExploreScreen(
                     .padding(horizontal = searchPanelHorizontalPadding, vertical = 8.dp)
             ) {
                 if (classical) {
+                    moe.ouom.neriplayer.ui.component.classical.MovCoachHintBanner(
+                        hintKey = "explore_aggregate_v1",
+                        text = "搜中文名也能找到外文版本。右上角可粘贴分享链接。",
+                        active = !classicalLinkMode,
+                        durationMs = 6_500L,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
                     ClassicalSearchField(
                         query = activeQuery,
                         linkMode = classicalLinkMode,
@@ -1142,6 +1217,7 @@ internal fun ExploreScreen(
                             mode = ui.defaultSearchMode,
                             neteaseType = ui.selectedNeteaseSearchType,
                             youtubeAvailable = youtubeEnabled,
+                            enabledSources = enabledSources,
                             onSelectMode = { selectClassicalSearchMode(it) },
                             onSelectNeteaseType = { type ->
                                 vm.setClassicalSearchScope(
@@ -1301,9 +1377,13 @@ internal fun ExploreScreen(
             val handleSearchSongClick: (SongItem, List<SongItem>, Int) -> Unit =
                 { song, results, songListIndex ->
                     if (classical) classicalPartLookup?.cancel()
-                    if (exploreSongTapAction(song, classical) == ExploreSongTapAction.PLAY_RESULTS) {
+                    val action = exploreSongTapAction(song, classical)
+                    if (action == ExploreSongTapAction.PLAY_PRESERVING_QUEUE) {
+                        onSongPlayPreservingQueue(song)
+                    } else if (action == ExploreSongTapAction.PLAY_RESULTS) {
                         onSongClick(results, songListIndex)
                     } else {
+                        val request = PlayerManager.playbackRequestToken
                         val lookupSource = ui.selectedSearchSource
                         val lookupAggregate = ui.aggregateEnabled
                         val lookup = scope.launch {
@@ -1314,6 +1394,7 @@ internal fun ExploreScreen(
                                 val info = cached ?: vm.getVideoInfoByAvid(song.id)
                                 ensureActive()
                                 val live = vm.uiState.value
+                                if (request != PlayerManager.playbackRequestToken) return@launch
                                 if (classical && (live.selectedSearchSource != lookupSource ||
                                     live.aggregateEnabled != lookupAggregate)
                                 ) return@launch
@@ -1329,7 +1410,7 @@ internal fun ExploreScreen(
                                 ) 0 else info.pages.size
                                 when (exploreSongTapAction(song, classical, pageCount)) {
                                     ExploreSongTapAction.PLAY_RESULTS -> onSongClick(results, songListIndex)
-                                    ExploreSongTapAction.PLAY_BILI_PRESERVING_QUEUE ->
+                                    ExploreSongTapAction.PLAY_PRESERVING_QUEUE ->
                                         onSongPlayPreservingQueue(song)
                                     ExploreSongTapAction.PICK_BILI_PART -> {
                                         partsInfo = info
@@ -1359,7 +1440,7 @@ internal fun ExploreScreen(
                 QqBrowser(
                     query = ui.searchKeyword, bottom = exploreSearchResultsBottomPadding(miniPlayerHeight),
                     modifier = Modifier.weight(1f).fillMaxWidth().then(classicalSwipeModifier),
-                    onPlay = onSongClick, onNext = onSongPlayNext, onQueue = onSongAddToQueueEnd,
+                    onPlay = onSongClick, onSearchPlay = ::playSearchResultNow, onNext = onSongPlayNext, onQueue = onSongAddToQueueEnd,
                     favoriteKeys = favoriteSongKeys, ready = localPlaylistsReady,
                     onFavorite = { song ->
                         scope.launchLocalPlaylistMutation("toggleFavoriteFromQQ") {
@@ -1367,32 +1448,89 @@ internal fun ExploreScreen(
                                 repo.removeFromFavorites(song)
                             else repo.addToFavorites(song)
                         }
+                    },
+                    initialSinger = pendingQqSinger,
+                    onConsumeInitialSinger = { pendingQqSinger = null },
+                    emptyQueryContent = if (classical && !classicalLinkMode && enabledSources.bilibili) {
+                        {
+                            ClassicalExploreForYouSection(
+                                accountMid = updatesState.account,
+                                radar = radarState,
+                                gridState = radarGridState,
+                                contentPadding = PaddingValues(
+                                    top = 6.dp,
+                                    bottom = exploreSearchResultsBottomPadding(miniPlayerHeight)
+                                ),
+                                onRefreshRadar = { updatesVm?.refreshRadar() },
+                                onLoginBili = { exploreBiliLoginOpen = true },
+                                onPlayAll = {
+                                    if (radarState.videos.isNotEmpty()) {
+                                        onSongClick(
+                                            radarState.videos.map { it.toBiliVideoItem().toSongItem() },
+                                            0
+                                        )
+                                    }
+                                },
+                                onVideoClick = { video ->
+                                    val songs = radarState.videos.map { it.toBiliVideoItem().toSongItem() }
+                                    val index = radarState.videos.indexOfFirst { it.bvid == video.bvid }.coerceAtLeast(0)
+                                    val clickedSong = songs.getOrNull(index) ?: video.toBiliVideoItem().toSongItem()
+                                    handleSearchSongClick(clickedSong, songs, index)
+                                },
+                                onSearchQuery = { q -> submitExploreSearch(q) },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    } else {
+                        null
                     }
                 )
             } else if (classical && activeQuery.isBlank() && !classicalLinkMode) {
+                if (enabledSources.bilibili) {
                 val listModifier = Modifier.weight(1f).fillMaxWidth().then(classicalSwipeModifier)
-                ClassicalExploreDiscoveryPanel(
-                    offline = offlineMode,
+                ClassicalExploreForYouSection(
+                    accountMid = updatesState.account,
+                    radar = radarState,
+                    gridState = radarGridState,
                     contentPadding = PaddingValues(
                         start = 16.dp,
                         end = 16.dp,
                         top = 6.dp,
                         bottom = exploreSearchResultsBottomPadding(miniPlayerHeight)
                     ),
-                    onSongClick = onSongClick,
-                    onOpenTopic = onOpenTopic,
+                    onRefreshRadar = { updatesVm?.refreshRadar() },
+                    onLoginBili = { exploreBiliLoginOpen = true },
+                    onPlayAll = {
+                        if (radarState.videos.isNotEmpty()) {
+                            onSongClick(
+                                radarState.videos.map { it.toBiliVideoItem().toSongItem() },
+                                0
+                            )
+                        }
+                    },
+                    onVideoClick = { video ->
+                        val songs = radarState.videos.map { it.toBiliVideoItem().toSongItem() }
+                        val index = radarState.videos.indexOfFirst { it.bvid == video.bvid }.coerceAtLeast(0)
+                        val clickedSong = songs.getOrNull(index) ?: video.toBiliVideoItem().toSongItem()
+                        handleSearchSongClick(clickedSong, songs, index)
+                    },
                     onSearchQuery = { q -> submitExploreSearch(q) },
-                    onMessage = { msg -> scope.launch { snackbarHostState.showNeriSnackbar(msg) } },
                     modifier = listModifier
                 )
+                } else {
+                    Spacer(Modifier.weight(1f).fillMaxWidth())
+                }
             } else if (classical && ui.aggregateEnabled) {
                 val listModifier = Modifier.weight(1f).fillMaxWidth().then(classicalSwipeModifier)
                 ClassicalAggregateSearchResults(
                     aggregate = ui.aggregate,
+                    unified = unified,
                     state = searchListState,
                     onRequestPage = vm::requestNextAggregatePage,
                     onSongTap = handleSearchSongClick,
                     onPlaySong = ::playSearchResultNow,
+                    onNext = onSongPlayNext,
+                    onQueueEnd = onSongAddToQueueEnd,
                     onYouTubeCreatorClick = onYouTubeCreatorClick,
                     onViewNeteaseAlbum = { song ->
                         scope.launch {
@@ -1431,6 +1569,41 @@ internal fun ExploreScreen(
                                 else -> exploreArtistPickerCandidates = artists
                             }
                         }
+                    },
+                    onViewQqArtist = if (enabledSources.qq) {
+                        { song ->
+                            scope.launch {
+                                val singers = try {
+                                    val mid = song.audioId.orEmpty()
+                                    if (mid.isNotBlank()) moe.ouom.neriplayer.core.api.qq.QqMusic.resolveSingers(mid)
+                                    else emptyList()
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    NPLogger.e("ExploreScreen", "解析 QQ 音乐歌手失败", e)
+                                    emptyList()
+                                }
+                                val first = singers.firstOrNull()
+                                if (first != null) {
+                                    pendingQqSinger = first
+                                    vm.setClassicalSearchScope(
+                                        mode = ClassicalDefaultSearchMode.QQ,
+                                        neteaseType = ui.selectedNeteaseSearchType,
+                                        aggregateSources = ui.aggregatePreferredSources
+                                    )
+                                } else {
+                                    snackbarHostState.showNeriSnackbar(
+                                        composeResources.getString(R.string.artist_not_available)
+                                    )
+                                }
+                            }
+                        }
+                    } else null,
+                    onToggleUnifiedMode = vm::toggleAggregateUnifiedMode,
+                    onRetryCooldownSource = vm::retryCooldownAggregateSource,
+                    onOpenBiliParts = { song, query ->
+                        aggregatePartsSong = song
+                        aggregatePartsQuery = query
                     },
                     modifier = listModifier,
                     selectionMode = searchSelectionMode,
@@ -1745,19 +1918,7 @@ internal fun ExploreScreen(
                     when (currentSource) {
                         SearchSource.NETEASE -> {
                             if (classical) {
-                                ClassicalExploreDiscoveryPanel(
-                                    offline = offlineMode,
-                                    contentPadding = PaddingValues(
-                                        start = 16.dp,
-                                        end = 16.dp,
-                                        top = 6.dp,
-                                        bottom = exploreSearchResultsBottomPadding(miniPlayerHeight)
-                                    ),
-                                    onSongClick = onSongClick,
-                                    onOpenTopic = onOpenTopic,
-                                    onSearchQuery = { q -> submitExploreSearch(q) },
-                                    onMessage = { msg -> scope.launch { snackbarHostState.showNeriSnackbar(msg) } }
-                                )
+                                Box(Modifier.fillMaxSize())
                             } else {
                                 NeteaseDefaultContent(
                                     gridState = gridState,
@@ -1776,19 +1937,7 @@ internal fun ExploreScreen(
                         }
                         SearchSource.BILIBILI -> {
                             if (classical) {
-                                ClassicalExploreDiscoveryPanel(
-                                    offline = offlineMode,
-                                    contentPadding = PaddingValues(
-                                        start = 16.dp,
-                                        end = 16.dp,
-                                        top = 6.dp,
-                                        bottom = exploreSearchResultsBottomPadding(miniPlayerHeight)
-                                    ),
-                                    onSongClick = onSongClick,
-                                    onOpenTopic = onOpenTopic,
-                                    onSearchQuery = { q -> submitExploreSearch(q) },
-                                    onMessage = { msg -> scope.launch { snackbarHostState.showNeriSnackbar(msg) } }
-                                )
+                                Box(Modifier.fillMaxSize())
                             } else {
                                 Box(Modifier.fillMaxSize(), Alignment.Center) {
                                     Text(stringResource(R.string.explore_bili_desc), style = MaterialTheme.typography.bodyLarge)
@@ -1829,6 +1978,7 @@ internal fun ExploreScreen(
             neteaseType = ui.selectedNeteaseSearchType,
             preferredSources = ui.aggregatePreferredSources,
             youtubeAvailable = youtubeEnabled,
+            enabledSources = enabledSources,
             onDismiss = { showClassicalScope = false },
             onApply = { mode, type, sources ->
                 showClassicalScope = false
@@ -1839,6 +1989,21 @@ internal fun ExploreScreen(
                 linkQuery = ""
                 vm.selectClassicalLinkRecognition()
             }
+        )
+    }
+
+    aggregatePartsSong?.let { targetSong ->
+        moe.ouom.neriplayer.ui.component.classical.BiliVideoPartsSheet(
+            song = targetSong,
+            initialQuery = aggregatePartsQuery,
+            onPlaySelection = ::playSearchList,
+            onDismiss = { aggregatePartsSong = null },
+            onPlay = { part ->
+                aggregatePartsSong = null
+                playSearchResultNow(part)
+            },
+            snackbarHostState = snackbarHostState,
+            feedbackScope = scope,
         )
     }
 
@@ -1887,6 +2052,15 @@ internal fun ExploreScreen(
                                     imageVector = if (allSelected) Icons.Filled.CheckBox else Icons.Filled.CheckBoxOutlineBlank,
                                     contentDescription = if (allSelected) stringResource(R.string.explore_deselect_all) else stringResource(R.string.explore_select_all)
                                 )
+                            }
+                            val selectedSongs = remember(currentPartsInfo, selectedParts, clickedSongCoverUrl) {
+                                moe.ouom.neriplayer.core.classical.queue.buildBiliVideoPartSongs(
+                                    currentPartsInfo, clickedSongCoverUrl
+                                ).filterIndexed { i, _ -> currentPartsInfo.pages[i].page in selectedParts }
+                            }
+                            SelectionQueueMenu(selectedSongs, ::playSearchList) {
+                                exitPartsSelection()
+                                showPartsSheet = false
                             }
                             HapticIconButton(
                                 onClick = {
@@ -2101,7 +2275,7 @@ internal fun ExploreScreen(
                                         offlineMode = offlineMode,
                                         snackbarHostState = snackbarHostState,
                                         onClick = {
-                                            onSongClick(playablePrograms, playableIndex)
+                                            if (classical) playSearchResultNow(playable) else onSongClick(playablePrograms, playableIndex)
                                             vm.dismissNeteasePodcast()
                                         },
                                         onPlayNow = {
@@ -2262,6 +2436,17 @@ internal fun ExploreScreen(
                     repo.addSongsToPlaylistWithResult(playlist.id, songs)
                 }
                 exitPartsSelection()
+            }
+        )
+    }
+    if (classical) {
+        BiliQuickLoginHost(
+            showSheet = exploreBiliLoginOpen,
+            key = "explore-bili-login",
+            onDismiss = { exploreBiliLoginOpen = false },
+            onSuccess = {
+                exploreBiliLoginOpen = false
+                updatesVm?.refreshRadar()
             }
         )
     }
@@ -3774,6 +3959,325 @@ private fun YtMusicExploreCard(
                     overflow = TextOverflow.Clip
                 )
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ClassicalExploreForYouSection(
+    accountMid: Long,
+    radar: moe.ouom.neriplayer.ui.viewmodel.tab.ClassicalRadar,
+    gridState: LazyGridState,
+    contentPadding: PaddingValues,
+    onRefreshRadar: () -> Unit,
+    onLoginBili: () -> Unit,
+    onPlayAll: () -> Unit,
+    onVideoClick: (BiliClient.UploaderVideo) -> Unit,
+    onSearchQuery: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val layoutDirection = LocalLayoutDirection.current
+    val colors = MaterialTheme.colorScheme
+    val startPad = contentPadding.calculateStartPadding(layoutDirection)
+    val endPad = contentPadding.calculateEndPadding(layoutDirection)
+    val topPad = contentPadding.calculateTopPadding()
+    val bottomPad = contentPadding.calculateBottomPadding()
+    val isScrolled by remember(gridState) {
+        derivedStateOf { gridState.canScrollBackward }
+    }
+    val batchSignature = remember(radar.videos) {
+        if (radar.videos.isEmpty()) ""
+        else "${radar.videos.size}:${radar.videos.map { it.bvid }.hashCode()}"
+    }
+    var lastBatchSignature by rememberSaveable { mutableStateOf(batchSignature) }
+    LaunchedEffect(batchSignature) {
+        if (batchSignature.isNotEmpty() && lastBatchSignature.isNotEmpty() && batchSignature != lastBatchSignature) {
+            if (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0) {
+                gridState.animateScrollToItem(0)
+            }
+        }
+        lastBatchSignature = batchSignature
+    }
+    val suggestions = remember {
+        listOf("贝多芬 Op. 109", "巴赫 无伴奏", "马勒 第九交响曲", "勃拉姆斯 第一交响曲", "梅特纳")
+    }
+    Column(modifier = modifier) {
+        // Keep the header pinned outside the scrolling grid so refresh is always reachable.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .padding(start = startPad, end = endPad, top = (topPad - 2.dp).coerceAtLeast(0.dp), bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "为你推荐",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            if (accountMid > 0L && !radar.expired) {
+                if (radar.videos.isNotEmpty()) {
+                    TextButton(
+                        onClick = onPlayAll,
+                        contentPadding = PaddingValues(horizontal = 8.dp)
+                    ) {
+                        Text(stringResource(R.string.player_play_all))
+                    }
+                }
+                TextButton(
+                    onClick = onRefreshRadar,
+                    enabled = !radar.loading,
+                    contentPadding = PaddingValues(horizontal = 8.dp)
+                ) {
+                    if (radar.loading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(15.dp),
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    Text(stringResource(if (radar.failed) R.string.action_retry else R.string.mov_radar_next))
+                }
+            }
+        }
+        HorizontalDivider(
+            thickness = 1.dp,
+            color = colors.outlineVariant.copy(alpha = if (isScrolled) 0.45f else 0f)
+        )
+        if (accountMid > 0L && !radar.expired && radar.videos.isNotEmpty() && (radar.failed || radar.emptyBatch)) {
+            Text(
+                text = stringResource(if (radar.failed) R.string.mov_radar_failed else R.string.mov_radar_empty),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (radar.failed) colors.error else colors.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = startPad, end = endPad, top = 6.dp, bottom = 2.dp)
+            )
+        }
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 158.dp),
+            state = gridState,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(
+                start = startPad,
+                end = endPad,
+                top = 8.dp,
+                bottom = bottomPad
+            ),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            when {
+            accountMid <= 0L || radar.expired -> {
+                item(key = "for_you_login", span = { GridItemSpan(maxLineSpan) }) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = colors.surfaceContainerLow,
+                        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = if (radar.expired) stringResource(R.string.mov_updates_expired)
+                                else "登录 B 站后，这里会根据你的口味推荐古典录像。",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.onSurfaceVariant
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                androidx.compose.material3.Button(onClick = onLoginBili) {
+                                    Text(stringResource(R.string.login_title))
+                                }
+                            }
+                            androidx.compose.foundation.layout.FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                suggestions.forEach { term ->
+                                    Surface(
+                                        onClick = { onSearchQuery(term) },
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = colors.surfaceContainerHigh
+                                    ) {
+                                        Text(
+                                            text = term,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = colors.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            radar.videos.isEmpty() && radar.loading -> {
+                item(key = "for_you_loading", span = { GridItemSpan(maxLineSpan) }) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = stringResource(R.string.mov_radar_source),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            radar.videos.isEmpty() -> {
+                item(key = "for_you_empty", span = { GridItemSpan(maxLineSpan) }) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = colors.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    when {
+                                        radar.failed -> R.string.mov_radar_failed
+                                        radar.emptyBatch -> R.string.mov_radar_empty
+                                        else -> R.string.mov_radar_source
+                                    }
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = onRefreshRadar) {
+                                Text(stringResource(if (radar.failed) R.string.action_retry else R.string.mov_radar_next))
+                            }
+                        }
+                    }
+                }
+            }
+
+            else -> {
+                items(radar.videos, key = { it.bvid }) { video ->
+                    val thumbUrl = remember(video.coverUrl) {
+                        moe.ouom.neriplayer.core.api.bili.buildBiliThumbnailUrl(video.coverUrl, 480, 300)
+                    }
+                    val durationLabel = remember(video.durationSec) {
+                        if (video.durationSec > 0) {
+                            moe.ouom.neriplayer.core.classical.formatClassicalDuration(video.durationSec * 1000L)
+                        } else ""
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onVideoClick(video) }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(16f / 10f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(colors.surfaceContainerHigh)
+                        ) {
+                            if (thumbUrl.isNotBlank()) {
+                                AsyncImage(
+                                    model = fastScrollableImageRequest(context, thumbUrl, sizePx = 480),
+                                    contentDescription = video.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            if (durationLabel.isNotBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = Color.Black.copy(alpha = 0.68f),
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(6.dp)
+                                ) {
+                                    Text(
+                                        text = durationLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = video.title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (video.uploaderName.isNotBlank()) {
+                            Text(
+                                text = video.uploaderName,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(top = 2.dp)
+                            )
+                        }
+                    }
+                }
+                if (accountMid > 0L && !radar.expired) {
+                    item(key = "for_you_footer", span = { GridItemSpan(maxLineSpan) }) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp, bottom = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            TextButton(
+                                onClick = onRefreshRadar,
+                                enabled = !radar.loading,
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+                            ) {
+                                if (radar.loading) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(15.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Filled.Refresh,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                Spacer(Modifier.width(6.dp))
+                                Text(stringResource(if (radar.failed) R.string.action_retry else R.string.mov_radar_next))
+                            }
+                        }
+                    }
+                }
+            }
+        }
         }
     }
 }

@@ -50,7 +50,8 @@ internal fun NowPlayingQueueHeader(
     allowQueueReorder: Boolean,
     onLocateCurrent: () -> Unit,
     onEnterSelection: () -> Unit,
-    onRequestClear: () -> Unit
+    onRequestClear: () -> Unit,
+    onRestore: (() -> Unit)? = null
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 10.dp, bottom = 8.dp),
@@ -78,17 +79,12 @@ internal fun NowPlayingQueueHeader(
             enabled = queueSize > 0 && hasCurrentItem,
             onClick = onLocateCurrent
         )
-        NowPlayingQueueAction(
-            icon = Icons.Outlined.Checklist,
-            label = stringResource(
-                if (allowQueueReorder) R.string.nowplaying_queue_select_reorder
-                else R.string.action_enter_multi_select
-            ),
-            enabled = queueSize > 0,
-            onClick = onEnterSelection
-        )
         if (classical) {
             var showMenu by remember(queueSize > 0) { mutableStateOf(false) }
+            val selectionLabel = stringResource(
+                if (allowQueueReorder) R.string.nowplaying_queue_select_reorder
+                else R.string.action_enter_multi_select
+            )
             Box {
                 NowPlayingQueueAction(
                     icon = Icons.Filled.MoreVert,
@@ -97,6 +93,18 @@ internal fun NowPlayingQueueHeader(
                     onClick = { showMenu = true }
                 )
                 DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Text(selectionLabel) },
+                        leadingIcon = { Icon(Icons.Outlined.Checklist, null) },
+                        onClick = {
+                            showMenu = false
+                            onEnterSelection()
+                        }
+                    )
+                    if (onRestore != null) DropdownMenuItem(
+                        text = { Text(stringResource(R.string.queue_restore_previous)) },
+                        onClick = { showMenu = false; onRestore() }
+                    )
                     DropdownMenuItem(
                         text = {
                             Text(
@@ -115,6 +123,15 @@ internal fun NowPlayingQueueHeader(
                 }
             }
         } else {
+            NowPlayingQueueAction(
+                icon = Icons.Outlined.Checklist,
+                label = stringResource(
+                    if (allowQueueReorder) R.string.nowplaying_queue_select_reorder
+                    else R.string.action_enter_multi_select
+                ),
+                enabled = queueSize > 0,
+                onClick = onEnterSelection
+            )
             NowPlayingQueueAction(
                 icon = Icons.Outlined.DeleteOutline,
                 label = stringResource(R.string.nowplaying_queue_clear),

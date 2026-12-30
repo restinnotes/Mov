@@ -6,7 +6,9 @@
     <string name="qq_source">QQ 音乐</string>
     <string name="qq_song">单曲</string>
     <string name="qq_album">专辑</string>
+    <string name="qq_singer">音乐家</string>
     <string name="qq_playlist">歌单</string>
+    <string name="qq_view_artist">查看音乐家</string>
     <string name="qq_mine">我的歌单</string>
     <string name="qq_more">加载更多</string>
     <string name="qq_all">播放全部</string>
@@ -46,6 +48,6 @@
     <string name="qq_disc">碟</string>
     <string name="qq_favorite">切换收藏</string>
     <string name="qq_next">下一首播放</string>
-    <string name="qq_queue">加入队列</string>
+    <string name="qq_queue">加入队列末尾</string>
     <string name="qq_loading">正在加载…</string>
 </resources>

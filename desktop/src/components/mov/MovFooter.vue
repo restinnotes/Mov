@@ -101,7 +101,7 @@ function toggleMute() {
     <button
       class="now-btn"
       :disabled="!currentTrack"
-      :title="currentTrack ? `${currentTrack.title} · 展开播放页 (Ctrl+P)` : '暂无播放'"
+      :title="currentTrack ? `${currentTrack.title} · 展开播放页 (↑)` : '暂无播放'"
       @click="currentTrack && emit('expand')"
     >
       <span class="now-pic">
@@ -212,7 +212,7 @@ function toggleMute() {
       <button
         class="icon-btn"
         :class="{ on: ws.sidePanelOpen }"
-        title="简介与队列 (Q)"
+        title="简介与队列"
         :disabled="!currentTrack"
         @click="ws.toggleSidePanel()"
       >
@@ -220,7 +220,7 @@ function toggleMute() {
       </button>
       <button
         class="icon-btn"
-        title="打开播放页 (Ctrl+P)"
+        title="打开播放页 (↑)"
         :disabled="!currentTrack"
         @click="currentTrack && emit('expand')"
       >

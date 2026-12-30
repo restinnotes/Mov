@@ -94,20 +94,31 @@ class NeriPlayerApplication : Application() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (!normalComponentsInitialized) return
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
-            releaseTransientMemory()
+        when {
+            level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
+                level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+                level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> {
+                releaseTransientMemory(clearImageAndColorCaches = true)
+            }
+            level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> {
+                // 普通按 Home / 切微信回消息属于 UI_HIDDEN，不清空图片内存缓存和极轻量的封面取色缓存，
+                // 避免短暂切回时封面闪烁重解码、动态主题色重算
+                releaseTransientMemory(clearImageAndColorCaches = false)
+            }
         }
     }
 
     override fun onLowMemory() {
         super.onLowMemory()
         if (!normalComponentsInitialized) return
-        releaseTransientMemory()
+        releaseTransientMemory(clearImageAndColorCaches = true)
     }
 
-    private fun releaseTransientMemory() {
-        runCatching { Coil.imageLoader(this).memoryCache?.clear() }
-        runCatching { moe.ouom.neriplayer.util.media.CoverArtColorCache.clear() }
+    private fun releaseTransientMemory(clearImageAndColorCaches: Boolean) {
+        if (clearImageAndColorCaches) {
+            runCatching { Coil.imageLoader(this).memoryCache?.clear() }
+            runCatching { moe.ouom.neriplayer.util.media.CoverArtColorCache.clear() }
+        }
         runCatching { moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog.trimMemory() }
         runCatching { SQLiteDatabase.releaseMemory() }
     }

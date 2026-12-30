@@ -47,6 +47,7 @@ import moe.ouom.neriplayer.core.api.search.SearchManager
 import moe.ouom.neriplayer.core.download.GlobalDownloadManager
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.data.auth.common.SavedCookieAuthState
+import moe.ouom.neriplayer.data.platform.youtube.extractYouTubeMusicVideoId
 import moe.ouom.neriplayer.data.model.stableKey
 import moe.ouom.neriplayer.data.model.NeteaseArtistSummary
 import moe.ouom.neriplayer.data.model.BiliUploaderSummary
@@ -397,8 +398,11 @@ class NowPlayingViewModel : ViewModel() {
         onResult: (List<YouTubeMusicCreatorSummary>) -> Unit,
         onError: (Throwable) -> Unit = {}
     ) {
+        val videoId = extractYouTubeMusicVideoId(song.mediaUri)
+            ?.takeIf(String::isNotBlank)
+            ?: song.audioId?.trim()?.takeIf { it.isNotBlank() }
         val artistNames = splitYouTubeMusicArtistNames(song.artist)
-        if (artistNames.isEmpty()) {
+        if (videoId.isNullOrBlank() && artistNames.isEmpty()) {
             onResult(emptyList())
             return
         }
@@ -406,12 +410,19 @@ class NowPlayingViewModel : ViewModel() {
         viewModelScope.launch {
             try {
                 val creators = withContext(Dispatchers.IO) {
+                    val directChannel = videoId?.let {
+                        AppContainer.youtubeMusicClient.resolveVideoChannel(it)
+                    }
+                    if (directChannel != null) {
+                        return@withContext listOf(directChannel)
+                    }
                     artistNames.flatMap { artistName ->
                         val candidates = AppContainer.youtubeMusicClient.searchCreators(
                             query = artistName,
                             limit = YOUTUBE_MUSIC_CREATOR_SEARCH_LIMIT
                         )
                         findExactYouTubeMusicCreatorMatches(artistName, candidates)
+                            .ifEmpty { candidates.take(1) }
                     }.distinctBy(YouTubeMusicCreatorSummary::browseId)
                 }
                 onResult(creators)

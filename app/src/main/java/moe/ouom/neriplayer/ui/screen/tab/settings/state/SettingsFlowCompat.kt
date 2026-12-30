@@ -25,9 +25,12 @@ package moe.ouom.neriplayer.ui.screen.tab.settings.state
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import moe.ouom.neriplayer.R
 
@@ -37,11 +40,16 @@ internal fun <T> StateFlow<T>.collectAsStateWithLifecycleCompat(): State<T> {
     return collectAsStateWithLifecycle()
 }
 
-/** 格式化同步时间 */
+/** 格式化同步时间（每 30 秒自动刷新，避免停留在“刚刚”） */
 @Composable
 internal fun formatSyncTime(timestamp: Long): String {
-    val now = System.currentTimeMillis()
-    val diff = now - timestamp
+    val now by produceState(initialValue = System.currentTimeMillis(), key1 = timestamp) {
+        while (true) {
+            value = System.currentTimeMillis()
+            delay(30_000L)
+        }
+    }
+    val diff = (now - timestamp).coerceAtLeast(0L)
 
     val minutesAgo = (diff / 60_000).toInt()
     val hoursAgo = (diff / 3_600_000).toInt()

@@ -25,6 +25,47 @@ internal object QqMusic {
     private val lock = Mutex()
     private val accountChanges = MutableStateFlow(0)
     val accountRevision = accountChanges.asStateFlow()
+    @Volatile
+    private var entitlementCache: Triple<String, moe.ouom.neriplayer.ui.viewmodel.tab.QqEntitlementStatus, Long>? = null
+    private const val ENTITLEMENT_TTL_MS = 10 * 60 * 1000L
+
+    fun invalidateEntitlementCache() {
+        entitlementCache = null
+    }
+
+    suspend fun vipEntitlement(force: Boolean = false): moe.ouom.neriplayer.ui.viewmodel.tab.QqEntitlementStatus =
+        withContext(Dispatchers.IO) {
+            val auth = runCatching { session() }.getOrElse {
+                return@withContext moe.ouom.neriplayer.ui.viewmodel.tab.QqEntitlementStatus.UNKNOWN
+            } ?: run {
+                entitlementCache = null
+                return@withContext moe.ouom.neriplayer.ui.viewmodel.tab.QqEntitlementStatus.ANONYMOUS
+            }
+            if (auth.optBoolean("expired")) {
+                entitlementCache = null
+                return@withContext moe.ouom.neriplayer.ui.viewmodel.tab.QqEntitlementStatus.EXPIRED
+            }
+            val uin = auth.text("str_musicid")
+            val now = System.currentTimeMillis()
+            if (!force) {
+                entitlementCache?.let { (cachedUin, status, at) ->
+                    if (cachedUin == uin && now - at < ENTITLEMENT_TTL_MS) return@withContext status
+                }
+            }
+            val status = try {
+                val data = rpc("VipLogin.VipLoginInter", "vip_login_base", JSONObject(), auth)
+                QqProtocol.parseVipEntitlement(data)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IllegalStateException) {
+                if (e.message == "qq_expired") moe.ouom.neriplayer.ui.viewmodel.tab.QqEntitlementStatus.EXPIRED
+                else moe.ouom.neriplayer.ui.viewmodel.tab.QqEntitlementStatus.UNKNOWN
+            } catch (_: Exception) {
+                return@withContext moe.ouom.neriplayer.ui.viewmodel.tab.QqEntitlementStatus.UNKNOWN
+            }
+            entitlementCache = Triple(uin, status, now)
+            status
+        }
     private val prefs by lazy {
         val app = AppContainer.applicationContext
         val key = MasterKey.Builder(app).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
@@ -45,6 +86,7 @@ internal object QqMusic {
         lock.withLock {
             if (auth != null) verify(auth)
             save(auth)
+            entitlementCache = null
             accountChanges.value++
             auth?.text("str_musicid").orEmpty()
         }
@@ -164,6 +206,35 @@ internal object QqMusic {
             check(batch.length() > 0 && offset < 100000)
         }
         if (album) QqProtocol.orderedAlbum(rows) else rows
+    }
+
+    suspend fun singerSongs(singerMid: String, page: Int, pageSize: Int = 40): QqPage = withContext(Dispatchers.IO) {
+        val begin = ((page - 1).coerceAtLeast(0)) * pageSize
+        val data = rpc(
+            "music.musichallSong.SongListInter",
+            "GetSingerSongList",
+            qqJson("singerMid" to singerMid, "begin" to begin, "num" to pageSize, "order" to 1)
+        )
+        val batch = data.optJSONArray("songList")?.objects().orEmpty()
+        val tracks = batch.mapNotNull { it.optJSONObject("songInfo")?.let(QqProtocol::track) }
+        val total = data.optInt("totalNum")
+        QqPage(tracks = tracks, more = batch.isNotEmpty() && begin + batch.size < total)
+    }
+
+    suspend fun singerAlbums(singerMid: String, page: Int, pageSize: Int = 30): QqPage = withContext(Dispatchers.IO) {
+        val begin = ((page - 1).coerceAtLeast(0)) * pageSize
+        val data = rpc(
+            "music.musichallAlbum.AlbumListServer",
+            "GetAlbumList",
+            qqJson("singerMid" to singerMid, "begin" to begin, "num" to pageSize, "order" to 0)
+        )
+        QqProtocol.singerAlbumPage(data, begin)
+    }
+
+    suspend fun resolveSingers(songMid: String): List<QqSingerRef> = withContext(Dispatchers.IO) {
+        val info = rpc("music.pf_song_detail_svr", "get_song_detail_yqq", qqJson("song_mid" to songMid))
+            .optJSONObject("track_info") ?: return@withContext emptyList()
+        QqProtocol.track(info)?.singers.orEmpty()
     }
 
     data class Playback(val url: String?, val message: Int = R.string.qq_unavailable, val audio: PlaybackAudioInfo? = null)

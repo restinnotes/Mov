@@ -29,6 +29,7 @@ const router = createRouter({
     { path: '/album/netease/:id', name: 'netease-album', meta: { section: 'library' }, component: () => import('./views/NeteasePlaylistView.vue'), props: { isAlbum: true } },
     { path: '/artist/netease/:id', name: 'netease-artist', meta: { section: 'library' }, component: () => import('./views/NeteaseArtistView.vue') },
     { path: '/playlist/bilibili/:mediaId', name: 'bili-playlist', meta: { section: 'library' }, component: () => import('./views/BiliPlaylistView.vue') },
+    { path: '/uploader/bilibili/:mid', name: 'bili-uploader', meta: { section: 'library' }, component: () => import('./views/BiliUploaderView.vue') },
     { path: '/playlist/youtube/:browseId', name: 'youtube-playlist', meta: { section: 'library' }, component: () => import('./views/YouTubePlaylistView.vue') },
     { path: '/playlist/local/:id', name: 'local-playlist', meta: { section: 'library' }, component: () => import('./views/LocalPlaylistView.vue') },
     { path: '/library/local-artist/:name', name: 'local-artist', meta: { section: 'library' }, redirect: { name: 'library', query: { tab: 'local' } } },

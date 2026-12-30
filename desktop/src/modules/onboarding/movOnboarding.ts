@@ -1,4 +1,4 @@
-export const MOV_ONBOARDING_DONE_KEY = 'mov:onboarding:v1:done'
+export const MOV_ONBOARDING_DONE_KEY = 'mov:onboarding:v2:done'
 
 export interface DesktopOnboardingCheckInput {
   completed: boolean
@@ -8,9 +8,8 @@ export interface DesktopOnboardingCheckInput {
 }
 
 export function shouldShowDesktopOnboarding(input: DesktopOnboardingCheckInput): boolean {
-  if (input.completed) return false
-  if (input.hasMovCloud || input.hasAnyPlatformAuth || input.hasPlayHistory) return false
-  return true
+  // 0.2.0 replays onboarding once for upgrading users until they complete v2.
+  return !input.completed
 }
 
 export function isDesktopOnboardingDone(storage: Pick<Storage, 'getItem'> | null = typeof localStorage !== 'undefined' ? localStorage : null): boolean {

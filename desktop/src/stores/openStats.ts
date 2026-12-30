@@ -77,6 +77,9 @@ function readNumber(key: string): number {
 
 export const useOpenStatsStore = defineStore('openStats', () => {
   const enabled = ref(readBool(ENABLED_KEY))
+  const hasExplicitChoice = ref(
+    typeof window !== 'undefined' && localStorage.getItem(ENABLED_KEY) !== null,
+  )
   const lastUploadedAt = ref(readNumber(LAST_UPLOAD_KEY))
   const hasRemoteToken = ref(false)
   const busy = ref(false)
@@ -89,6 +92,7 @@ export const useOpenStatsStore = defineStore('openStats', () => {
 
   function setEnabled(next: boolean) {
     enabled.value = next
+    hasExplicitChoice.value = true
     error.value = ''
     try {
       localStorage.setItem(ENABLED_KEY, next ? '1' : '0')
@@ -96,10 +100,10 @@ export const useOpenStatsStore = defineStore('openStats', () => {
       // ignore storage failure
     }
     if (next) {
-      status.value = '已开启，正在准备首次贡献…'
+      status.value = '已开启，正在准备上传…'
       void uploadNow(30, false)
     } else {
-      status.value = '已暂停自动贡献。已上传的数据仍保留，可随时撤回。'
+      status.value = ''
     }
   }
 
@@ -141,7 +145,7 @@ export const useOpenStatsStore = defineStore('openStats', () => {
     try {
       const preview = await buildPreview(days)
       if (preview.days.length === 0) {
-        status.value = '近期暂无可贡献的本机收听记录。'
+        status.value = '已开启，最近 30 天暂无可上传的收听记录。'
         return false
       }
       const res = await invoke<{ ok: boolean; acceptedDays: number; updatedAt?: number }>(
@@ -156,7 +160,7 @@ export const useOpenStatsStore = defineStore('openStats', () => {
       } catch {
         // ignore
       }
-      status.value = `已贡献 ${res.acceptedDays} 天的去标识化统计（${Math.floor(preview.totalListenMs / 60000)} 分钟）。`
+      status.value = `已上传 ${res.acceptedDays} 天的收听统计（${Math.floor(preview.totalListenMs / 60000)} 分钟）。`
       return true
     } catch (e) {
       error.value = `上传未完成：${String(e)}`
@@ -189,8 +193,8 @@ export const useOpenStatsStore = defineStore('openStats', () => {
         // ignore
       }
       status.value = res.deletedDays > 0
-        ? `已撤回并删除 ${res.deletedDays} 天的云端贡献。`
-        : '已关闭开放统计，云端无保留记录。'
+        ? `已关闭上传，并撤回 ${res.deletedDays} 天的云端统计。`
+        : '已关闭上传，云端无保留记录。'
       return res.deletedDays || 0
     } catch (e) {
       error.value = `撤回失败：${String(e)}`
@@ -228,6 +232,7 @@ export const useOpenStatsStore = defineStore('openStats', () => {
 
   return {
     enabled,
+    hasExplicitChoice,
     lastUploadedAt,
     hasRemoteToken,
     busy,

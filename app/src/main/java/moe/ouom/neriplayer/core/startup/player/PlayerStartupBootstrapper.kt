@@ -8,6 +8,7 @@ import moe.ouom.neriplayer.core.logging.NPLogger
 import moe.ouom.neriplayer.core.startup.LegacyJsonCleanupScheduler
 import moe.ouom.neriplayer.core.player.PlayerManager
 import moe.ouom.neriplayer.core.player.audio.focus.StartupAudioFocusController
+import moe.ouom.neriplayer.core.player.lifecycle.preloadMediaCacheOnIo
 import moe.ouom.neriplayer.core.player.persistence.preloadRestoredStateSnapshot
 import moe.ouom.neriplayer.data.settings.PlaybackPreferenceSnapshot
 import moe.ouom.neriplayer.data.settings.readPlaybackPreferenceSnapshot
@@ -26,6 +27,10 @@ internal class PlayerStartupBootstrapper(
             keepLastPlaybackProgressEnabled = playbackPreferences.keepLastPlaybackProgress,
             keepPlaybackModeStateEnabled = playbackPreferences.keepPlaybackModeState
         )
+        // 把 SimpleCache 扫盘与索引校验前置到 IO 线程，避免首屏在主线程同步阻塞
+        withContext(Dispatchers.IO) {
+            PlayerManager.preloadMediaCacheOnIo(app, playbackPreferences.maxCacheSizeBytes)
+        }
         awaitUiFrameBeforePlayerInit()
         PlayerManager.initializePreloaded(
             app = app,

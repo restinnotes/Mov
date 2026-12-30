@@ -53,14 +53,18 @@ internal fun resolveGenericMediaPrefetchCacheKey(
 internal fun PlayerManager.prefetchNextGenericTrackUrl() {
     if (!isApplicationInitialized()) return
 
-    if (player.shuffleModeEnabled || repeatModeSetting == Player.REPEAT_MODE_ONE) {
-        cancelGenericUrlPrefetch(reason = "non_sequential_playback_mode")
+    if (repeatModeSetting == Player.REPEAT_MODE_ONE) {
+        cancelGenericUrlPrefetch(reason = "repeat_one_mode")
         return
     }
 
+    // 随机模式下 currentPlaylist 已原地洗牌，只要尚未到达队尾，currentIndex + 1 即为确定的下一首；
+    // 仅在随机模式处于队尾（下一首将重新洗牌）时跳过预取
     val nextIndex = when {
         currentIndex + 1 in currentPlaylist.indices -> currentIndex + 1
-        repeatModeSetting == Player.REPEAT_MODE_ALL && currentPlaylist.size > 1 -> 0
+        !player.shuffleModeEnabled &&
+            repeatModeSetting == Player.REPEAT_MODE_ALL &&
+            currentPlaylist.size > 1 -> 0
         else -> -1
     }
     val nextSong = currentPlaylist.getOrNull(nextIndex)

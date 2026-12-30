@@ -48,6 +48,10 @@ pub struct ProtoSyncPlaylist {
     pub is_deleted: bool,
     #[prost(int32, tag = "7")]
     pub song_order_version: i32,
+    #[prost(string, optional, tag = "8")]
+    pub custom_cover_url: Option<String>,
+    #[prost(int64, tag = "9")]
+    pub custom_cover_updated_at: i64,
 }
 
 #[derive(Clone, PartialEq, prost::Message)]

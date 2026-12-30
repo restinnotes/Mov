@@ -537,6 +537,12 @@ fun LocalPlaylistDetailScreen(
             val favoriteSongs = remember(allPlaylists, context) {
                 FavoritesPlaylist.firstOrNull(allPlaylists, context)?.songs.orEmpty()
             }
+            val favoriteKeys = remember(favoriteSongs) {
+                favoriteSongs.mapTo(HashSet(favoriteSongs.size)) { it.stableKey() }
+            }
+            val localFavoriteSongs = remember(favoriteSongs) {
+                favoriteSongs.filter { LocalSongSupport.isLocalSong(it, null) }
+            }
             val scope = rememberCoroutineScope()
             var syncInProgress by remember { mutableStateOf(false) }
             var showNeteaseSyncConfirm by remember { mutableStateOf(false) }
@@ -561,6 +567,7 @@ fun LocalPlaylistDetailScreen(
 
             var showDeletePlaylistConfirm by remember { mutableStateOf(false) }
             var showDeleteMultiConfirm by remember { mutableStateOf(false) }
+            var singleDownloadToDelete by remember { mutableStateOf<DownloadedSong?>(null) }
             var showExportSheet by remember { mutableStateOf(false) }
             var showExportAllSheet by remember { mutableStateOf(false) }
             var detailSong by remember { mutableStateOf<SongItem?>(null) }
@@ -1024,6 +1031,27 @@ fun LocalPlaylistDetailScreen(
                 return null
             }
 
+            val coverPickerLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.PickVisualMedia()
+            ) { uri ->
+                uri ?: return@rememberLauncherForActivityResult
+                scope.launch {
+                    val savedPath = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val dir = java.io.File(context.filesDir, "playlist_covers").apply { mkdirs() }
+                            val dest = java.io.File(dir, "playlist_${playlist.id}_${System.currentTimeMillis()}.jpg")
+                            context.contentResolver.openInputStream(uri)?.use { input ->
+                                dest.outputStream().use { output -> input.copyTo(output) }
+                            } ?: return@runCatching null
+                            android.net.Uri.fromFile(dest).toString()
+                        }.getOrNull()
+                    }
+                    if (!savedPath.isNullOrBlank()) {
+                        vm.updateCustomCover(savedPath)
+                    }
+                }
+            }
+
             if (showRename) {
                 MiuixSettingsDialog(
                     onDismissRequest = { showRename = false },
@@ -1066,6 +1094,31 @@ fun LocalPlaylistDetailScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.error
                                 )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                HapticOutlinedButton(
+                                    onClick = {
+                                        coverPickerLauncher.launch(
+                                            androidx.activity.result.PickVisualMediaRequest(
+                                                ActivityResultContracts.PickVisualMedia.ImageOnly
+                                            )
+                                        )
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("更换封面")
+                                }
+                                if (!playlist.customCoverUrl.isNullOrBlank()) {
+                                    HapticOutlinedButton(
+                                        onClick = { vm.updateCustomCover(null) },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("恢复默认")
+                                    }
+                                }
                             }
                         }
                     },
@@ -1228,11 +1281,15 @@ fun LocalPlaylistDetailScreen(
                 else -> playlist.name
             }
 
-            fun playAt(index: Int) {
+            fun playAt(index: Int, fromRow: Boolean = false) {
+                fun start(songs: List<SongItem>) {
+                    if (fromRow) PlayerManager.playListRow(songs, index, onSongClick, playlistId)
+                    else onSongClick(songs, index)
+                }
                 // Do not race the initial background badge pass. In particular, a remote
                 // favorite with a user-imported copy must work on the very first tap offline.
                 if (!ClassicalLowPower.enabled || verifiedCopies != null) {
-                    onSongClick(playbackQueue, index)
+                    start(playbackQueue)
                     return
                 }
                 val row = tabSongs.getOrNull(index) ?: return
@@ -1243,7 +1300,7 @@ fun LocalPlaylistDetailScreen(
                     }
                     val queue = if (copy == null || copy === row) tabSongs
                         else tabSongs.toMutableList().also { it[index] = copy }
-                    onSongClick(queue, index)
+                    start(queue)
                 }
             }
 
@@ -2003,6 +2060,14 @@ fun LocalPlaylistDetailScreen(
                                         hasCustomBackground = hasCustomBackground
                                     ) {
                                         Column {
+                                            if (ClassicalLowPower.enabled && tabSongs.size > 1) {
+                                                moe.ouom.neriplayer.ui.component.classical.MovCoachHintBanner(
+                                                    hintKey = "playlist_long_press_v1",
+                                                    text = "长按一首曲目，就能批量选择。",
+                                                    active = !selectionMode,
+                                                    modifier = Modifier.padding(horizontal = 16.dp)
+                                                )
+                                            }
                                             if (fixedFolder == LibraryOfflineFolder.DOWNLOADS &&
                                                 onBrowseLegacyDownloads != null && confirmedDownloads != null &&
                                                 downloadedSongs.size < catalog.size
@@ -2112,9 +2177,9 @@ fun LocalPlaylistDetailScreen(
                                     )
                                     val isSelectedSong =
                                         selectionMode && selectedKeysState.value.contains(rowKey(song))
-                                    val isFavoriteSong = favoriteSongs.any {
-                                        it.sameIdentityAs(song)
-                                    }
+                                    val isFavoriteSong = favoriteKeys.contains(song.stableKey()) ||
+                                        (LocalSongSupport.isLocalSong(song, null) &&
+                                            localFavoriteSongs.any { it.sameIdentityAs(song) })
                                     val rowContainerColor = if (isSelectedSong) {
                                         MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f)
                                     } else {
@@ -2139,7 +2204,7 @@ fun LocalPlaylistDetailScreen(
                                                             toggleSelect(song)
                                                         } else {
                                                             val pos = queueIndexBySongKey[rowKey(song)] ?: -1
-                                                            if (pos >= 0) playAt(pos)
+                                                            if (pos >= 0) playAt(pos, fromRow = true)
                                                         }
                                                     },
                                                     onLongClick = {
@@ -2538,6 +2603,33 @@ fun LocalPlaylistDetailScreen(
                                                                     showMoreMenu = false
                                                                 }
                                                             )
+                                                            if (showingDownloads) {
+                                                                val matchedDownload = downloadedSongs.firstOrNull { download ->
+                                                                    "download:${download.deletionIdentity()}" == rowKey(song)
+                                                                }
+                                                                if (matchedDownload != null) {
+                                                                    HorizontalDivider()
+                                                                    DropdownMenuItem(
+                                                                        text = {
+                                                                            Text(
+                                                                                text = stringResource(R.string.mov_offline_delete_download_action),
+                                                                                color = MaterialTheme.colorScheme.error
+                                                                            )
+                                                                        },
+                                                                        leadingIcon = {
+                                                                            Icon(
+                                                                                imageVector = Icons.Filled.Delete,
+                                                                                contentDescription = null,
+                                                                                tint = MaterialTheme.colorScheme.error
+                                                                            )
+                                                                        },
+                                                                        onClick = {
+                                                                            showMoreMenu = false
+                                                                            singleDownloadToDelete = matchedDownload
+                                                                        }
+                                                                    )
+                                                                }
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -2625,6 +2717,62 @@ fun LocalPlaylistDetailScreen(
                             HapticTextButton(onClick = {
                                 showDeletePlaylistConfirm = false
                             }) { Text(stringResource(R.string.action_cancel)) }
+                        }
+                    )
+                }
+
+                singleDownloadToDelete?.let { downloadTarget ->
+                    AlertDialog(
+                        onDismissRequest = { singleDownloadToDelete = null },
+                        title = { Text(stringResource(R.string.local_files_delete_downloaded_title)) },
+                        text = {
+                            Text(
+                                stringResource(
+                                    R.string.download_delete_confirm,
+                                    downloadTarget.displayName()
+                                )
+                            )
+                        },
+                        confirmButton = {
+                            HapticTextButton(onClick = {
+                                singleDownloadToDelete = null
+                                vm.deleteDownloadedSongs(listOf(downloadTarget)) { result ->
+                                    scope.launch {
+                                        val message = when {
+                                            result.deletedCount > 0 && result.notDeletedCount == 0 -> {
+                                                context.resources.getQuantityString(
+                                                    R.plurals.local_files_delete_downloaded_success,
+                                                    result.deletedCount,
+                                                    result.deletedCount
+                                                )
+                                            }
+                                            result.deletedCount > 0 -> {
+                                                composeResources.getString(
+                                                    R.string.local_files_delete_downloaded_partial,
+                                                    result.deletedCount,
+                                                    result.notDeletedCount
+                                                )
+                                            }
+                                            else -> {
+                                                composeResources.getString(
+                                                    R.string.local_files_delete_downloaded_failed
+                                                )
+                                            }
+                                        }
+                                        snackbarHostState.showNeriSnackbar(message)
+                                    }
+                                }
+                            }) {
+                                Text(
+                                    stringResource(R.string.action_delete),
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        },
+                        dismissButton = {
+                            HapticTextButton(onClick = { singleDownloadToDelete = null }) {
+                                Text(stringResource(R.string.action_cancel))
+                            }
                         }
                     )
                 }

@@ -33,19 +33,19 @@ class ExploreScreenBiliPartPickerTest {
         ).forEach { song ->
             assertEquals(ExploreSongTapAction.RESOLVE_BILI_PARTS, exploreSongTapAction(song, true))
             assertEquals(ExploreSongTapAction.PICK_BILI_PART, exploreSongTapAction(song, true, 2))
-            assertEquals(ExploreSongTapAction.PLAY_BILI_PRESERVING_QUEUE, exploreSongTapAction(song, true, 1))
+            assertEquals(ExploreSongTapAction.PLAY_PRESERVING_QUEUE, exploreSongTapAction(song, true, 1))
             assertEquals(ExploreSongTapAction.BILI_PARTS_UNAVAILABLE, exploreSongTapAction(song, true, 0))
         }
     }
 
     @Test
-    fun `official picker behavior and non Bilibili row playback do not change`() {
+    fun `classical search preserves the queue across providers`() {
         val bili = song("Bilibili||BV1yimQzxE9e")
         assertEquals(ExploreSongTapAction.RESOLVE_BILI_PARTS, exploreSongTapAction(bili, false))
         assertEquals(ExploreSongTapAction.PICK_BILI_PART, exploreSongTapAction(bili, false, 2))
         assertEquals(ExploreSongTapAction.PLAY_RESULTS, exploreSongTapAction(bili, false, 1))
         assertEquals(ExploreSongTapAction.PLAY_RESULTS, exploreSongTapAction(bili, false, 0))
-        assertEquals(ExploreSongTapAction.PLAY_RESULTS, exploreSongTapAction(song("Netease"), true))
+        assertEquals(ExploreSongTapAction.PLAY_PRESERVING_QUEUE, exploreSongTapAction(song("Netease"), true))
         assertEquals(
             ExploreSongTapAction.PLAY_RESULTS,
             exploreSongTapAction(song("").copy(channelId = "bilibili"), false)

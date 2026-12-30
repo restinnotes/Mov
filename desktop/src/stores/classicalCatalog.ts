@@ -35,12 +35,43 @@ import type {
 } from '@/modules/classical/types'
 
 const MAX_OBSERVED_BILI = 96
+const MAX_PERSISTED_BILI_PAGES = 64
+const OBSERVED_BILI_STORAGE_KEY = 'mov.observed-bili-pages.v1'
 const MAX_CACHE_ENTRIES = 512
 
 // Module-level observed Bili evidence map so non-store helpers (like biliParts.ts) can
 // passively record already-fetched video metadata without circular Pinia imports.
 const observedBiliMap = new Map<string, ObservedBiliEvidence>()
 const evidenceListeners = new Set<() => void>()
+
+try {
+  const raw = localStorage.getItem(OBSERVED_BILI_STORAGE_KEY)
+  if (raw) {
+    const parsed = JSON.parse(raw)
+    if (Array.isArray(parsed)) {
+      for (const entry of parsed.slice(-MAX_PERSISTED_BILI_PAGES)) {
+        if (entry && typeof entry.bvid === 'string' && Array.isArray(entry.pages) && entry.pages.length > 1) {
+          observedBiliMap.set(entry.bvid, entry)
+        }
+      }
+    }
+  }
+} catch { /* Leave damaged storage untouched. */ }
+
+function persistObservedBiliPages() {
+  try {
+    const multiPart = Array.from(observedBiliMap.values())
+      .filter(e => e.pages && e.pages.length > 1)
+      .slice(-MAX_PERSISTED_BILI_PAGES)
+    localStorage.setItem(OBSERVED_BILI_STORAGE_KEY, JSON.stringify(multiPart))
+  } catch { /* Storage quota exceeded or unavailable; keep in-memory cache intact. */ }
+}
+
+export function clearObservedBiliPages(): void {
+  observedBiliMap.clear()
+  try { localStorage.removeItem(OBSERVED_BILI_STORAGE_KEY) } catch { /* ignore */ }
+  for (const fn of evidenceListeners) fn()
+}
 
 function touchObserved(bvid: string, updater: (prev?: ObservedBiliEvidence) => ObservedBiliEvidence): void {
   const canonical = canonicalBilibiliBvid(bvid)
@@ -55,6 +86,9 @@ function touchObserved(bvid: string, updater: (prev?: ObservedBiliEvidence) => O
   if (observedBiliMap.size > MAX_OBSERVED_BILI) {
     const oldest = observedBiliMap.keys().next().value
     if (oldest) observedBiliMap.delete(oldest)
+  }
+  if (next.pages && next.pages.length > 1) {
+    persistObservedBiliPages()
   }
   for (const fn of evidenceListeners) fn()
 }
@@ -312,6 +346,103 @@ export const useClassicalCatalogStore = defineStore('classicalCatalog', () => {
     return buildExploreClassicalSearchPlan(query, compiled.value)
   }
 
+  function reviewTextForSourceId(sourceId: string): string {
+    const entry = review.value.entries[sourceId]
+    if (!entry) return ''
+    const dict = compiled.value?.dictionary
+    const parts: string[] = []
+    if (Array.isArray(entry.p)) {
+      for (const id of entry.p) {
+        if (id.startsWith('review:')) parts.push(id.slice(7))
+        else {
+          const p = dict?.performer(id)
+          if (p) parts.push(p.name)
+        }
+      }
+    }
+    if (Array.isArray(entry.c)) {
+      for (const id of entry.c) {
+        if (id.startsWith('review:')) parts.push(id.slice(7))
+        else {
+          const c = dict?.composer(id)
+          if (c) parts.push(c.name)
+        }
+      }
+    }
+    if (Array.isArray(entry.w)) {
+      for (const id of entry.w) {
+        const w = dict?.work(id)
+        if (w) parts.push(w.name)
+      }
+    }
+    return parts.join(' ')
+  }
+
+  function searchObservedBiliParts(query: string, limit = 12): Array<{
+    bvid: string
+    cid: number
+    page: number
+    partTitle: string
+    parentTitle: string
+    uploader: string
+    durationMs: number
+    reviewText: string
+  }> {
+    const trimmed = query.trim()
+    if (!trimmed) return []
+    const match = queryMatcher(trimmed)
+    const out: Array<{
+      bvid: string
+      cid: number
+      page: number
+      partTitle: string
+      parentTitle: string
+      uploader: string
+      durationMs: number
+      reviewText: string
+    }> = []
+    for (const ev of observedBiliMap.values()) {
+      const pages = ev.pages
+      if (!pages || pages.length <= 1) continue
+      const parentTitle = ev.title || ev.bvid
+      const uploader = ev.uploader || 'Bilibili'
+      for (const p of pages) {
+        const partTitle = (p.part || '').trim()
+        if (!partTitle) continue
+        const sourceId = `bilibili:${ev.bvid}:${p.cid}`
+        const reviewText = reviewTextForSourceId(sourceId)
+        const text = trackSearchText(
+          {
+            id: `bilibili:${ev.bvid}`,
+            title: partTitle,
+            artist: uploader,
+            album: `Bilibili|${p.cid}|${ev.bvid}|${parentTitle}`,
+            durationMs: (p.duration || 0) * 1000,
+            coverUrl: '',
+            audioUrl: '',
+            source: 'bilibili',
+          },
+          null,
+          [parentTitle, reviewText],
+        )
+        if (match(text)) {
+          out.push({
+            bvid: ev.bvid,
+            cid: p.cid,
+            page: p.page,
+            partTitle,
+            parentTitle,
+            uploader,
+            durationMs: (p.duration || 0) * 1000,
+            reviewText,
+          })
+          if (out.length >= limit) return out
+        }
+      }
+    }
+    return out
+  }
+
   return {
     review,
     saveReview,
@@ -328,6 +459,8 @@ export const useClassicalCatalogStore = defineStore('classicalCatalog', () => {
     matchesText,
     expandExploreQueries,
     buildExploreSearchPlan,
+    searchObservedBiliParts,
+    clearObservedBiliPages,
     observeBiliSourceInfo,
     observeBiliVideoPages,
     getObservedBiliEvidence,

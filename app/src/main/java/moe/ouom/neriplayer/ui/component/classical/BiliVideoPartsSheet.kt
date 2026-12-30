@@ -1,10 +1,16 @@
 package moe.ouom.neriplayer.ui.component.classical
 
+import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.core.classical.catalog.ClassicalMetadataLanguage
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.*
@@ -22,6 +28,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -34,6 +44,7 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -81,7 +92,9 @@ internal fun BiliVideoPartsSheet(
     onDismiss: () -> Unit,
     onPlay: (SongItem) -> Unit,
     snackbarHostState: SnackbarHostState? = null,
-    feedbackScope: CoroutineScope? = null
+    feedbackScope: CoroutineScope? = null,
+    initialQuery: String = "",
+    onPlaySelection: ((List<SongItem>) -> Unit)? = null,
 ) {
     val bvid = song.biliBvidOrNull() ?: return
     BiliVideoPartsSheet(
@@ -92,7 +105,9 @@ internal fun BiliVideoPartsSheet(
         onDismiss = onDismiss,
         onPlay = onPlay,
         snackbarHostState = snackbarHostState,
-        feedbackScope = feedbackScope
+        feedbackScope = feedbackScope,
+        initialQuery = initialQuery,
+        onPlaySelection = onPlaySelection,
     )
 }
 
@@ -109,11 +124,13 @@ internal fun BiliVideoPartsSheet(
     snackbarHostState: SnackbarHostState? = null,
     feedbackScope: CoroutineScope? = null,
     resolvedInfo: BiliClient.VideoBasicInfo? = null,
+    initialQuery: String = "",
+    onPlaySelection: ((List<SongItem>) -> Unit)? = null,
 ) {
     var info by remember(bvid, resolvedInfo) { mutableStateOf(resolvedInfo) }
     var failed by remember(bvid) { mutableStateOf(false) }
     var attempt by remember(bvid) { mutableIntStateOf(0) }
-    var query by remember(bvid) { mutableStateOf("") }
+    var query by remember(bvid, initialQuery) { mutableStateOf(initialQuery.trim()) }
     var locateRequest by remember(bvid) { mutableIntStateOf(0) }
     var showOriginalTitles by remember(bvid) { mutableStateOf(false) }
     var expandedOriginalIndex by remember(bvid) { mutableStateOf<Int?>(null) }
@@ -121,6 +138,7 @@ internal fun BiliVideoPartsSheet(
     var selectedIndices by remember(bvid) { mutableStateOf<Set<Int>>(emptySet()) }
     var showExportSheet by remember(bvid) { mutableStateOf(false) }
     var exportCompleted by remember(bvid) { mutableStateOf(false) }
+    var showMultiSelectHint by remember(bvid) { mutableStateOf(false) }
     val context = LocalContext.current
     val appContext = context.applicationContext
     val sheetScope = rememberCoroutineScope()
@@ -152,6 +170,24 @@ internal fun BiliVideoPartsSheet(
         info?.let { buildBiliVideoPartSongs(it, cover?.takeIf(String::isNotBlank) ?: it.coverUrl) }.orEmpty()
     }
     val pages = info?.pages.orEmpty()
+    LaunchedEffect(pages.size > 1 && !selectionMode) {
+        if (pages.size <= 1 || selectionMode) return@LaunchedEffect
+        if (moe.ouom.neriplayer.core.demo.MovDemoStub.enabled && !moe.ouom.neriplayer.core.demo.MovDemoStub.showCoachHints) {
+            return@LaunchedEffect
+        }
+        val prefs = withContext(Dispatchers.IO) {
+            appContext.getSharedPreferences(MOV_PARTS_GUIDE_PREFS, Context.MODE_PRIVATE)
+                .takeUnless { it.getBoolean("shown", false) }
+        } ?: return@LaunchedEffect
+        showMultiSelectHint = true
+        try {
+            withFrameNanos { }
+            prefs.edit().putBoolean("shown", true).apply()
+            delay(4_500)
+        } finally {
+            showMultiSelectHint = false
+        }
+    }
     val rows = remember(parts, pages) {
         parts.mapIndexed { index, song ->
             val page = pages[index]
@@ -273,7 +309,20 @@ internal fun BiliVideoPartsSheet(
     } else {
         BackHandler(enabled = selectionMode) { exitSelection() }
         ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp)) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(bottom = 16.dp)
+                    .pointerInput(showMultiSelectHint) {
+                        if (showMultiSelectHint) {
+                            awaitPointerEventScope {
+                                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                showMultiSelectHint = false
+                            }
+                        }
+                    }
+            ) {
                 if (selectionMode) {
                     val allVisibleSelected = visibleParts.isNotEmpty() && visibleParts.all { it in selectedIndices }
                     Row(
@@ -314,6 +363,11 @@ internal fun BiliVideoPartsSheet(
                                 )
                             )
                         }
+                        if (onPlaySelection != null) {
+                            moe.ouom.neriplayer.ui.component.playback.SelectionQueueMenu(
+                                selectedSongs, onPlaySelection, onDismiss
+                            )
+                        }
                         HapticIconButton(
                             onClick = {
                                 if (selectedIndices.isNotEmpty()) {
@@ -331,70 +385,99 @@ internal fun BiliVideoPartsSheet(
                     }
                 } else {
                     val sheetCover = cover?.takeIf(String::isNotBlank) ?: info?.coverUrl?.takeIf(String::isNotBlank)
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        if (sheetCover != null) {
-                            AsyncImage(
-                                model = sheetCover,
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp))
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = info?.title ?: fallbackTitle,
-                                style = MaterialTheme.typography.titleMedium,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = when {
-                                    failed -> stringResource(R.string.classical_parts_failed)
-                                    info == null -> stringResource(R.string.classical_parts_loading)
-                                    else -> stringResource(R.string.classical_parts_count, parts.size)
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                val activeCid = currentCid ?: preferredCid
-                                val activePage = activeCid?.let { cid ->
-                                    info?.pages?.firstOrNull { it.cid == cid }?.page
-                                }
-                                BiliExternalNavigator.open(
-                                    context = context,
-                                    target = BiliExternalTarget.Video(
-                                        bvid = bvid,
-                                        aid = info?.aid?.takeIf { it > 0L },
-                                        cid = activeCid,
-                                        page = activePage
-                                    ),
-                                    preference = biliExternalApp
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            if (sheetCover != null) {
+                                AsyncImage(
+                                    model = sheetCover,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp))
                                 )
                             }
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
-                                contentDescription = biliOpenActionLabel(biliExternalApp)
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = info?.title ?: fallbackTitle,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = when {
+                                        failed -> stringResource(R.string.classical_parts_failed)
+                                        info == null -> stringResource(R.string.classical_parts_loading)
+                                        else -> stringResource(R.string.classical_parts_count, parts.size)
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    val activeCid = currentCid ?: preferredCid
+                                    val activePage = activeCid?.let { cid ->
+                                        info?.pages?.firstOrNull { it.cid == cid }?.page
+                                    }
+                                    BiliExternalNavigator.open(
+                                        context = context,
+                                        target = BiliExternalTarget.Video(
+                                            bvid = bvid,
+                                            aid = info?.aid?.takeIf { it > 0L },
+                                            cid = activeCid,
+                                            page = activePage
+                                        ),
+                                        preference = biliExternalApp
+                                    )
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                    contentDescription = biliOpenActionLabel(biliExternalApp)
+                                )
+                            }
+                            TextButton(
+                                onClick = {
+                                    showMultiSelectHint = false
+                                    selectionMode = true
+                                    selectedIndices = emptySet()
+                                    expandedOriginalIndex = null
+                                },
+                                enabled = parts.isNotEmpty()
+                            ) {
+                                Text(stringResource(R.string.action_multi_select))
+                            }
                         }
-                        TextButton(
-                            onClick = {
-                                selectionMode = true
-                                selectedIndices = emptySet()
-                                expandedOriginalIndex = null
-                            },
-                            enabled = parts.isNotEmpty()
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = showMultiSelectHint,
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .padding(end = 72.dp),
+                            enter = fadeIn(tween(180)),
+                            exit = fadeOut(tween(160))
                         ) {
-                            Text(stringResource(R.string.action_multi_select))
+                            val background = MaterialTheme.colorScheme.inverseSurface
+                            Text(
+                                text = "长按乐章可多选",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.inverseOnSurface,
+                                modifier = Modifier
+                                    .drawBehind {
+                                        drawPath(Path().apply {
+                                            moveTo(size.width - 1f, center.y - 6.dp.toPx())
+                                            lineTo(size.width + 6.dp.toPx(), center.y)
+                                            lineTo(size.width - 1f, center.y + 6.dp.toPx())
+                                            close()
+                                        }, background)
+                                    }
+                                    .background(background, RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
                         }
                     }
                 }

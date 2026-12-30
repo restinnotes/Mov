@@ -26,6 +26,14 @@ package moe.ouom.neriplayer.data.sync.model
  */
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.Base64
+import java.io.ByteArrayOutputStream
+import java.io.File
+import kotlin.math.max
+import kotlin.math.roundToInt
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoNumber
 import moe.ouom.neriplayer.data.local.playlist.system.SystemLocalPlaylists
@@ -128,6 +136,112 @@ internal fun SyncData.sanitizeLocalCoverUrls(): SyncData {
  * 包含时间戳用于冲突检测
  * 桌面端 ProtoBuf 编码会省略默认值, 因此可为空或为零的字段需要提供解码默认值
  */
+internal const val MAX_SYNC_PLAYLIST_COVER_LEN = 262_144
+
+internal fun normalizeSyncPlaylistCoverUrl(raw: String?): String? {
+    val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    if (trimmed.length > MAX_SYNC_PLAYLIST_COVER_LEN) return null
+    val lower = trimmed.lowercase()
+    return if (
+        lower.startsWith("https://") ||
+        lower.startsWith("http://") ||
+        (lower.startsWith("data:image/") && lower.contains(";base64,"))
+    ) {
+        trimmed
+    } else {
+        null
+    }
+}
+
+internal fun encodePlaylistCoverForSync(raw: String?, context: Context?): String? {
+    val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    normalizeSyncPlaylistCoverUrl(trimmed)?.let { return it }
+    if (context == null) return null
+    if (!trimmed.startsWith("file://") && !trimmed.startsWith("content://")) return null
+    return runCatching {
+        val uri = Uri.parse(trimmed)
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        val maxSource = max(bounds.outWidth, bounds.outHeight)
+        if (maxSource <= 0) return@runCatching null
+        var sample = 1
+        while (maxSource / sample > 640) sample *= 2
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val decoded = context.contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, decodeOpts)
+        } ?: return@runCatching null
+        val maxDim = 320
+        val scale = minOf(1f, maxDim.toFloat() / max(decoded.width, decoded.height).coerceAtLeast(1))
+        val targetW = (decoded.width * scale).roundToInt().coerceAtLeast(1)
+        val targetH = (decoded.height * scale).roundToInt().coerceAtLeast(1)
+        val scaled = if (scale < 1f) Bitmap.createScaledBitmap(decoded, targetW, targetH, true) else decoded
+        val bytes = ByteArrayOutputStream().use { out ->
+            scaled.compress(Bitmap.CompressFormat.JPEG, 78, out)
+            out.toByteArray()
+        }
+        if (scaled !== decoded) scaled.recycle()
+        decoded.recycle()
+        val dataUrl = "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+        dataUrl.takeIf { it.length <= MAX_SYNC_PLAYLIST_COVER_LEN }
+    }.getOrNull()
+}
+
+internal fun mergeSyncPlaylistCover(local: SyncPlaylist, remote: SyncPlaylist): Pair<String?, Long> {
+    val localUrl = normalizeSyncPlaylistCoverUrl(local.customCoverUrl)
+    val remoteUrl = normalizeSyncPlaylistCoverUrl(remote.customCoverUrl)
+    val localTs = local.customCoverUpdatedAt.coerceAtLeast(0L)
+    val remoteTs = remote.customCoverUpdatedAt.coerceAtLeast(0L)
+    return when {
+        remoteTs > localTs -> remoteUrl to remoteTs
+        localTs > remoteTs -> localUrl to localTs
+        localUrl == null && remoteUrl != null -> remoteUrl to remoteTs
+        else -> localUrl to localTs
+    }
+}
+
+internal fun resolveSyncedPlaylistCoverForLocal(
+    playlistId: Long,
+    remoteUrl: String?,
+    remoteUpdatedAt: Long,
+    current: LocalPlaylist?,
+    context: Context
+): Pair<String?, Long> {
+    val safeRemoteTs = remoteUpdatedAt.coerceAtLeast(0L)
+    val currentTs = current?.customCoverUpdatedAt?.coerceAtLeast(0L) ?: 0L
+    if (current != null && safeRemoteTs == 0L && currentTs > 0L) {
+        return current.customCoverUrl to currentTs
+    }
+    if (current != null && safeRemoteTs == currentTs && !current.customCoverUrl.isNullOrBlank() && !remoteUrl.isNullOrBlank()) {
+        return current.customCoverUrl to currentTs
+    }
+    if (safeRemoteTs < currentTs) {
+        return current?.customCoverUrl to currentTs
+    }
+    val normalized = normalizeSyncPlaylistCoverUrl(remoteUrl)
+    if (normalized == null) {
+        return if (safeRemoteTs > 0L) null to safeRemoteTs else (current?.customCoverUrl to currentTs)
+    }
+    if (normalized.startsWith("data:image/", ignoreCase = true) && normalized.contains(";base64,")) {
+        val base64Part = normalized.substringAfter(";base64,", "")
+        if (base64Part.isNotEmpty()) {
+            val savedUri = runCatching {
+                val bytes = Base64.decode(base64Part, Base64.DEFAULT)
+                val dir = File(context.filesDir, "playlist_covers").apply { mkdirs() }
+                val dest = File(dir, "playlist_sync_${playlistId}_${safeRemoteTs}.jpg")
+                if (!dest.exists() || dest.length() != bytes.size.toLong()) {
+                    dest.writeBytes(bytes)
+                }
+                Uri.fromFile(dest).toString()
+            }.getOrNull()
+            if (!savedUri.isNullOrBlank()) {
+                return savedUri to safeRemoteTs
+            }
+        }
+        return current?.customCoverUrl to currentTs
+    }
+    return normalized to safeRemoteTs
+}
+
 @Serializable
 data class SyncPlaylist(
     @ProtoNumber(1) val id: Long = 0L,
@@ -136,12 +250,24 @@ data class SyncPlaylist(
     @ProtoNumber(4) val createdAt: Long = 0L,
     @ProtoNumber(5) val modifiedAt: Long = 0L,
     @ProtoNumber(6) val isDeleted: Boolean = false,
-    @ProtoNumber(7) val songOrderVersion: Int = LEGACY_SONG_ORDER_VERSION
+    @ProtoNumber(7) val songOrderVersion: Int = LEGACY_SONG_ORDER_VERSION,
+    @ProtoNumber(8) val customCoverUrl: String? = null,
+    @ProtoNumber(9) val customCoverUpdatedAt: Long = 0L
 ) {
     companion object {
         fun fromLocalPlaylist(playlist: LocalPlaylist, modifiedAt: Long = System.currentTimeMillis(), context: Context? = null): SyncPlaylist {
             val systemDescriptor = context?.let {
                 SystemLocalPlaylists.resolve(playlist.id, playlist.name, it)
+            }
+            val encodedCover = if (systemDescriptor == null) {
+                encodePlaylistCoverForSync(playlist.customCoverUrl, context)
+            } else {
+                null
+            }
+            val coverUpdatedAt = if (systemDescriptor == null) {
+                playlist.customCoverUpdatedAt.coerceAtLeast(0L)
+            } else {
+                0L
             }
             return SyncPlaylist(
                 id = systemDescriptor?.id ?: playlist.id,
@@ -149,7 +275,9 @@ data class SyncPlaylist(
                 songs = playlist.songs.mapNotNull { SyncSong.fromSongItemOrNull(it, context) },
                 createdAt = playlist.id, // 使用ID作为创建时间
                 modifiedAt = modifiedAt,
-                songOrderVersion = DISPLAY_ORDER_SONG_ORDER_VERSION
+                songOrderVersion = DISPLAY_ORDER_SONG_ORDER_VERSION,
+                customCoverUrl = encodedCover,
+                customCoverUpdatedAt = coverUpdatedAt
             )
         }
     }

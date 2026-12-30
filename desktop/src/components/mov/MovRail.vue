@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { returnToParent } from '@/utils/returnToParent'
 import { useMovWorkspaceStore, type RailPlaylistItem } from '@/stores/movWorkspace'
+import { useSyncStore } from '@/stores/sync'
 import MovIcon from './MovIcon.vue'
 import { useDownloadStore } from '@/stores/download'
 import BilibiliCoverImage from '@/components/BilibiliCoverImage.vue'
@@ -9,7 +11,13 @@ import BilibiliCoverImage from '@/components/BilibiliCoverImage.vue'
 const route = useRoute()
 const router = useRouter()
 const ws = useMovWorkspaceStore()
+const syncStore = useSyncStore()
 const downloads = useDownloadStore()
+
+const hasSyncIssue = computed(() =>
+  syncStore.isMovCloudConnected &&
+  (syncStore.webdav.vault === 'locked' || Boolean(syncStore.cloudFailure)),
+)
 const activeCount = computed(() => downloads.activeDownloads.filter(task =>
   task.status === 'resolving' || task.status === 'downloading' || task.status === 'cancelling',
 ).length)
@@ -44,7 +52,12 @@ function isPlaylistActive(pl: RailPlaylistItem): boolean {
 }
 
 function navigate(name: string) {
-  if (route.name === name) return
+  if (route.name === name) {
+    if (name === 'smart' && (route.query.topic || route.query.list)) {
+      returnToParent(router, 'smart')
+    }
+    return
+  }
   void router.push({ name })
 }
 
@@ -147,10 +160,17 @@ async function onDrop(e: DragEvent, pl: RailPlaylistItem) {
       <button
         class="nav"
         :class="{ on: route.name === 'settings' }"
-        title="设置"
+        :title="hasSyncIssue ? '设置（云同步需要处理）' : '设置'"
         @click="navigate('settings')"
       >
-        <MovIcon name="gear" :size="18" />
+        <span style="position: relative; display: inline-flex; align-items: center;">
+          <MovIcon name="gear" :size="18" />
+          <span
+            v-if="hasSyncIssue"
+            aria-label="云同步异常"
+            style="position: absolute; top: -2px; right: -3px; width: 7px; height: 7px; border-radius: 50%; background: #e57373;"
+          />
+        </span>
         <span class="nav-label">设置</span>
       </button>
     </div>
@@ -296,6 +316,30 @@ async function onDrop(e: DragEvent, pl: RailPlaylistItem) {
   padding: 10px 0 12px;
   flex: none;
   border-top: 1px solid var(--mov-line);
+}
+
+.rail-sync-btn {
+  height: 32px;
+  font-size: 12px;
+  color: var(--mov-sub);
+
+  &.failed {
+    color: #f28b82;
+  }
+}
+
+.rail-sync-icon {
+  font-size: 16px;
+  flex: none;
+
+  &.spinning {
+    animation: rail-sync-spin 1s linear infinite;
+  }
+}
+
+@keyframes rail-sync-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
 
 #mov-rail.accept .nav.pl {

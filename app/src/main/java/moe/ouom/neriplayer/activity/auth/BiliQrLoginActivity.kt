@@ -27,7 +27,9 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.material.appbar.AppBarLayout
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
@@ -37,10 +39,10 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.ouom.neriplayer.R
@@ -58,6 +60,8 @@ class BiliQrLoginActivity : ComponentActivity() {
     companion object {
         const val RESULT_COOKIE = BiliWebLoginActivity.RESULT_COOKIE
         private const val LOG_TAG = "NERI-BiliQrLogin"
+        private const val STATE_QR_KEY = "bili_qr_key"
+        private const val STATE_QR_CONTENT = "bili_qr_content"
         private const val POLL_INTERVAL_MS = 1_500L
         private const val QR_SIZE_DP = 216
         private const val BILI_PINK = 0xFFFB7299.toInt()
@@ -66,6 +70,7 @@ class BiliQrLoginActivity : ComponentActivity() {
     private val qrClient by lazy { BiliQrLoginClient() }
     private var foregroundWebLoginToken: AutoCloseable? = null
     private var pollJob: Job? = null
+    private var currentSession: BiliQrLoginSession? = null
     private var hasReturned = false
     private lateinit var qrImage: ImageView
     private lateinit var statusText: TextView
@@ -107,7 +112,24 @@ class BiliQrLoginActivity : ComponentActivity() {
                 }
             }
         )
-        startQrLogin()
+        val restoredSession = savedInstanceState?.let { state ->
+            val key = state.getString(STATE_QR_KEY).orEmpty()
+            val qrContent = state.getString(STATE_QR_CONTENT).orEmpty()
+            if (key.isNotBlank() && qrContent.isNotBlank()) {
+                BiliQrLoginSession(key = key, qrContent = qrContent)
+            } else {
+                null
+            }
+        }
+        startQrLogin(restoredSession)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        currentSession?.let { session ->
+            outState.putString(STATE_QR_KEY, session.key)
+            outState.putString(STATE_QR_CONTENT, session.qrContent)
+        }
     }
 
     override fun onDestroy() {
@@ -287,25 +309,29 @@ class BiliQrLoginActivity : ComponentActivity() {
         }
     }
 
-    private fun startQrLogin() {
+    private fun startQrLogin(restoredSession: BiliQrLoginSession? = null) {
         pollJob?.cancel()
         qrClient.reset()
+        currentSession = restoredSession
         pollRound = 0
-        NPLogger.d(LOG_TAG, "Start QR login")
+        NPLogger.d(LOG_TAG, "Start QR login restored=${restoredSession != null}")
         pollJob = lifecycleScope.launch {
             setLoadingState(true)
             setStatus(getString(R.string.bili_qr_login_loading))
             hintText.text = getString(R.string.bili_qr_login_hint)
             qrImage.setImageDrawable(null)
 
-            val session = runCatching {
+            val session = restoredSession ?: try {
                 withContext(Dispatchers.IO) { qrClient.createSession() }
-            }.getOrElse { error ->
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
                 setLoadingState(false)
                 setErrorStatus(getString(R.string.bili_qr_login_failed, error.readableMessage()))
                 NPLogger.w(LOG_TAG, "Create QR login session failed", error)
                 return@launch
             }
+            currentSession = session
             NPLogger.d(LOG_TAG, "QR session ready key=${session.key.take(4)}...${session.key.takeLast(4)}")
 
             val bitmap = withContext(Dispatchers.Default) {
@@ -314,17 +340,21 @@ class BiliQrLoginActivity : ComponentActivity() {
             qrImage.setImageBitmap(bitmap)
             setLoadingState(false)
             setStatus(getString(R.string.bili_qr_login_waiting))
-            pollQrLogin(session)
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                pollQrLogin(session)
+            }
         }
     }
 
     private suspend fun pollQrLogin(session: BiliQrLoginSession) {
-        while (lifecycleScope.isActive && !hasReturned) {
+        while (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) && !hasReturned) {
             pollRound += 1
             NPLogger.d(LOG_TAG, "Poll round=$pollRound")
-            val check = runCatching {
+            val check = try {
                 withContext(Dispatchers.IO) { qrClient.checkLogin(session) }
-            }.getOrElse { error ->
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
                 setErrorStatus(getString(R.string.bili_qr_login_failed, error.readableMessage()))
                 NPLogger.w(LOG_TAG, "Check QR login failed", error)
                 return

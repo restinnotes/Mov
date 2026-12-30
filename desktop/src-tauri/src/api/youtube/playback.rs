@@ -576,7 +576,9 @@ fn build_playback_client(no_proxy: bool) -> AppResult<Client> {
         .user_agent("com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)")
         // 不启用 cookie_store: 登录 Cookie 仅在 player 请求上显式附带,
         // CDN 拉流路径不会被 jar 自动污染
-        .cookie_store(false);
+        .cookie_store(false)
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(20));
     if no_proxy {
         builder = builder.no_proxy();
     }
@@ -589,10 +591,19 @@ fn build_playback_client(no_proxy: bool) -> AppResult<Client> {
 ///
 /// 这条链路刻意独立于 AppState 的共享客户端（不带 cookie jar），
 /// 但同样要能在「必须走代理才能出网」的网络里自愈，所以配一个反向兜底。
+/// 使用 OnceLock 复用连接池与 TLS 会话，避免每次播放解析都重新建连。
 fn playback_http_client() -> AppResult<FallbackHttp> {
+    static CLIENTS: std::sync::OnceLock<(Client, Client)> = std::sync::OnceLock::new();
+    let (direct, proxied) = if let Some(pair) = CLIENTS.get() {
+        pair
+    } else {
+        let pair = (build_playback_client(true)?, build_playback_client(false)?);
+        let _ = CLIENTS.set(pair);
+        CLIENTS.get().expect("youtube playback client initialized")
+    };
     Ok(FallbackHttp::with_fallback(
-        &build_playback_client(true)?,
-        &build_playback_client(false)?,
+        direct,
+        proxied,
         "youtube-playback",
     ))
 }

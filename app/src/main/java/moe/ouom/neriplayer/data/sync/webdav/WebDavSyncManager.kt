@@ -768,6 +768,11 @@ class WebDavSyncManager private constructor(context: Context) {
         val songsAdded = (mergedIdentities - localSongs).size
         val songsRemoved = (localSongs - mergedIdentities).size
 
+        val (mergedCoverUrl, mergedCoverUpdatedAt) = moe.ouom.neriplayer.data.sync.model.mergeSyncPlaylistCover(local, remote)
+        if (mergedCoverUrl != local.customCoverUrl || mergedCoverUpdatedAt != local.customCoverUpdatedAt) {
+            isUpdated = true
+        }
+
         return PlaylistMergeResult(
             playlist = SyncPlaylist(
                 id = resolvedPlaylistId,
@@ -775,7 +780,9 @@ class WebDavSyncManager private constructor(context: Context) {
                 songs = mergedSongs,
                 createdAt = mergePositiveTimestamp(local.createdAt, remote.createdAt),
                 modifiedAt = maxOf(local.modifiedAt, remote.modifiedAt),
-                songOrderVersion = DISPLAY_ORDER_SONG_ORDER_VERSION
+                songOrderVersion = DISPLAY_ORDER_SONG_ORDER_VERSION,
+                customCoverUrl = mergedCoverUrl,
+                customCoverUpdatedAt = mergedCoverUpdatedAt
             ),
             hasConflict = hasConflict,
             conflict = conflict,
@@ -908,12 +915,25 @@ class WebDavSyncManager private constructor(context: Context) {
                     .orEmpty()
                     .filter { LocalSongSupport.isLocalSong(it, localizedContext) }
 
+                val (resolvedCoverUrl, resolvedCoverUpdatedAt) = if (systemDescriptor == null) {
+                    moe.ouom.neriplayer.data.sync.model.resolveSyncedPlaylistCoverForLocal(
+                        playlistId = normalizedId,
+                        remoteUrl = syncPlaylist.customCoverUrl,
+                        remoteUpdatedAt = syncPlaylist.customCoverUpdatedAt,
+                        current = currentPlaylists[normalizedId],
+                        context = localizedContext
+                    )
+                } else {
+                    currentPlaylists[normalizedId]?.customCoverUrl to (currentPlaylists[normalizedId]?.customCoverUpdatedAt ?: 0L)
+                }
+
                 LocalPlaylist(
                     id = normalizedId,
                     name = systemDescriptor?.currentName ?: syncPlaylist.name,
                     songs = mergeLocalOnlySongs(syncedSongs, preservedLocalSongs),
                     modifiedAt = syncPlaylist.modifiedAt,
-                    customCoverUrl = currentPlaylists[normalizedId]?.customCoverUrl,
+                    customCoverUrl = resolvedCoverUrl,
+                    customCoverUpdatedAt = resolvedCoverUpdatedAt,
                     songOrderVersion = DISPLAY_ORDER_SONG_ORDER_VERSION
                 )
             }
@@ -1078,12 +1098,16 @@ class WebDavSyncManager private constructor(context: Context) {
             return playlist.copy(
                 id = systemDescriptor?.id ?: playlist.id,
                 name = systemDescriptor?.currentName ?: playlist.name,
-                songs = emptyList()
+                songs = emptyList(),
+                customCoverUrl = null,
+                customCoverUpdatedAt = 0L
             )
         }
         return playlist.copy(
             id = systemDescriptor?.id ?: playlist.id,
             name = systemDescriptor?.currentName ?: playlist.name,
+            customCoverUrl = moe.ouom.neriplayer.data.sync.model.normalizeSyncPlaylistCoverUrl(playlist.customCoverUrl),
+            customCoverUpdatedAt = playlist.customCoverUpdatedAt.coerceAtLeast(0L),
             songs = SyncPlaylistSongMergePolicy.deduplicateSongs(
                 playlist.songs.mapNotNull { sanitizeSyncSong(it) }
             )

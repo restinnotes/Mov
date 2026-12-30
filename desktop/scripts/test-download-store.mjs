@@ -41,8 +41,12 @@ test('same BV, independent downloads, cancellation, restart, deletion and redown
             { url: 'https://mov.test/stream.m4a', bitrate: 128000, mime_type: 'audio/mp4' },
           ]
         case 'get_qq_song_url':
-          assert.equal(args.songMid, 'mid1')
           assert.equal(args.quality, settings.qqMusicQuality)
+          if (args.songMid === 'vip1') throw new Error('qq_vip')
+          if (args.songMid === 'prev1') throw new Error('qq_preview')
+          if (args.songMid === 'exp1') throw new Error('qq_expired')
+          if (args.songMid === 'unavail1') throw new Error('qq_unavailable')
+          assert.equal(args.songMid, 'mid1')
           return { url: 'https://mov.test/qq.mp3', bitrate: 320000, format: 'mp3' }
         case 'download_track':
           downloadCalls.push(args)
@@ -121,6 +125,8 @@ test('same BV, independent downloads, cancellation, restart, deletion and redown
     assert.equal(downloadCalls.length, before + 2)
     assert.equal(files.get('youtube:video1').file_path, 'https://mov.test/stream.m4a')
     assert.equal(files.get('qq:mid1').file_path, 'https://mov.test/qq.mp3')
+    const ytCall = downloadCalls.find(c => c.trackId === 'youtube:video1')
+    assert.deepEqual(ytCall.fallbackUrls, ['https://mov.test/stream.webm'])
     for (const call of downloadCalls) {
       assert.equal(call.downloadDir, settings.downloadDir)
       assert.equal(call.nameTemplate, settings.downloadNameTemplate)
@@ -136,5 +142,19 @@ test('same BV, independent downloads, cancellation, restart, deletion and redown
     assert.equal(downloadCalls.length, before)
     assert.equal(reopened.isDownloading('netease:123'), false)
     assert.deepEqual(errors, ['download.download_failed: download.preview_only'])
+  })
+
+  await t.test('QQ music download errors are mapped to localized keys', async () => {
+    errors.length = 0
+    for (const [mid, expectedKey] of [
+      ['vip1', 'download.qq_vip'],
+      ['prev1', 'download.preview_only'],
+      ['exp1', 'download.qq_expired'],
+      ['unavail1', 'download.qq_unavailable'],
+    ]) {
+      await reopened.downloadTrack({ id: 'qq:' + mid, title: mid, album: '', artist: 'A', durationMs: 60000 })
+      assert.equal(reopened.isDownloading('qq:' + mid), false)
+      assert.equal(errors.at(-1), 'download.download_failed: ' + expectedKey)
+    }
   })
 })

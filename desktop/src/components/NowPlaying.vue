@@ -98,6 +98,58 @@ const router = useRouter()
 const { t } = useI18n()
 const playViewMode = ref<'cover' | 'lyrics'>('cover')
 const isCoverCompact = ref(false)
+const COVER_FULL_KEYS_STORAGE = 'mov:cover-full-keys-v1'
+const coverFullKeys = ref<Set<string>>(new Set())
+try {
+  const saved = JSON.parse(localStorage.getItem(COVER_FULL_KEYS_STORAGE) || '[]')
+  if (Array.isArray(saved)) {
+    coverFullKeys.value = new Set(saved.filter((s): s is string => typeof s === 'string' && s.length > 0))
+  }
+} catch { /* ignore */ }
+const showCoverPreview = ref(false)
+const showCoverPreviewMenu = ref(false)
+
+const currentCoverModeKey = computed<string | null>(() => {
+  const track = player.currentTrack
+  if (!track) return null
+  const bvid = extractTrackBvid(track)
+  if (bvid) return `bilibili:${bvid}`
+  const albumId = Number((track.syncPayload as Record<string, unknown> | undefined)?.albumId ?? 0)
+  const src = (track.source || '').toLowerCase()
+  if (albumId > 0 && (src === 'netease' || src === 'qq')) {
+    return `${src}:album:${albumId}`
+  }
+  return track.id || null
+})
+
+const coverFullMode = computed(() => {
+  const key = currentCoverModeKey.value
+  return Boolean(key && coverFullKeys.value.has(key))
+})
+
+function setCurrentCoverFullMode(full: boolean) {
+  const key = currentCoverModeKey.value
+  if (!key) return
+  const next = new Set(coverFullKeys.value)
+  if (full) next.add(key)
+  else next.delete(key)
+  coverFullKeys.value = next
+  try {
+    localStorage.setItem(COVER_FULL_KEYS_STORAGE, JSON.stringify([...next]))
+  } catch { /* ignore */ }
+  showCoverPreviewMenu.value = false
+  toast.show(full ? '已设为完整显示，将记住此录音的封面样式' : '已设为方形裁剪，将记住此录音的封面样式', 'info')
+}
+
+function openCoverPreview() {
+  if (!coverUrl.value) {
+    toast.show('暂无封面原图', 'info')
+    return
+  }
+  showMoreSheet.value = false
+  showCoverPreviewMenu.value = false
+  showCoverPreview.value = true
+}
 const showMarkersSheet = ref(false)
 const markerLabelDraft = ref('')
 const markerEditId = ref<string | null>(null)
@@ -188,7 +240,7 @@ function selectBiliPart(page: BiliVideoPageItem) {
   if (!track) return
   const bvid = extractTrackBvid(track)
   if (!bvid) return
-  player.play({
+  player.playPreservingQueue({
     id: `bilibili:${bvid}`,
     title: page.part.trim() || track.title,
     artist: track.artist,
@@ -1228,7 +1280,11 @@ const contextMenuItems = computed(() => {
   if (contextMenu.value.type === 'artist') {
     return [{ id: 'copy-artist', label: t('player.copy_artist'), icon: 'content_copy' }]
   }
-  return [{ id: 'save-cover', label: t('player.save_cover'), icon: 'save' }]
+  return [
+    { id: 'view-cover', label: '查看封面原图', icon: 'image' },
+    { id: 'toggle-cover-mode', label: coverFullMode.value ? '播放页封面：切回方形裁剪' : '播放页封面：设为完整显示', icon: coverFullMode.value ? 'crop_square' : 'aspect_ratio' },
+    { id: 'save-cover', label: t('player.save_cover'), icon: 'save' },
+  ]
 })
 
 function openContextMenu(e: MouseEvent, type: 'title' | 'artist' | 'cover') {
@@ -1255,6 +1311,12 @@ function handleContextMenuClick(item: ContextMenuActionItem) {
     void copyText(player.currentTrack?.title || '')
   } else if (item.id === 'copy-artist') {
     void copyText(player.currentTrack?.artist || '')
+  } else if (item.id === 'view-cover') {
+    closeContextMenu()
+    openCoverPreview()
+  } else if (item.id === 'toggle-cover-mode') {
+    closeContextMenu()
+    setCurrentCoverFullMode(!coverFullMode.value)
   } else if (item.id === 'save-cover') {
     void saveCoverArt()
   }
@@ -2121,14 +2183,15 @@ const sliderActiveColor = computed(() => {
       >
         <span class="material-symbols-rounded">{{ isCoverCompact ? 'aspect_ratio' : 'vertical_align_top' }}</span>
       </button>
-      <button
-        v-if="player.hasPlaybackSession && ClassicalLowPower.lyricsDisabled"
-        class="np-icon-btn"
-        :title="sourceInspector.collapsed ? t('source.showInspector') : t('source.hideInspector')"
-        @click.stop="sourceInspector.setCollapsed(!sourceInspector.collapsed)"
-      >
-        <span class="material-symbols-rounded">{{ sourceInspector.collapsed ? 'dock_to_right' : 'right_panel_close' }}</span>
-      </button>
+      <div v-if="player.hasPlaybackSession && ClassicalLowPower.lyricsDisabled" class="np-coach-anchor">
+        <button
+          class="np-icon-btn"
+          :title="sourceInspector.collapsed ? t('source.showInspector') : t('source.hideInspector')"
+          @click.stop="sourceInspector.setCollapsed(!sourceInspector.collapsed)"
+        >
+          <span class="material-symbols-rounded">{{ sourceInspector.collapsed ? 'dock_to_right' : 'right_panel_close' }}</span>
+        </button>
+      </div>
       <span v-else class="np-header-spacer" aria-hidden="true" />
     </header>
 
@@ -2148,14 +2211,15 @@ const sliderActiveColor = computed(() => {
         <div
           class="cover-wrap"
           :class="{
-            'cover-wrap--card': settings.coverStyle === 'card',
-            'cover-wrap--disc': settings.coverStyle !== 'card',
+            'cover-wrap--card': settings.coverStyle === 'card' || coverFullMode,
+            'cover-wrap--disc': settings.coverStyle !== 'card' && !coverFullMode,
+            'cover-wrap--full': coverFullMode,
             'cover-wrap--switching': isTrackSwitchAnimating,
           }"
           @contextmenu="openContextMenu($event, 'cover')"
         >
-          <!-- Card 模式（圆角矩形，对齐 Android） -->
-          <div v-if="settings.coverStyle === 'card'" ref="cardCoverRef" class="cover-card">
+          <!-- Card 模式（圆角矩形，对齐 Android；用户选「完整显示」时强制使用矩形不裁剪） -->
+          <div v-if="settings.coverStyle === 'card' || coverFullMode" ref="cardCoverRef" class="cover-card" :class="{ 'cover-card--full': coverFullMode }">
             <transition :name="coverTransitionName">
               <img
                 v-if="coverUrl && !coverLoadError"
@@ -2618,6 +2682,61 @@ const sliderActiveColor = computed(() => {
     <!-- 更多选项面板（对齐 Android MoreOptionsSheet） -->
     <Teleport to="body">
       <Transition name="more-sheet">
+      <Teleport to="body">
+        <div
+          v-if="showCoverPreview && coverUrl"
+          class="np-cover-preview-overlay"
+          @click="showCoverPreviewMenu = false; showCoverPreview = false"
+          @keydown.esc="showCoverPreview = false"
+        >
+          <div class="np-cover-preview-bar" @click.stop>
+            <div class="np-cover-preview-title">{{ player.currentTrack?.title || '封面原图' }}</div>
+            <div class="np-cover-preview-actions">
+              <div class="np-cover-preview-menu-wrap">
+                <button
+                  type="button"
+                  class="np-cover-preview-btn"
+                  title="播放页封面设置"
+                  @click.stop="showCoverPreviewMenu = !showCoverPreviewMenu"
+                >
+                  <span class="material-symbols-rounded">more_vert</span>
+                </button>
+                <div v-if="showCoverPreviewMenu" class="np-cover-preview-menu" @click.stop>
+                  <div class="np-cover-preview-menu-label">播放页封面</div>
+                  <button type="button" class="np-cover-preview-menu-item" @click="setCurrentCoverFullMode(false)">
+                    <span class="material-symbols-rounded">{{ !coverFullMode ? 'check' : '' }}</span>
+                    <span>方形裁剪</span>
+                  </button>
+                  <button type="button" class="np-cover-preview-menu-item" @click="setCurrentCoverFullMode(true)">
+                    <span class="material-symbols-rounded">{{ coverFullMode ? 'check' : '' }}</span>
+                    <span>完整显示</span>
+                  </button>
+                  <div class="np-cover-preview-menu-sep" />
+                  <button type="button" class="np-cover-preview-menu-item" @click="showCoverPreviewMenu = false; saveCoverArt()">
+                    <span class="material-symbols-rounded">download</span>
+                    <span>保存封面</span>
+                  </button>
+                </div>
+              </div>
+              <button
+                type="button"
+                class="np-cover-preview-btn"
+                title="关闭"
+                @click="showCoverPreviewMenu = false; showCoverPreview = false"
+              >
+                <span class="material-symbols-rounded">close</span>
+              </button>
+            </div>
+          </div>
+          <img
+            :src="coverUrl"
+            referrerpolicy="no-referrer"
+            class="np-cover-preview-img"
+            @click.stop
+          />
+        </div>
+      </Teleport>
+
       <div v-if="player.hasPlaybackSession && showMoreSheet" class="np-more-overlay" @click="showMoreSheet = false">
         <div class="np-more-sheet" @click.stop>
 
@@ -2740,6 +2859,15 @@ const sliderActiveColor = computed(() => {
             </button>
 
             <!-- 分享 -->
+            <button v-if="coverUrl" class="np-more-list-item" @click="openCoverPreview">
+              <span class="material-symbols-rounded">image</span>
+              <div class="np-more-list-info">
+                <span class="np-more-list-headline">查看封面原图</span>
+                <span class="np-more-list-desc">可切换此录音为方形裁剪或完整显示</span>
+              </div>
+              <span class="material-symbols-rounded np-more-chevron">chevron_right</span>
+            </button>
+
             <button class="np-more-list-item" @click="shareSong">
               <span class="material-symbols-rounded">share</span>
               <div class="np-more-list-info">
@@ -3322,8 +3450,6 @@ const sliderActiveColor = computed(() => {
   overflow: hidden;
   /* 与窗体圆角一致，避免全屏层直角顶出 OS 圆角 */
   border-radius: var(--radius-lg);
-  user-select: none;
-  -webkit-user-select: none;
   transition: transform 460ms cubic-bezier(0.22, 1, 0.36, 1), opacity 300ms ease;
 }
 
@@ -3748,6 +3874,159 @@ const sliderActiveColor = computed(() => {
   object-fit: cover;
   border-radius: inherit;
   transform: scale(1.01);
+}
+
+.cover-wrap--full {
+  aspect-ratio: auto;
+  width: min(100%, 420px);
+  display: flex;
+  justify-content: center;
+}
+
+.cover-card--full {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: min(380px, 42vh);
+  aspect-ratio: auto;
+  clip-path: inset(0 round 18px);
+  border-radius: 18px;
+
+  .cover-card-img {
+    position: relative;
+    inset: auto;
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    max-height: min(380px, 42vh);
+    object-fit: contain;
+    transform: none;
+  }
+}
+
+.np-cover-preview-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2600;
+  background: rgba(10, 10, 12, 0.88);
+  backdrop-filter: blur(18px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.np-cover-preview-bar {
+  position: fixed;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(760px, calc(100vw - 40px));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px 8px 18px;
+  border-radius: 22px;
+  background: rgba(20, 20, 24, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #fff;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+}
+
+.np-cover-preview-title {
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.np-cover-preview-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.np-cover-preview-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.22);
+  }
+}
+
+.np-cover-preview-menu-wrap {
+  position: relative;
+}
+
+.np-cover-preview-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  min-width: 170px;
+  padding: 6px;
+  border-radius: 14px;
+  background: rgba(28, 28, 32, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.np-cover-preview-menu-label {
+  padding: 6px 10px 4px;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.np-cover-preview-menu-item {
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #fff;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+
+  .material-symbols-rounded {
+    width: 18px;
+    font-size: 17px;
+  }
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.12);
+  }
+}
+
+.np-cover-preview-menu-sep {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.1);
+  margin: 4px 6px;
+}
+
+.np-cover-preview-img {
+  max-width: min(88vw, 1080px);
+  max-height: calc(100vh - 120px);
+  border-radius: 18px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+  object-fit: contain;
 }
 
 .cover-card-placeholder {
@@ -5207,6 +5486,46 @@ const sliderActiveColor = computed(() => {
 .np-body.np-body--classical .np-meta { position:relative; }
 .np-body.np-body--classical .np-title { font:600 clamp(23px,2vw,33px)/1.12 Georgia,"Noto Serif CJK SC",serif; white-space:normal; text-wrap:balance; color:var(--np-on-surface,var(--md-on-surface)); }
 .np-body.np-body--classical .np-artist { color:var(--np-on-surface-variant,var(--md-on-surface-variant)); }
+.np-coach-anchor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.np-coach-bubble {
+  position: absolute;
+  right: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 7px 12px;
+  border-radius: 12px;
+  background: var(--md-inverse-surface, #f2eae2);
+  color: var(--md-inverse-on-surface, #1a1613);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 30;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+
+  &::after {
+    content: '';
+    position: absolute;
+    left: calc(100% - 1px);
+    top: 50%;
+    transform: translateY(-50%);
+    border: 6px solid transparent;
+    border-left-color: var(--md-inverse-surface, #f2eae2);
+  }
+}
+.np-coach-fade-enter-active,
+.np-coach-fade-leave-active {
+  transition: opacity 180ms ease;
+}
+.np-coach-fade-enter-from,
+.np-coach-fade-leave-to {
+  opacity: 0;
+}
 </style>
 
 <style lang="scss">

@@ -1039,6 +1039,8 @@ fn load_local_playlists(_app: &AppHandle) -> AppResult<Vec<SyncPlaylist>> {
             modified_at: pl.modified_at as i64,
             is_deleted: false,
             song_order_version: DISPLAY_ORDER_SONG_ORDER_VERSION,
+            custom_cover_url: normalize_sync_playlist_cover_url(pl.custom_cover_url.as_deref()),
+            custom_cover_updated_at: pl.custom_cover_updated_at as i64,
         }
     }).collect();
 
@@ -1056,6 +1058,8 @@ fn load_local_playlists(_app: &AppHandle) -> AppResult<Vec<SyncPlaylist>> {
             modified_at: chrono::Utc::now().timestamp_millis(),
             is_deleted: true,
             song_order_version: DISPLAY_ORDER_SONG_ORDER_VERSION,
+            custom_cover_url: None,
+            custom_cover_updated_at: 0,
         });
     }
     Ok(playlists)
@@ -1184,6 +1188,8 @@ fn save_synced_playlists_locked(merged: &SyncData) -> AppResult<()> {
             name: playlist.name,
             tracks,
             modified_at: playlist.modified_at.max(0) as u64,
+            custom_cover_url: normalize_sync_playlist_cover_url(playlist.custom_cover_url.as_deref()),
+            custom_cover_updated_at: playlist.custom_cover_updated_at.max(0) as u64,
         });
     }
 

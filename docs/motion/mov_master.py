@@ -572,7 +572,7 @@ def draw_closing(c, t):
     )
     f.box(c, 610, 588, 380, 54, 27, f.CARD_BG, a * 0.92)
     f.box(c, 610, 588, 380, 54, 27, f.GOLD, a * 0.46, 1.4)
-    f.label(c, "mov.restinnotes.me", 800, 615, 28, "cap", f.IVORY, f.out4(lt, 1.05, 0.8) * a, 0.5)
+    f.label(c, "mov-download.pages.dev", 800, 615, 28, "cap", f.IVORY, f.out4(lt, 1.05, 0.8) * a, 0.5)
     f.label(
         c,
         "无广告  ·  低功耗熄屏长听  ·  开源免费",
@@ -1001,7 +1001,7 @@ def render_frame_rgba(seg: Segment, t: float, phone_img=None, desk_img=None) -> 
 
 def audit_glyphs():
     corpus = [
-        "Mov.把散落各处的古典录音，放进同一个播放器mov.restinnotes.me",
+        "Mov.把散落各处的古典录音，放进同一个播放器mov-download.pages.dev",
         "无广告低功耗熄屏长听开源免费",
         "更轻，更快，更省电小米真机同曲同环境ADB实测对比B站官方",
         "冷启动速度3轮均值快2.5×338ms848ms熄屏连播耗电省电37%78.9mAh/h124.5",

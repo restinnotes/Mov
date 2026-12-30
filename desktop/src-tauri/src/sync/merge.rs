@@ -230,6 +230,27 @@ fn merge_deleted_playlist(local: &SyncPlaylist, remote: &SyncPlaylist) -> SyncPl
         modified_at: local.modified_at.max(remote.modified_at),
         is_deleted: true,
         song_order_version: DISPLAY_ORDER_SONG_ORDER_VERSION,
+        custom_cover_url: None,
+        custom_cover_updated_at: 0,
+    }
+}
+
+fn merge_playlist_cover(
+    local: &SyncPlaylist,
+    remote: &SyncPlaylist,
+) -> (Option<String>, i64) {
+    let local_url = normalize_sync_playlist_cover_url(local.custom_cover_url.as_deref());
+    let remote_url = normalize_sync_playlist_cover_url(remote.custom_cover_url.as_deref());
+    let local_ts = local.custom_cover_updated_at.max(0);
+    let remote_ts = remote.custom_cover_updated_at.max(0);
+    if remote_ts > local_ts {
+        (remote_url, remote_ts)
+    } else if local_ts > remote_ts {
+        (local_url, local_ts)
+    } else if local_url.is_none() && remote_url.is_some() {
+        (remote_url, remote_ts)
+    } else {
+        (local_url, local_ts)
     }
 }
 
@@ -253,6 +274,7 @@ fn merge_single_playlist(
         local.name.clone()
     };
 
+    let (custom_cover_url, custom_cover_updated_at) = merge_playlist_cover(local, remote);
     SyncPlaylist {
         id: local.id.clone(),
         name,
@@ -273,6 +295,8 @@ fn merge_single_playlist(
         modified_at: local.modified_at.max(remote.modified_at),
         is_deleted: false,
         song_order_version: DISPLAY_ORDER_SONG_ORDER_VERSION,
+        custom_cover_url,
+        custom_cover_updated_at,
     }
 }
 
@@ -1626,6 +1650,9 @@ fn same_playlist(left: &SyncPlaylist, right: &SyncPlaylist) -> bool {
         && left.name == right.name
         && left.is_deleted == right.is_deleted
         && left.song_order_version == right.song_order_version
+        && normalize_sync_playlist_cover_url(left.custom_cover_url.as_deref())
+            == normalize_sync_playlist_cover_url(right.custom_cover_url.as_deref())
+        && left.custom_cover_updated_at.max(0) == right.custom_cover_updated_at.max(0)
         && left.songs.len() == right.songs.len()
         && left.songs.iter().zip(&right.songs).all(|(a, b)| same_song(a, b))
 }
@@ -2369,6 +2396,8 @@ mod tests {
             modified_at: 20,
             is_deleted: false,
             song_order_version: DISPLAY_ORDER_SONG_ORDER_VERSION,
+            custom_cover_url: None,
+            custom_cover_updated_at: 0,
         }
     }
 

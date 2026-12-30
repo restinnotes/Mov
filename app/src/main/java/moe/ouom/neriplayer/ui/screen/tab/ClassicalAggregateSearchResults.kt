@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -13,14 +14,19 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.ListAlt
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -51,6 +57,8 @@ import moe.ouom.neriplayer.ui.viewmodel.album.neteaseAlbumDisplayName
 import moe.ouom.neriplayer.ui.viewmodel.tab.AggregateProviderState
 import moe.ouom.neriplayer.ui.viewmodel.tab.AggregateSearchState
 import moe.ouom.neriplayer.ui.viewmodel.tab.ExploreSearchResult
+import moe.ouom.neriplayer.ui.viewmodel.tab.RankedAggregateItem
+import moe.ouom.neriplayer.ui.viewmodel.tab.UnifiedAggregateResults
 import moe.ouom.neriplayer.util.platform.BiliExternalNavigator
 import moe.ouom.neriplayer.util.platform.BiliExternalTarget
 import moe.ouom.neriplayer.util.platform.YouTubeExternalNavigator
@@ -58,10 +66,15 @@ import moe.ouom.neriplayer.util.platform.YouTubeExternalTarget
 import moe.ouom.neriplayer.util.platform.biliOpenActionLabel
 import moe.ouom.neriplayer.util.platform.rememberBiliExternalAppPreference
 
-/** Provider sections stay independent: no cross-platform ranking or recording identification. */
+/**
+ * Aggregate search results: unified cross-platform ranked list by default,
+ * with a toggle to restore per-platform grouping, collapsible restricted items,
+ * quiet network-cooldown retry banner, cached multi-part hits, and "查看分 P".
+ */
 @Composable
 internal fun ClassicalAggregateSearchResults(
     aggregate: AggregateSearchState,
+    unified: UnifiedAggregateResults,
     state: LazyListState,
     onRequestPage: (ClassicalAggregateSource) -> Unit,
     onSongTap: (SongItem, List<SongItem>, Int) -> Unit,
@@ -69,6 +82,12 @@ internal fun ClassicalAggregateSearchResults(
     onYouTubeCreatorClick: (YouTubeMusicCreatorSummary) -> Unit,
     onViewNeteaseAlbum: ((SongItem) -> Unit)? = null,
     onViewNeteaseArtist: ((SongItem) -> Unit)? = null,
+    onViewQqArtist: ((SongItem) -> Unit)? = null,
+    onToggleUnifiedMode: ((Boolean) -> Unit)? = null,
+    onRetryCooldownSource: ((ClassicalAggregateSource) -> Unit)? = null,
+    onNext: (SongItem) -> Unit,
+    onQueueEnd: (SongItem) -> Unit,
+    onOpenBiliParts: ((SongItem, String) -> Unit)? = null,
     modifier: Modifier = Modifier,
     selectionMode: Boolean = false,
     selectedKeys: Set<String> = emptySet(),
@@ -76,36 +95,402 @@ internal fun ClassicalAggregateSearchResults(
     onLongPressSong: (SongItem) -> Unit = {},
 ) {
     val bottom = exploreSearchResultsBottomPadding(LocalMiniPlayerHeight.current)
+    var showRestricted by remember(aggregate.keyword) { mutableStateOf(false) }
+    val anyLoading = aggregate.providers.values.any { it.loading }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         state = state,
         contentPadding = PaddingValues(bottom = bottom)
     ) {
-        for (source in ClassicalAggregateSource.entries) {
-            val provider = aggregate.providers[source] ?: continue
-            item(key = "aggregate-header:${source.name}") {
-                Text(
-                    text = classicalAggregateSourceLabel(source),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.primary,
+        if (onToggleUnifiedMode != null) {
+            item(key = "aggregate:layout-toggle") {
+                Row(
                     modifier = Modifier
-                        .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)
-                        .semantics { heading() }
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilterChip(
+                        selected = aggregate.unifiedMode,
+                        onClick = { onToggleUnifiedMode(true) },
+                        label = { Text("综合排序") },
+                    )
+                    FilterChip(
+                        selected = !aggregate.unifiedMode,
+                        onClick = { onToggleUnifiedMode(false) },
+                        label = { Text("按平台分组") },
+                    )
+                }
+            }
+        }
+        if (aggregate.cooldownSources.isNotEmpty()) {
+            item(key = "aggregate:cooldown") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    for (src in aggregate.cooldownSources) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "${classicalAggregateSourceLabel(src)} 暂时无法连接",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (onRetryCooldownSource != null) {
+                                HapticTextButton(onClick = { onRetryCooldownSource(src) }) {
+                                    Text(stringResource(R.string.action_retry))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (aggregate.unifiedMode) {
+            val songs = unified.items.mapNotNull { (it.result as? ExploreSearchResult.Song)?.song }
+            val songIndices = songs.mapIndexed { idx, s -> s.stableKey() to idx }.toMap()
+            itemsIndexed(
+                items = unified.items,
+                key = { _, entry -> "u:${entry.result.stableKey}:${entry.localPart?.cid ?: 0L}" },
+            ) { index, entry ->
+                rankedAggregateRow(
+                    entry = entry,
+                    songs = songs,
+                    songIndex = (entry.result as? ExploreSearchResult.Song)?.song?.let { songIndices[it.stableKey()] } ?: index,
+                    query = aggregate.keyword,
+                    onSongTap = onSongTap,
+                    onPlaySong = onPlaySong,
+                    onYouTubeCreatorClick = onYouTubeCreatorClick,
+                    onViewNeteaseAlbum = onViewNeteaseAlbum,
+                    onViewNeteaseArtist = onViewNeteaseArtist,
+                    onViewQqArtist = onViewQqArtist,
+                    onNext = onNext,
+                    onQueueEnd = onQueueEnd,
+                    onOpenBiliParts = onOpenBiliParts,
+                    selectionMode = selectionMode,
+                    selectedKeys = selectedKeys,
+                    onToggleSelect = onToggleSelect,
+                    onLongPressSong = onLongPressSong,
                 )
             }
-            aggregateProviderRows(
-                key = source.name,
-                state = provider,
-                onRequestPage = { onRequestPage(source) },
-                onSongTap = onSongTap,
-                onYouTubeCreatorClick = onYouTubeCreatorClick,
-                onViewNeteaseAlbum = onViewNeteaseAlbum,
-                onViewNeteaseArtist = onViewNeteaseArtist,
-                selectionMode = selectionMode,
-                selectedKeys = selectedKeys,
-                onToggleSelect = onToggleSelect,
-                onLongPressSong = onLongPressSong,
+            if (unified.restricted.isNotEmpty()) {
+                item(key = "aggregate:restricted-toggle") {
+                    Surface(
+                        onClick = { showRestricted = !showRestricted },
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "另有 ${unified.restricted.size} 条需要会员或当前无法播放的结果",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Icon(
+                                imageVector = if (showRestricted) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                if (showRestricted) {
+                    val resSongs = unified.restricted.mapNotNull { (it.result as? ExploreSearchResult.Song)?.song }
+                    val resIndices = resSongs.mapIndexed { idx, s -> s.stableKey() to idx }.toMap()
+                    itemsIndexed(
+                        items = unified.restricted,
+                        key = { _, entry -> "r:${entry.result.stableKey}" },
+                    ) { index, entry ->
+                        rankedAggregateRow(
+                            entry = entry,
+                            songs = resSongs,
+                            songIndex = (entry.result as? ExploreSearchResult.Song)?.song?.let { resIndices[it.stableKey()] } ?: index,
+                            query = aggregate.keyword,
+                            onSongTap = onSongTap,
+                            onPlaySong = onPlaySong,
+                            onYouTubeCreatorClick = onYouTubeCreatorClick,
+                            onViewNeteaseAlbum = onViewNeteaseAlbum,
+                            onViewNeteaseArtist = onViewNeteaseArtist,
+                            onViewQqArtist = onViewQqArtist,
+                            onNext = onNext,
+                            onQueueEnd = onQueueEnd,
+                            onOpenBiliParts = onOpenBiliParts,
+                            selectionMode = selectionMode,
+                            selectedKeys = selectedKeys,
+                            onToggleSelect = onToggleSelect,
+                            onLongPressSong = onLongPressSong,
+                        )
+                    }
+                }
+            }
+            if (anyLoading) {
+                item(key = "aggregate:loading") {
+                    Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(modifier = Modifier.padding(4.dp))
+                    }
+                }
+            } else if (unified.items.isEmpty() && unified.restricted.isEmpty()) {
+                item(key = "aggregate:empty") {
+                    Text(
+                        text = stringResource(R.string.search_no_result),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    )
+                }
+            }
+        } else {
+            for (source in ClassicalAggregateSource.entries) {
+                val provider = aggregate.providers[source] ?: continue
+                item(key = "aggregate-header:${source.name}") {
+                    Text(
+                        text = classicalAggregateSourceLabel(source),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)
+                            .semantics { heading() }
+                    )
+                }
+                aggregateProviderRows(
+                    key = source.name,
+                    state = provider,
+                    query = aggregate.keyword,
+                    onRequestPage = { onRequestPage(source) },
+                    onSongTap = onSongTap,
+                    onYouTubeCreatorClick = onYouTubeCreatorClick,
+                    onViewNeteaseAlbum = onViewNeteaseAlbum,
+                    onViewNeteaseArtist = onViewNeteaseArtist,
+                    onViewQqArtist = onViewQqArtist,
+                    onNext = onNext,
+                    onQueueEnd = onQueueEnd,
+                    onOpenBiliParts = onOpenBiliParts,
+                    selectionMode = selectionMode,
+                    selectedKeys = selectedKeys,
+                    onToggleSelect = onToggleSelect,
+                    onLongPressSong = onLongPressSong,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun rankedAggregateRow(
+    entry: RankedAggregateItem,
+    songs: List<SongItem>,
+    songIndex: Int,
+    query: String,
+    onSongTap: (SongItem, List<SongItem>, Int) -> Unit,
+    onPlaySong: (SongItem) -> Unit,
+    onYouTubeCreatorClick: (YouTubeMusicCreatorSummary) -> Unit,
+    onViewNeteaseAlbum: ((SongItem) -> Unit)?,
+    onViewNeteaseArtist: ((SongItem) -> Unit)?,
+    onViewQqArtist: ((SongItem) -> Unit)?,
+    onNext: (SongItem) -> Unit,
+    onQueueEnd: (SongItem) -> Unit,
+    onOpenBiliParts: ((SongItem, String) -> Unit)?,
+    selectionMode: Boolean,
+    selectedKeys: Set<String>,
+    onToggleSelect: (SongItem) -> Unit,
+    onLongPressSong: (SongItem) -> Unit,
+) {
+    when (val item = entry.result) {
+        is ExploreSearchResult.Song -> {
+            val song = item.song
+            val songKey = song.stableKey()
+            val canAlbum = onViewNeteaseAlbum != null && isNeteaseAlbumNavigationSource(song)
+            val canArtist = onViewNeteaseArtist != null && isNeteaseArtistNavigationSource(song)
+            val canQqArtist = onViewQqArtist != null && song.channelId == "qq" && !song.audioId.isNullOrBlank()
+            val biliTarget = remember(song) { BiliExternalTarget.fromSong(song) }
+            val youtubeTarget = remember(song) { YouTubeExternalTarget.fromSong(song) }
+            Column(modifier = Modifier.fillMaxWidth()) {
+                if (entry.localPart != null) {
+                    Text(
+                        text = "合集内 · P${entry.localPart.page} · ${entry.localPart.parentTitle}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp),
+                    )
+                }
+                ClassicalSearchSongRow(
+                    song = song,
+                    offlineMode = false,
+                    selectionMode = selectionMode,
+                    selected = selectionMode && songKey in selectedKeys,
+                    onClick = {
+                        if (selectionMode) onToggleSelect(song)
+                        else if (entry.localPart != null) onPlaySong(song)
+                        else onSongTap(song, songs, songIndex)
+                    },
+                    onLongClick = { onLongPressSong(song) },
+                    trailingContent = {
+                        if (!selectionMode) {
+                            aggregateRowMenu(
+                                song = song,
+                                query = query,
+                                canAlbum = canAlbum,
+                                canArtist = canArtist,
+                                canQqArtist = canQqArtist,
+                                biliTarget = biliTarget,
+                                youtubeTarget = youtubeTarget,
+                                onViewNeteaseAlbum = onViewNeteaseAlbum,
+                                onViewNeteaseArtist = onViewNeteaseArtist,
+                                onViewQqArtist = onViewQqArtist,
+                                onNext = onNext,
+                                onQueueEnd = onQueueEnd,
+                                onOpenBiliParts = onOpenBiliParts,
+                            )
+                        }
+                    },
+                )
+            }
+        }
+        is ExploreSearchResult.YouTubeCreator -> {
+            YouTubeCreatorSearchRow(item.creator, offlineMode = false) { onYouTubeCreatorClick(item.creator) }
+        }
+        else -> Unit
+    }
+}
+
+@Composable
+private fun aggregateRowMenu(
+    song: SongItem,
+    query: String,
+    canAlbum: Boolean,
+    canArtist: Boolean,
+    canQqArtist: Boolean,
+    biliTarget: BiliExternalTarget?,
+    youtubeTarget: YouTubeExternalTarget?,
+    onViewNeteaseAlbum: ((SongItem) -> Unit)?,
+    onViewNeteaseArtist: ((SongItem) -> Unit)?,
+    onViewQqArtist: ((SongItem) -> Unit)?,
+    onNext: (SongItem) -> Unit,
+    onQueueEnd: (SongItem) -> Unit,
+    onOpenBiliParts: ((SongItem, String) -> Unit)?,
+) {
+    val context = LocalContext.current
+    var showMenu by remember { mutableStateOf(false) }
+    Box {
+        HapticIconButton(onClick = { showMenu = true }) {
+            Icon(
+                imageVector = Icons.Filled.MoreVert,
+                contentDescription = stringResource(R.string.cd_more_actions),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+        DropdownMenu(
+            expanded = showMenu,
+            onDismissRequest = { showMenu = false }
+        ) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.local_playlist_play_next)) },
+                onClick = { showMenu = false; onNext(song) }
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.search_result_add_to_current_queue)) },
+                onClick = { showMenu = false; onQueueEnd(song) }
+            )
+            if (biliTarget != null && onOpenBiliParts != null) {
+                DropdownMenuItem(
+                    text = { Text("查看分 P") },
+                    leadingIcon = { Icon(Icons.Outlined.ListAlt, null) },
+                    onClick = {
+                        context.performHapticFeedback()
+                        showMenu = false
+                        onOpenBiliParts(song, query)
+                    }
+                )
+            }
+            if (canAlbum && onViewNeteaseAlbum != null) {
+                val albumName = neteaseAlbumDisplayName(song)
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            if (albumName.isNotBlank()) stringResource(R.string.music_view_album, albumName)
+                            else stringResource(R.string.music_view_album_generic)
+                        )
+                    },
+                    leadingIcon = { Icon(Icons.Outlined.LibraryMusic, null) },
+                    onClick = {
+                        context.performHapticFeedback()
+                        showMenu = false
+                        onViewNeteaseAlbum(song)
+                    }
+                )
+            }
+            if (canArtist && onViewNeteaseArtist != null) {
+                val artistName = song.displayArtist().trim()
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            if (artistName.isNotBlank()) stringResource(R.string.music_view_artist, artistName)
+                            else stringResource(R.string.music_view_artist_generic)
+                        )
+                    },
+                    leadingIcon = { Icon(Icons.Outlined.Person, null) },
+                    onClick = {
+                        context.performHapticFeedback()
+                        showMenu = false
+                        onViewNeteaseArtist(song)
+                    }
+                )
+            }
+            if (canQqArtist && onViewQqArtist != null) {
+                val artistName = song.displayArtist().trim()
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            if (artistName.isNotBlank()) "${stringResource(R.string.qq_view_artist)} · $artistName"
+                            else stringResource(R.string.qq_view_artist)
+                        )
+                    },
+                    leadingIcon = { Icon(Icons.Outlined.Person, null) },
+                    onClick = {
+                        context.performHapticFeedback()
+                        showMenu = false
+                        onViewQqArtist(song)
+                    }
+                )
+            }
+            if (biliTarget != null) {
+                val biliExternalApp = rememberBiliExternalAppPreference()
+                DropdownMenuItem(
+                    text = { Text(biliOpenActionLabel(biliExternalApp)) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null) },
+                    onClick = {
+                        context.performHapticFeedback()
+                        showMenu = false
+                        BiliExternalNavigator.open(context = context, target = biliTarget, preference = biliExternalApp)
+                    }
+                )
+            }
+            if (youtubeTarget != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.youtube_open_in_youtube)) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null) },
+                    onClick = {
+                        context.performHapticFeedback()
+                        showMenu = false
+                        YouTubeExternalNavigator.open(context = context, target = youtubeTarget)
+                    }
+                )
+            }
         }
     }
 }
@@ -113,11 +498,16 @@ internal fun ClassicalAggregateSearchResults(
 private fun LazyListScope.aggregateProviderRows(
     key: String,
     state: AggregateProviderState,
+    query: String,
     onRequestPage: () -> Unit,
     onSongTap: (SongItem, List<SongItem>, Int) -> Unit,
     onYouTubeCreatorClick: (YouTubeMusicCreatorSummary) -> Unit,
     onViewNeteaseAlbum: ((SongItem) -> Unit)?,
     onViewNeteaseArtist: ((SongItem) -> Unit)?,
+    onViewQqArtist: ((SongItem) -> Unit)?,
+    onNext: (SongItem) -> Unit,
+    onQueueEnd: (SongItem) -> Unit,
+    onOpenBiliParts: ((SongItem, String) -> Unit)?,
     selectionMode: Boolean,
     selectedKeys: Set<String>,
     onToggleSelect: (SongItem) -> Unit,
@@ -136,9 +526,9 @@ private fun LazyListScope.aggregateProviderRows(
                 val songKey = song.stableKey()
                 val canAlbum = onViewNeteaseAlbum != null && isNeteaseAlbumNavigationSource(song)
                 val canArtist = onViewNeteaseArtist != null && isNeteaseArtistNavigationSource(song)
+                val canQqArtist = onViewQqArtist != null && song.channelId == "qq" && !song.audioId.isNullOrBlank()
                 val biliTarget = remember(song) { BiliExternalTarget.fromSong(song) }
                 val youtubeTarget = remember(song) { YouTubeExternalTarget.fromSong(song) }
-                val hasRowActions = canAlbum || canArtist || biliTarget != null || youtubeTarget != null
                 ClassicalSearchSongRow(
                     song = song,
                     offlineMode = false,
@@ -150,93 +540,22 @@ private fun LazyListScope.aggregateProviderRows(
                     },
                     onLongClick = { onLongPressSong(song) },
                     trailingContent = {
-                        if (!selectionMode && hasRowActions) {
-                            val context = LocalContext.current
-                            var showMenu by remember { mutableStateOf(false) }
-                            Box {
-                                HapticIconButton(onClick = { showMenu = true }) {
-                                    Icon(
-                                        imageVector = Icons.Filled.MoreVert,
-                                        contentDescription = stringResource(R.string.cd_more_actions),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                DropdownMenu(
-                                    expanded = showMenu,
-                                    onDismissRequest = { showMenu = false }
-                                ) {
-                                    if (canAlbum) {
-                                        val albumName = neteaseAlbumDisplayName(song)
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    if (albumName.isNotBlank()) {
-                                                        stringResource(R.string.music_view_album, albumName)
-                                                    } else {
-                                                        stringResource(R.string.music_view_album_generic)
-                                                    }
-                                                )
-                                            },
-                                            leadingIcon = { Icon(Icons.Outlined.LibraryMusic, null) },
-                                            onClick = {
-                                                context.performHapticFeedback()
-                                                showMenu = false
-                                                onViewNeteaseAlbum.invoke(song)
-                                            }
-                                        )
-                                    }
-                                    if (canArtist) {
-                                        val artistName = song.displayArtist().trim()
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    if (artistName.isNotBlank()) {
-                                                        stringResource(R.string.music_view_artist, artistName)
-                                                    } else {
-                                                        stringResource(R.string.music_view_artist_generic)
-                                                    }
-                                                )
-                                            },
-                                            leadingIcon = { Icon(Icons.Outlined.Person, null) },
-                                            onClick = {
-                                                context.performHapticFeedback()
-                                                showMenu = false
-                                                onViewNeteaseArtist.invoke(song)
-                                            }
-                                        )
-                                    }
-                                    if (biliTarget != null) {
-                                        val biliExternalApp = rememberBiliExternalAppPreference()
-                                        DropdownMenuItem(
-                                            text = { Text(biliOpenActionLabel(biliExternalApp)) },
-                                            leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null) },
-                                            onClick = {
-                                                context.performHapticFeedback()
-                                                showMenu = false
-                                                BiliExternalNavigator.open(
-                                                    context = context,
-                                                    target = biliTarget,
-                                                    preference = biliExternalApp
-                                                )
-                                            }
-                                        )
-                                    }
-                                    if (youtubeTarget != null) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.youtube_open_in_youtube)) },
-                                            leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null) },
-                                            onClick = {
-                                                context.performHapticFeedback()
-                                                showMenu = false
-                                                YouTubeExternalNavigator.open(
-                                                    context = context,
-                                                    target = youtubeTarget
-                                                )
-                                            }
-                                        )
-                                    }
-                                }
-                            }
+                        if (!selectionMode) {
+                            aggregateRowMenu(
+                                song = song,
+                                query = query,
+                                canAlbum = canAlbum,
+                                canArtist = canArtist,
+                                canQqArtist = canQqArtist,
+                                biliTarget = biliTarget,
+                                youtubeTarget = youtubeTarget,
+                                onViewNeteaseAlbum = onViewNeteaseAlbum,
+                                onViewNeteaseArtist = onViewNeteaseArtist,
+                                onViewQqArtist = onViewQqArtist,
+                                onNext = onNext,
+                                onQueueEnd = onQueueEnd,
+                                onOpenBiliParts = onOpenBiliParts,
+                            )
                         }
                     },
                 )

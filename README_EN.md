@@ -28,9 +28,11 @@ Recently viewed playlists and recently played recordings appear separately so yo
 
 ### Search
 
-Search for a work once to see recordings grouped by source across Bilibili, NetEase Cloud Music and YouTube.
+Search across Bilibili, NetEase Cloud Music, QQ Music and YouTube. Mov. ranks recordings together by default. You can also group them by source.
 
-<img src="docs/screenshots/05-search.png" width="248" alt="Search results grouped by source">
+Try *Lipatti Chopin Waltzes* or *李帕蒂 肖邦圆舞曲*. Mov. uses its offline catalogue to expand familiar names across languages. Availability depends on your network, region and account.
+
+<img src="website/help/search.webp" width="720" alt="Recordings ranked across sources for Alfred Cortot and 科尔托">
 
 ### Queue
 

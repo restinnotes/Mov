@@ -24,7 +24,13 @@ package moe.ouom.neriplayer.ui.component.navigation
  */
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -65,7 +71,8 @@ fun NeriBottomBar(
     currentDestination: NavDestination?,
     onItemSelected: (Destinations) -> Unit,
     modifier: Modifier = Modifier,
-    selectAlpha: Float = DEFAULT_BOTTOM_BAR_SELECTION_ALPHA
+    selectAlpha: Float = DEFAULT_BOTTOM_BAR_SELECTION_ALPHA,
+    showSettingsAlertDot: Boolean = false
 ) {
     val context = LocalContext.current
     val alwaysShowLabel = selectAlpha != 0f
@@ -102,7 +109,23 @@ fun NeriBottomBar(
                         context.performHapticFeedback()
                         onItemSelected(dest)
                     },
-                    icon = { Icon(icon, contentDescription = label) },
+                    icon = {
+                        if (showSettingsAlertDot && dest == Destinations.Settings) {
+                            Box {
+                                Icon(icon, contentDescription = label)
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .offset(x = 2.dp, y = (-2).dp)
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.error)
+                                )
+                            }
+                        } else {
+                            Icon(icon, contentDescription = label)
+                        }
+                    },
                     label = {
                         Text(
                             text = label,

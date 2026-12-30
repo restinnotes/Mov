@@ -448,6 +448,8 @@ fn legacy_proto_to_sync_playlist(p: &LegacyProtoSyncPlaylist) -> SyncPlaylist {
         modified_at: p.modified_at,
         is_deleted: p.is_deleted,
         song_order_version: 0,
+        custom_cover_url: None,
+        custom_cover_updated_at: 0,
     }
 }
 
@@ -616,6 +618,8 @@ fn sync_playlist_to_proto(p: &SyncPlaylist) -> ProtoSyncPlaylist {
         modified_at: p.modified_at,
         is_deleted: p.is_deleted,
         song_order_version: p.song_order_version,
+        custom_cover_url: normalize_sync_playlist_cover_url(p.custom_cover_url.as_deref()),
+        custom_cover_updated_at: p.custom_cover_updated_at.max(0),
     }
 }
 
@@ -628,6 +632,8 @@ fn proto_to_sync_playlist(p: &ProtoSyncPlaylist) -> SyncPlaylist {
         modified_at: p.modified_at,
         is_deleted: p.is_deleted,
         song_order_version: p.song_order_version,
+        custom_cover_url: normalize_sync_playlist_cover_url(p.custom_cover_url.as_deref()),
+        custom_cover_updated_at: p.custom_cover_updated_at.max(0),
     }
 }
 
@@ -898,6 +904,8 @@ mod compressed_contract_tests {
             modified_at: 1_700_000_000_000,
             is_deleted: false,
             song_order_version: DISPLAY_ORDER_SONG_ORDER_VERSION,
+            custom_cover_url: None,
+            custom_cover_updated_at: 0,
         });
         data
     }
@@ -1053,6 +1061,8 @@ mod compressed_contract_tests {
                 modified_at: 20,
                 is_deleted: false,
                 song_order_version: 1,
+                custom_cover_url: None,
+                custom_cover_updated_at: 0,
             }],
             sync_log: vec![SyncLogEntry {
                 timestamp: 30,
@@ -1113,6 +1123,8 @@ mod compressed_contract_tests {
                 modified_at: 20,
                 is_deleted: false,
                 song_order_version: 1,
+                custom_cover_url: None,
+                custom_cover_updated_at: 0,
             }],
             playback_stats: vec![SyncTrackStat {
                 identity_key: "k".into(),
@@ -1162,6 +1174,8 @@ mod compressed_contract_tests {
                     modified_at: 2,
                     is_deleted: false,
                     song_order_version: 1,
+                    custom_cover_url: None,
+                    custom_cover_updated_at: 0,
                 },
                 SyncPlaylist {
                     id: "7".into(),
@@ -1171,6 +1185,8 @@ mod compressed_contract_tests {
                     modified_at: 2,
                     is_deleted: false,
                     song_order_version: 1,
+                    custom_cover_url: None,
+                    custom_cover_updated_at: 0,
                 },
             ],
             favorite_playlists: vec![SyncFavoritePlaylist {

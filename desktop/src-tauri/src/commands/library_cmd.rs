@@ -31,6 +31,7 @@ pub struct PlaylistInfo {
     pub duration_ms: u64,
     pub modified_at: u64,
     pub cover_url: Option<String>,
+    pub custom_cover_url: Option<String>,
 }
 
 #[tauri::command]
@@ -88,11 +89,17 @@ fn list_playlists_blocking(path: std::path::PathBuf) -> AppResult<Vec<PlaylistIn
     }
 
     let list: Vec<PlaylistInfo> = store.playlists.iter().map(|p| {
-        let cover = p.tracks.iter().find_map(|t| {
-            t.cover_url
-                .as_ref()
-                .filter(|url| !url.trim().is_empty())
-                .cloned()
+        let custom_cover = p.custom_cover_url.as_deref()
+            .map(str::trim)
+            .filter(|url| !url.is_empty())
+            .map(str::to_string);
+        let cover = custom_cover.clone().or_else(|| {
+            p.tracks.iter().find_map(|t| {
+                t.cover_url
+                    .as_ref()
+                    .filter(|url| !url.trim().is_empty())
+                    .cloned()
+            })
         });
         let mut seen = std::collections::HashSet::new();
         let (unique_count, duration_ms) = p.tracks.iter()
@@ -109,6 +116,7 @@ fn list_playlists_blocking(path: std::path::PathBuf) -> AppResult<Vec<PlaylistIn
             duration_ms,
             modified_at: p.modified_at,
             cover_url: cover,
+            custom_cover_url: custom_cover,
         }
     }).collect();
     Ok(list)
@@ -117,17 +125,19 @@ fn list_playlists_blocking(path: std::path::PathBuf) -> AppResult<Vec<PlaylistIn
 #[tauri::command]
 pub async fn create_playlist(app: AppHandle, name: String) -> AppResult<PlaylistInfo> {
     let path = playlists_path();
-    let mut store = PlaylistStore::load_strict(&path)?;
-    let pl = store.create(name);
-    let info = PlaylistInfo {
-        id: pl.id,
-        name: pl.name.clone(),
-        track_count: 0,
-        duration_ms: 0,
-        modified_at: pl.modified_at,
-        cover_url: None,
-    };
-    store.save(&path)?;
+    let (info, _) = PlaylistStore::mutate_locked(&path, |store| {
+        let pl = store.create(name);
+        let info = PlaylistInfo {
+            id: pl.id,
+            name: pl.name.clone(),
+            track_count: 0,
+            duration_ms: 0,
+            modified_at: pl.modified_at,
+            cover_url: None,
+            custom_cover_url: None,
+        };
+        Ok((info, true))
+    })?;
     let _ = app.emit("playlists-changed", ());
     Ok(info)
 }
@@ -135,10 +145,11 @@ pub async fn create_playlist(app: AppHandle, name: String) -> AppResult<Playlist
 #[tauri::command]
 pub async fn delete_playlist(app: AppHandle, id: i64) -> AppResult<bool> {
     let path = playlists_path();
-    let mut store = PlaylistStore::load_strict(&path)?;
-    let deleted = store.delete(id);
-    if deleted {
-        store.save(&path)?;
+    let (deleted, dirty) = PlaylistStore::mutate_locked(&path, |store| {
+        let deleted = store.delete(id);
+        Ok((deleted, deleted))
+    })?;
+    if dirty {
         let _ = app.emit("playlists-changed", ());
     }
     Ok(deleted)
@@ -147,16 +158,122 @@ pub async fn delete_playlist(app: AppHandle, id: i64) -> AppResult<bool> {
 #[tauri::command]
 pub async fn rename_playlist(app: AppHandle, id: i64, name: String) -> AppResult<bool> {
     let path = playlists_path();
-    let mut store = PlaylistStore::load_strict(&path)?;
-    if let Some(pl) = store.playlists.iter_mut().find(|p| p.id == id) {
-        pl.name = name;
-        pl.modified_at = chrono::Utc::now().timestamp_millis() as u64;
-        store.save(&path)?;
+    let (renamed, dirty) = PlaylistStore::mutate_locked(&path, |store| {
+        if let Some(pl) = store.playlists.iter_mut().find(|p| p.id == id) {
+            pl.name = name;
+            pl.modified_at = chrono::Utc::now().timestamp_millis() as u64;
+            Ok((true, true))
+        } else {
+            Ok((false, false))
+        }
+    })?;
+    if dirty {
         let _ = app.emit("playlists-changed", ());
-        Ok(true)
-    } else {
-        Ok(false)
     }
+    Ok(renamed)
+}
+
+#[tauri::command]
+pub async fn update_playlist_cover(
+    app: AppHandle,
+    id: i64,
+    custom_cover_url: Option<String>,
+) -> AppResult<bool> {
+    let normalized = crate::sync::models::normalize_sync_playlist_cover_url(custom_cover_url.as_deref());
+    if custom_cover_url.as_deref().is_some_and(|s| !s.trim().is_empty()) && normalized.is_none() {
+        return Err(AppError::Other("Invalid or oversized playlist cover image".into()));
+    }
+    let path = playlists_path();
+    let (updated, dirty) = PlaylistStore::mutate_locked(&path, |store| {
+        if let Some(pl) = store.playlists.iter_mut().find(|p| p.id == id) {
+            let now = chrono::Utc::now().timestamp_millis() as u64;
+            pl.custom_cover_url = normalized;
+            pl.custom_cover_updated_at = now;
+            pl.modified_at = now;
+            Ok((true, true))
+        } else {
+            Ok((false, false))
+        }
+    })?;
+    if dirty {
+        let _ = app.emit("playlists-changed", ());
+    }
+    Ok(updated)
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PlaylistDetail {
+    pub id: i64,
+    pub name: String,
+    pub custom_cover_url: Option<String>,
+    pub tracks: Vec<TrackInfo>,
+}
+
+fn collect_playlist_tracks(pl: &crate::library::playlist::Playlist, readable_files_only: Option<bool>) -> Vec<TrackInfo> {
+    let mut seen = std::collections::HashSet::new();
+    pl.tracks.iter()
+        .filter(|track| {
+            if readable_files_only != Some(true) {
+                return true;
+            }
+            let path = std::path::Path::new(&track.url);
+            path.is_absolute() && path.is_file() && std::fs::File::open(path).is_ok()
+        })
+        .filter(|track| !track.id.is_empty() && seen.insert(playlist_track_key(track)))
+        .cloned()
+        .map(|mut track| {
+            track.playlist_key = Some(playlist_track_key(&track));
+            track
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub async fn get_playlist_detail(id: i64, readable_files_only: Option<bool>) -> AppResult<PlaylistDetail> {
+    let started = Instant::now();
+    log::info!(target: "playlist-io", "detail begin playlist_id={}", id);
+    let queued_at = Instant::now();
+    let detail = tokio::task::spawn_blocking(move || {
+        let worker_started = Instant::now();
+        log::info!(
+            target: "playlist-io",
+            "detail worker started playlist_id={}, queued_ms={}",
+            id,
+            queued_at.elapsed().as_millis(),
+        );
+        let path = playlists_path();
+        let store = PlaylistStore::load_strict(&path)?;
+        let pl = store.playlists.iter().find(|p| p.id == id)
+            .ok_or_else(|| AppError::NotFound("Playlist not found".into()))?;
+        let custom_cover = pl.custom_cover_url.as_deref()
+            .map(str::trim)
+            .filter(|url| !url.is_empty())
+            .map(str::to_string);
+        let tracks = collect_playlist_tracks(pl, readable_files_only);
+        log::info!(
+            target: "playlist-io",
+            "detail worker finished playlist_id={}, count={}, worker_ms={}",
+            id,
+            tracks.len(),
+            worker_started.elapsed().as_millis(),
+        );
+        Ok::<PlaylistDetail, AppError>(PlaylistDetail {
+            id: pl.id,
+            name: pl.name.clone(),
+            custom_cover_url: custom_cover,
+            tracks,
+        })
+    })
+    .await
+    .map_err(|e| AppError::Other(e.to_string()))??;
+    log::info!(
+        target: "playlist-io",
+        "detail end playlist_id={}, count={}, elapsed_ms={}",
+        id,
+        detail.tracks.len(),
+        started.elapsed().as_millis(),
+    );
+    Ok(detail)
 }
 
 #[tauri::command]
@@ -176,22 +293,7 @@ pub async fn get_playlist_tracks(id: i64, readable_files_only: Option<bool>) -> 
         let store = PlaylistStore::load_strict(&path)?;
         let pl = store.playlists.iter().find(|p| p.id == id)
             .ok_or_else(|| AppError::NotFound("Playlist not found".into()))?;
-        let mut seen = std::collections::HashSet::new();
-        let tracks: Vec<TrackInfo> = pl.tracks.iter()
-            .filter(|track| {
-                if readable_files_only != Some(true) {
-                    return true;
-                }
-                let path = std::path::Path::new(&track.url);
-                path.is_absolute() && path.is_file() && std::fs::File::open(path).is_ok()
-            })
-            .filter(|track| !track.id.is_empty() && seen.insert(playlist_track_key(track)))
-            .cloned()
-            .map(|mut track| {
-                track.playlist_key = Some(playlist_track_key(&track));
-                track
-            })
-            .collect();
+        let tracks = collect_playlist_tracks(pl, readable_files_only);
         log::info!(
             target: "playlist-io",
             "tracks worker finished playlist_id={}, count={}, worker_ms={}",
@@ -216,36 +318,39 @@ pub async fn get_playlist_tracks(id: i64, readable_files_only: Option<bool>) -> 
 #[tauri::command]
 pub async fn add_to_playlist(app: AppHandle, playlist_id: i64, track: TrackInfo) -> AppResult<()> {
     let path = playlists_path();
-    let mut store = PlaylistStore::load_strict(&path)?;
-    let added_at = {
-        let pl = store.playlists.iter().find(|p| p.id == playlist_id)
+    let (_, dirty) = PlaylistStore::mutate_locked(&path, |store| {
+        let added_at = {
+            let pl = store.playlists.iter().find(|p| p.id == playlist_id)
+                .ok_or_else(|| AppError::NotFound("Playlist not found".into()))?;
+            if pl
+                .tracks
+                .iter()
+                .any(|current| playlist_track_key(current) == playlist_track_key(&track))
+            {
+                return Ok(((), false));
+            }
+            next_track_added_at(&pl.tracks, 1)
+        };
+        let token = manager::next_sync_causal_tokens_pub(&app, 1)?
+            .into_iter()
+            .next()
+            .expect("one causal token must be allocated");
+        let stamped = stamp_track_for_playlist_insert(track, added_at, token);
+        let sync_song = manager::tracks_to_sync_songs_pub(std::slice::from_ref(&stamped))
+            .into_iter()
+            .next();
+        let pl = store.playlists.iter_mut().find(|p| p.id == playlist_id)
             .ok_or_else(|| AppError::NotFound("Playlist not found".into()))?;
-        if pl
-            .tracks
-            .iter()
-            .any(|current| playlist_track_key(current) == playlist_track_key(&track))
-        {
-            return Ok(());
+        pl.tracks.insert(0, stamped);
+        pl.modified_at = added_at as u64;
+        if let Some(sync_song) = sync_song {
+            store.clear_playlist_song_deletion(&playlist_id.to_string(), &sync_song);
         }
-        next_track_added_at(&pl.tracks, 1)
-    };
-    let token = manager::next_sync_causal_tokens_pub(&app, 1)?
-        .into_iter()
-        .next()
-        .expect("one causal token must be allocated");
-    let stamped = stamp_track_for_playlist_insert(track, added_at, token);
-    let sync_song = manager::tracks_to_sync_songs_pub(std::slice::from_ref(&stamped))
-        .into_iter()
-        .next();
-    let pl = store.playlists.iter_mut().find(|p| p.id == playlist_id)
-        .ok_or_else(|| AppError::NotFound("Playlist not found".into()))?;
-    pl.tracks.insert(0, stamped);
-    pl.modified_at = added_at as u64;
-    if let Some(sync_song) = sync_song {
-        store.clear_playlist_song_deletion(&playlist_id.to_string(), &sync_song);
+        Ok(((), true))
+    })?;
+    if dirty {
+        let _ = app.emit("playlists-changed", ());
     }
-    store.save(&path)?;
-    let _ = app.emit("playlists-changed", ());
     Ok(())
 }
 
@@ -253,48 +358,50 @@ pub async fn add_to_playlist(app: AppHandle, playlist_id: i64, track: TrackInfo)
 #[tauri::command]
 pub async fn add_tracks_to_playlist(app: AppHandle, playlist_id: i64, tracks: Vec<TrackInfo>) -> AppResult<usize> {
     let path = playlists_path();
-    let mut store = PlaylistStore::load_strict(&path)?;
-
-    let new_tracks: Vec<TrackInfo> = {
-        let pl = store.playlists.iter().find(|p| p.id == playlist_id)
-            .ok_or_else(|| AppError::NotFound("Playlist not found".into()))?;
-        let mut seen: std::collections::HashSet<_> =
-            pl.tracks.iter().map(playlist_track_key).collect();
-        tracks.into_iter()
-            .filter(|track| !track.id.is_empty() && seen.insert(playlist_track_key(track)))
-            .collect()
-    };
-
-    let added = new_tracks.len();
-    if added > 0 {
-        let newest_added_at = {
+    let (added, dirty) = PlaylistStore::mutate_locked(&path, |store| {
+        let new_tracks: Vec<TrackInfo> = {
             let pl = store.playlists.iter().find(|p| p.id == playlist_id)
                 .ok_or_else(|| AppError::NotFound("Playlist not found".into()))?;
-            next_track_added_at(&pl.tracks, added)
+            let mut seen: std::collections::HashSet<_> =
+                pl.tracks.iter().map(playlist_track_key).collect();
+            tracks.into_iter()
+                .filter(|track| !track.id.is_empty() && seen.insert(playlist_track_key(track)))
+                .collect()
         };
-        let tokens = manager::next_sync_causal_tokens_pub(&app, added)?;
-        let stamped_tracks: Vec<TrackInfo> = new_tracks
-            .into_iter()
-            .zip(tokens)
-            .enumerate()
-            .map(|(index, (track, token))| {
-                let added_at = newest_added_at.saturating_sub(index as i64).max(1);
-                stamp_track_for_playlist_insert(track, added_at, token)
-            })
-            .collect();
-        for track in &stamped_tracks {
-            if let Some(sync_song) = manager::tracks_to_sync_songs_pub(std::slice::from_ref(track))
+
+        let added = new_tracks.len();
+        if added > 0 {
+            let newest_added_at = {
+                let pl = store.playlists.iter().find(|p| p.id == playlist_id)
+                    .ok_or_else(|| AppError::NotFound("Playlist not found".into()))?;
+                next_track_added_at(&pl.tracks, added)
+            };
+            let tokens = manager::next_sync_causal_tokens_pub(&app, added)?;
+            let stamped_tracks: Vec<TrackInfo> = new_tracks
                 .into_iter()
-                .next()
-            {
-                store.clear_playlist_song_deletion(&playlist_id.to_string(), &sync_song);
+                .zip(tokens)
+                .enumerate()
+                .map(|(index, (track, token))| {
+                    let added_at = newest_added_at.saturating_sub(index as i64).max(1);
+                    stamp_track_for_playlist_insert(track, added_at, token)
+                })
+                .collect();
+            for track in &stamped_tracks {
+                if let Some(sync_song) = manager::tracks_to_sync_songs_pub(std::slice::from_ref(track))
+                    .into_iter()
+                    .next()
+                {
+                    store.clear_playlist_song_deletion(&playlist_id.to_string(), &sync_song);
+                }
             }
+            let pl = store.playlists.iter_mut().find(|p| p.id == playlist_id)
+                .ok_or_else(|| AppError::NotFound("Playlist not found".into()))?;
+            pl.tracks.splice(..0, stamped_tracks);
+            pl.modified_at = newest_added_at as u64;
         }
-        let pl = store.playlists.iter_mut().find(|p| p.id == playlist_id)
-            .ok_or_else(|| AppError::NotFound("Playlist not found".into()))?;
-        pl.tracks.splice(..0, stamped_tracks);
-        pl.modified_at = newest_added_at as u64;
-        store.save(&path)?;
+        Ok((added, added > 0))
+    })?;
+    if dirty {
         let _ = app.emit("playlists-changed", ());
     }
     Ok(added)
@@ -329,54 +436,60 @@ pub async fn update_playlist_track(
     track: TrackInfo,
 ) -> AppResult<usize> {
     let path = playlists_path();
-    let mut store = PlaylistStore::load_strict(&path)?;
     let target_key = playlist_track_key(&track);
     let target_id = track.id.clone();
-    let mut updated = 0usize;
+    let allow_bare_id_fallback = track.source != crate::state::TrackSource::Bilibili;
     let now = chrono::Utc::now().timestamp_millis().max(1) as u64;
 
-    for pl in store.playlists.iter_mut() {
-        if let Some(pid) = playlist_id {
-            if pl.id != pid {
-                continue;
-            }
-        }
-        let mut touched = false;
-        for existing in pl.tracks.iter_mut() {
-            let same = playlist_track_key(existing) == target_key
-                || (!target_id.is_empty() && existing.id == target_id);
-            if !same {
-                continue;
-            }
-            // 保留歌单内加入时间与 playlist_key, 只覆盖展示字段与 sync_payload
-            let added_at = existing.added_at;
-            let playlist_key = existing.playlist_key.clone();
-            *existing = track.clone();
-            existing.added_at = added_at;
-            if existing.playlist_key.is_none() {
-                existing.playlist_key = playlist_key.or_else(|| Some(playlist_track_key(existing)));
-            }
-            // 确保上传载荷使用 CURRENT metadata version (对齐 Android fromSongItem)
-            // 注意: 此处不能调用 normalized_for_sync, 它会把有意清空的 "" 歌词剥成 None,
-            // 本地会丢失 CLEARED 语义并在下次播放时重新在线拉取
-            if let Some(payload) = existing.sync_payload.as_mut() {
-                if payload.sync_metadata_version
-                    < crate::sync::models::CURRENT_SYNC_METADATA_VERSION
-                {
-                    payload.sync_metadata_version =
-                        crate::sync::models::CURRENT_SYNC_METADATA_VERSION;
+    let (updated, dirty) = PlaylistStore::mutate_locked(&path, |store| {
+        let mut updated = 0usize;
+        for pl in store.playlists.iter_mut() {
+            if let Some(pid) = playlist_id {
+                if pl.id != pid {
+                    continue;
                 }
             }
-            touched = true;
-            updated += 1;
+            let mut touched = false;
+            for existing in pl.tracks.iter_mut() {
+                // B 站多分 P 共用同一个 bare `id`（bilibili:BV...），严禁用 bare id 覆盖兄弟分 P
+                let same = playlist_track_key(existing) == target_key
+                    || (allow_bare_id_fallback
+                        && existing.source != crate::state::TrackSource::Bilibili
+                        && !target_id.is_empty()
+                        && existing.id == target_id);
+                if !same {
+                    continue;
+                }
+                // 保留歌单内加入时间与 playlist_key, 只覆盖展示字段与 sync_payload
+                let added_at = existing.added_at;
+                let playlist_key = existing.playlist_key.clone();
+                *existing = track.clone();
+                existing.added_at = added_at;
+                if existing.playlist_key.is_none() {
+                    existing.playlist_key = playlist_key.or_else(|| Some(playlist_track_key(existing)));
+                }
+                // 确保上传载荷使用 CURRENT metadata version (对齐 Android fromSongItem)
+                // 注意: 此处不能调用 normalized_for_sync, 它会把有意清空的 "" 歌词剥成 None,
+                // 本地会丢失 CLEARED 语义并在下次播放时重新在线拉取
+                if let Some(payload) = existing.sync_payload.as_mut() {
+                    if payload.sync_metadata_version
+                        < crate::sync::models::CURRENT_SYNC_METADATA_VERSION
+                    {
+                        payload.sync_metadata_version =
+                            crate::sync::models::CURRENT_SYNC_METADATA_VERSION;
+                    }
+                }
+                touched = true;
+                updated += 1;
+            }
+            if touched {
+                pl.modified_at = now;
+            }
         }
-        if touched {
-            pl.modified_at = now;
-        }
-    }
+        Ok((updated, updated > 0))
+    })?;
 
-    if updated > 0 {
-        store.save(&path)?;
+    if dirty {
         let _ = app.emit("playlists-changed", ());
     }
     Ok(updated)
@@ -385,36 +498,43 @@ pub async fn update_playlist_track(
 #[tauri::command]
 pub async fn remove_from_playlist(app: AppHandle, playlist_id: i64, track_id: String) -> AppResult<()> {
     let path = playlists_path();
-    let mut store = PlaylistStore::load_strict(&path)?;
-    let removed_track = {
-        let pl = store.playlists.iter_mut().find(|p| p.id == playlist_id)
-            .ok_or_else(|| AppError::NotFound("Playlist not found".into()))?;
-        let uses_playlist_key = pl
-            .tracks
-            .iter()
-            .any(|track| playlist_track_key(track) == track_id);
-        let matches = |track: &TrackInfo| {
-            if uses_playlist_key {
-                playlist_track_key(track) == track_id
-            } else {
-                track.id == track_id
+    let (_, dirty) = PlaylistStore::mutate_locked(&path, |store| {
+        let removed_track = {
+            let pl = store.playlists.iter_mut().find(|p| p.id == playlist_id)
+                .ok_or_else(|| AppError::NotFound("Playlist not found".into()))?;
+            let uses_playlist_key = pl
+                .tracks
+                .iter()
+                .any(|track| playlist_track_key(track) == track_id);
+            let matching_id_count = pl.tracks.iter().filter(|track| track.id == track_id).count();
+            let matches = |track: &TrackInfo| {
+                if uses_playlist_key {
+                    playlist_track_key(track) == track_id
+                } else {
+                    // 若同一 bare id 在歌单中对应多个分 P，禁止按 bare id 整组误删
+                    track.id == track_id && (track.source != crate::state::TrackSource::Bilibili || matching_id_count <= 1)
+                }
+            };
+            let removed_track = pl.tracks.iter().find(|track| matches(track)).cloned();
+            if removed_track.is_some() {
+                pl.tracks.retain(|current| !matches(current));
+                pl.modified_at = chrono::Utc::now().timestamp_millis() as u64;
             }
+            removed_track
         };
-        let removed_track = pl.tracks.iter().find(|track| matches(track)).cloned();
-        if removed_track.is_some() {
-            pl.tracks.retain(|current| !matches(current));
-            pl.modified_at = chrono::Utc::now().timestamp_millis() as u64;
+        if let Some(track) = removed_track {
+            let deletion = manager::track_to_playlist_song_deletion_pub(
+                playlist_id,
+                &track,
+                manager::get_or_create_device_id_pub(&app),
+            );
+            store.record_playlist_song_deletion(deletion);
+            Ok(((), true))
+        } else {
+            Ok(((), false))
         }
-        removed_track
-    };
-    if let Some(track) = removed_track {
-        let deletion = manager::track_to_playlist_song_deletion_pub(
-            playlist_id,
-            &track,
-            manager::get_or_create_device_id_pub(&app),
-        );
-        store.record_playlist_song_deletion(deletion);
-        store.save(&path)?;
+    })?;
+    if dirty {
         let _ = app.emit("playlists-changed", ());
     }
     Ok(())
@@ -423,49 +543,69 @@ pub async fn remove_from_playlist(app: AppHandle, playlist_id: i64, track_id: St
 
 #[tauri::command]
 pub async fn remove_tracks_from_playlist(app: AppHandle, playlist_id: i64, track_ids: Vec<String>) -> AppResult<usize> {
-    let path = playlists_path();
-    let mut store = PlaylistStore::load_strict(&path)?;
-    if !store.playlists.iter().any(|playlist| playlist.id == playlist_id) {
-        return Err(AppError::NotFound("Playlist not found".into()));
-    }
-
     let ids: std::collections::HashSet<String> = track_ids.into_iter().collect();
     if ids.is_empty() {
         return Ok(0);
     }
 
-    let (removed_tracks, removed) = {
-        let pl = store.playlists.iter_mut().find(|p| p.id == playlist_id)
-            .ok_or_else(|| AppError::NotFound("Playlist not found".into()))?;
-        let matches = |track: &TrackInfo| {
-            ids.contains(&playlist_track_key(track)) || ids.contains(&track.id)
-        };
-        let removed_tracks: Vec<TrackInfo> = pl
-            .tracks
-            .iter()
-            .filter(|track| matches(track))
-            .cloned()
-            .collect();
-        let before = pl.tracks.len();
-        pl.tracks.retain(|track| !matches(track));
-        let removed = before.saturating_sub(pl.tracks.len());
-        if removed > 0 {
-            pl.modified_at = chrono::Utc::now().timestamp_millis() as u64;
+    let path = playlists_path();
+    let (removed, dirty) = PlaylistStore::mutate_locked(&path, |store| {
+        if !store.playlists.iter().any(|playlist| playlist.id == playlist_id) {
+            return Err(AppError::NotFound("Playlist not found".into()));
         }
-        (removed_tracks, removed)
-    };
 
-    if removed > 0 {
-        let device_id = manager::get_or_create_device_id_pub(&app);
-        for track in &removed_tracks {
-            let deletion = manager::track_to_playlist_song_deletion_pub(
-                playlist_id,
-                track,
-                device_id.clone(),
-            );
-            store.record_playlist_song_deletion(deletion);
+        let (removed_tracks, removed) = {
+            let pl = store.playlists.iter_mut().find(|p| p.id == playlist_id)
+                .ok_or_else(|| AppError::NotFound("Playlist not found".into()))?;
+            let mut bili_id_counts: std::collections::HashMap<String, usize> =
+                std::collections::HashMap::new();
+            for track in &pl.tracks {
+                if track.source == crate::state::TrackSource::Bilibili {
+                    *bili_id_counts.entry(track.id.clone()).or_insert(0) += 1;
+                }
+            }
+            let matches = |track: &TrackInfo| {
+                if ids.contains(&playlist_track_key(track)) {
+                    return true;
+                }
+                if track.source == crate::state::TrackSource::Bilibili
+                    && bili_id_counts.get(&track.id).copied().unwrap_or(0) > 1
+                {
+                    // 多分 P 同 BV 共存时禁止用 bare id 误删兄弟分 P
+                    return false;
+                }
+                ids.contains(&track.id)
+            };
+            let removed_tracks: Vec<TrackInfo> = pl
+                .tracks
+                .iter()
+                .filter(|track| matches(track))
+                .cloned()
+                .collect();
+            let before = pl.tracks.len();
+            pl.tracks.retain(|track| !matches(track));
+            let removed = before.saturating_sub(pl.tracks.len());
+            if removed > 0 {
+                pl.modified_at = chrono::Utc::now().timestamp_millis() as u64;
+            }
+            (removed_tracks, removed)
+        };
+
+        if removed > 0 {
+            let device_id = manager::get_or_create_device_id_pub(&app);
+            for track in &removed_tracks {
+                let deletion = manager::track_to_playlist_song_deletion_pub(
+                    playlist_id,
+                    track,
+                    device_id.clone(),
+                );
+                store.record_playlist_song_deletion(deletion);
+            }
         }
-        store.save(&path)?;
+        Ok((removed, removed > 0))
+    })?;
+
+    if dirty {
         let _ = app.emit("playlists-changed", ());
     }
     Ok(removed)
@@ -483,9 +623,7 @@ pub async fn reorder_playlist_tracks(
     ordered_keys: Vec<String>,
 ) -> AppResult<usize> {
     let path = playlists_path();
-    let mut store = PlaylistStore::load_strict(&path)?;
-
-    let count = {
+    let (count, _) = PlaylistStore::mutate_locked(&path, |store| {
         let pl = store
             .playlists
             .iter_mut()
@@ -524,10 +662,9 @@ pub async fn reorder_playlist_tracks(
             })
             .collect();
         pl.modified_at = now as u64;
-        count
-    };
+        Ok((count, true))
+    })?;
 
-    store.save(&path)?;
     let _ = app.emit("playlists-changed", ());
     log::info!(
         target: "playlist-io",

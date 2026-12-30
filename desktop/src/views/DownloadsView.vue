@@ -101,6 +101,8 @@ const downloadContextMenuItems = computed<readonly ContextMenuItem[]>(() => {
       icon: 'checklist',
     }),
     createContextMenuSeparator('download-selection'),
+    createContextMenuItem(t('player.play_next'), { id: 'next', icon: 'queue_play_next' }),
+    createContextMenuItem(t('player.add_to_queue'), { id: 'end', icon: 'queue_music' }),
     createContextMenuItem(t('download.open_folder'), {
       id: 'open-folder',
       icon: 'folder_open',
@@ -220,7 +222,7 @@ function playDownloadedTrack(track: DownloadedTrack) {
     toggleSelected(track.id)
     return
   }
-  player.play(downloadToTrack(track))
+  player.playPreservingQueue(downloadToTrack(track))
 }
 
 function openDownloadContextMenu(event: MouseEvent, target: DownloadContextTarget) {
@@ -258,6 +260,12 @@ function handleDownloadContextMenuClick(item: ContextMenuActionItem) {
   }
 
   switch (item.id) {
+    case 'next':
+      player.addToQueueNext(downloadToTrack(target.track))
+      break
+    case 'end':
+      player.addToQueueEnd(downloadToTrack(target.track))
+      break
     case 'select':
       if (target.kind === 'downloaded') enterSelectionMode(target.track)
       break
@@ -386,12 +394,9 @@ function progressWidth(task: ActiveDownloadTask) {
 
 <template>
   <div class="downloads-view">
-    <header class="downloads-header">
-      <button class="back-btn" :title="t('download.back')" @click="$router.back()">
-        <span class="material-symbols-rounded">arrow_back</span>
-      </button>
+    <header class="mov-page-head">
       <div class="header-copy">
-        <h1>{{ t('download.manager_title') }}</h1>
+        <h1 class="mov-page-title">{{ t('download.manager_title') }}</h1>
         <p>{{ summaryText }}</p>
       </div>
       <div class="header-actions">
@@ -571,7 +576,7 @@ function progressWidth(task: ActiveDownloadTask) {
 
 <style scoped lang="scss">
 .downloads-view {
-  padding: 16px 28px 36px;
+  padding: var(--mov-page-top) var(--mov-side-pad) 48px;
   max-width: 1180px;
 }
 
@@ -626,8 +631,8 @@ function progressWidth(task: ActiveDownloadTask) {
 }
 
 .task-title {
-  font-size: 14px;
-  font-weight: 700;
+  font-size: var(--mov-row-title-size);
+  font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -649,7 +654,7 @@ function progressWidth(task: ActiveDownloadTask) {
 .track-size,
 .track-date {
   color: var(--md-on-surface-variant);
-  font-size: 12px;
+  font-size: var(--mov-row-meta-size);
 }
 
 .progress-track {
@@ -761,8 +766,8 @@ function progressWidth(task: ActiveDownloadTask) {
 }
 
 .track-title {
-  font-size: 14px;
-  font-weight: 700;
+  font-size: var(--mov-row-title-size);
+  font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -832,15 +837,6 @@ function progressWidth(task: ActiveDownloadTask) {
   line-height: 1.55;
 }
 
-.downloads-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 20px;
-}
-
-.back-btn,
 .icon-button,
 .icon-action {
   display: inline-flex;
@@ -854,7 +850,6 @@ function progressWidth(task: ActiveDownloadTask) {
   &:disabled { opacity: 0.38; cursor: not-allowed; }
 }
 
-.back-btn,
 .icon-button {
   width: 40px;
   height: 40px;
@@ -869,18 +864,10 @@ function progressWidth(task: ActiveDownloadTask) {
   flex: 1;
   min-width: 0;
 
-  h1 {
-    font-size: 24px;
-    font-weight: 700;
-    line-height: 1.18;
-    letter-spacing: 0;
-    margin-bottom: 0;
-  }
-
   p {
-    margin-top: 3px;
+    margin-top: 4px;
     color: var(--md-on-surface-variant);
-    font-size: 13px;
+    font-size: var(--mov-sub-size);
   }
 }
 
@@ -940,9 +927,9 @@ function progressWidth(task: ActiveDownloadTask) {
   color: var(--md-on-surface-variant);
 
   h2 {
+    margin: 0;
     color: var(--md-on-surface);
-    font-size: 14px;
-    font-weight: 700;
+    font: 600 var(--mov-section-title-size)/1.2 var(--mov-serif);
   }
 
   .material-symbols-rounded { font-size: 19px; }
@@ -996,14 +983,14 @@ function progressWidth(task: ActiveDownloadTask) {
   margin-bottom: 4px;
 
   h2 {
-    font-size: 18px;
-    font-weight: 700;
+    margin: 0;
+    font: 600 var(--mov-section-title-size)/1.2 var(--mov-serif);
   }
 
   p {
     margin-top: 2px;
     color: var(--md-on-surface-variant);
-    font-size: 13px;
+    font-size: var(--mov-sub-size);
   }
 }
 
@@ -1058,13 +1045,11 @@ function progressWidth(task: ActiveDownloadTask) {
 
 @media (max-width: 980px) {
   .track-date { display: none; }
-  .downloads-header,
   .downloads-toolbar {
     align-items: flex-start;
     flex-direction: column;
   }
 
-  .header-actions,
   .toolbar-actions {
     justify-content: flex-start;
     width: 100%;

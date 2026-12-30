@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import style from '../../../../website/help/manual.css?inline'
+import style from '../../assets/manual/manual.css?inline'
 
 const props = defineProps<{ start: 'guide' | 'privacy' }>()
 const emit = defineEmits<{ close: [], external: [url: string] }>()
-const pages = import.meta.glob<string>('../../../../website/help/*.html', {
+const pages = import.meta.glob<string>('../../assets/manual/*.html', {
   query: '?raw', import: 'default', eager: true,
 })
-const pictures = import.meta.glob<string>('../../../../website/help/*.webp', {
+const pictures = import.meta.glob<string>('../../assets/manual/*.webp', {
   query: '?url', import: 'default', eager: true,
 })
 const dialog = ref<HTMLDialogElement>()
@@ -17,10 +17,20 @@ const history: { file: string, top: number }[] = []
 const canGoBack = ref(false)
 let current = ''
 let root: ShadowRoot
-const path = (name: string) => '../../../../website/help/' + name
+const path = (name: string) => '../../assets/manual/' + name
+
+function scrollToAnchor(hash: string) {
+  if (!hash) return
+  const target = root.getElementById(hash)
+  if (!target) return
+  if (target instanceof HTMLDetailsElement) target.open = true
+  const parentDetails = target.closest('details')
+  if (parentDetails) parentDetails.open = true
+  target.scrollIntoView()
+}
 
 // Only assemble the bundled manual. Its CSS and page anchors stay inside the reader.
-function show(file: string, top = 0) {
+function show(file: string, top = 0, hash = '') {
   const template = document.createElement('template')
   template.innerHTML = pages[path(file)]
   const article = template.content.querySelector('main')!
@@ -31,8 +41,12 @@ function show(file: string, top = 0) {
   css.textContent = style
   root.replaceChildren(css, article)
   current = file
-  holder.value!.scrollTop = top
   canGoBack.value = history.length > 0
+  if (hash) {
+    scrollToAnchor(hash)
+  } else {
+    holder.value!.scrollTop = top
+  }
 }
 
 function follow(event: Event) {
@@ -41,14 +55,17 @@ function follow(event: Event) {
   event.preventDefault()
   const dest = link.getAttribute('href') ?? ''
   if (dest.startsWith('#')) {
-    root.getElementById(dest.slice(1))?.scrollIntoView()
-  } else if (pages[path(dest)]) {
-    if (dest !== current) history.push({ file: current, top: holder.value!.scrollTop })
-    show(dest)
-  } else if (pictures[path(dest)]) {
-    enlarged.value = link.querySelector('img')!
+    scrollToAnchor(dest.slice(1))
   } else if (dest.startsWith('https://')) {
     emit('external', dest)
+  } else {
+    const [file, hash = ''] = dest.split('#')
+    if (pages[path(file)]) {
+      if (file !== current) history.push({ file: current, top: holder.value!.scrollTop })
+      show(file, 0, hash)
+    } else if (pictures[path(file)]) {
+      enlarged.value = link.querySelector('img')!
+    }
   }
 }
 
@@ -85,10 +102,10 @@ onMounted(() => {
 <style scoped>
 .manual-dialog { margin: auto; border: 0; padding: 0; overflow: hidden; border-radius: 16px; width: min(94vw,1160px); height: 91vh; }
 .manual-dialog::backdrop { background: #0008; }
-.manual-bar { display: flex; align-items: center; height: 42px; background: #173839; color: #fff6df; }
+.manual-bar { display: flex; align-items: center; height: 42px; background: #1e1b18; color: #f2ede6; border-bottom: 1px solid rgba(234, 215, 188, 0.12); }
 .manual-bar button { color: inherit; cursor: pointer; padding: 8px 20px; background: none; border: 0; }
 .manual-bar button:last-child { margin-left: auto; }
 .manual-scroll { height: calc(100% - 42px); overflow: auto; overscroll-behavior: contain; }
-.manual-photo { position: absolute; inset: 0; background: #101616ee; width: 100%; height: 100%; cursor: zoom-out; border: none; }
+.manual-photo { position: absolute; inset: 0; background: #141210ee; width: 100%; height: 100%; cursor: zoom-out; border: none; }
 .manual-photo img { width: 100%; height: 100%; object-fit: contain; }
 </style>

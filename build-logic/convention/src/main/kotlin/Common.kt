@@ -46,7 +46,11 @@ object Common {
     }
 
     fun getBuildVersionName(project: Project): String {
-        return "${getShortGitRevision()}.${getCurrentDate(project)}"
+        project.findProperty("buildVersionName")
+            ?.toString()
+            ?.takeIf { it.isNotBlank() }
+            ?.let { return it }
+        return "0.2.0"
     }
 }
 

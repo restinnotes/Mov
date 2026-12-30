@@ -177,6 +177,7 @@ import moe.ouom.neriplayer.core.player.persistence.addCurrentToFavoritesImpl
 import moe.ouom.neriplayer.core.player.persistence.addCurrentToPlaylistImpl
 import moe.ouom.neriplayer.core.player.persistence.addToQueueEndImpl
 import moe.ouom.neriplayer.core.player.persistence.addToQueueNextImpl
+import moe.ouom.neriplayer.core.player.persistence.enqueueSelectionImpl
 import moe.ouom.neriplayer.core.player.persistence.playSongAppendingToQueueImpl
 import moe.ouom.neriplayer.core.player.persistence.applyRemoteQueueUpdateImpl
 import moe.ouom.neriplayer.core.player.persistence.getLyricsImpl
@@ -484,6 +485,17 @@ object PlayerManager {
         val reason: String,
         val recordedAtMs: Long = SystemClock.elapsedRealtime()
     )
+
+    internal class QueueSnapshot(
+        val queue: List<SongItem>, val index: Int, val position: Long,
+        val route: String?, val localSource: LocalPlaylistPlaybackSource?,
+        val shuffle: Boolean, val shuffleOrder: List<SongItem>?, val shuffleIndex: Int,
+        val repeat: Int, val sourceTracks: List<SongItem>
+    )
+    internal var queueSourceTracks: List<SongItem> = emptyList()
+    internal val previousQueue = MutableStateFlow<QueueSnapshot?>(null)
+    internal val queueSourceRoute = MutableStateFlow<String?>(null)
+    internal var notifiedSnapshot: QueueSnapshot? = null
 
     @Volatile
     internal var currentPlaylist: List<SongItem> = emptyList()
@@ -1166,6 +1178,10 @@ object PlayerManager {
         _currentQueueFlow.value = emptyList()
         shuffleRestorePlaylistReference = null
         shuffleRestoreCurrentIndex = -1
+        previousQueue.value = null
+        notifiedSnapshot = null
+        queueSourceTracks = emptyList()
+        queueSourceRoute.value = null
         currentPlaylist = emptyList()
         currentIndex = -1
         consecutivePlayFailures = 0
@@ -2514,8 +2530,10 @@ object PlayerManager {
         if (changed && visible && initialized && isPlayerInitialized()) {
             if (progressJob?.isActive == true) {
                 restartProgressUpdatesForCadenceChange()
-            } else {
+            } else if (player.isPlaying || player.playWhenReady) {
                 startProgressUpdates()
+            } else if (player.currentMediaItem != null && !isPendingMediaLoadActive()) {
+                _playbackPositionMs.value = player.currentPosition.coerceAtLeast(0L)
             }
         }
     }
@@ -2746,8 +2764,42 @@ object PlayerManager {
         commandSource: PlaybackCommandSource = PlaybackCommandSource.LOCAL
     ) = replaceCurrentInQueueAndPlayImpl(song, commandSource)
 
-    fun playSongAppendingToQueue(song: SongItem, includeBiliSeason: Boolean = false) =
-        playSongAppendingToQueueImpl(song, includeBiliSeason = includeBiliSeason)
+    fun playSongAppendingToQueue(song: SongItem, expandParts: Boolean = false, resumeMs: Long? = null) =
+        playSongAppendingToQueueImpl(song, expandParts = expandParts, resumeMs = resumeMs)
+
+    internal fun enqueueSelection(songs: List<SongItem>, atEnd: Boolean) = enqueueSelectionImpl(songs, atEnd)
+
+    internal fun playSourceList(songs: List<SongItem>, index: Int, route: String?, localId: Long?) {
+        if (songs === currentPlaylist && route == queueSourceRoute.value) {
+            if (index != currentIndex) playFromQueue(index)
+            return
+        }
+        playPlaylistImpl(songs, index, localPlaylistId = localId, sourceRoute = route)
+    }
+
+    /** Row taps reuse edits to the same list. Explicit play-all bypasses this path. */
+    internal fun playListRow(
+        songs: List<SongItem>, index: Int, onPlay: (List<SongItem>, Int) -> Unit, localId: Long? = null
+    ) {
+        val song = songs.getOrNull(index) ?: return
+        val sameSource = if (localId != null) localPlaylistPlaybackSource?.playlistId == localId
+            else localPlaylistPlaybackSource == null && queueSourceTracks.size == songs.size &&
+                songs.indices.all { songs[it].sameIdentityAs(queueSourceTracks[it]) }
+        if (sameSource) {
+            val slot = if (currentPlaylist.getOrNull(currentIndex)?.sameIdentityAs(song) == true)
+                currentIndex else queueIndexOf(song)
+            if (slot >= 0) {
+                onPlay(currentPlaylist, slot)
+                return
+            }
+        }
+        onPlay(songs, index)
+    }
+
+    internal fun restorePreviousQueue(snapshot: QueueSnapshot) {
+        if (snapshot !== previousQueue.value || isListenTogetherActive()) return
+        playPlaylistImpl(snapshot.queue, snapshot.index, restore = snapshot)
+    }
 
     fun addToQueueNext(song: SongItem) = addToQueueNextImpl(song)
 

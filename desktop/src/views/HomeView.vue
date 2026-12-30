@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import MovRowMenu from '@/components/mov/MovRowMenu.vue'
+import MovSyncStatusPill from '@/components/mov/MovSyncStatusPill.vue'
 import { extractTrackBvid } from '@/modules/playback/biliParts'
 import { computed, onActivated, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -9,12 +10,22 @@ defineOptions({ name: 'HomeView' })
 import { usePlayerStore, type TrackInfo } from '@/stores/player'
 import { useLibraryStore } from '@/stores/library'
 import { useAuthStore } from '@/stores/auth'
+import { useSettingsStore } from '@/stores/settings'
 import { useRecommendStore } from '@/stores/recommend'
 import { useHandoffStore } from '@/stores/handoff'
 import { useHistoryStore } from '@/stores/history'
-import { useBiliRadarStore } from '@/stores/biliRadar'
+import { usePlaybackStatsStore } from '@/stores/playbackStats'
 import { useMovWorkspaceStore, type BiliMusicUpdateItem, type RecentBrowsedItem } from '@/stores/movWorkspace'
-import { useClassicalCatalogStore } from '@/stores/classicalCatalog'
+import { useClassicalCatalogStore, getObservedBiliEvidence } from '@/stores/classicalCatalog'
+import {
+  formatTopicDisplayLabel,
+  mergeListeningSources,
+  prepareSmartSources,
+  sortSmartTopics,
+  type SmartPlaylistTopic,
+  type SmartTopicDimension,
+} from '@/modules/classical/smartPlaylists'
+import { extractTrackCid } from '@/modules/playback/biliParts'
 import {
   biliNormalizedPlaylistRow,
   classicalRecentWorks,
@@ -22,6 +33,7 @@ import {
   type ClassicalRecentPlayback,
 } from '@/modules/classical/presentation'
 import MovRecordingActions from '@/components/mov/MovRecordingActions.vue'
+import { trackRowBindings } from '@/modules/playback/trackRow'
 import { formatTrackDuration } from '@/utils/timeFormat'
 import { resolveTrackSource } from '@/utils/trackSource'
 import BilibiliCoverImage from '@/components/BilibiliCoverImage.vue'
@@ -32,11 +44,12 @@ const router = useRouter()
 const player = usePlayerStore()
 const library = useLibraryStore()
 const auth = useAuthStore()
+const settings = useSettingsStore()
 const recommend = useRecommendStore()
 const history = useHistoryStore()
 const handoff = useHandoffStore()
+const stats = usePlaybackStatsStore()
 const ws = useMovWorkspaceStore()
-const radar = useBiliRadarStore()
 const classical = useClassicalCatalogStore()
 
 const recordingActions = ref<InstanceType<typeof MovRecordingActions> | null>(null)
@@ -54,52 +67,109 @@ const feedAuthors = computed(() => {
 })
 
 const homeFeedItems = computed(() => {
-  const list = ws.focusedAuthor
-    ? ws.feedItems.filter(item => item.author === ws.focusedAuthor)
+  const list = ws.focusedAuthors.length
+    ? ws.feedItems.filter(item => ws.focusedAuthors.includes(item.author))
     : ws.feedItems
   return list.slice(0, 4)
 })
 
-const homeRadarItems = computed(() => radar.items.slice(0, 4))
+const focusedAuthorLabel = computed(() => {
+  if (ws.focusedAuthors.length === 0) return ''
+  if (ws.focusedAuthors.length === 1) return ws.focusedAuthors[0]
+  return `已选 ${ws.focusedAuthors.length} 位`
+})
 
-function playAllRadar() {
-  if (!radar.items.length) return
-  void player.playAll(radar.items.map(feedItemToTrack))
+const SMART_DIM_LABELS: Record<SmartTopicDimension, string> = {
+  composer: '作曲家',
+  performer: '演奏者',
+  work: '作品',
+}
+
+const homeSmartTopics = computed<SmartPlaylistTopic[]>(() => {
+  void classical.evidenceGeneration
+  const merged = mergeListeningSources(stats.summaries.all.items, history.entries)
+  if (!merged.length) return []
+  if (classical.compiled) {
+    const topics = sortSmartTopics(prepareSmartSources(merged, classical.compiled, getObservedBiliEvidence), 'listenTime')
+    if (topics.length > 0) return topics.slice(0, 4)
+  }
+  return [{
+    key: 'fallback:heard',
+    dimension: 'work',
+    entityId: 'heard',
+    name: '全部听过',
+    totalListenMs: merged.reduce((sum, s) => sum + s.listenMs, 0),
+    totalPlays: merged.reduce((sum, s) => sum + s.playCount, 0),
+    tracks: [...merged].sort((a, b) => b.lastPlayedAt - a.lastPlayedAt || b.listenMs - a.listenMs),
+    coverUrl: merged.find(s => s.track.coverUrl)?.track.coverUrl || '',
+  }]
+})
+
+function smartTopicLabel(topic: SmartPlaylistTopic): string {
+  return formatTopicDisplayLabel(topic, classical.language)
+}
+
+function smartTopicMeta(topic: SmartPlaylistTopic): string {
+  const parts: string[] = [SMART_DIM_LABELS[topic.dimension], `${topic.tracks.length} 首`]
+  const mins = Math.round(topic.totalListenMs / 60000)
+  if (mins >= 60) {
+    parts.push(`${Math.floor(mins / 60)} 小时 ${mins % 60} 分`)
+  } else if (mins > 0) {
+    parts.push(`${mins} 分钟`)
+  }
+  return parts.join(' · ')
+}
+
+function openSmartTopic(topic: SmartPlaylistTopic) {
+  void router.push({ name: 'smart', query: { topic: topic.key } })
+}
+
+function playSmartTopic(topic: SmartPlaylistTopic) {
+  const rows = topic.tracks.map(i => i.track)
+  if (!rows.length) return
+  const first = rows[0]
+  void player.playAll(rows, first.id, first.playlistKey, extractTrackCid(first))
 }
 
 // 首页「最近浏览」分页（每页 3 张）
 const browsedPage = ref(0)
 const fallbackBrowsed = computed<RecentBrowsedItem[]>(() => {
   const items: RecentBrowsedItem[] = []
-  for (const pl of recommend.userPlaylists.bilibili || []) {
-    items.push({
-      key: `bili:${pl.id}`,
-      title: pl.name,
-      coverUrl: pl.coverUrl || '',
-      subtitle: pl.trackCount ? `B 站收藏 · ${pl.trackCount} 项` : 'B 站收藏夹',
-      route: { name: 'bili-playlist', params: { mediaId: pl.id } },
-      visitedAt: 0,
-    })
+  if (settings.bilibiliEnabled) {
+    for (const pl of recommend.userPlaylists.bilibili || []) {
+      items.push({
+        key: `bili:${pl.id}`,
+        title: pl.name,
+        coverUrl: pl.coverUrl || '',
+        subtitle: pl.trackCount ? `B 站收藏 · ${pl.trackCount} 项` : 'B 站收藏夹',
+        route: { name: 'bili-playlist', params: { mediaId: pl.id } },
+        visitedAt: 0,
+      })
+    }
   }
-  for (const pl of recommend.userPlaylists.netease || []) {
-    items.push({
-      key: `netease:${pl.id}`,
-      title: pl.name,
-      coverUrl: pl.coverUrl || '',
-      subtitle: pl.trackCount ? `网易云 · ${pl.trackCount} 首` : '网易云歌单',
-      route: { name: 'netease-playlist', params: { id: pl.id } },
-      visitedAt: 0,
-    })
+  if (settings.neteaseEnabled) {
+    for (const pl of recommend.userPlaylists.netease || []) {
+      items.push({
+        key: `netease:${pl.id}`,
+        title: pl.name,
+        coverUrl: pl.coverUrl || '',
+        subtitle: pl.trackCount ? `网易云 · ${pl.trackCount} 首` : '网易云歌单',
+        route: { name: 'netease-playlist', params: { id: pl.id } },
+        visitedAt: 0,
+      })
+    }
   }
-  for (const pl of recommend.userPlaylists.youtube || []) {
-    items.push({
-      key: `youtube:${pl.id}`,
-      title: pl.name,
-      coverUrl: pl.coverUrl || '',
-      subtitle: 'YouTube 歌单',
-      route: { name: 'youtube-playlist', params: { browseId: pl.id } },
-      visitedAt: 0,
-    })
+  if (settings.youtubeEnabled) {
+    for (const pl of recommend.userPlaylists.youtube || []) {
+      items.push({
+        key: `youtube:${pl.id}`,
+        title: pl.name,
+        coverUrl: pl.coverUrl || '',
+        subtitle: 'YouTube 歌单',
+        route: { name: 'youtube-playlist', params: { browseId: pl.id } },
+        visitedAt: 0,
+      })
+    }
   }
   return items.slice(0, 12)
 })
@@ -210,14 +280,17 @@ function openLocalPlaylist(pl: { id: number; name: string; track_count: number; 
 
 function syncBiliHomePanels() {
   if (!auth.bilibili.loggedIn) return
-  if (!recommend.userPlaylists.bilibili?.length) void recommend.fetchUserPlaylists('bilibili')
-  void ws.ensureMusicUpdatesLoaded()
-  void radar.ensureLoaded()
+  if (settings.bilibiliEnabled) {
+    if (!recommend.userPlaylists.bilibili?.length) void recommend.fetchUserPlaylists('bilibili')
+    void ws.ensureMusicUpdatesLoaded()
+  }
 }
 
 onMounted(() => {
   if (library.tracks.length === 0) library.restoreLastScan()
   void ws.refreshRailPlaylists()
+  void classical.ensureLoaded()
+  void stats.flushAndRefresh()
   syncBiliHomePanels()
   if (auth.netease.loggedIn && !recommend.userPlaylists.netease?.length) {
     void recommend.fetchUserPlaylists('netease')
@@ -229,14 +302,16 @@ onMounted(() => {
 
 onActivated(() => {
   void handoff.refresh()
+  void stats.flushAndRefresh()
   syncBiliHomePanels()
 })
 
 watch(() => auth.bilibili.loggedIn, (loggedIn) => {
   if (loggedIn) {
-    void recommend.fetchUserPlaylists('bilibili')
-    void ws.ensureMusicUpdatesLoaded()
-    void radar.ensureLoaded()
+    if (settings.bilibiliEnabled) {
+      void recommend.fetchUserPlaylists('bilibili')
+      void ws.ensureMusicUpdatesLoaded()
+    }
   }
 })
 watch(() => auth.netease.loggedIn, (loggedIn) => {
@@ -251,19 +326,19 @@ watch(() => auth.youtube.loggedIn, (loggedIn) => {
   <div class="mov-home">
     <div class="dash">
       <!-- 1. 左上：更新（B 站关注 UP 主音乐区投稿，对齐安卓「更新」） -->
-      <section class="panel">
+      <section v-if="settings.bilibiliEnabled" class="panel">
         <div class="panel-head">
           <div class="panel-title-group">
             <h2>更新</h2>
-            <span v-if="ws.focusedAuthor" class="focus-chip" @click="ws.focusedAuthor = ''">
-              {{ ws.focusedAuthor }} ×
+            <span v-if="ws.focusedAuthors.length" class="focus-chip" @click="ws.clearFocusedAuthors()">
+              {{ focusedAuthorLabel }} ×
             </span>
           </div>
           <div class="panel-ops">
             <button
               class="op-icon"
-              title="只看某位 UP 主"
-              :class="{ on: Boolean(ws.focusedAuthor) }"
+              title="筛选 UP 主"
+              :class="{ on: ws.focusedAuthors.length > 0 }"
               :disabled="!auth.bilibili.loggedIn || feedAuthors.length === 0"
               @click="showAuthorPicker = true"
             >
@@ -271,7 +346,7 @@ watch(() => auth.youtube.loggedIn, (loggedIn) => {
             </button>
             <button
               class="op-icon"
-              title="刷新音乐区投稿"
+              title="刷新投稿"
               :disabled="ws.feedLoading || !auth.bilibili.loggedIn"
               @click="ws.refreshMusicUpdates(true)"
             >
@@ -295,16 +370,16 @@ watch(() => auth.youtube.loggedIn, (loggedIn) => {
         </div>
 
         <div v-else-if="ws.feedLoading && homeFeedItems.length === 0" class="panel-empty">
-          <p>正在获取关注 UP 主的音乐区投稿…</p>
+          <p>正在获取关注 UP 主的最新投稿…</p>
         </div>
 
-        <div v-else-if="homeFeedItems.length === 0 && ws.focusedAuthor" class="panel-empty">
-          <p>「{{ ws.focusedAuthor }}」近期暂无音乐区投稿</p>
-          <button class="subtle-btn" @click="ws.focusedAuthor = ''">查看全部关注</button>
+        <div v-else-if="homeFeedItems.length === 0 && ws.focusedAuthors.length" class="panel-empty">
+          <p>所选 UP 主近期暂无投稿</p>
+          <button class="subtle-btn" @click="ws.clearFocusedAuthors()">查看全部关注</button>
         </div>
 
         <div v-else-if="homeFeedItems.length === 0" class="panel-empty">
-          <p>{{ ws.feedError || '暂无最新音乐区投稿' }}</p>
+          <p>{{ ws.feedError || '暂无最新投稿' }}</p>
           <button class="subtle-btn" @click="ws.refreshMusicUpdates(true)">重新加载</button>
         </div>
 
@@ -313,10 +388,8 @@ watch(() => auth.youtube.loggedIn, (loggedIn) => {
             v-for="item in homeFeedItems"
             :key="item.bvid"
             class="feed-item"
-            tabindex="0"
+            v-bind="trackRowBindings(() => recordingActions?.activate(feedItemToTrack(item)))"
             @pointerdown.left="recordingActions?.prepare(item.bvid)"
-            @dblclick="recordingActions?.activate(feedItemToTrack(item))"
-            @keydown.enter.self.prevent="recordingActions?.activate(feedItemToTrack(item))"
             @contextmenu.prevent="recordingActions?.openMenu($event, feedItemToTrack(item))"
           >
             <div class="feed-thumb">
@@ -340,85 +413,51 @@ watch(() => auth.youtube.loggedIn, (loggedIn) => {
         </div>
       </section>
 
-      <!-- 2. 右上：推荐（来自 B 站的古典音乐推荐 / 古典雷达，对齐安卓「推荐」） -->
+      <!-- 2. 右上：智能歌单（作曲家 / 演奏者 / 作品，对齐安卓首页「智能歌单」） -->
       <section class="panel">
         <div class="panel-head">
           <div class="panel-title-group">
-            <h2>推荐</h2>
+            <h2>智能歌单</h2>
           </div>
           <div class="panel-ops">
-            <button
-              v-if="auth.bilibili.loggedIn && radar.items.length > 0"
-              class="more-link radar-link"
-              @click="playAllRadar"
-            >
-              全部播放
-            </button>
-            <button
-              class="op-icon"
-              title="换一批推荐"
-              :disabled="radar.loading || !auth.bilibili.loggedIn"
-              @click="radar.refresh()"
-            >
-              <MovIcon name="refresh" :size="15" />
-            </button>
-            <button class="more-link" @click="router.push({ name: 'bili-radar' })">
-              <span>{{ radar.items.length > 0 ? '全部' : '查看' }}</span>
+            <button class="more-link" @click="router.push({ name: 'smart' })">
+              <span>全部</span>
               <MovIcon name="right" :size="15" />
             </button>
           </div>
         </div>
 
-        <div v-if="!auth.bilibili.loggedIn" class="panel-empty">
-          <p>登录哔哩哔哩，从你的首页推荐与收听历史中发现古典音乐视频。</p>
-          <button class="subtle-btn" @click="router.push({ name: 'settings' })">前往账号设置</button>
-        </div>
-
-        <div v-else-if="radar.expired" class="panel-empty">
-          <p>{{ radar.message || '请重新登录哔哩哔哩' }}</p>
-          <button class="subtle-btn" @click="router.push({ name: 'settings' })">前往重新登录</button>
-        </div>
-
-        <div v-else-if="radar.loading && homeRadarItems.length === 0" class="panel-empty">
-          <p>正在筛选来自哔哩哔哩的古典音乐推荐…</p>
-        </div>
-
-        <div v-else-if="homeRadarItems.length === 0" class="panel-empty">
-          <p>{{ radar.message || '来自哔哩哔哩的古典音乐视频' }}</p>
-          <button class="subtle-btn" :disabled="radar.loading" @click="radar.refresh()">
-            {{ radar.failed ? '重试' : '换一批' }}
-          </button>
+        <div v-if="homeSmartTopics.length === 0" class="panel-empty">
+          <p>听过几首录音后，这里会自动按作曲家、作品与演奏者整理成专题歌单。</p>
+          <button class="subtle-btn" @click="router.push({ name: 'explore' })">前往探索</button>
         </div>
 
         <div v-else class="feed-list">
-          <p v-if="radar.message" class="panel-note" role="status">{{ radar.message }}</p>
           <div
-            v-for="item in homeRadarItems"
-            :key="item.bvid"
+            v-for="topic in homeSmartTopics"
+            :key="topic.key"
             class="feed-item"
             tabindex="0"
-            @pointerdown.left="recordingActions?.prepare(item.bvid)"
-            @dblclick="recordingActions?.activate(feedItemToTrack(item))"
-            @keydown.enter.self.prevent="recordingActions?.activate(feedItemToTrack(item))"
-            @contextmenu.prevent="recordingActions?.openMenu($event, feedItemToTrack(item))"
+            @click="openSmartTopic(topic)"
+            @keydown.enter.self.prevent="openSmartTopic(topic)"
           >
-            <div class="feed-thumb">
-              <BilibiliCoverImage v-if="item.cover" :src="toBiliThumb(item.cover)" loading="lazy">
-                <MovIcon name="equal" :size="16" />
+            <div class="feed-thumb smart-thumb">
+              <BilibiliCoverImage v-if="topic.coverUrl" :src="toBiliThumb(topic.coverUrl, '@200w_125h_1c.webp')" loading="lazy">
+                <MovIcon name="smart" :size="16" />
               </BilibiliCoverImage>
-              <MovIcon v-else name="equal" :size="16" />
-              <MovSourceMark source="bilibili" badge />
+              <MovIcon v-else name="smart" :size="16" />
             </div>
             <div class="feed-info">
-              <div class="feed-title mov-trunc" :title="item.title">{{ feedDisplay(item).title }}</div>
-              <div class="feed-meta mov-trunc">
-                {{ feedDisplay(item).meta }}
-                <template v-if="item.durationMs > 0"> · {{ formatTrackDuration(item.durationMs) }}</template>
-                <template v-if="item.pubdate"> · {{ formatPubDate(item.pubdate) }}</template>
-              </div>
+              <div class="feed-title mov-trunc" :title="smartTopicLabel(topic)">{{ smartTopicLabel(topic) }}</div>
+              <div class="feed-meta mov-trunc">{{ smartTopicMeta(topic) }}</div>
             </div>
-            <MovRowMenu :busy="!!recordingActions?.pending && recordingActions.pending === item.bvid"
-              @open="recordingActions?.openMenu($event, feedItemToTrack(item))" />
+            <button
+              class="op-icon"
+              title="播放专题"
+              @click.stop="playSmartTopic(topic)"
+            >
+              <MovIcon name="play" :size="15" />
+            </button>
           </div>
         </div>
       </section>
@@ -426,7 +465,10 @@ watch(() => auth.youtube.loggedIn, (loggedIn) => {
       <!-- 3. 左中：最近播放（紧凑列表 + B 站外链 + 收藏） -->
       <section class="panel">
         <div class="panel-head">
-          <h2>最近播放</h2>
+          <div style="display: flex; align-items: center; gap: 8px; min-width: 0;">
+            <h2>最近播放</h2>
+            <MovSyncStatusPill />
+          </div>
           <div class="panel-ops">
             <button class="more-link" @click="router.push({ name: 'recent' })">
               <span>全部</span>
@@ -455,10 +497,8 @@ watch(() => auth.youtube.loggedIn, (loggedIn) => {
             :key="`${item.recording.key}:${idx}`"
             class="recent-row"
             :class="{ playing: player.currentTrack?.id === item.track.id }"
-            tabindex="0"
-            @pointerdown.left="recordingActions?.prepare(extractTrackBvid(item.track))"
-            @dblclick="recordingActions?.activate(item.track)"
-            @keydown.enter.self.prevent="recordingActions?.activate(item.track)"
+            v-bind="trackRowBindings(() => recordingActions?.activate(item.track))"
+            @pointerdown.left="recordingActions?.prepare(extractTrackCid(item.track) ? null : extractTrackBvid(item.track))"
             @contextmenu.prevent="recordingActions?.openMenu($event, item.track)"
           >
             <div class="recent-cover">
@@ -572,7 +612,7 @@ watch(() => auth.youtube.loggedIn, (loggedIn) => {
       <div v-if="showAuthorPicker" class="mov-modal-backdrop" @click.self="showAuthorPicker = false">
         <div class="mov-modal-card">
           <div class="mov-modal-head">
-            <h3>只看某位 UP 主</h3>
+            <h3>{{ ws.focusedAuthors.length ? `筛选 UP 主（已选 ${ws.focusedAuthors.length} 位）` : '筛选 UP 主' }}</h3>
             <button class="mov-modal-close" @click="showAuthorPicker = false">
               <MovIcon name="close" :size="18" />
             </button>
@@ -580,20 +620,20 @@ watch(() => auth.youtube.loggedIn, (loggedIn) => {
           <div class="author-picker-list mov-scroll">
             <button
               class="author-option"
-              :class="{ active: !ws.focusedAuthor }"
-              @click="ws.focusedAuthor = ''; showAuthorPicker = false"
+              :class="{ active: ws.focusedAuthors.length === 0 }"
+              @click="ws.clearFocusedAuthors()"
             >
-              <span>全部关注 UP 主</span>
+              <span>全部关注</span>
               <small>{{ ws.feedItems.length }}</small>
             </button>
             <button
               v-for="a in feedAuthors"
               :key="a.name"
               class="author-option"
-              :class="{ active: ws.focusedAuthor === a.name }"
-              @click="ws.focusedAuthor = a.name; showAuthorPicker = false"
+              :class="{ active: ws.focusedAuthors.includes(a.name) }"
+              @click="ws.toggleFocusedAuthor(a.name)"
             >
-              <span class="mov-trunc">{{ a.name }}</span>
+              <span class="mov-trunc">{{ ws.focusedAuthors.includes(a.name) ? '✓ ' : '' }}{{ a.name }}</span>
               <small>{{ a.count }}</small>
             </button>
           </div>
@@ -608,7 +648,6 @@ watch(() => auth.youtube.loggedIn, (loggedIn) => {
 <style scoped lang="scss">
 .mov-home {
   padding: clamp(22px, 3.2vh, 38px) var(--mov-side-pad) 44px;
-  user-select: none;
 }
 
 .dash {
@@ -646,7 +685,7 @@ watch(() => auth.youtube.loggedIn, (loggedIn) => {
 
   h2 {
     margin: 0;
-    font: 600 clamp(18px, 1.45vw, 22px)/1.2 var(--mov-serif);
+    font: 600 var(--mov-section-title-size)/1.2 var(--mov-serif);
     color: var(--mov-text);
     letter-spacing: -0.2px;
   }
@@ -772,7 +811,6 @@ watch(() => auth.youtube.loggedIn, (loggedIn) => {
 }
 
 .feed-item {
-  user-select: none;
   &:focus { outline: none; background: var(--mov-tint); }
   &:focus-visible { outline: 1px solid var(--mov-gold); outline-offset: -1px; }
   display: grid;
@@ -814,13 +852,13 @@ watch(() => auth.youtube.loggedIn, (loggedIn) => {
 }
 
 .feed-title {
-  font-size: 13.5px;
+  font-size: var(--mov-row-title-size);
   font-weight: 500;
   color: var(--mov-text);
 }
 
 .feed-meta {
-  font-size: 12px;
+  font-size: var(--mov-row-meta-size);
   color: var(--mov-sub);
   margin-top: 3px;
 }
@@ -918,7 +956,6 @@ watch(() => auth.youtube.loggedIn, (loggedIn) => {
 }
 
 .recent-row {
-  user-select: none;
   &:focus { outline: none; background: var(--mov-tint); }
   &:focus-visible { outline: 1px solid var(--mov-gold); outline-offset: -1px; }
   display: grid;
@@ -964,13 +1001,13 @@ watch(() => auth.youtube.loggedIn, (loggedIn) => {
 }
 
 .recent-title {
-  font-size: 13.5px;
+  font-size: var(--mov-row-title-size);
   font-weight: 500;
   color: var(--mov-text);
 }
 
 .recent-meta {
-  font-size: 12px;
+  font-size: var(--mov-row-meta-size);
   color: var(--mov-sub);
   margin-top: 3px;
 }

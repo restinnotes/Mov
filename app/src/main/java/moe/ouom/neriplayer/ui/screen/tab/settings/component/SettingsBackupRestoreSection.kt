@@ -48,10 +48,16 @@ import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Error
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Upload
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -127,7 +133,9 @@ internal fun SettingsBackupRestoreSection(
     cardIndex: Int? = null,
     highlightTargetId: String? = null,
     highlightPulse: Int = 0,
-    onHighlightFinished: (() -> Unit)? = null
+    onHighlightFinished: (() -> Unit)? = null,
+    forceExpandAdvanced: Boolean = false,
+    advancedSecurityContent: (@Composable () -> Unit)? = null
 ) {
     fun shouldShowCard(index: Int): Boolean = cardIndex == null || cardIndex == index
 
@@ -361,7 +369,7 @@ internal fun SettingsBackupRestoreSection(
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent)
             )
 
-            moe.ouom.neriplayer.ui.component.classical.ListeningBackupButton()
+            moe.ouom.neriplayer.ui.component.classical.ListeningReviewButton()
 
             backupRestoreUiState.exportProgress?.let { progress ->
                 ProgressStatusItem(
@@ -710,8 +718,8 @@ internal fun SettingsBackupRestoreSection(
                 onHighlightFinished = onHighlightFinished
             ) {
             MiuixSettingsSectionIntro(
-                title = "Mov. 云同步账号 / WebDAV",
-                description = "登录 Mov. 账号即可同步，也可选择高级设置中的自定义 WebDAV"
+                title = if (webDavState.isMovCloud) "Mov. 账号与同步" else "Mov. 云同步账号 / WebDAV",
+                description = if (webDavState.isMovCloud) "" else "可切换自定义 WebDAV"
             )
 
             ListItem(
@@ -734,6 +742,18 @@ internal fun SettingsBackupRestoreSection(
                         }
                     )
                 },
+                trailingContent = if (webDavState.isConfigured && webDavState.isMovCloud) {
+                    {
+                        MiuixSettingsTextButton(onClick = onOpenClearWebDavConfig) {
+                            Text(
+                                "退出登录",
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                } else {
+                    null
+                },
                 modifier = Modifier.settingsHighlightTarget(
                     targetId = "manual:webdav_sync",
                     highlightTargetId = highlightTargetId,
@@ -743,7 +763,9 @@ internal fun SettingsBackupRestoreSection(
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent)
             )
 
-            if (webDavState.isMovCloud && webDavVm != null) MovProtection(webDavVm, webDavState)
+            if (webDavState.isMovCloud && webDavVm != null) {
+                MovProtection(webDavVm, webDavState, showEncryption = false)
+            }
             if (!webDavState.isConfigured) {
                 ListItem(
                     leadingContent = {
@@ -840,14 +862,55 @@ internal fun SettingsBackupRestoreSection(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent)
                 )
 
-                MiuixSettingsTextButton(
-                    onClick = onOpenClearWebDavConfig,
-                    modifier = Modifier.padding(start = 16.dp)
-                ) {
-                    Text(
-                        stringResource(R.string.settings_clear_config),
-                        color = MaterialTheme.colorScheme.error
+                if (webDavState.isMovCloud && webDavVm != null) {
+                    var advancedExpanded by remember { mutableStateOf(forceExpandAdvanced) }
+                    androidx.compose.runtime.LaunchedEffect(forceExpandAdvanced) {
+                        if (forceExpandAdvanced) advancedExpanded = true
+                    }
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant
                     )
+                    ListItem(
+                        leadingContent = {
+                            Icon(
+                                Icons.Outlined.Security,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        },
+                        headlineContent = { Text("高级与安全") },
+                        supportingContent = { Text("端到端加密、恢复码、平台授权同步与已登录设备") },
+                        trailingContent = {
+                            Icon(
+                                if (advancedExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        },
+                        modifier = Modifier.settingsItemClickable { advancedExpanded = !advancedExpanded },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                    )
+                    AnimatedVisibility(
+                        visible = advancedExpanded,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically()
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            MovEncryptionSetting(webDavVm, webDavState)
+                            advancedSecurityContent?.invoke()
+                        }
+                    }
+                } else {
+                    MiuixSettingsTextButton(
+                        onClick = onOpenClearWebDavConfig,
+                        modifier = Modifier.padding(start = 16.dp)
+                    ) {
+                        Text(
+                            stringResource(R.string.settings_clear_config),
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                 }
             }
 

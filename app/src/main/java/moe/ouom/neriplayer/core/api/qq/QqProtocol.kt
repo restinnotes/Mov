@@ -9,15 +9,23 @@ import java.security.MessageDigest
 import java.util.Base64
 
 internal enum class QqKind(val type: Int, val field: String) {
-    SONG(0, "item_song"), ALBUM(2, "item_album"), PLAYLIST(3, "item_songlist"), MINE(-1, "v_playlist")
+    SONG(0, "item_song"), ALBUM(2, "item_album"), SINGER(1, "singer"), PLAYLIST(3, "item_songlist"), MINE(-1, "v_playlist")
 }
 
 internal data class QqCollection(
     val key: String, val id: String, val title: String, val artist: String,
-    val cover: String, val year: String, val count: Int
+    val cover: String, val year: String, val count: Int, val kind: QqKind = QqKind.ALBUM
 )
 
-internal data class QqTrack(val song: SongItem, val disc: Int, val number: Int, val date: String)
+internal data class QqSingerRef(val mid: String, val name: String)
+
+internal data class QqTrack(
+    val song: SongItem,
+    val disc: Int,
+    val number: Int,
+    val date: String,
+    val singers: List<QqSingerRef> = emptyList()
+)
 internal data class QqPage(
     val tracks: List<QqTrack> = emptyList(), val collections: List<QqCollection> = emptyList(),
     val more: Boolean = false
@@ -103,6 +111,11 @@ internal object QqProtocol {
             v.optInt("fnote") == 4009 || v.optJSONObject("action")?.optInt("msgid") == 23 -> "unavailable"
             else -> null
         }
+        val singerRefs = v.optJSONArray("singer")?.objects().orEmpty().mapNotNull { s ->
+            val smid = s.text("mid")
+            val sname = s.clean("name")
+            if (smid.isNotEmpty() && sname.isNotEmpty()) QqSingerRef(smid, sname) else null
+        }
         val song = SongItem(
             id = stableYouTubeMusicId("qq|$mid|"), channelId = "qq", audioId = mid,
             name = v.clean("name"), artist = v.optJSONArray("singer")?.objects().orEmpty().joinToString(" / ") { it.clean("name") },
@@ -110,7 +123,7 @@ internal object QqProtocol {
             coverUrl = album.text("mid").takeIf { it.isNotEmpty() }?.let { "https://y.gtimg.cn/music/photo_new/T002R500x500M000$it.jpg" },
             qqAccess = access
         )
-        return QqTrack(song, v.optInt("index_cd") + 1, v.optInt("index_album"), v.text("time_public"))
+        return QqTrack(song, v.optInt("index_cd") + 1, v.optInt("index_album"), v.text("time_public"), singerRefs)
     }
 
     fun profileUin(profile: JSONObject): String? =
@@ -121,6 +134,23 @@ internal object QqProtocol {
                 }
             }
 
+    fun parseVipEntitlement(data: JSONObject): moe.ouom.neriplayer.ui.viewmodel.tab.QqEntitlementStatus {
+        val svip = data.optInt("svip", 0) == 1 || data.optBoolean("svip", false)
+        if (svip) return moe.ouom.neriplayer.ui.viewmodel.tab.QqEntitlementStatus.SVIP
+        val identity = data.optJSONObject("identity")
+            ?: return moe.ouom.neriplayer.ui.viewmodel.tab.QqEntitlementStatus.UNKNOWN
+        val isVip = listOf("vip", "HugeVip", "ExpVip", "GroupVipFlag").any { k ->
+            identity.optInt(k, 0) == 1 || identity.optBoolean(k, false)
+        }
+        return if (isVip) {
+            moe.ouom.neriplayer.ui.viewmodel.tab.QqEntitlementStatus.VIP
+        } else if (identity.optInt("vip", -1) == 0 || identity.opt("vip") == false) {
+            moe.ouom.neriplayer.ui.viewmodel.tab.QqEntitlementStatus.NONE
+        } else {
+            moe.ouom.neriplayer.ui.viewmodel.tab.QqEntitlementStatus.UNKNOWN
+        }
+    }
+
     fun page(data: JSONObject, kind: QqKind, page: Int): QqPage {
         val meta = data.optJSONObject("meta")
         check((meta?.optInt("is_filter") ?: 0) >= 0)
@@ -128,6 +158,30 @@ internal object QqProtocol {
         val next = meta?.optInt("nextpage") ?: -1
         val more = next != -1 && values.isNotEmpty() && (values.size >= 20 || next > page)
         if (kind == QqKind.SONG) return QqPage(tracks = values.mapNotNull(::track), more = more)
+        if (kind == QqKind.SINGER) {
+            return QqPage(collections = values.mapNotNull { v ->
+                val mid = v.text("singerMID")
+                if (mid.isEmpty()) return@mapNotNull null
+                val pic = v.text("singerPic").replaceFirst("http://", "https://")
+                    .ifEmpty { "https://y.gtimg.cn/music/photo_new/T001R300x300M000$mid.jpg" }
+                val songs = v.optInt("songNum")
+                val albums = v.optInt("albumNum")
+                val meta = listOfNotNull(
+                    songs.takeIf { it > 0 }?.let { "$it 首" },
+                    albums.takeIf { it > 0 }?.let { "$it 专辑" }
+                ).joinToString(" · ").ifEmpty { v.clean("subtitle") }
+                QqCollection(
+                    key = mid,
+                    id = v.text("singerID"),
+                    title = v.clean("singerName"),
+                    artist = meta,
+                    cover = pic,
+                    year = "",
+                    count = albums,
+                    kind = QqKind.SINGER
+                )
+            }.distinctBy { it.key }, more = more)
+        }
         val album = kind == QqKind.ALBUM
         val mine = kind == QqKind.MINE
         return QqPage(collections = values.mapNotNull { v ->
@@ -148,8 +202,29 @@ internal object QqProtocol {
                 v.clean(if (album) "singer" else if (mine) "nick" else "nickname"),
                 v.text(if (album) "pic" else if (mine) "picurl" else "logo").replaceFirst("http://","https://"),
                 v.text(if (album) "publish_date" else "createtime").take(4),
-                v.optInt(if (album) "song_num" else "songnum"))
+                v.optInt(if (album) "song_num" else "songnum"),
+                kind = kind)
         }.distinctBy { it.key }, more = more)
+    }
+
+    fun singerAlbumPage(data: JSONObject, begin: Int): QqPage {
+        val list = data.optJSONArray("albumList")?.objects().orEmpty()
+        val total = data.optInt("total")
+        val collections = list.mapNotNull { v ->
+            val mid = v.text("albumMid")
+            if (mid.isEmpty()) return@mapNotNull null
+            QqCollection(
+                key = mid,
+                id = v.text("albumID"),
+                title = v.clean("albumName"),
+                artist = v.clean("singerName"),
+                cover = "https://y.gtimg.cn/music/photo_new/T002R500x500M000$mid.jpg",
+                year = v.text("publishDate").take(4),
+                count = v.optInt("totalNum"),
+                kind = QqKind.ALBUM
+            )
+        }
+        return QqPage(collections = collections, more = list.isNotEmpty() && begin + list.size < total)
     }
 
     fun orderedAlbum(tracks: List<QqTrack>) = tracks.sortedWith(

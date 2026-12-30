@@ -120,7 +120,8 @@ internal fun buildBiliPartSong(
     val (title, artist) = parseBiliPartMetadata(
         biliPageTitle(videoTitle, page.part, pageCount),
         ownerName,
-        preserveFullClassicalTitle = preserveFullTitle || pageCount == 1,
+        preserveFullClassicalTitle = preserveFullTitle || pageCount == 1 ||
+            moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled,
     )
     return SongItem(
         id = aid,

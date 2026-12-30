@@ -190,11 +190,11 @@ async function load() {
 }
 
 function playAll() {
-  if (tracks.value.length) player.playAll(tracks.value)
+  if (tracks.value.length) player.playSourceList(tracks.value, route.path)
 }
 
 function playTrack(index: number) {
-  player.playAll(tracks.value, tracks.value[index]?.id)
+  if (tracks.value[index]) player.playListRow(tracks.value, tracks.value[index], route.path)
 }
 
 function openAlbum(album: ArtistAlbum) {

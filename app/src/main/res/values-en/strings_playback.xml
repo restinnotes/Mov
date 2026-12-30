@@ -218,4 +218,6 @@
     <string name="classical_unlike_song">Remove from liked songs. Hold to save to a playlist</string>
     <string name="player_match_metadata">Search to match artwork and metadata</string>
     <string name="player_edit_metadata">Edit title and artwork</string>
+    <string name="queue_restore_previous">Restore previous queue</string>
+    <string name="queue_replaced">Playback queue replaced</string>
 </resources>

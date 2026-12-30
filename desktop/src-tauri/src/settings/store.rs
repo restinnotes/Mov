@@ -46,6 +46,7 @@ pub struct AppSettings {
     pub crossfade_out_duration: i32,
     pub keep_progress: bool,
     pub keep_playback_mode: bool,
+    pub track_click_mode: String,
     pub show_translation: bool,
     pub lyric_blur: bool,
     pub lyric_blur_amount: f32,
@@ -113,6 +114,7 @@ impl Default for AppSettings {
             crossfade_out_duration: 500,
             keep_progress: true,
             keep_playback_mode: true,
+            track_click_mode: "double".into(),
             show_translation: true,
             lyric_blur: true,
             lyric_blur_amount: 1.5,
@@ -181,6 +183,7 @@ impl AppSettings {
             "home",
         );
         self.cover_style = normalize_choice(&self.cover_style, &["disc", "card"], "card");
+        self.track_click_mode = normalize_choice(&self.track_click_mode, &["double", "single"], "double");
 
         self.lyric_font_scale = clamp_f32(self.lyric_font_scale, 0.5, 1.5, 1.0);
         self.fade_in_duration = self.fade_in_duration.clamp(0, 10_000);

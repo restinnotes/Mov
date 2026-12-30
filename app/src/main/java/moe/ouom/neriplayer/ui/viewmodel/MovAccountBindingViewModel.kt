@@ -20,6 +20,7 @@ import moe.ouom.neriplayer.data.sync.webdav.MovCloudProviderMeta
 import moe.ouom.neriplayer.data.sync.webdav.MovCredentialVaultStore
 import moe.ouom.neriplayer.data.sync.webdav.MovEnvelope
 import moe.ouom.neriplayer.data.sync.webdav.WebDavStorage
+import moe.ouom.neriplayer.core.demo.MovDemoStub
 
 data class MovAccountBindingUiState(
     val isMovLoggedIn: Boolean = false,
@@ -28,8 +29,10 @@ data class MovAccountBindingUiState(
     val isSyncing: Boolean = false,
     val cloudKeyId: String? = null,
     val hasLocalRecoveryCode: Boolean = false,
+    val hasMasterRecoveryCode: Boolean = false,
+    val legacyKeyMismatch: Boolean = false,
     val currentDeviceTrusted: Boolean = false,
-    val requireDeviceApproval: Boolean = true,
+    val requireDeviceApproval: Boolean = false,
     val syncEnabled: Boolean = false,
     val autoRestoreEnabled: Boolean = true,
     val autoRefreshEnabled: Boolean = true,
@@ -56,6 +59,10 @@ class MovAccountBindingViewModel : ViewModel() {
     private var approvalPollJob: Job? = null
 
     fun refresh(context: Context) {
+        if (MovDemoStub.enabled) {
+            MovDemoStub.movAccountState(context)?.let { _uiState.value = it }
+            return
+        }
         val appContext = context.applicationContext
         viewModelScope.launch {
             val (loggedIn, account) = withContext(Dispatchers.IO) {
@@ -70,7 +77,10 @@ class MovAccountBindingViewModel : ViewModel() {
             }
 
             val store = MovCredentialVaultStore(appContext)
-            val localCode = withContext(Dispatchers.IO) { store.recoveryCode(account) }
+            val masterCode = withContext(Dispatchers.IO) { MovAccountBindingClient.masterRecoveryCode(appContext) }
+            val localCode = withContext(Dispatchers.IO) {
+                MovAccountBindingClient.resolveEffectiveRecoveryCode(appContext, account)
+            }
             val providerToggles = withContext(Dispatchers.IO) {
                 MovBoundProvider.entries.associateWith { store.isProviderEnabled(account, it) }
             }
@@ -79,6 +89,7 @@ class MovAccountBindingViewModel : ViewModel() {
                 account = account,
                 isLoading = true,
                 hasLocalRecoveryCode = localCode != null,
+                hasMasterRecoveryCode = masterCode != null,
                 syncEnabled = withContext(Dispatchers.IO) { store.isSyncEnabled(account) },
                 autoRestoreEnabled = withContext(Dispatchers.IO) { store.isAutoRestoreEnabled(account) },
                 autoRefreshEnabled = withContext(Dispatchers.IO) { store.isAutoRefreshEnabled(account) },
@@ -87,19 +98,35 @@ class MovAccountBindingViewModel : ViewModel() {
 
             val vaultResult = MovAccountBindingClient.fetchVaultSnapshot(appContext)
             val devicesResult = MovAccountBindingClient.fetchDevices(appContext)
-            val snapshot = vaultResult.getOrNull()
-            val devices = devicesResult.getOrNull().orEmpty()
+            var snapshot = vaultResult.getOrNull()
+            var devices = devicesResult.getOrNull().orEmpty()
+
+            // Auto-unlock this device using the single master E2EE recovery code when it matches the cloud vault.
+            if (snapshot != null && masterCode != null && snapshot.keyId != null && !snapshot.currentDeviceTrusted) {
+                val matchesMaster = runCatching { MovEnvelope.keyId(masterCode) == snapshot.keyId }.getOrDefault(false)
+                if (matchesMaster) {
+                    val autoUnlock = MovAccountBindingClient.unlockWithRecoveryCode(appContext, "", requireDeviceApproval = false)
+                    if (autoUnlock.isSuccess) {
+                        snapshot = MovAccountBindingClient.fetchVaultSnapshot(appContext).getOrNull() ?: snapshot
+                        devices = MovAccountBindingClient.fetchDevices(appContext).getOrNull() ?: devices
+                    }
+                }
+            }
 
             if (snapshot != null) {
-                val validLocalCode = localCode?.takeIf { code ->
-                    snapshot.keyId == null || runCatching { MovEnvelope.keyId(code) == snapshot.keyId }.getOrDefault(false)
+                val effectiveCode = withContext(Dispatchers.IO) {
+                    MovAccountBindingClient.resolveEffectiveRecoveryCode(appContext, account, snapshot.keyId)
                 }
+                val legacyMismatch = snapshot.keyId != null && effectiveCode == null && masterCode != null
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
                     cloudKeyId = snapshot.keyId,
-                    hasLocalRecoveryCode = validLocalCode != null,
+                    hasLocalRecoveryCode = effectiveCode != null,
+                    hasMasterRecoveryCode = masterCode != null,
+                    legacyKeyMismatch = legacyMismatch,
                     currentDeviceTrusted = snapshot.currentDeviceTrusted,
                     requireDeviceApproval = snapshot.requireDeviceApproval,
+                    syncEnabled = withContext(Dispatchers.IO) { store.isSyncEnabled(account) },
                     cloudProviders = snapshot.providers,
                     devices = devices,
                     deviceCount = maxOf(snapshot.deviceCount, devices.size),
@@ -119,6 +146,47 @@ class MovAccountBindingViewModel : ViewModel() {
         val account = _uiState.value.account
         if (account.isBlank()) return null
         return MovCredentialVaultStore(context.applicationContext).recoveryCode(account)
+    }
+
+    fun enableWithMasterKey(context: Context, onDone: () -> Unit = {}) {
+        if (MovDemoStub.enabled) {
+            _uiState.value = _uiState.value.copy(
+                syncEnabled = true,
+                hasLocalRecoveryCode = true,
+                hasMasterRecoveryCode = true,
+                currentDeviceTrusted = true,
+                statusMessage = "已使用 Mov. 总恢复码开启平台登录态同步"
+            )
+            onDone()
+            return
+        }
+        val appContext = context.applicationContext
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isSyncing = true, errorMessage = null, statusMessage = null)
+            val unlockRes = MovAccountBindingClient.unlockWithRecoveryCode(appContext, "", requireDeviceApproval = false)
+            if (unlockRes.isFailure) {
+                _uiState.value = _uiState.value.copy(
+                    isSyncing = false,
+                    errorMessage = unlockRes.exceptionOrNull()?.message ?: "开启平台登录态同步失败"
+                )
+                return@launch
+            }
+            val uploadRes = MovAccountBindingClient.uploadEnabledProviders(appContext)
+            val restoreRes = MovAccountBindingClient.restoreFromCloud(appContext, overwriteExisting = false)
+            val uploaded = uploadRes.getOrNull().orEmpty()
+            val restored = restoreRes.getOrNull()?.restored.orEmpty()
+            val msg = buildList {
+                if (uploaded.isNotEmpty()) add("已上传 ${uploaded.joinToString("、") { it.label }}")
+                if (restored.isNotEmpty()) add("已恢复 ${restored.joinToString("、") { it.label }}")
+            }.joinToString("，").ifEmpty { "已开启平台登录态加密同步" }
+            _uiState.value = _uiState.value.copy(
+                isSyncing = false,
+                statusMessage = msg,
+                errorMessage = uploadRes.exceptionOrNull()?.message ?: restoreRes.exceptionOrNull()?.message
+            )
+            refresh(appContext)
+            onDone()
+        }
     }
 
     fun initializeVaultAndUpload(
@@ -245,6 +313,15 @@ class MovAccountBindingViewModel : ViewModel() {
     }
 
     fun approveDevice(context: Context, device: MovAuthorizedDevice) {
+        if (MovDemoStub.enabled) {
+            _uiState.value = _uiState.value.copy(
+                devices = _uiState.value.devices.map {
+                    if (it.id == device.id) it.copy(credTrusted = true, pendingApproval = null) else it
+                },
+                statusMessage = "已确认授权 ${device.deviceName}"
+            )
+            return
+        }
         val appContext = context.applicationContext
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isSyncing = true, errorMessage = null)
@@ -287,6 +364,10 @@ class MovAccountBindingViewModel : ViewModel() {
     }
 
     fun toggleSyncEnabled(context: Context, enabled: Boolean) {
+        if (MovDemoStub.enabled) {
+            _uiState.value = _uiState.value.copy(syncEnabled = enabled)
+            return
+        }
         val account = _uiState.value.account
         if (account.isBlank()) return
         val store = MovCredentialVaultStore(context.applicationContext)
@@ -322,6 +403,12 @@ class MovAccountBindingViewModel : ViewModel() {
     }
 
     fun toggleProviderSync(context: Context, provider: MovBoundProvider, enabled: Boolean) {
+        if (MovDemoStub.enabled) {
+            _uiState.value = _uiState.value.copy(
+                providerSyncEnabled = _uiState.value.providerSyncEnabled + (provider to enabled)
+            )
+            return
+        }
         val appContext = context.applicationContext
         val account = _uiState.value.account
         if (account.isBlank()) return

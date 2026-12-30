@@ -111,6 +111,9 @@ const NETEASE_QUALITY_OPTIONS = NETEASE_QUALITY_FALLBACK_ORDER.map(key => ({
 const YOUTUBE_QUALITY_OPTIONS = ['low', 'medium', 'high', 'very_high']
   .map(key => ({ key, label: key }))
 
+const QQ_QUALITY_OPTIONS = ['standard', 'high', 'lossless']
+  .map(key => ({ key, label: key }))
+
 const RESOLUTION_TTL_MS = 90_000
 const MAX_RESOLUTION_CACHE_ENTRIES = 256
 
@@ -614,7 +617,7 @@ function resolveQq(
     const codec = deriveCodecLabel(mimeType) ?? normalizeCodecName(result.format)
     const delivered = result.format === 'flac' ? 'lossless' : result.bitrate >= 320000 ? 'high' : 'standard'
     const audioInfo = createAudioInfo('qq', delivered, codec, mimeType, result.bitrate)
-    audioInfo.qualityOptions = [{ key: delivered, label: delivered }]
+    audioInfo.qualityOptions = QQ_QUALITY_OPTIONS
     return createSuccess(track, 'qq', settings, {
       url: result.url,
       bitrate: result.bitrate,

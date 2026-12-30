@@ -299,10 +299,58 @@ private fun createVerifiedMediaCache(
         .getOrNull()
 }
 
+private val mediaCachePreloadLock = Any()
+private var preloadedMediaCache: SimpleCache? = null
+private var preloadedMediaCacheSizeBytes: Long? = null
+
+internal fun PlayerManager.preloadMediaCacheOnIo(
+    app: Application,
+    maxCacheSizeBytes: Long
+) {
+    val effectiveSize = CacheSizePolicy.normalizeCacheSizeBytes(maxCacheSizeBytes)
+    if (effectiveSize <= 0L && effectiveSize != CacheSizePolicy.UNLIMITED_CACHE_SIZE_BYTES) {
+        return
+    }
+    synchronized(mediaCachePreloadLock) {
+        if (initialized || cache != null || preloadedMediaCache != null) {
+            return
+        }
+        val dbProvider = StandaloneDatabaseProvider(app)
+        val created = createVerifiedMediaCache(
+            app = app,
+            maxCacheSize = effectiveSize,
+            databaseProvider = dbProvider
+        )
+        if (created != null) {
+            preloadedMediaCache = created
+            preloadedMediaCacheSizeBytes = effectiveSize
+        }
+    }
+}
+
+private fun consumePreloadedMediaCache(expectedSizeBytes: Long): SimpleCache? {
+    synchronized(mediaCachePreloadLock) {
+        val existing = preloadedMediaCache ?: return null
+        val existingSize = preloadedMediaCacheSizeBytes
+        preloadedMediaCache = null
+        preloadedMediaCacheSizeBytes = null
+        if (existingSize == expectedSizeBytes) {
+            return existing
+        }
+        runCatching { existing.release() }
+        return null
+    }
+}
+
 internal fun PlayerManager.releaseMediaCache() {
     val mediaCache = cache
     cache = null
     mediaCache?.release()
+    synchronized(mediaCachePreloadLock) {
+        preloadedMediaCache?.let { runCatching { it.release() } }
+        preloadedMediaCache = null
+        preloadedMediaCacheSizeBytes = null
+    }
 }
 
 internal fun PlayerManager.initializeImpl(
@@ -421,12 +469,14 @@ internal fun PlayerManager.initializeImpl(
             effectiveMaxCacheSize > 0 ||
                 effectiveMaxCacheSize == CacheSizePolicy.UNLIMITED_CACHE_SIZE_BYTES
         ) {
-            val dbProvider = StandaloneDatabaseProvider(app)
-            val mediaCache = createVerifiedMediaCache(
-                app = app,
-                maxCacheSize = effectiveMaxCacheSize,
-                databaseProvider = dbProvider
-            )
+            val mediaCache = consumePreloadedMediaCache(effectiveMaxCacheSize) ?: run {
+                val dbProvider = StandaloneDatabaseProvider(app)
+                createVerifiedMediaCache(
+                    app = app,
+                    maxCacheSize = effectiveMaxCacheSize,
+                    databaseProvider = dbProvider
+                )
+            }
             if (mediaCache == null) {
                 cache = null
                 androidx.media3.datasource.DefaultDataSource.Factory(app, conditionalFactory)
@@ -871,6 +921,9 @@ internal fun PlayerManager.initializeImpl(
                     resetPlaybackRuntimeWatchdog(reason = "is_playing_false_without_intent")
                 }
                 val positionMs = resolveDisplayedPlaybackPosition(player.currentPosition)
+                if (!isPlaying && player.currentMediaItem != null) {
+                    _playbackPositionMs.value = positionMs
+                }
                 val shouldResumePlayback = shouldResumePlaybackSnapshot()
                 scheduleStatePersist(
                     positionMs = positionMs,
@@ -4048,6 +4101,10 @@ internal fun PlayerManager.releaseImpl() {
         clearPendingSeekPosition()
         _playbackPositionMs.value = 0L
 
+        previousQueue.value = null
+        notifiedSnapshot = null
+        queueSourceRoute.value = null
+        queueSourceTracks = emptyList()
         currentPlaylist = emptyList()
         currentIndex = -1
         consecutivePlayFailures = 0

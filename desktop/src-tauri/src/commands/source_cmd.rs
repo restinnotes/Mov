@@ -5,7 +5,8 @@
 //! - 与播放引擎无共享状态，评论请求失败只影响评论区，永远不阻塞播放/暂停/切歌/seek。
 
 use crate::api::bilibili::client::{
-    BiliChapterItem, BiliCommentPage, BiliSourceInfo, BiliVideoPageItem,
+    BiliChapterItem, BiliCommentPage, BiliSourceInfo, BiliUploaderProfile,
+    BiliUploaderVideoPage, BiliVideoPageItem,
 };
 use crate::error::AppResult;
 use crate::state::AppState;
@@ -22,6 +23,35 @@ pub async fn get_bili_video_pages(
     )
     .await
     .map_err(|_| crate::error::AppError::Api("分 P 请求超时".into()))?
+}
+
+#[tauri::command]
+pub async fn get_bili_uploader_profile(
+    mid: u64,
+    state: State<'_, AppState>,
+) -> AppResult<BiliUploaderProfile> {
+    state.bilibili().get_uploader_profile(mid).await
+}
+
+#[tauri::command]
+pub async fn get_bili_uploader_videos(
+    mid: u64,
+    page: Option<u32>,
+    page_size: Option<u32>,
+    order: Option<String>,
+    keyword: Option<String>,
+    state: State<'_, AppState>,
+) -> AppResult<BiliUploaderVideoPage> {
+    state
+        .bilibili()
+        .get_uploader_videos(
+            mid,
+            page.unwrap_or(1),
+            page_size.unwrap_or(24),
+            order.as_deref().unwrap_or("pubdate"),
+            keyword.as_deref().unwrap_or(""),
+        )
+        .await
 }
 
 #[tauri::command]

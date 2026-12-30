@@ -38,3 +38,15 @@ export function resolvePlaybackQueueStartIndex(
   }
   return firstIndex
 }
+
+/** Reuse pending occurrences, but keep the played prefix as history. */
+export function planQueueInsertion<T>(
+  queue: readonly T[], current: number, item: T, same: (a: T, b: T) => boolean,
+  pending?: ReadonlySet<number>,
+) {
+  if (current >= 0 && current < queue.length && same(queue[current], item)) return null
+  const existing = queue.findIndex((row, i) =>
+    (pending ? pending.has(i) : i > current) && same(row, item))
+  const previous = existing >= 0 && existing < current ? current - 1 : current
+  return { existing, previous, target: previous + 1 }
+}

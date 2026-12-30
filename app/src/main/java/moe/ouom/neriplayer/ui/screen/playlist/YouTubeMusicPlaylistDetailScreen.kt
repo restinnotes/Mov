@@ -231,6 +231,9 @@ fun YouTubeMusicPlaylistDetailScreen(
     val favoriteSongs = remember(allPlaylists, context) {
         FavoritesPlaylist.firstOrNull(allPlaylists, context)?.songs.orEmpty()
     }
+    val favoriteKeys = remember(favoriteSongs) {
+        favoriteSongs.mapTo(HashSet(favoriteSongs.size)) { it.stableKey() }
+    }
     val favoriteRepo = remember(context) { FavoritePlaylistRepository.getInstance(context) }
     val favorites by favoriteRepo.favorites.collectAsState()
     val favoriteAddedText = stringResource(R.string.favorite_added)
@@ -820,7 +823,7 @@ fun YouTubeMusicPlaylistDetailScreen(
                                 key = { _, song -> song.stableKey() }
                             ) { index, song ->
                                 val isCurrent = currentSong?.sameIdentityAs(song) == true
-                                val isFavoriteSong = favoriteSongs.any { it.sameIdentityAs(song) }
+                                val isFavoriteSong = favoriteKeys.contains(song.stableKey())
                                 PlaylistModernListItemSurface(
                                     coverUrl = resolvedPlaylist.coverUrl,
                                     offlineMode = offlineMode
@@ -850,7 +853,7 @@ fun YouTubeMusicPlaylistDetailScreen(
                                                     it.sameIdentityAs(song)
                                                 }
                                                 if (targetIndex >= 0) {
-                                                    onSongClick(visibleTracks, targetIndex)
+                                                    PlayerManager.playListRow(visibleTracks, targetIndex, onSongClick)
                                                 }
                                             }
                                         },

@@ -23,6 +23,7 @@ const emit = defineEmits<{
   selectAll: []
   invertSelection: []
   play: []
+  queueNext: []
   queue: []
   playlist: []
   download: []
@@ -48,6 +49,10 @@ const { t } = useI18n()
       <button v-if="showPlay" class="selection-btn" type="button" :disabled="selectedCount === 0" :title="t('common.play_selected')" @click="emit('play')">
         <span v-if="showLabels">{{ t('common.play_selected') }}</span>
         <span v-else class="material-symbols-rounded">play_arrow</span>
+      </button>
+      <button v-if="showQueue" class="selection-btn" type="button" :disabled="selectedCount === 0" :title="t('player.play_next')" @click="emit('queueNext')">
+        <span v-if="showLabels">{{ t('player.play_next') }}</span>
+        <span v-else class="material-symbols-rounded">queue_play_next</span>
       </button>
       <button v-if="showQueue" class="selection-btn" type="button" :disabled="selectedCount === 0" :title="t('common.queue_selected')" @click="emit('queue')">
         <span v-if="showLabels">{{ t('common.queue_selected') }}</span>

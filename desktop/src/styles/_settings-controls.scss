@@ -1,0 +1,145 @@
+.setting-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--md-surface-container);
+  margin-bottom: 8px;
+  transition: background var(--duration-short);
+
+  &:hover { background: var(--md-surface-container-high); }
+}
+
+.setting-icon-wrap {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-md);
+  background: var(--md-surface-container-high);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--md-on-surface-variant);
+
+  &.accent {
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+  }
+}
+
+.setting-info { flex: 1; min-width: 0; }
+.setting-title { font-size: var(--mov-row-title-size); font-weight: 500; }
+.setting-desc { font-size: var(--mov-sub-size); color: var(--mov-sub); margin-top: 3px; line-height: 1.5; overflow-wrap: anywhere; }
+
+.m3-switch {
+  position: relative;
+  flex-shrink: 0;
+  cursor: pointer;
+
+  input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: inherit;
+    z-index: 1;
+  }
+
+  input:focus-visible + .track { outline: 2px solid var(--mov-gold); outline-offset: 2px; }
+  input:disabled + .track { opacity: 0.55; }
+
+  .track {
+    display: flex;
+    align-items: center;
+    width: 52px;
+    height: 32px;
+    border-radius: 16px;
+    background: var(--md-surface-container-highest);
+    border: 2px solid var(--md-outline);
+    position: relative;
+    transition: background var(--duration-medium) var(--ease-standard),
+                border-color var(--duration-medium) var(--ease-standard);
+  }
+
+  .thumb {
+    position: absolute;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--md-outline);
+    top: 50%;
+    left: 6px;
+    transform: translateY(-50%);
+    transition: left var(--duration-medium) var(--ease-standard),
+                width var(--duration-medium) var(--ease-standard),
+                height var(--duration-medium) var(--ease-standard),
+                background var(--duration-medium) var(--ease-standard);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--md-on-primary);
+    font-size: 0;
+  }
+
+  input:checked + .track {
+    background: var(--md-primary);
+    border-color: var(--md-primary);
+
+    .thumb {
+      left: 22px;
+      width: 24px;
+      height: 24px;
+      background: var(--md-on-primary);
+      font-size: 14px;
+    }
+  }
+}
+
+.m3-chip {
+  padding: 6px 14px;
+  border-radius: var(--radius-full);
+  font-size: 13px;
+  font-weight: 500;
+  font-family: inherit;
+  background: var(--md-surface-container-highest);
+  color: var(--md-on-surface-variant);
+  border: 1px solid var(--md-outline-variant);
+  cursor: pointer;
+  transition: all var(--duration-short) var(--ease-standard);
+  white-space: nowrap;
+
+  &:hover { background: var(--md-surface-variant); }
+
+  &.active {
+    background: var(--md-primary);
+    color: var(--md-on-primary);
+    border-color: var(--md-primary);
+  }
+
+  &.sm {
+    padding: 4px 10px;
+    font-size: 12px;
+  }
+
+  /* 危险语义变体：error 色 outlined，用于重置身份等破坏性操作 */
+  &.danger {
+    color: var(--md-error);
+    border-color: color-mix(in srgb, var(--md-error) 40%, transparent);
+
+    &:hover { background: color-mix(in srgb, var(--md-error) 10%, transparent); }
+  }
+}
+
+@container settings (max-width: 540px) {
+  .setting-card {
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .setting-icon-wrap {
+    width: 36px;
+    height: 36px;
+  }
+}

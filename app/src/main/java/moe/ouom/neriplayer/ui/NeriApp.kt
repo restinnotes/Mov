@@ -249,8 +249,8 @@ import moe.ouom.neriplayer.ui.util.rememberSongDisplayCoverUrl
 import moe.ouom.neriplayer.ui.viewmodel.debug.LogViewerScreen
 import moe.ouom.neriplayer.data.model.NeteaseArtistSummary
 import moe.ouom.neriplayer.data.model.BiliUploaderSummary
-import moe.ouom.neriplayer.ui.viewmodel.playlist.BiliVideoItem
 import moe.ouom.neriplayer.data.model.SongItem
+import moe.ouom.neriplayer.core.player.source.toSongItem
 import moe.ouom.neriplayer.ui.viewmodel.tab.AlbumSummary
 import moe.ouom.neriplayer.ui.viewmodel.tab.BiliPlaylist
 import moe.ouom.neriplayer.ui.viewmodel.tab.PlaylistSummary
@@ -1452,7 +1452,7 @@ private fun NeriAppContent(
     )
     var showNowPlaying by rememberSaveable { mutableStateOf(false) }
     var showNowPlayingLyrics by rememberSaveable { mutableStateOf(false) }
-    var currentPlaybackSourceRoute by rememberSaveable { mutableStateOf<String?>(null) }
+    val currentPlaybackSourceRoute by PlayerManager.queueSourceRoute.collectAsStateWithLifecycle()
     var restoreLyricsAfterAlbumBack by rememberSaveable { mutableStateOf(false) }
     var lyricsAlbumRouteObserved by rememberSaveable { mutableStateOf(false) }
     val devModeEnabled by repo.devModeEnabledFlow.collectAsStateWithLifecycle(initialValue = false)
@@ -2130,23 +2130,13 @@ private fun NeriAppContent(
     ) {
         restoreLyricsAfterAlbumBack = false
         lyricsAlbumRouteObserved = false
-        currentPlaybackSourceRoute = sourceRoute
         PlayerManager.prefetchYouTubePlayableUrlWindow(
             playlist = songs,
             startIndex = index,
             source = "ui_click_before_play"
         )
         // 播放队列可能包含歌词等大字段, 避免通过 Binder 传整份歌单导致崩溃
-        val localPlaylistId = localPlaylistIdFromSourceRoute(sourceRoute)
-        if (localPlaylistId == null) {
-            PlayerManager.playPlaylist(songs, index)
-        } else {
-            PlayerManager.playLocalPlaylist(
-                playlistId = localPlaylistId,
-                songs = songs,
-                startIndex = index
-            )
-        }
+        PlayerManager.playSourceList(songs, index, sourceRoute, localPlaylistIdFromSourceRoute(sourceRoute))
         // 先提交当前歌曲, 播放页首帧不能继续绘制上一首封面
         showNowPlaying = true
         scheduleAudioServiceStart(
@@ -2155,17 +2145,16 @@ private fun NeriAppContent(
         )
     }
 
-    fun playSongPreservingQueueAndOpenNowPlaying(song: SongItem, includeBiliSeason: Boolean = false) {
+    fun playSongPreservingQueueAndOpenNowPlaying(song: SongItem, expandParts: Boolean = true) {
         restoreLyricsAfterAlbumBack = false
         lyricsAlbumRouteObserved = false
-        currentPlaybackSourceRoute = null
         PlayerManager.prefetchYouTubePlayableUrlWindow(
             playlist = listOf(song),
             startIndex = 0,
             source = "ui_click_preserve_queue_before_play"
         )
         if (moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled) {
-            PlayerManager.playSongAppendingToQueue(song, includeBiliSeason = includeBiliSeason)
+            PlayerManager.playSongAppendingToQueue(song, expandParts = expandParts)
         } else PlayerManager.replaceCurrentInQueueAndPlay(song)
         // 先提交当前歌曲, 播放页首帧不能继续绘制上一首封面
         showNowPlaying = true
@@ -2193,29 +2182,13 @@ private fun NeriAppContent(
         scheduleAudioServiceStart(source, false)
     }
 
-    fun playBiliAudioAndOpenNowPlayingWithSource(
-        videos: List<BiliVideoItem>,
-        index: Int,
-        sourceRoute: String?
-    ) {
-        restoreLyricsAfterAlbumBack = false
-        lyricsAlbumRouteObserved = false
-        currentPlaybackSourceRoute = sourceRoute
-        NPLogger.d("NERI-App", "Playing audio from Bili video: ${videos[index].title}")
-        PlayerManager.playBiliVideoAsAudio(videos, index)
-        showNowPlaying = true
-        ensureAudioServiceStarted(source = "play_bili_audio_and_open_now_playing")
-    }
-
-    fun playBiliPartsAndOpenNowPlayingWithSource(
+    fun playBiliPartsAndOpenNowPlaying(
         videoInfo: BiliClient.VideoBasicInfo,
         index: Int,
-        coverUrl: String,
-        sourceRoute: String?
+        coverUrl: String
     ) {
         restoreLyricsAfterAlbumBack = false
         lyricsAlbumRouteObserved = false
-        currentPlaybackSourceRoute = sourceRoute
         NPLogger.d("NERI-App", "Playing parts from Bili video: ${videoInfo.title}")
         if (moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled) {
             moe.ouom.neriplayer.core.classical.queue.sharedBiliVideoInfoCache.put(videoInfo.bvid, videoInfo)
@@ -2225,19 +2198,6 @@ private fun NeriAppContent(
         } else PlayerManager.playBiliVideoParts(videoInfo, index, coverUrl)
         showNowPlaying = true
         ensureAudioServiceStarted(source = "play_bili_parts_and_open_now_playing")
-    }
-
-    fun playBiliPartsAndOpenNowPlaying(
-        videoInfo: BiliClient.VideoBasicInfo,
-        index: Int,
-        coverUrl: String
-    ) {
-        playBiliPartsAndOpenNowPlayingWithSource(
-            videoInfo = videoInfo,
-            index = index,
-            coverUrl = coverUrl,
-            null
-        )
     }
 
     fun neteasePlaylistSourceRoute(playlist: PlaylistSummary): String {
@@ -2408,6 +2368,7 @@ private fun NeriAppContent(
                 )
             }
             var pendingExploreSearchQuery by rememberSaveable { mutableStateOf<String?>(null) }
+            var pendingQqSinger by remember { mutableStateOf<moe.ouom.neriplayer.core.api.qq.QqSingerRef?>(null) }
             val activeAdvancedGlassOwners: Set<Any> = remember(
                 visibleNavigationOwners,
                 visibleMainTabGlassOwners,
@@ -2508,42 +2469,20 @@ private fun NeriAppContent(
 
                 latestOnLauncherShortcutRequestConsumed(request)
             }
-            suspend fun preloadNeteaseDetailRouteCover(route: String) {
-                val coverUrl = runCatching {
-                    when {
-                        route.startsWith("playlist_detail/") -> {
-                            val json = Uri.decode(route.substringAfter("playlist_detail/"))
-                            navigationGson.fromJson(json, PlaylistSummary::class.java).picUrl
-                        }
-                        route.startsWith("netease_album_detail/") -> {
-                            val json = Uri.decode(route.substringAfter("netease_album_detail/"))
-                            navigationGson.fromJson(json, AlbumSummary::class.java).picUrl
-                        }
-                        else -> null
-                    }
-                }.getOrNull()
-                CoverArtColorCache.preload(context, coverUrl, offlineMode)
-            }
             fun navigateToNeteaseAlbum(
                 album: AlbumSummary,
                 afterNavigate: () -> Unit = {}
             ) {
-                scope.launch {
-                    CoverArtColorCache.preload(context, album.picUrl, offlineMode)
-                    navController.navigate(neteaseAlbumSourceRoute(album)) {
-                        launchSingleTop = true
-                    }
-                    afterNavigate()
+                navController.navigate(neteaseAlbumSourceRoute(album)) {
+                    launchSingleTop = true
                 }
+                afterNavigate()
             }
             fun navigateToPlaybackSourceRoute(route: String) {
-                scope.launch {
-                    preloadNeteaseDetailRouteCover(route)
-                    showNowPlayingLyrics = false
-                    showNowPlaying = false
-                    navController.navigate(route) {
-                        launchSingleTop = true
-                    }
+                showNowPlayingLyrics = false
+                showNowPlaying = false
+                navController.navigate(route) {
+                    launchSingleTop = true
                 }
             }
             fun navigateToNeteaseArtist(artist: NeteaseArtistSummary) {
@@ -2670,6 +2609,104 @@ private fun NeriAppContent(
 
             val snackbarHostState = remember { SnackbarHostState() }
             val homeHostRuntimeState = rememberHomeHostRuntimeState()
+            if (moe.ouom.neriplayer.core.demo.MovDemoStub.enabled) {
+                val demoScreen by moe.ouom.neriplayer.core.demo.MovDemoStub.pendingScreen.collectAsStateWithLifecycle()
+                val demoSeq by moe.ouom.neriplayer.core.demo.MovDemoStub.pendingScreenSeq.collectAsStateWithLifecycle()
+                val demoContext = LocalContext.current.applicationContext
+                val demoScope = rememberCoroutineScope()
+                var demoMultiPartTarget by remember {
+                    mutableStateOf<moe.ouom.neriplayer.core.demo.MovDemoStub.DemoMultiPartTarget?>(null)
+                }
+                LaunchedEffect(Unit) {
+                    moe.ouom.neriplayer.core.demo.MovDemoStub.ensureDemoPlaylistsSeeded(demoContext)
+                }
+                LaunchedEffect(demoScreen, demoSeq) {
+                    when (demoScreen) {
+                        "feed", "onboarding" -> {
+                            demoMultiPartTarget = null
+                            showNowPlaying = false
+                            navigateToMainTab(Destinations.Home.route)
+                        }
+                        "radar", "explore" -> {
+                            demoMultiPartTarget = null
+                            showNowPlaying = false
+                            navigateToMainTab(Destinations.Explore.route)
+                        }
+                        "multip" -> {
+                            showNowPlaying = false
+                            navigateToMainTab(Destinations.Home.route)
+                            demoMultiPartTarget = moe.ouom.neriplayer.core.demo.MovDemoStub.multiPartDemoTarget(demoContext)
+                        }
+                        "library" -> {
+                            demoMultiPartTarget = null
+                            showNowPlaying = false
+                            moe.ouom.neriplayer.core.demo.MovDemoStub.ensureDemoPlaylistsSeeded(demoContext)
+                            navigateToMainTab(Destinations.Library.route)
+                        }
+                        "smart" -> {
+                            demoMultiPartTarget = null
+                            showNowPlaying = false
+                            pendingExploreSearchQuery = ""
+                            navigateToMainTab(Destinations.Explore.route)
+                        }
+                        "binding", "approve" -> {
+                            demoMultiPartTarget = null
+                            showNowPlaying = false
+                            navigateToMainTab(Destinations.Settings.route)
+                        }
+                        "stats" -> {
+                            demoMultiPartTarget = null
+                            showNowPlaying = false
+                            navController.navigate(Destinations.PlaybackStats.route) {
+                                launchSingleTop = true
+                            }
+                        }
+                        "player", "title", "comment" -> {
+                            demoMultiPartTarget = null
+                            val queue = moe.ouom.neriplayer.core.demo.MovDemoStub.featuredQueue(demoContext)
+                            val featured = queue.firstOrNull()
+                            if (featured != null) {
+                                PlayerManager.currentPlaylist = queue
+                                PlayerManager.currentIndex = 0
+                                PlayerManager._currentSongFlow.value = featured
+                                PlayerManager._currentQueueFlow.value = queue
+                                PlayerManager.bumpCurrentQueueDisplayRevision()
+                                PlayerManager._playbackDurationMs.value = featured.durationMs
+                                PlayerManager._playbackPositionMs.value = 3L * 60_000L + 18_000L
+                                PlayerManager._isPlayingFlow.value = false
+                                showNowPlayingLyrics = false
+                                showNowPlaying = true
+                            }
+                        }
+                    }
+                }
+                demoMultiPartTarget?.let { target ->
+                    moe.ouom.neriplayer.ui.component.classical.BiliVideoPartsSheet(
+                        bvid = target.bvid,
+                        fallbackTitle = target.title,
+                        cover = target.coverUrl,
+                        preferredCid = null,
+                        onDismiss = { demoMultiPartTarget = null },
+                        onPlay = { song ->
+                            demoMultiPartTarget = null
+                            val singleQueue = listOf(song)
+                            PlayerManager.currentPlaylist = singleQueue
+                            PlayerManager.currentIndex = 0
+                            PlayerManager._currentSongFlow.value = song
+                            PlayerManager._currentQueueFlow.value = singleQueue
+                            PlayerManager.bumpCurrentQueueDisplayRevision()
+                            PlayerManager._playbackDurationMs.value = song.durationMs
+                            PlayerManager._playbackPositionMs.value = 0L
+                            PlayerManager._isPlayingFlow.value = false
+                            showNowPlayingLyrics = false
+                            showNowPlaying = true
+                        },
+                        snackbarHostState = snackbarHostState,
+                        feedbackScope = demoScope,
+                        resolvedInfo = null,
+                    )
+                }
+            }
 
             @Composable
             fun RenderNavigationScene(
@@ -2782,12 +2819,19 @@ private fun NeriAppContent(
                         onOpenHistory = { navController.navigate(Destinations.Recent.route) },
                         onOpenStats = { navController.navigate(Destinations.PlaybackStats.route) },
                         onOpenLibrary = { navigateToMainTab(Destinations.Library.route) },
+                        onOpenTopicKey = { topicKey ->
+                            navController.navigate(Destinations.SmartPlaylistDetail.createRoute(topicKey)) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onSearchTopic = { query ->
+                            pendingExploreSearchQuery = query
+                            navigateToMainTab(Destinations.Explore.route)
+                        },
                         offlineMode = offlineMode,
                         runtimeState = homeHostRuntimeState,
                         onSongClick = ::playSongsAndOpenNowPlaying,
                         onSongClickWithSourceRoute = ::playSongsAndOpenNowPlaying,
-                        onPlayBiliAudioWithSourceRoute = ::playBiliAudioAndOpenNowPlayingWithSource,
-                        onPlayBiliPartsWithSourceRoute = ::playBiliPartsAndOpenNowPlayingWithSource,
                         neteasePlaylistSourceRoute = ::neteasePlaylistSourceRoute,
                         neteaseAlbumSourceRoute = ::neteaseAlbumSourceRoute,
                         biliPlaylistSourceRoute = ::biliPlaylistSourceRoute,
@@ -2815,13 +2859,16 @@ private fun NeriAppContent(
                         onSongClickWithSourceRoute = ::playSongsAndOpenNowPlaying,
                         neteasePlaylistSourceRoute = ::neteasePlaylistSourceRoute,
                         onSongPlayPreservingQueue = { song ->
-                            playSongPreservingQueueAndOpenNowPlaying(song, includeBiliSeason = true)
+                            playSongPreservingQueueAndOpenNowPlaying(song, expandParts = true)
                         },
                         onSongPlayNext = ::addSongToQueueNextFromSearch,
                         onSongAddToQueueEnd = ::addSongToQueueEndFromSearch,
                         onPlayParts = ::playBiliPartsAndOpenNowPlaying,
+                        biliPlaylistSourceRoute = ::biliPlaylistSourceRoute,
                         pendingSearchQuery = pendingExploreSearchQuery,
                         onPendingSearchConsumed = { pendingExploreSearchQuery = null },
+                        pendingQqSinger = pendingQqSinger,
+                        onPendingQqSingerConsumed = { pendingQqSinger = null },
                         coherentFeedbackEnabled = coherentFeedbackEnabled,
                         renderScene = { revealTop, translationY, scale, sceneDepth, sceneContent ->
                             RenderMainTabNavigationScene(
@@ -2839,8 +2886,6 @@ private fun NeriAppContent(
                         onSongPlayNext = ::addSongToQueueNextFromSearch,
                         onSongAddToQueueEnd = ::addSongToQueueEndFromSearch,
                         onSongClickWithSourceRoute = ::playSongsAndOpenNowPlaying,
-                        onPlayBiliAudioWithSourceRoute = ::playBiliAudioAndOpenNowPlayingWithSource,
-                        onPlayBiliPartsWithSourceRoute = ::playBiliPartsAndOpenNowPlayingWithSource,
                         neteasePlaylistSourceRoute = ::neteasePlaylistSourceRoute,
                         neteaseAlbumSourceRoute = ::neteaseAlbumSourceRoute,
                         biliPlaylistSourceRoute = ::biliPlaylistSourceRoute,
@@ -3453,9 +3498,23 @@ private fun NeriAppContent(
                                         OfflineModeBottomBanner()
                                     }
 
+                                    val navWebDavVm: moe.ouom.neriplayer.ui.viewmodel.WebDavSyncViewModel =
+                                        androidx.lifecycle.viewmodel.compose.viewModel()
+                                    val navWebDavCtx = androidx.compose.ui.platform.LocalContext.current
+                                    LaunchedEffect(navWebDavVm, navWebDavCtx) {
+                                        navWebDavVm.initialize(navWebDavCtx)
+                                    }
+                                    val navWebDavState by navWebDavVm.uiState.collectAsStateWithLifecycle()
+                                    val showSettingsSyncAlert = !offlineMode &&
+                                        navWebDavState.isConfigured &&
+                                        !navWebDavState.isSyncing &&
+                                        (navWebDavState.requiresRecovery ||
+                                            (navWebDavState.syncIssue != null &&
+                                                navWebDavState.syncIssue != moe.ouom.neriplayer.data.sync.webdav.SyncIssue.PENDING))
                                     NeriBottomBar(
                                         modifier = Modifier.fillMaxWidth(),
                                         selectAlpha = selectAlpha,
+                                        showSettingsAlertDot = showSettingsSyncAlert,
                                         items = bottomBarItems,
                                         currentDestination = backEntry?.destination,
                                         onItemSelected = { dest ->
@@ -3778,20 +3837,8 @@ private fun NeriAppContent(
                                             suppressVisibilityTransition =
                                                 suppressBiliPlaylistVisibilityTransition,
                                             onBack = { navController.popBackStack() },
-                                            onPlayAudio = { videos, index ->
-                                                playBiliAudioAndOpenNowPlayingWithSource(
-                                                    videos = videos,
-                                                    index = index,
-                                                    sourceRoute = biliPlaylistSourceRoute(playlist)
-                                                )
-                                            },
-                                            onPlayParts = { videoInfo, index, coverUrl ->
-                                                playBiliPartsAndOpenNowPlayingWithSource(
-                                                    videoInfo = videoInfo,
-                                                    index = index,
-                                                    coverUrl = coverUrl,
-                                                    sourceRoute = biliPlaylistSourceRoute(playlist)
-                                                )
+                                            onSongClick = { songs, index ->
+                                                playSongsAndOpenNowPlaying(songs, index, biliPlaylistSourceRoute(playlist))
                                             },
                                             offlineMode = offlineMode
                                         )
@@ -3829,20 +3876,9 @@ private fun NeriAppContent(
                                             uploader = uploader,
                                             onBack = { navController.popBackStack() },
                                             onPlayAudio = { videos, index ->
-                                                playBiliAudioAndOpenNowPlayingWithSource(
-                                                    videos = videos,
-                                                    index = index,
-                                                    sourceRoute = biliUploaderSourceRoute(uploader)
-                                                )
+                                                videos.getOrNull(index)?.let { playSongPreservingQueueAndOpenNowPlaying(it.toSongItem()) }
                                             },
-                                            onPlayParts = { videoInfo, index, coverUrl ->
-                                                playBiliPartsAndOpenNowPlayingWithSource(
-                                                    videoInfo = videoInfo,
-                                                    index = index,
-                                                    coverUrl = coverUrl,
-                                                    sourceRoute = biliUploaderSourceRoute(uploader)
-                                                )
-                                            },
+                                            onPlayParts = ::playBiliPartsAndOpenNowPlaying,
                                             onContentClick = { playlist ->
                                                 navController.navigate(
                                                     biliPlaylistSourceRoute(playlist)
@@ -3904,6 +3940,7 @@ private fun NeriAppContent(
                                             onSearchMore = { query ->
                                                 pendingExploreSearchQuery = query
                                                 navController.popBackStack()
+                                                navigateToMainTab(Destinations.Explore.route)
                                             },
                                         )
                                     }
@@ -3988,7 +4025,10 @@ private fun NeriAppContent(
                                     RenderNavHostScene(Destinations.PlaybackStats.route) {
                                         PlaybackStatsScreen(
                                             onBack = { navController.popBackStack() },
-                                            onSongClick = ::playSongsAndOpenNowPlaying,
+                                            onSongClick = { songs, index ->
+                                                if (songs.size == 1) playSongPreservingQueueAndOpenNowPlaying(songs.single(), false)
+                                                else playSongsAndOpenNowPlaying(songs, index)
+                                            },
                                             offlineMode = offlineMode
                                         )
                                     }
@@ -4577,7 +4617,7 @@ private fun NeriAppContent(
                                 NowPlayingScreen(
                                     playerVisible = showNowPlaying,
                                     onNavigateUp = { showNowPlaying = false },
-                                    onPlaybackQueueCleared = { currentPlaybackSourceRoute = null },
+                                    onPlaybackQueueCleared = { PlayerManager.queueSourceRoute.value = null },
                                     onOpenCurrentPlaybackSource = currentSourceRoute?.let { route ->
                                         {
                                             navigateToPlaybackSourceRoute(route)
@@ -4596,6 +4636,10 @@ private fun NeriAppContent(
                                     onEnterArtist = ::navigateToNeteaseArtist,
                                     onEnterBiliUploader = ::navigateToBiliUploader,
                                     onEnterYouTubeCreator = ::navigateToYouTubeMusicCreator,
+                                    onEnterQqSinger = { mid, name ->
+                                        pendingQqSinger = moe.ouom.neriplayer.core.api.qq.QqSingerRef(mid = mid, name = name)
+                                        navigateToMainTab(Destinations.Explore.route)
+                                    },
                                     lyricBlurEnabled = lyricBlurEnabled,
                                     lyricBlurAmount = lyricBlurAmount,
                                     lyricFontScales = lyricFontScales,

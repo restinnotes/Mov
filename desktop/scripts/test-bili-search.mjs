@@ -8,7 +8,9 @@ const stubs = {
   '@/utils/logger': 'export const createLogger = () => ({ warn() {}, error() {} })',
   './classicalCatalog': `export const useClassicalCatalogStore = () => ({
     async ensureLoaded() {},
+    searchObservedBiliParts: () => [],
     buildExploreSearchPlan: q => ({
+      original: q, composerKeys: [], performerKeys: [], workKeys: [],
       byPlatform: { bilibili: q === '舒伯特' ? [q, 'Schubert'] : [q], netease: [q] },
     }),
   })`,
@@ -16,7 +18,9 @@ const stubs = {
 const hooks = registerHooks({
   resolve(specifier, context, next) {
     if (specifier in stubs) return { shortCircuit: true, url: 'data:text/javascript,' + encodeURIComponent(stubs[specifier]) }
-    if (specifier === '@/modules/classical/catalogFold') specifier = '../modules/classical/catalogFold.ts'
+    if (specifier.startsWith('@/modules/')) {
+      return { shortCircuit: true, url: new URL('../src/' + specifier.slice(2) + '.ts', import.meta.url).href }
+    }
     return next(specifier, context)
   },
 })
@@ -31,6 +35,10 @@ test('aggregate search pages only the original Bilibili query and keeps other so
   const store = useSearchStore(createPinia())
   const calls = []
   globalThis.searchInvoke = async (cmd, args) => {
+    if (cmd === 'get_search_entitlements') {
+      calls.push([cmd, args.sources])
+      return { qq: 'unknown', netease: 'anonymous' }
+    }
     calls.push([cmd, args.query, args.page])
     if (cmd === 'search') return [{ source: 'netease', id: 'song' }]
     if (args.query === 'Schubert') return page(2, 'alt')
@@ -44,6 +52,7 @@ test('aggregate search pages only the original Bilibili query and keeps other so
   assert.deepEqual(store.results.map(item => item.id), [...before, 'two'])
   assert.equal(store.biliNext, null)
   assert.deepEqual(calls, [
+    ['get_search_entitlements', ['bilibili', 'netease']],
     ['search_bilibili_page', '舒伯特', 1], ['search', '舒伯特', undefined],
     ['search_bilibili_page', 'Schubert', 1], ['search_bilibili_page', '舒伯特', 2],
   ])
@@ -136,4 +145,28 @@ test('a duplicate page still advances and distinct case-sensitive BV IDs are ret
   await store.loadMoreBili()
   assert.deepEqual(store.results.map(item => item.id), ['bilibili:BV1A', 'bilibili:BV1a'])
   assert.equal(store.biliNext, null)
+})
+
+test('aggregate search refreshes membership after login and respects source selection', async () => {
+  const store = useSearchStore(createPinia())
+  const checks = []
+  let netease = 'anonymous'
+  globalThis.searchInvoke = async (cmd, args) => {
+    if (cmd === 'get_search_entitlements') {
+      checks.push([...args.sources])
+      return { qq: 'unknown', netease }
+    }
+    if (cmd === 'search_bilibili_page') return page(null, 'video')
+    return [{ source: 'netease', id: 'paid', fee: 1 }]
+  }
+  await store.search('Bach', 'aggregate', ['netease'])
+  assert.deepEqual(store.results, [])
+  assert.deepEqual(store.restrictedResults.map(item => item.id), ['paid'])
+  netease = 'vip'
+  await store.search('Bach', 'aggregate', ['netease'])
+  assert.deepEqual(store.results.map(item => item.id), ['paid'])
+  assert.deepEqual(store.restrictedResults, [])
+  await store.search('Bach', 'aggregate', ['bilibili'])
+  assert.deepEqual(store.results.map(item => item.id), ['video'])
+  assert.deepEqual(checks, [['netease'], ['netease']])
 })

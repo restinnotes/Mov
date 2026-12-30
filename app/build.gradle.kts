@@ -77,6 +77,7 @@ android {
         buildConfigField("String", "TAG", "\"[NeriPlayer]\"")
         buildConfigField("long", "BUILD_TIMESTAMP", "${System.currentTimeMillis()}L")
         buildConfigField("boolean", "CLASSICAL_LOW_POWER", "true")
+        buildConfigField("boolean", "MOV_DEMO_STUB", "false")
 
         // 仅保留应用实际支持的中/英文资源，过滤三方库带入的数十种无用语言
         androidResources {
@@ -140,7 +141,6 @@ android {
 
     sourceSets {
         getByName("main") {
-            assets.directories.add("../website/help")
             assets.directories.add("../desktop/src-tauri/radar")
         }
         getByName("androidTest") {

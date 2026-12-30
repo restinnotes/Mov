@@ -11,6 +11,12 @@ import { AUTH_CHANGED_EVENT, useAuthStore } from './auth'
 import { useHistoryStore } from './history'
 import type { BiliMusicUpdateItem } from './movWorkspace'
 
+function isDemoStubActive(): boolean {
+  return import.meta.env.VITE_MOV_DEMO_STUB === 'true' ||
+    (import.meta.env.DEV && typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('demoStub') === '1')
+}
+
 export const useBiliRadarStore = defineStore('biliRadar', () => {
   const auth = useAuthStore()
   const history = useHistoryStore()
@@ -37,6 +43,7 @@ export const useBiliRadarStore = defineStore('biliRadar', () => {
   }
 
   watch(() => [auth.bilibili.loggedIn, auth.bilibili.nickname], () => {
+    if (isDemoStubActive()) return
     resetState()
   }, { flush: 'sync' })
 
@@ -74,6 +81,7 @@ export const useBiliRadarStore = defineStore('biliRadar', () => {
   }
 
   async function ensureLoaded() {
+    if (isDemoStubActive()) return
     if (!auth.bilibili.loggedIn || loading.value || expired.value || attempted.value || items.value.length > 0) {
       return
     }
@@ -81,6 +89,13 @@ export const useBiliRadarStore = defineStore('biliRadar', () => {
   }
 
   async function refresh() {
+    if (import.meta.env.DEV || import.meta.env.VITE_MOV_DEMO_STUB === 'true') {
+      if (isDemoStubActive()) {
+        const { rotateDesktopDemoRadar } = await import('@/demo/movDemoStub')
+        await rotateDesktopDemoRadar()
+        return
+      }
+    }
     if (!auth.bilibili.loggedIn || loading.value) return
     const current = session
     loading.value = true

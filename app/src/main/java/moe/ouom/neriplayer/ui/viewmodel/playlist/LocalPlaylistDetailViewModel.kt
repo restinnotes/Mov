@@ -250,6 +250,12 @@ class LocalPlaylistDetailViewModel(application: Application) : AndroidViewModel(
         }
     }
 
+    fun updateCustomCover(customCoverUrl: String?) {
+        launchPlaylistMutation("updatePlaylistCustomCover") {
+            repo.updatePlaylistCustomCover(playlistId, customCoverUrl)
+        }
+    }
+
     fun scanDeviceSongs(onResult: (LocalAudioImportResult) -> Unit) {
         startLocalAudioScan(onResult) {
             LocalAudioImportManager.scanDeviceSongs(app)
@@ -620,7 +626,7 @@ class LocalPlaylistDetailViewModel(application: Application) : AndroidViewModel(
                 runLocalPlaylistMutationSafely("refreshScannedLocalSongMetadata") {
                     repo.refreshScannedLocalSongMetadata(
                         songs = localSongs,
-                        includeEmbeddedAssets = false
+                        includeEmbeddedAssets = true
                     ) { processed, total ->
                         if (metadataRefreshSessionId == sessionId) {
                             _metadataProcessingState.value = LocalMetadataProcessingState(

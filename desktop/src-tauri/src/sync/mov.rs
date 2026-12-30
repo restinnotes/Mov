@@ -2,6 +2,8 @@ use crate::error::{AppError, AppResult};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use rand::{rngs::OsRng, RngCore};
 use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
+use ring::agreement::{agree_ephemeral, EphemeralPrivateKey, UnparsedPublicKey, ECDH_P256};
+use ring::rand::SystemRandom;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -39,6 +41,9 @@ pub fn write_secret(id: &str, value: &str) -> AppResult<()> {
 fn key_name(account: &str) -> String {
     format!("library-{}", hex::encode(Sha256::digest(account.to_ascii_lowercase())))
 }
+fn cred_key_name(account: &str) -> String {
+    format!("cred-{}", hex::encode(Sha256::digest(account.to_ascii_lowercase())))
+}
 pub fn forget(account: &str) -> AppResult<()> {
     forget_secret(&key_name(account))
 }
@@ -67,6 +72,20 @@ impl Vault {
     }
     pub fn save(&self) -> AppResult<()> {
         write_secret(&key_name(&self.account), &hex::encode(self.key))
+    }
+    pub fn load_cred(account: &str) -> AppResult<Option<Self>> {
+        read_secret(&cred_key_name(account))?
+            .map(|code| Self::parse(account, &code))
+            .transpose()
+    }
+    pub fn save_cred(&self) -> AppResult<()> {
+        write_secret(&cred_key_name(&self.account), &hex::encode(self.key))
+    }
+    pub fn forget_cred(account: &str) -> AppResult<()> {
+        forget_secret(&cred_key_name(account))
+    }
+    pub fn recovery_code_hex(&self) -> String {
+        hex::encode(self.key)
     }
     pub fn fingerprint(&self) -> String { hex::encode(Sha256::digest(self.key)) }
 
@@ -118,6 +137,129 @@ impl Vault {
     }
 }
 
+pub struct PendingEcdhKey {
+    private_key: EphemeralPrivateKey,
+}
+
+impl PendingEcdhKey {
+    pub fn generate() -> AppResult<Self> {
+        let rng = SystemRandom::new();
+        let private_key = EphemeralPrivateKey::generate(&ECDH_P256, &rng)
+            .map_err(|_| AppError::Crypto("生成设备临时密钥失败".into()))?;
+        Ok(Self { private_key })
+    }
+
+    pub fn export_public_key_b64(&self) -> AppResult<String> {
+        let public_key = self
+            .private_key
+            .compute_public_key()
+            .map_err(|_| AppError::Crypto("导出设备公钥失败".into()))?;
+        let raw = public_key.as_ref();
+        if raw.len() != 65 || raw[0] != 0x04 {
+            return Err(AppError::Crypto("设备公钥格式无效".into()));
+        }
+        Ok(STANDARD.encode(raw))
+    }
+
+    pub fn into_inner(self) -> EphemeralPrivateKey {
+        self.private_key
+    }
+}
+
+fn decode_uncompressed_p256_pub(b64: &str) -> AppResult<Vec<u8>> {
+    let raw = STANDARD.decode(b64.trim()).map_err(|_| invalid())?;
+    if raw.len() != 65 || raw[0] != 0x04 {
+        return Err(invalid());
+    }
+    Ok(raw)
+}
+
+fn device_approve_info(account: &str) -> String {
+    format!("mov:device-approve:1:{}", account.to_ascii_lowercase())
+}
+
+fn derive_device_wrap_key(
+    private_key: EphemeralPrivateKey,
+    peer_raw: &[u8],
+    info: &[u8],
+) -> AppResult<[u8; 32]> {
+    agree_ephemeral(
+        private_key,
+        &UnparsedPublicKey::new(&ECDH_P256, peer_raw),
+        |shared_secret| {
+            let mut hasher = Sha256::new();
+            hasher.update(shared_secret);
+            hasher.update(info);
+            let digest = hasher.finalize();
+            let mut key = [0u8; 32];
+            key.copy_from_slice(&digest);
+            key
+        },
+    )
+    .map_err(|_| invalid())
+}
+
+/// End-to-end wraps the 32-byte credential recovery key for a pending device
+/// using ephemeral ECDH P-256 + SHA-256(shared || info) + AES-256-GCM.
+pub fn wrap_key_for_device(
+    account: &str,
+    recovery_code_hex: &str,
+    target_public_key_b64: &str,
+) -> AppResult<(String, String)> {
+    let vault = Vault::parse(account, recovery_code_hex)?;
+    let peer_raw = decode_uncompressed_p256_pub(target_public_key_b64)?;
+    let ephemeral = PendingEcdhKey::generate()?;
+    let ephemeral_pub_b64 = ephemeral.export_public_key_b64()?;
+    let info = device_approve_info(account);
+    let wrap_key = derive_device_wrap_key(ephemeral.into_inner(), &peer_raw, info.as_bytes())?;
+
+    let mut iv = [0u8; 12];
+    OsRng.fill_bytes(&mut iv);
+    let cipher = UnboundKey::new(&AES_256_GCM, &wrap_key)
+        .map(LessSafeKey::new)
+        .map_err(|_| invalid())?;
+    let mut output = Vec::with_capacity(12 + 32 + 16);
+    output.extend_from_slice(&iv);
+    output.extend_from_slice(&vault.key);
+    let tag = cipher
+        .seal_in_place_separate_tag(
+            Nonce::assume_unique_for_key(iv),
+            Aad::from(info.as_bytes()),
+            &mut output[12..],
+        )
+        .map_err(|_| invalid())?;
+    output.extend_from_slice(tag.as_ref());
+
+    Ok((ephemeral_pub_b64, STANDARD.encode(&output)))
+}
+
+/// Unwraps the 32-byte credential recovery key sent by an existing trusted device.
+pub fn unwrap_key_from_approver(
+    account: &str,
+    private_key: EphemeralPrivateKey,
+    approver_public_key_b64: &str,
+    wrapped_key_b64: &str,
+) -> AppResult<String> {
+    let peer_raw = decode_uncompressed_p256_pub(approver_public_key_b64)?;
+    let mut wrapped = STANDARD.decode(wrapped_key_b64.trim()).map_err(|_| invalid())?;
+    if wrapped.len() < 28 {
+        return Err(invalid());
+    }
+    let info = device_approve_info(account);
+    let wrap_key = derive_device_wrap_key(private_key, &peer_raw, info.as_bytes())?;
+    let iv = Nonce::try_assume_unique_for_key(&wrapped[..12]).map_err(|_| invalid())?;
+    let cipher = UnboundKey::new(&AES_256_GCM, &wrap_key)
+        .map(LessSafeKey::new)
+        .map_err(|_| invalid())?;
+    let plain = cipher
+        .open_in_place(iv, Aad::from(info.as_bytes()), &mut wrapped[12..])
+        .map_err(|_| invalid())?;
+    if plain.len() != 32 {
+        return Err(invalid());
+    }
+    Ok(hex::encode(plain))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -153,5 +295,59 @@ mod tests {
         assert_eq!(vault.open_playback(&wire).unwrap(), data);
         wire["sequence"] = json!(2);
         assert!(vault.open_playback(&wire).is_err());
+    }
+    #[test]
+    fn credentials_purpose_is_isolated_from_library_sync() {
+        let code = random_code();
+        let vault = Vault::parse("Alice", &code).unwrap();
+        let payload = br#"{"v":1,"provider":"bilibili","payload":{"cookies":{"SESSDATA":"abc"}}}"#;
+        let sealed = vault.seal("credentials", payload).unwrap();
+        assert_eq!(vault.open("credentials", sealed.clone()).unwrap(), payload);
+        assert!(vault.open("sync", sealed.clone()).is_err());
+        assert!(vault.open("playback", sealed.clone()).is_err());
+        assert!(Vault::parse("bob", &code).unwrap().open("credentials", sealed).is_err());
+    }
+    #[test]
+    fn ecdh_device_key_wrap_roundtrip_and_tamper_checks() {
+        let code = random_code();
+        let formatted_code = code
+            .as_bytes()
+            .chunks(8)
+            .map(|c| std::str::from_utf8(c).unwrap())
+            .collect::<Vec<_>>()
+            .join("-")
+            .to_uppercase();
+
+        // Happy path roundtrip (case-insensitive account + formatted recovery code)
+        let pending = PendingEcdhKey::generate().unwrap();
+        let pub_b64 = pending.export_public_key_b64().unwrap();
+        assert_eq!(STANDARD.decode(&pub_b64).unwrap().len(), 65);
+        assert_eq!(STANDARD.decode(&pub_b64).unwrap()[0], 0x04);
+
+        let (approver_pub, wrapped) = wrap_key_for_device("Alice", &formatted_code, &pub_b64).unwrap();
+        let recovered = unwrap_key_from_approver("alice", pending.into_inner(), &approver_pub, &wrapped).unwrap();
+        assert_eq!(recovered, code);
+
+        // Wrong account rejected
+        let pending_wrong_acct = PendingEcdhKey::generate().unwrap();
+        let pub_b64_2 = pending_wrong_acct.export_public_key_b64().unwrap();
+        let (approver_pub_2, wrapped_2) = wrap_key_for_device("alice", &code, &pub_b64_2).unwrap();
+        assert!(unwrap_key_from_approver("bob", pending_wrong_acct.into_inner(), &approver_pub_2, &wrapped_2).is_err());
+
+        // Tampered ciphertext rejected
+        let pending_tamper = PendingEcdhKey::generate().unwrap();
+        let pub_b64_3 = pending_tamper.export_public_key_b64().unwrap();
+        let (approver_pub_3, wrapped_3) = wrap_key_for_device("alice", &code, &pub_b64_3).unwrap();
+        let mut tampered_bytes = STANDARD.decode(&wrapped_3).unwrap();
+        let mid = tampered_bytes.len() / 2;
+        tampered_bytes[mid] ^= 0x01;
+        let tampered_b64 = STANDARD.encode(&tampered_bytes);
+        assert!(unwrap_key_from_approver("alice", pending_tamper.into_inner(), &approver_pub_3, &tampered_b64).is_err());
+    }
+    #[test]
+    fn cred_key_name_is_separate_from_library_key_name() {
+        assert_ne!(key_name("alice"), cred_key_name("alice"));
+        assert!(cred_key_name("Alice").starts_with("cred-"));
+        assert_eq!(cred_key_name("Alice"), cred_key_name("alice"));
     }
 }

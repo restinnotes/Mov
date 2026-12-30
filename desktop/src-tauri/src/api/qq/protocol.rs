@@ -115,6 +115,33 @@ pub async fn import(client: &QqMusicClient, raw: &str) -> AppResult<String> {
     save(&v)?;
     Ok(field(&v, "str_musicid"))
 }
+pub fn export_raw() -> AppResult<Option<Value>> {
+    let v = read()?;
+    if v.is_null() || v["expired"] == true {
+        return Ok(None);
+    }
+    let id = first(&v, &["str_musicid", "musicid"]);
+    let key = field(&v, "musickey");
+    if id.is_empty() || key.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(v))
+}
+pub async fn import_raw(client: &QqMusicClient, raw: &Value) -> AppResult<String> {
+    let v = parse(&raw.to_string())?;
+    let _guard = SESSION.lock().await;
+    match client.verify(&v).await {
+        Ok(()) => {}
+        Err(AppError::Api(msg)) if msg == "qq_expired" => {
+            return Err(AppError::Api("QQ 音乐云端凭据已过期，请重新登录".into()));
+        }
+        Err(err) => {
+            log::warn!(target: "qq", "QQ 凭据在线校验失败，先保留已解析的云端凭据: {err}");
+        }
+    }
+    save(&v)?;
+    Ok(field(&v, "str_musicid"))
+}
 pub async fn logout() -> AppResult<()> {
     let _guard = SESSION.lock().await;
     match entry()?.delete_credential() {

@@ -119,6 +119,7 @@ internal fun MoreOptionsMainContent(
     onShowQualitySwitch: () -> Unit,
     onEnterAlbum: (AlbumSummary) -> Unit,
     onOpenArtist: (() -> Unit)? = null,
+    onViewCover: (() -> Unit)? = null,
     onDismissSheet: (() -> Unit) -> Unit
 ) {
     val scrollState = rememberScrollState()
@@ -137,6 +138,14 @@ internal fun MoreOptionsMainContent(
         )
         if (!ClassicalLowPower.enabled) {
             PlaybackSoundActions(onOpenPlaybackSound, onOpenNoiseMasking)
+        }
+        if (onViewCover != null) {
+            ListItem(
+                headlineContent = { Text("查看封面原图") },
+                supportingContent = { Text("可切换此录音的播放页封面为方形或完整显示") },
+                leadingContent = { Icon(Icons.Outlined.Info, null) },
+                modifier = Modifier.clickable(onClick = { onDismissSheet(onViewCover) })
+            )
         }
         if (onShowClassicalSource != null) {
             ListItem(

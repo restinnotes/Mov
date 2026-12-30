@@ -7,8 +7,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -21,25 +19,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog
-import moe.ouom.neriplayer.core.classical.catalog.RecordingRecognition
 import moe.ouom.neriplayer.core.classical.catalog.ReviewBatch
-import moe.ouom.neriplayer.core.classical.catalog.ReviewChange
 
 @Composable
-internal fun ListeningBackupButton() {
+internal fun ListeningReviewButton() {
     if (!ClassicalCatalog.enabled) return
     var showing by remember { mutableStateOf(false) }
-    TextButton(onClick = { showing = true }) { Text("听歌分类数据") }
+    TextButton(onClick = { showing = true }) { Text("AI 整理") }
     if (showing) ReviewDialog { showing = false }
-}
-
-private fun RecordingRecognition.label(): String {
-    if (kind.name != "PERFORMANCE") return kind.name
-    return listOf(
-        "演奏 " + performers.joinToString { it.name }.ifEmpty { "—" },
-        "作曲 " + composers.joinToString { it.name }.ifEmpty { "—" },
-        works.joinToString { it.name },
-    ).filter(String::isNotEmpty).joinToString(" · ")
 }
 
 @Composable
@@ -47,10 +34,8 @@ private fun ReviewDialog(close: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var batch by remember { mutableStateOf<ReviewBatch?>(null) }
-    var details by remember { mutableStateOf(false) }
+    var files by remember { mutableStateOf(false) }
     var canUndo by remember { mutableStateOf(false) }
-    var rows by remember { mutableStateOf(emptyList<ReviewChange>()) }
-    var selected by remember { mutableStateOf(emptySet<Int>()) }
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     fun runJob(action: suspend () -> Unit) {
@@ -68,22 +53,40 @@ private fun ReviewDialog(close: () -> Unit) {
         val data = ClassicalCatalog.review(context.applicationContext)
         batch = data.first
         canUndo = data.second
-        rows = emptyList()
-        details = false
+        files = false
     }
     LaunchedEffect(Unit) { runJob { load() } }
-    suspend fun preview(text: String) {
-        rows = ClassicalCatalog.preview(context,checkNotNull(batch),text)
-        selected = rows.filter { it.errors.isEmpty() && it.localNames.isEmpty() }.map { it.index }.toSet()
-        if (rows.isEmpty()) message = "本批没有修改"
+    suspend fun applyReply(text: String) {
+        val current = checkNotNull(batch)
+        if (text.trim() == current.prompt.trim()) {
+            message = "这是发给 AI 的清单，请复制 AI 的完整回复。"
+            return
+        }
+        val parsed = try {
+            ClassicalCatalog.preview(context, current, text)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            message = if (e.message?.contains("批次") == true) "回复与清单不匹配，请用当前清单重新整理。"
+                else "无法读取结果，请复制 AI 的完整回复，或换一个结果文件。"
+            return
+        }
+        val valid = parsed.filter { it.errors.isEmpty() }
+        if (valid.isEmpty()) {
+            message = "本批没有需要更新的分类。"
+            return
+        }
+        ClassicalCatalog.submit(context, current, valid, undo = false)
+        load()
+        message = "已更新 ${valid.size} 条分类，智能歌单与统计已同步。"
     }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri: Uri? ->
         if (uri != null) runJob {
             val prompt = checkNotNull(batch).prompt
             withContext(Dispatchers.IO) {
-                checkNotNull(context.contentResolver.openOutputStream(uri,"wt")).bufferedWriter().use { it.write(prompt) }
+                checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use { it.write(prompt) }
             }
-            message = "已保存整理请求"
+            message = "已导出清单文件"
         }
     }
     val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -96,88 +99,84 @@ private fun ReviewDialog(close: () -> Unit) {
                             val n = reader.read(chunk)
                             if (n < 0) break
                             require(length + n <= 4_000_000) { "文件过大，请分批整理" }
-                            append(chunk,0,n)
+                            append(chunk, 0, n)
                         }
                     }
                 }
             }
-            preview(text)
+            applyReply(text)
         }
     }
-    fun submit(undo: Boolean) = runJob {
-        ClassicalCatalog.submit(context,checkNotNull(batch),rows.filter { it.index in selected },undo)
+    fun undoLast() = runJob {
+        ClassicalCatalog.submit(context, checkNotNull(batch), rows = null, undo = true)
         load()
-        message = if (undo) "已撤销上次整理" else "已保存到本机，未修改原题"
+        message = "已撤销上次整理，智能歌单与统计已恢复。"
     }
-    Dialog(onDismissRequest = close) {
+    Dialog(onDismissRequest = { if (!busy) close() }) {
         Surface(shape = MaterialTheme.shapes.extraLarge) {
-            Column(Modifier.fillMaxWidth().heightIn(max = 620.dp).padding(18.dp)) {
-                Text("听歌分类数据",style = MaterialTheme.typography.titleLarge)
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if (message.isNotEmpty()) Text(message,style = MaterialTheme.typography.bodySmall)
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 660.dp).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 val b = batch
-                if (b != null && rows.isEmpty()) {
-                    Text("共 ${b.rows.size} 条听歌记录。可将标题、简介和署名交给外部 AI 校对。仅影响本机智能歌单和统计。",style = MaterialTheme.typography.bodySmall)
-                    Row {
-                        TextButton(enabled = !busy,onClick = {
-                            runJob {
-                                require(b.prompt.toByteArray().size < 400000) { "内容较多，请导出文件" }
-                                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Mov",b.prompt))
-                                message = "已复制整理请求"
-                            }
-                        }) { Text("复制请求") }
-                        TextButton(enabled = !busy,onClick = { export.launch(b.id+".txt") }) { Text("导出文件") }
-                    }
-                    Row {
-                        TextButton(enabled = !busy,onClick = { import.launch(arrayOf("application/json","text/*")) }) { Text("导入结果") }
-                        TextButton(enabled = !busy,onClick = { runJob {
-                            val text = context.getSystemService(ClipboardManager::class.java).primaryClip
-                                ?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
-                            require(!text.isNullOrBlank()) { "剪贴板中没有文字" }
-                            preview(text)
-                        } }) { Text("粘贴结果") }
-                    }
-                }
-                if (rows.isNotEmpty()) {
-                    Text("可应用 ${selected.size} 条，原始曲目保持不变")
-                    TextButton(onClick = { details = !details }) { Text(if (details) "收起明细" else "查看明细") }
-                    val local = rows.filter { it.errors.isEmpty() && it.localNames.isNotEmpty() }
-                    if (local.isNotEmpty()) Text("另有 ${local.size} 条包含库外署名，默认跳过",style = MaterialTheme.typography.bodySmall)
-                    if (details) Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(enabled = !busy,onClick = {
-                            selected = if (selected.isNotEmpty()) emptySet() else rows.filter { it.errors.isEmpty() && it.localNames.isEmpty() }.map { it.index }.toSet()
-                        }) { Text(if (selected.isNotEmpty()) "取消全选" else "全选库内") }
-                        if (local.isNotEmpty()) TextButton(enabled = !busy,onClick = {
-                            selected = selected + local.map { it.index }
-                        }) { Text("选中库外 ${local.size} 条") }
-                    }
-                    if (rows.any { it.errors.isNotEmpty() }) Text("冲突 ${rows.count { it.errors.isNotEmpty() }} 条，暂不写入")
-                    if (details) LazyColumn(Modifier.weight(1f,fill = false)) {
-                        items(rows,key = { it.index }) { row ->
-                            val on = row.index in selected
-                            Row(Modifier.fillMaxWidth().toggleable(on,enabled = row.errors.isEmpty() && !busy) {
-                                selected = if (it) selected + row.index else selected - row.index
-                            }.padding(vertical = 6.dp)) {
-                                Checkbox(on,null,enabled = row.errors.isEmpty())
-                                Column(Modifier.padding(start = 8.dp)) {
-                                    Text("${row.index}  ${row.original.source.partTitle}",style = MaterialTheme.typography.titleSmall)
-                                    Text(row.original.label(),style = MaterialTheme.typography.bodySmall)
-                                    if (row.errors.isEmpty()) Text("→ "+row.updated.label(),color = MaterialTheme.colorScheme.primary)
-                                    else Text(row.errors.joinToString(),color = MaterialTheme.colorScheme.error)
-                                    if (row.localNames.isNotEmpty()) Text("仅按名字在本机归类，请核实 "+row.localNames.joinToString("、"),color = MaterialTheme.colorScheme.tertiary)
-                                    Text(row.reasons.joinToString(),style = MaterialTheme.typography.bodySmall)
+                Text("AI 整理", style = MaterialTheme.typography.titleLarge)
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (message.isNotEmpty()) Text(message, color = MaterialTheme.colorScheme.primary)
+                if (b != null) {
+                    val large = remember(b.id) { b.prompt.toByteArray().size >= 400_000 }
+                    LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        item {
+                            Text("共 ${b.rows.size} 条。把清单发给你常用的 AI，再把回复带回来。")
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "导入后直接更新本机智能歌单和统计，原标题和歌单顺序不变。Mov. 不会自动发送。",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        item {
+                            Button(
+                                onClick = {
+                                    if (large) export.launch(b.id + ".txt")
+                                    else runJob {
+                                        context.getSystemService(ClipboardManager::class.java)
+                                            .setPrimaryClip(ClipData.newPlainText("Mov", b.prompt))
+                                        message = "已复制，粘贴到 AI 对话里即可。"
+                                    }
+                                },
+                                enabled = !busy, modifier = Modifier.fillMaxWidth()
+                            ) { Text(if (large) "导出清单文件" else "复制清单") }
+                        }
+                        item {
+                            OutlinedButton(
+                                onClick = {
+                                    runJob {
+                                        val text = context.getSystemService(ClipboardManager::class.java).primaryClip
+                                            ?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
+                                        require(!text.isNullOrBlank()) { "剪贴板里没有文字" }
+                                        applyReply(text)
+                                    }
+                                },
+                                enabled = !busy, modifier = Modifier.fillMaxWidth()
+                            ) { Text("粘贴 AI 回复") }
+                        }
+                        item {
+                            if (large || files) {
+                                Row {
+                                    if (!large) TextButton(enabled = !busy, onClick = { export.launch(b.id + ".txt") }) {
+                                        Text("导出清单")
+                                    }
+                                    TextButton(enabled = !busy, onClick = { import.launch(arrayOf("application/json", "text/*")) }) {
+                                        Text("导入结果文件")
+                                    }
                                 }
-                            }
+                            } else TextButton(onClick = { files = true }) { Text("用文件整理") }
                         }
                     }
                 }
-                Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
-                    if (rows.isNotEmpty()) {
-                        TextButton(onClick = { rows = emptyList(); details = false },enabled = !busy) { Text("返回") }
-                        Button(onClick = { submit(false) },enabled = !busy && selected.isNotEmpty()) { Text("保存 ${selected.size} 条") }
-                    } else if (canUndo) TextButton(onClick = { submit(true) },enabled = !busy) { Text("撤销上次整理") }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (canUndo) TextButton(onClick = { undoLast() }, enabled = !busy) { Text("撤销上次整理") }
                     Spacer(Modifier.weight(1f))
-                    TextButton(onClick = close) { Text("关闭") }
+                    TextButton(onClick = close, enabled = !busy) { Text("关闭") }
                 }
             }
         }

@@ -171,6 +171,32 @@ private const val YOUTUBE_PLAYER_API_FORMAT_VERSION = "2"
 private const val STREAMING_CIPHER_LOG_THRESHOLD_MS = 250L
 private const val YOUTUBE_PLAYBACK_DIAG_PREFIX = "[YT-DIAG-20260530]"
 
+internal fun isUsableYouTubePlaybackBootstrapHtml(html: String): Boolean {
+    if (html.isBlank()) {
+        return false
+    }
+    if (html.contains("YouTube Music is not available in your area", ignoreCase = true)) {
+        return false
+    }
+    val hasApiKey = html.contains("INNERTUBE_API_KEY") || html.contains("innertubeApiKey")
+    val hasJsUrl = html.contains("jsUrl")
+    return hasApiKey && hasJsUrl
+}
+
+internal fun normalizeWebRemixClientVersion(rawVersion: String): String {
+    val trimmed = rawVersion.trim()
+    return if (trimmed.startsWith("1.")) {
+        trimmed
+    } else {
+        YOUTUBE_PLAYER_WEB_REMIX_CLIENT_VERSION
+    }
+}
+
+private data class BootstrapHtmlFetchResult(
+    val origin: String,
+    val html: String
+)
+
 private fun playbackElapsedMs(startedAtMs: Long): Long = System.currentTimeMillis() - startedAtMs
 
 /**
@@ -1601,6 +1627,16 @@ class YouTubeMusicPlaybackRepository(
     private var authCacheGeneration: Long = 0L
     @Volatile
     private var lastAuthFingerprint: String? = null
+    @Volatile
+    private var musicOriginUnavailableUntilMs: Long = 0L
+
+    private fun isMusicOriginUnavailable(nowMs: Long = System.currentTimeMillis()): Boolean {
+        return nowMs < musicOriginUnavailableUntilMs
+    }
+
+    fun clearProxyRegionCache() {
+        musicOriginUnavailableUntilMs = 0L
+    }
 
     suspend fun getBestPlayableAudio(
         videoId: String,
@@ -1858,6 +1894,7 @@ class YouTubeMusicPlaybackRepository(
         authCacheGeneration += 1L
         bootstrapCache = null
         lastAuthFingerprint = null
+        musicOriginUnavailableUntilMs = 0L
         // 换了身份, 存档里的 sessionIndex/dataSyncId 全都作废
         bootstrapStore?.clear()
         bootstrapSnapshotRestored = true
@@ -2246,9 +2283,19 @@ class YouTubeMusicPlaybackRepository(
                 clientName = { it.clientName },
                 isSuppressed = PlayerClientHealthTracker::isSuppressed
             )
-            val usableProfiles = candidateProfiles
+            val regionFilteredProfiles = if (
+                isMusicOriginUnavailable() &&
+                sourcePreference != YouTubePlaybackSourcePreference.WebRemix
+            ) {
+                candidateProfiles
+                    .filterNot { it.clientName == YOUTUBE_PLAYER_WEB_REMIX_CLIENT_NAME }
+                    .ifEmpty { candidateProfiles }
+            } else {
+                candidateProfiles
+            }
+            val usableProfiles = regionFilteredProfiles
                 .filterNot { attempt > 0 && it.clientName in retrySkippedClientNames }
-                .ifEmpty { candidateProfiles }
+                .ifEmpty { regionFilteredProfiles }
             profileLoop@ for (profile in usableProfiles) {
                 for ((localeIndex, requestLocale) in requestLocaleCandidates.withIndex()) {
                     try {
@@ -2535,6 +2582,18 @@ class YouTubeMusicPlaybackRepository(
                         )
                         if (error.isNonRetryablePlayerClientError()) {
                             PlayerClientHealthTracker.recordRejection(profile.clientName)
+                        }
+                        if (
+                            profile.clientName == YOUTUBE_PLAYER_WEB_REMIX_CLIENT_NAME &&
+                            (error as? YouTubeHttpStatusException)?.statusCode == 404
+                        ) {
+                            musicOriginUnavailableUntilMs =
+                                System.currentTimeMillis() + PLAYABLE_BOOTSTRAP_TTL_MS
+                            NPLogger.w(
+                                "YouTubeMusicPlayback",
+                                "WEB_REMIX returned 404; marking music origin unavailable and moving to fallback client"
+                            )
+                            continue@profileLoop
                         }
                         // 脏 IP 下 429/503 先退避再继续下一 client/locale/attempt, 避免密集重试加剧限流 (#Y5)
                         val backoffMs = rateLimitBackoffMs(error, rateLimitBackoffHits)
@@ -3811,7 +3870,7 @@ class YouTubeMusicPlaybackRepository(
         bootstrap: YouTubePlaybackBootstrap
     ): String {
         return if (profile.clientName == YOUTUBE_PLAYER_WEB_REMIX_CLIENT_NAME) {
-            bootstrap.webRemixClientVersion.ifBlank { profile.clientVersion }
+            normalizeWebRemixClientVersion(bootstrap.webRemixClientVersion)
         } else {
             profile.clientVersion
         }
@@ -3828,12 +3887,16 @@ class YouTubeMusicPlaybackRepository(
         }
     }
 
-    private fun resolvePlayerJavaScriptUrl(rawUrl: String): String {
+    private fun resolvePlayerJavaScriptUrl(
+        rawUrl: String,
+        fallbackOrigin: String = YOUTUBE_WEB_ORIGIN
+    ): String {
+        val normalizedOrigin = fallbackOrigin.ifBlank { YOUTUBE_WEB_ORIGIN }.removeSuffix("/")
         return when {
             rawUrl.startsWith("https://") || rawUrl.startsWith("http://") -> rawUrl
             rawUrl.startsWith("//") -> "https:$rawUrl"
-            rawUrl.startsWith("/") -> "$YOUTUBE_MUSIC_ORIGIN$rawUrl"
-            else -> "$YOUTUBE_MUSIC_ORIGIN/$rawUrl"
+            rawUrl.startsWith("/") -> "$normalizedOrigin$rawUrl"
+            else -> "$normalizedOrigin/$rawUrl"
         }
     }
 
@@ -4058,7 +4121,7 @@ class YouTubeMusicPlaybackRepository(
         }
 
         val authGeneration = authCacheGeneration
-        val homeHtml = try {
+        val homeFetch = try {
             fetchBootstrapHtml(
                 auth = workingAuth,
                 userAgent = userAgent,
@@ -4090,6 +4153,7 @@ class YouTubeMusicPlaybackRepository(
                 throw error
             }
         }
+        val homeHtml = homeFetch.html
         val fetchedAtMs = System.currentTimeMillis()
         val bootstrapSource = YouTubeBootstrapHtmlSource(homeHtml)
         // 解析这段实测三到十四秒而下载只占一秒, 分段计时才知道是摊平 ytcfg 还是补 STS
@@ -4098,10 +4162,11 @@ class YouTubeMusicPlaybackRepository(
         val ytcfgElapsedMs = playbackElapsedMs(ytcfgStartedAtMs)
         val (derivedDelegatedSessionId, derivedUserSessionId) = parseDataSyncId(dataSyncId)
         val playerJsUrl = resolvePlayerJavaScriptUrl(
-            bootstrapSource.requireString(
+            rawUrl = bootstrapSource.requireString(
                 "YouTube bootstrap parse failed",
                 "jsUrl"
-            )
+            ),
+            fallbackOrigin = homeFetch.origin
         )
         val cached = bootstrapCache
         val cachedSignatureTimestamp = cached
@@ -4130,11 +4195,13 @@ class YouTubeMusicPlaybackRepository(
                 "INNERTUBE_API_KEY",
                 "innertubeApiKey"
             ),
-            webRemixClientVersion = bootstrapSource.requireString(
-                "YouTube bootstrap parse failed",
-                "INNERTUBE_CLIENT_VERSION",
-                "INNERTUBE_CONTEXT_CLIENT_VERSION",
-                "innertubeContextClientVersion"
+            webRemixClientVersion = normalizeWebRemixClientVersion(
+                bootstrapSource.requireString(
+                    "YouTube bootstrap parse failed",
+                    "INNERTUBE_CLIENT_VERSION",
+                    "INNERTUBE_CONTEXT_CLIENT_VERSION",
+                    "innertubeContextClientVersion"
+                )
             ),
             visitorData = bootstrapSource.requireString(
                 "YouTube bootstrap parse failed",
@@ -4232,10 +4299,15 @@ class YouTubeMusicPlaybackRepository(
         auth: YouTubeAuthBundle,
         userAgent: String,
         cookieHeader: String
-    ): String {
+    ): BootstrapHtmlFetchResult {
         var lastError: IOException? = null
         val requestLocale = currentPlayerRequestLocale()
-        for ((index, origin) in BOOTSTRAP_PAGE_ORIGINS.withIndex()) {
+        val origins = if (isMusicOriginUnavailable()) {
+            listOf(YOUTUBE_WEB_ORIGIN, YOUTUBE_MUSIC_ORIGIN)
+        } else {
+            BOOTSTRAP_PAGE_ORIGINS
+        }
+        for ((index, origin) in origins.withIndex()) {
             // 前一个 origin 若因 429/503 失败, 换 origin 前先退避, 避免脏 IP 下无延迟连打 (#Y5)
             if (index > 0) {
                 rateLimitBackoffMs(lastError, index - 1)?.let { backoffMs ->
@@ -4263,12 +4335,24 @@ class YouTubeMusicPlaybackRepository(
                 }
                 .build()
             try {
-                return executeText(request).also {
-                    NPLogger.d(
+                val html = executeText(request)
+                if (!isUsableYouTubePlaybackBootstrapHtml(html)) {
+                    if (origin == YOUTUBE_MUSIC_ORIGIN) {
+                        musicOriginUnavailableUntilMs =
+                            System.currentTimeMillis() + PLAYABLE_BOOTSTRAP_TTL_MS
+                    }
+                    NPLogger.w(
                         "YouTubeMusicPlayback",
-                        "fetchBootstrapHtml ok: origin=$origin, elapsedMs=${playbackElapsedMs(startedAtMs)}"
+                        "fetchBootstrapHtml unusable (likely geo-blocked): origin=$origin, length=${html.length}, elapsedMs=${playbackElapsedMs(startedAtMs)}"
                     )
+                    lastError = IOException("YouTube bootstrap html unavailable for origin=$origin")
+                    continue
                 }
+                NPLogger.d(
+                    "YouTubeMusicPlayback",
+                    "fetchBootstrapHtml ok: origin=$origin, elapsedMs=${playbackElapsedMs(startedAtMs)}"
+                )
+                return BootstrapHtmlFetchResult(origin = origin, html = html)
             } catch (error: IOException) {
                 lastError = error
                 NPLogger.w(

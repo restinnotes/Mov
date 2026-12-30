@@ -10,6 +10,7 @@ import { useLibraryStore } from '@/stores/library'
 import { normalizeTrack, usePlayerStore, type TrackInfo } from '@/stores/player'
 import { useRecommendStore } from '@/stores/recommend'
 import { AUTH_CHANGED_EVENT, useAuthStore } from '@/stores/auth'
+import { useSettingsStore } from '@/stores/settings'
 import { useDownloadStore } from '@/stores/download'
 import { useToastStore } from '@/stores/toast'
 import { convertFileSrc, invoke } from '@tauri-apps/api/core'
@@ -20,6 +21,7 @@ import M3Input from '@/components/ui/M3Input.vue'
 import ContextMenu from '@/components/ui/ContextMenu.vue'
 import BilibiliCoverImage from '@/components/BilibiliCoverImage.vue'
 import MovSourceMark from '@/components/mov/MovSourceMark.vue'
+import MovCoachHint from '@/components/mov/MovCoachHint.vue'
 import {
   createContextMenuItem,
   type ContextMenuActionItem,
@@ -32,6 +34,7 @@ import {
 import { formatTrackDuration } from '@/utils/timeFormat'
 import { createLogger } from '@/utils/logger'
 import { usePointerListReorder } from '@/composables/usePointerListReorder'
+import { playlistLinkLabel, recognizePlaylistLink } from '@/modules/search/playlistLink'
 
 const log = createLogger('library-view')
 
@@ -42,19 +45,23 @@ const library = useLibraryStore()
 const player = usePlayerStore()
 const recommend = useRecommendStore()
 const auth = useAuthStore()
+const settings = useSettingsStore()
 const downloadStore = useDownloadStore()
 const toast = useToastStore()
 
 interface LibraryTab { key: LibraryScope; label: string; icon?: string; source?: string }
 const tabs = computed<LibraryTab[]>(() => [
-  { label: t('library.tab_all'), icon: 'library_music', key: 'all' },
-  { label: 'Mov.', source: 'mov', key: 'mov' },
-  { label: t('library.tab_bili'), source: 'bilibili', key: 'bilibili' },
-  { label: t('library.tab_netease'), source: 'netease', key: 'netease' },
-  { label: 'YouTube', source: 'youtube', key: 'youtube' },
-  { label: t('library.tab_offline'), icon: 'download', key: 'offline' },
-])
+  { label: t('library.tab_all'), icon: 'library_music', key: 'all' as const },
+  { label: 'Mov.', source: 'mov', key: 'mov' as const },
+  { label: t('library.tab_bili'), source: 'bilibili', key: 'bilibili' as const },
+  { label: t('library.tab_netease'), source: 'netease', key: 'netease' as const },
+  { label: 'YouTube', source: 'youtube', key: 'youtube' as const },
+  { label: t('library.tab_offline'), icon: 'download', key: 'offline' as const },
+].filter(tab => !tab.source || tab.source === 'mov' || settings.isSourceEnabled(tab.source)))
 const activeTab = ref<LibraryScope>(libraryScope(route.query.tab))
+watch(() => tabs.value, (visible) => {
+  if (!visible.some(t => t.key === activeTab.value)) activeTab.value = 'all'
+})
 watch(() => route.query.tab, tab => {
   if (route.name === 'library' && tab !== undefined) activeTab.value = libraryScope(tab)
 })
@@ -268,7 +275,7 @@ function favoriteSourceLabel(source: string): string {
     case 'netease': return t('player.source_netease')
     case 'neteaseAlbum': return `${t('player.source_netease')} · ${t('library.albums')}`
     case 'neteaseArtist': return `${t('player.source_netease')} · ${t('library.local_category_artists')}`
-    case 'youtubeMusic': return 'YouTube Music'
+    case 'youtubeMusic': return 'YouTube'
     case 'bili': return t('player.source_bilibili')
     case 'qq': return t('player.source_qq')
     default: return platformLabel(source)
@@ -279,6 +286,73 @@ function favoriteSourceLabel(source: string): string {
 const showCreateDialog = ref(false)
 const newPlaylistName = ref('')
 const inputRef = ref<InstanceType<typeof M3Input>>()
+
+const showLinkImportDialog = ref(false)
+const linkImportInput = ref('')
+const detectedPlaylistLink = computed(() => recognizePlaylistLink(linkImportInput.value))
+const linkImportBusy = ref(false)
+
+function openLinkImportDialog() {
+  linkImportInput.value = ''
+  showLinkImportDialog.value = true
+}
+
+function submitLinkImport() {
+  const target = detectedPlaylistLink.value
+  if (!target) return
+  showLinkImportDialog.value = false
+  linkImportInput.value = ''
+  switch (target.kind) {
+    case 'youtube-playlist':
+      void router.push({ name: 'youtube-playlist', params: { browseId: target.browseId } })
+      return
+    case 'netease-playlist':
+      void router.push({ name: 'netease-playlist', params: { id: target.id } })
+      return
+    case 'bili-favorite':
+      void router.push({ name: 'bili-playlist', params: { mediaId: target.mediaId } })
+      return
+    case 'bili-video':
+      void router.push({ name: 'explore', query: { q: target.bvid, platform: 'bilibili' } })
+      return
+    case 'qq-playlist':
+      void copyQqPlaylistByLink(target.id)
+      return
+  }
+}
+
+async function copyQqPlaylistByLink(id: string) {
+  if (linkImportBusy.value) return
+  linkImportBusy.value = true
+  try {
+    const res = await invoke<{ items: any[] }>('qq_browse', { kind: 'playlistTracks', query: id, page: 1 })
+    const items = res?.items || []
+    if (!items.length) {
+      toast.error('未读取到 QQ 音乐歌单曲目')
+      return
+    }
+    const created = await invoke<{ id: number }>('create_playlist', { name: `QQ 歌单 ${id}` })
+    await invoke('add_tracks_to_playlist', {
+      playlistId: created.id,
+      tracks: items.map((r: any) => ({
+        id: r.id,
+        title: r.title,
+        artist: r.artist,
+        album: r.album || '',
+        duration_ms: r.duration_ms || 0,
+        cover_url: r.cover_url || null,
+        audio_url: '',
+        source: 'qq',
+      })),
+    })
+    toast.show(`已导入 ${items.length} 首曲目到新歌单`)
+    await loadPlaylists()
+  } catch (e: any) {
+    toast.error(e?.toString() || '导入 QQ 歌单失败')
+  } finally {
+    linkImportBusy.value = false
+  }
+}
 
 function openCreateDialog() {
   newPlaylistName.value = ''
@@ -329,7 +403,7 @@ const filteredPlaylists = computed(() =>
 )
 const collections = computed(() => libraryCollections(
   activeTab.value, tabQuery.value, recommend.userPlaylists, recommend.userAlbums, favoritePlaylists.value,
-))
+).filter(item => settings.isSourceEnabled(item.source)))
 const filteredActiveDownloads = computed(() =>
   downloadStore.activeDownloads.filter(task => matchesQuery(tabQuery.value, task.title, task.artist)),
 )
@@ -359,25 +433,35 @@ async function ensureLocalPlaylistId(): Promise<number> {
   return created.id
 }
 
+function isTrackInsideDirectory(track: { id?: string; url?: string }, scannedDir: string): boolean {
+  const normalizedDir = scannedDir.trim().replace(/[\\/]+$/, '').replace(/\//g, '\\').toLowerCase()
+  if (!normalizedDir) return false
+  const rawPath = String(track.url || String(track.id || '').replace(/^local:/, ''))
+    .replace(/\//g, '\\')
+    .toLowerCase()
+  return rawPath === normalizedDir || rawPath.startsWith(normalizedDir + '\\')
+}
+
 async function syncScannedTracksToLocalPlaylist(
   scannedTracks: TrackInfo[],
+  scannedDir: string,
   allowRemovals = true,
 ) {
   const localPlaylistId = await ensureLocalPlaylistId()
 
   const existingTracks = await invoke<any[]>('get_playlist_tracks', { id: localPlaylistId })
-  const existingIds = new Set(
-    (existingTracks || [])
-      .map((track: any) => String(track?.id || ''))
-      .filter(Boolean),
-  )
+  const existingById = new Map<string, any>()
+  for (const track of existingTracks || []) {
+    const id = String(track?.id || '')
+    if (id) existingById.set(id, track)
+  }
   const scannedIds = new Set(scannedTracks.map(t => t.id).filter(Boolean))
 
-  // 差量同步（SC-8）: 只移除本次扫描已消失的曲目, 只新增未入库的曲目; 仍存在的
-  // 曲目保持 added_at 与自定义顺序不变, 避免每次重扫排序归零、本地删除墓碑 token
-  // 无界累积（旧逻辑 remove-all/add-all 会重置 added_at 并给每首歌新增墓碑 token）
+  // 差量同步（SC-8）：仅移除「本次扫描目录内」已消失的曲目，绝不清空之前导入的其他文件夹
   const removedIds = allowRemovals
-    ? [...existingIds].filter(id => !scannedIds.has(id))
+    ? [...existingById.entries()]
+        .filter(([id, existing]) => !scannedIds.has(id) && isTrackInsideDirectory(existing, scannedDir))
+        .map(([id]) => id)
     : []
   if (removedIds.length > 0) {
     await invoke('remove_tracks_from_playlist', {
@@ -386,12 +470,30 @@ async function syncScannedTracksToLocalPlaylist(
     })
   }
 
-  const newTracks = scannedTracks.filter(t => t.id && !existingIds.has(t.id))
+  const newTracks = scannedTracks.filter(t => t.id && !existingById.has(t.id))
   if (newTracks.length > 0) {
     await invoke('add_tracks_to_playlist', {
       playlistId: localPlaylistId,
       tracks: newTracks.map(toBackendTrack),
     })
+  }
+
+  // 对已存在但此前缺少封面或元数据已更新的曲目回写最新标签与内嵌封面
+  for (const scanned of scannedTracks) {
+    const existing = existingById.get(scanned.id)
+    if (!existing) continue
+    const missingCoverNowFound = !existing.cover_url && Boolean(scanned.coverUrl)
+    const metaChanged = existing.title !== scanned.title
+      || existing.artist !== scanned.artist
+      || existing.album !== scanned.album
+    if (missingCoverNowFound || metaChanged) {
+      try {
+        await invoke('update_playlist_track', {
+          playlistId: localPlaylistId,
+          track: toBackendTrack(scanned),
+        })
+      } catch { /* non-fatal */ }
+    }
   }
 
   await loadPlaylists()
@@ -414,11 +516,12 @@ async function selectAndScanLocalMusic() {
 
     // 部分扫描失败时无法区分“文件已删除”和“目录暂时不可读”，只新增成功项，
     // 保留旧曲目直到下一次完整扫描（SC-1）
-    await syncScannedTracksToLocalPlaylist(library.tracks, library.scanSkipped.length === 0)
+    const currentTracks = library.lastScannedTracks
+    await syncScannedTracksToLocalPlaylist(currentTracks, dir, library.scanSkipped.length === 0)
     if (library.scanSkipped.length > 0) {
-      toast.show(t('library.scan_partial', { count: library.tracks.length, failed: library.scanSkipped.length }), 'info')
+      toast.show(t('library.scan_partial', { count: currentTracks.length, failed: library.scanSkipped.length }), 'info')
     } else {
-      toast.success(t('library.scan_success', { count: library.tracks.length }))
+      toast.success(t('library.scan_success', { count: currentTracks.length }))
     }
   } catch (e) {
     log.error('Scan local music failed:', e)
@@ -886,6 +989,10 @@ onUnmounted(() => {
         </button>
       </div>
     </header>
+    <MovCoachHint
+      hint-key="library_drag_v1"
+      text="不同平台的录音和本地文件，都能拖进左侧同一张歌单。"
+    />
 
     <div class="tab-bar">
       <button
@@ -920,6 +1027,9 @@ onUnmounted(() => {
           <span class="material-symbols-rounded" style="font-size: 18px">close</span>
         </button>
       </div>
+      <button v-if="activeTab !== 'offline' && !isMultiSelectMode" class="tab-chip" @click="openLinkImportDialog">
+        <span class="material-symbols-rounded" style="font-size: 18px">link</span>通过链接添加
+      </button>
       <button v-if="activeTab === 'mov' && !isMultiSelectMode" class="tab-chip active" @click="openCreateDialog">
         <span class="material-symbols-rounded">add</span>{{ t('library.create_playlist') }}
       </button>
@@ -1044,7 +1154,14 @@ onUnmounted(() => {
       <div v-if="!filteredPlaylists.length && !collections.length" class="empty-tab">
         <div class="empty-circle"><span class="material-symbols-rounded">library_music</span></div>
         <p class="empty-title">{{ tabQuery.trim() ? t('library.no_matching_collections') : t('library.playlist_empty_title') }}</p>
-        <p v-if="!tabQuery.trim() && activeTab !== 'mov'" class="empty-desc">{{ t('explore.login_for_playlists') }}</p>
+        <template v-if="!tabQuery.trim() && activeTab === 'youtube' && !auth.youtube.loggedIn">
+          <p class="empty-desc">公开 YouTube 歌单无需登录即可打开；仅私人歌单需要连接账号。</p>
+          <div style="display: flex; gap: 10px; justify-content: center; margin-top: 8px">
+            <button type="button" class="tab-chip active" @click="openLinkImportDialog">通过链接添加公开歌单</button>
+            <button type="button" class="tab-chip" @click="router.push({ name: 'settings' })">前往连接账号</button>
+          </div>
+        </template>
+        <p v-else-if="!tabQuery.trim() && activeTab !== 'mov'" class="empty-desc">{{ t('explore.login_for_playlists') }}</p>
       </div>
     </div>
 
@@ -1114,7 +1231,7 @@ onUnmounted(() => {
       </Transition>
 
       <div v-for="{ track, download } in offline" :key="track.audioUrl" class="playlist-item"
-        v-bind="trackRowBindings(() => player.playAll(offline.map(row => row.track), track.id, track.playlistKey))"
+        v-bind="trackRowBindings(() => player.playListRow(offline.map(row => row.track), track, 'library:offline'))"
         @contextmenu.prevent.stop="download && openDlRowContextMenu($event, download)">
         <div class="pl-icon has-cover" v-if="track.coverUrl && !isLibraryCoverFailed('offline', track.id, track.coverUrl)">
           <img :src="toDisplayableLibraryCoverUrl(track.coverUrl)" referrerpolicy="no-referrer" loading="lazy"
@@ -1161,6 +1278,25 @@ onUnmounted(() => {
       @confirm="confirmDlDelete"
     >
       <p class="dialog-msg">{{ t('library.delete_confirm_msg', { name: dlDeleteTarget?.title || '' }) }}</p>
+    </M3Dialog>
+
+    <!-- 通过链接添加歌单对话框 -->
+    <M3Dialog
+      v-model:open="showLinkImportDialog"
+      title="通过链接添加歌单"
+      icon="link"
+      :confirm-text="detectedPlaylistLink?.kind === 'qq-playlist' ? '导入到我的歌单' : '打开歌单'"
+      :confirm-disabled="!detectedPlaylistLink || linkImportBusy"
+      @confirm="submitLinkImport"
+    >
+      <M3Input
+        v-model="linkImportInput"
+        placeholder="粘贴 YouTube / 网易云 / B 站 / QQ 歌单链接"
+        @enter="submitLinkImport"
+      />
+      <p class="dialog-msg" style="margin-top: 8px; opacity: 0.78">
+        {{ detectedPlaylistLink ? `已识别：${playlistLinkLabel(detectedPlaylistLink)}` : (linkImportInput.trim() ? '暂未识别到支持的歌单链接' : '公开 YouTube 歌单无需登录即可直接打开并收藏到 Mov. 歌单。') }}
+      </p>
     </M3Dialog>
 
     <!-- 创建播放列表对话框 -->
@@ -1235,7 +1371,7 @@ onUnmounted(() => {
 </template>
 
 <style scoped lang="scss">
-.library-view { padding: 20px 28px 32px; }
+.library-view { padding: clamp(22px, 3vh, 36px) var(--mov-side-pad) 48px; }
 
 .lib-header {
   display: flex;
@@ -1245,9 +1381,9 @@ onUnmounted(() => {
 }
 
 .page-title {
-  font-size: 28px;
-  font-weight: 700;
-  letter-spacing: -0.5px;
+  margin: 0;
+  font: 600 var(--mov-page-title-size)/1.2 var(--mov-serif);
+  letter-spacing: 0;
 }
 
 .header-action {

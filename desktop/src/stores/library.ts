@@ -7,14 +7,74 @@ import { createLogger } from '@/utils/logger'
 
 const log = createLogger('library')
 
+const SCAN_DIRS_KEY = 'neri:scan_dirs'
+const LEGACY_LAST_SCAN_DIR_KEY = 'neri:last_scan_dir'
+
+function normalizeDirPath(dir: string): string {
+  return dir.trim().replace(/[\\/]+$/, '')
+}
+
+function loadSavedScanDirs(): string[] {
+  try {
+    const raw = localStorage.getItem(SCAN_DIRS_KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (Array.isArray(parsed)) {
+        const cleaned = parsed.map(d => normalizeDirPath(String(d || ''))).filter(Boolean)
+        if (cleaned.length > 0) return [...new Set(cleaned)]
+      }
+    }
+  } catch { /* ignore */ }
+  const legacy = normalizeDirPath(localStorage.getItem(LEGACY_LAST_SCAN_DIR_KEY) || '')
+  return legacy ? [legacy] : []
+}
+
+function saveScanDirs(dirs: string[]) {
+  try {
+    localStorage.setItem(SCAN_DIRS_KEY, JSON.stringify(dirs))
+    if (dirs.length > 0) {
+      localStorage.setItem(LEGACY_LAST_SCAN_DIR_KEY, dirs[dirs.length - 1])
+    } else {
+      localStorage.removeItem(LEGACY_LAST_SCAN_DIR_KEY)
+    }
+  } catch { /* ignore */ }
+}
+
 export const useLibraryStore = defineStore('library', () => {
   const tracks = ref<TrackInfo[]>([])
+  const lastScannedTracks = ref<TrackInfo[]>([])
   const isScanning = ref(false)
   const scanError = ref<string | null>(null)
   const scanSkipped = ref<{ path: string; reason: string }[]>([])
-  const lastScanDir = ref<string | null>(null)
+  const scannedDirs = ref<string[]>(loadSavedScanDirs())
+  const lastScanDir = ref<string | null>(
+    scannedDirs.value.length > 1
+      ? `${scannedDirs.value.length} 个文件夹 · ${scannedDirs.value[scannedDirs.value.length - 1]}`
+      : scannedDirs.value[0] || null,
+  )
+
+  function updateLastScanDirLabel() {
+    const dirs = scannedDirs.value
+    if (dirs.length === 0) lastScanDir.value = null
+    else if (dirs.length === 1) lastScanDir.value = dirs[0]
+    else lastScanDir.value = `${dirs.length} 个文件夹 · ${dirs[dirs.length - 1]}`
+  }
+
+  function mapBackendTracks(rawTracks: any[]): TrackInfo[] {
+    return (rawTracks || []).map(t => ({
+      id: t.id,
+      title: t.title,
+      artist: t.artist,
+      album: t.album,
+      durationMs: t.duration_ms,
+      coverUrl: toDisplayableCoverUrl(t.cover_url),
+      audioUrl: t.url,
+    }))
+  }
 
   async function scanDirectory(dir: string) {
+    const normalized = normalizeDirPath(dir)
+    if (!normalized) return
     isScanning.value = true
     scanError.value = null
     scanSkipped.value = []
@@ -22,25 +82,32 @@ export const useLibraryStore = defineStore('library', () => {
     try {
       const settings = useSettingsStore()
       const results = await invoke<{ tracks: any[]; skipped: { path: string; reason: string }[] }>('scan_music_directory', {
-        dir,
+        dir: normalized,
         nameTemplate: settings.downloadNameTemplate || null,
       })
       scanSkipped.value = results.skipped || []
 
-      // 后端返回的字段名是 snake_case，映射到前端 camelCase
-      tracks.value = (results.tracks || []).map(t => ({
-        id: t.id,
-        title: t.title,
-        artist: t.artist,
-        album: t.album,
-        durationMs: t.duration_ms,
-        coverUrl: toDisplayableCoverUrl(t.cover_url),
-        audioUrl: t.url,
-      }))
+      const currentDirTracks = mapBackendTracks(results.tracks)
+      lastScannedTracks.value = currentDirTracks
 
-      lastScanDir.value = dir
-      // 持久化扫描路径
-      localStorage.setItem('neri:last_scan_dir', dir)
+      // 叠加保留其他已导入目录的曲目，仅替换当前目录内曲目，避免选第二个文件夹清空第一个
+      const dirLower = normalized.toLowerCase()
+      const isUnderCurrentDir = (t: TrackInfo) => {
+        const p = String(t.audioUrl || t.id.replace(/^local:/, '')).replace(/\//g, '\\').toLowerCase()
+        const prefix = dirLower.replace(/\//g, '\\')
+        return p === prefix || p.startsWith(prefix + '\\')
+      }
+      const otherTracks = tracks.value.filter(t => !isUnderCurrentDir(t))
+      const seenIds = new Set(otherTracks.map(t => t.id))
+      tracks.value = [...otherTracks, ...currentDirTracks.filter(t => !seenIds.has(t.id))]
+
+      const existingIdx = scannedDirs.value.findIndex(d => d.toLowerCase() === dirLower)
+      if (existingIdx >= 0) {
+        scannedDirs.value.splice(existingIdx, 1)
+      }
+      scannedDirs.value.push(normalized)
+      saveScanDirs(scannedDirs.value)
+      updateLastScanDirLabel()
     } catch (e: any) {
       scanError.value = String(e)
       log.error('Scan failed:', e)
@@ -55,14 +122,16 @@ export const useLibraryStore = defineStore('library', () => {
     return convertFileSrc(value)
   }
 
-  // 启动时恢复上次扫描路径
-  function restoreLastScan() {
-    const dir = localStorage.getItem('neri:last_scan_dir')
-    if (dir) scanDirectory(dir)
+  // 启动时恢复全部已保存的扫描路径（顺序叠加，互不覆盖）
+  async function restoreLastScan() {
+    const dirs = [...scannedDirs.value]
+    for (const dir of dirs) {
+      await scanDirectory(dir)
+    }
   }
 
   return {
-    tracks, isScanning, scanError, scanSkipped, lastScanDir,
+    tracks, lastScannedTracks, isScanning, scanError, scanSkipped, scannedDirs, lastScanDir,
     scanDirectory, restoreLastScan,
   }
 })

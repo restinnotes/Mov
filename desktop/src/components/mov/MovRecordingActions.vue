@@ -13,7 +13,7 @@ import {
   buildBiliPartTracks, extractTrackBvid, extractTrackCid, type BiliVideoPageItem,
 } from '@/modules/playback/biliParts'
 
-const props = defineProps<{ playSingle?: (track: TrackInfo) => void }>()
+const props = defineProps<{ playSingle?: (track: TrackInfo, parts?: TrackInfo[]) => void }>()
 const ws = useMovWorkspaceStore()
 const player = usePlayerStore()
 const trackDownload = useTrackDownload()
@@ -34,15 +34,17 @@ onDeactivated(() => { cancel(); showParts.value = false })
 
 function play(track: TrackInfo) {
   cancel()
-  void player.playPreservingQueue(track)
+  player.playSearchResult(track)
 }
 
 async function activate(track: TrackInfo, save = false) {
   cancel()
   const bvid = extractTrackBvid(track)
-  if (bvid && !(save && extractTrackCid(track))) {
+  if (bvid && !extractTrackCid(track)) {
+    const intent = save ? null : player.claimManualPlaybackIntent()
     const pages = await resolve(bvid)
     if (!pages) return
+    if (intent !== null && !player.isManualPlaybackIntentCurrent(intent)) return
     if (pages.length > 1) {
       target.value = track
       expanded = buildBiliPartTracks(bvid, track, pages)
@@ -71,6 +73,7 @@ const items = computed(() => {
   const entries = [
     createContextMenuItem('立即播放', { id: 'play', icon: 'play_arrow' }),
     createContextMenuItem('下一首播放', { id: 'next', icon: 'queue_play_next' }),
+    createContextMenuItem('加入队列末尾', { id: 'end', icon: 'queue_music' }),
     createContextMenuItem('收藏到歌单', { id: 'save', icon: 'playlist_add' }),
     ...trackDownload.menuItems(track),
   ]
@@ -88,6 +91,9 @@ function choose(item: ContextMenuActionItem) {
       void trackDownload.activate(track)
       break
     case 'play': play(track); break
+    case 'end':
+      toast.show(player.addTracksToQueueEnd([track]) ? '已加入队列末尾' : '已在播放队列中')
+      break
     case 'next':
       player.addToQueueNext(track)
       toast.show('已加入下一首播放')
@@ -98,7 +104,8 @@ function choose(item: ContextMenuActionItem) {
 }
 function playPart(page: BiliVideoPageItem) {
   const part = expanded.find(track => extractTrackCid(track) === page.cid)
-  if (part) play(part)
+  if (part && props.playSingle) props.playSingle(part, expanded)
+  else if (part) play(part)
 }
 function playAll() {
   if (expanded.length) void player.playAll(expanded, expanded[0].id, undefined, extractTrackCid(expanded[0]))

@@ -517,13 +517,14 @@ export function loadClassicalBootstrapCatalog(): Promise<CompiledClassicalCatalo
 }
 
 async function readGzipJson<T>(res: Response): Promise<T | null> {
-  if (typeof DecompressionStream === 'function' && res.body) {
-    const ds = new DecompressionStream('gzip')
-    const decompressed = res.body.pipeThrough(ds)
-    const text = await new Response(decompressed).text()
-    return JSON.parse(text) as T
-  }
-  return null
+  // Vite serves .json.gz with Content-Encoding: gzip, which fetch decodes.
+  // Packaged desktop assets can instead arrive as raw gzip bytes.
+  const body = await res.blob()
+  const header = new Uint8Array(await body.slice(0, 2).arrayBuffer())
+  if (header[0] !== 0x1f || header[1] !== 0x8b) return JSON.parse(await body.text()) as T
+  if (typeof DecompressionStream !== 'function') return null
+  const decompressed = body.stream().pipeThrough(new DecompressionStream('gzip'))
+  return await new Response(decompressed).json() as T
 }
 
 /**

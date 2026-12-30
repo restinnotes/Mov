@@ -527,7 +527,7 @@ def render(s, t, im):
             c, ("android", "windows", "macos", "linux"), 800, 539, 32, 24, t - 0.6, 1
         )
         txt(
-            c, "mov.restinnotes.me", 800, 649, 32, "cap", CREAM, f.out4(t, 1, 0.85), 0.5
+            c, "mov-download.pages.dev", 800, 649, 32, "cap", CREAM, f.out4(t, 1, 0.85), 0.5
         )
         txt(
             c,

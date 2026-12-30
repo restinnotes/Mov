@@ -55,9 +55,9 @@ pub struct ScanSkipped {
     pub reason: String,
 }
 
-/// 扫描目录下的所有音频文件，读取元数据
+/// 扫描目录下的所有音频文件，读取元数据（按目录/碟号/曲号/文件名稳定排序）
 pub fn scan_directory(dir: &str, name_template: Option<&str>) -> AppResult<ScanResult> {
-    let mut tracks = Vec::new();
+    let mut scanned: Vec<ScannedTrack> = Vec::new();
     let mut skipped: Vec<ScanSkipped> = Vec::new();
     // 扫描会话级封面索引缓存：同目录的封面查找只列举一次目录
     let mut cover_cache = CoverLookupCache::default();
@@ -138,7 +138,7 @@ pub fn scan_directory(dir: &str, name_template: Option<&str>) -> AppResult<ScanR
 
         if !AUDIO_EXTENSIONS.contains(&ext.as_str()) { continue; }
 
-        if tracks.len() >= MAX_SCAN_TRACKS {
+        if scanned.len() >= MAX_SCAN_TRACKS {
             skipped.push(ScanSkipped {
                 path: path.display().to_string(),
                 reason: format!("扫描曲目超过上限 {}", MAX_SCAN_TRACKS),
@@ -147,7 +147,7 @@ pub fn scan_directory(dir: &str, name_template: Option<&str>) -> AppResult<ScanR
         }
 
         match read_track_info(&path, name_template, &mut cover_cache) {
-            Ok(track) => tracks.push(track),
+            Ok(item) => scanned.push(item),
             Err(e) => {
                 // 解析失败不再仅后端 warn 静默丢弃, 回传给前端展示失败计数（SC-9）
                 log::warn!(target: "scanner", "Skip {}: {}", path.display(), e);
@@ -159,16 +159,59 @@ pub fn scan_directory(dir: &str, name_template: Option<&str>) -> AppResult<ScanR
         }
     }
 
+    // 按所在目录 -> 专辑名 -> 碟号 -> 曲号 -> 文件名稳定排序，避免多碟古典套装乱序
+    scanned.sort_by(|a, b| a.sort_key.cmp(&b.sort_key));
+    let tracks = scanned.into_iter().map(|item| item.track).collect();
+
     Ok(ScanResult { tracks, skipped })
+}
+
+struct ScannedTrack {
+    track: TrackInfo,
+    sort_key: (String, String, u32, u32, String),
+}
+
+fn fnv1a_64(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for &b in bytes {
+        hash ^= b as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
+fn persist_embedded_cover(picture: &lofty::picture::Picture) -> Option<String> {
+    let data = picture.data();
+    if data.is_empty() || data.len() > 20 * 1024 * 1024 {
+        return None;
+    }
+    let ext = match picture.mime_type() {
+        Some(lofty::picture::MimeType::Png) => "png",
+        Some(lofty::picture::MimeType::Gif) => "gif",
+        Some(lofty::picture::MimeType::Bmp) => "bmp",
+        Some(lofty::picture::MimeType::Tiff) => "tiff",
+        _ => "jpg",
+    };
+    let dir = crate::fsutil::user_data_dir().join("cache").join("local-covers");
+    let hash = fnv1a_64(data);
+    let dest = dir.join(format!("{hash:016x}_{}.{ext}", data.len()));
+    if !dest.is_file() {
+        if let Err(err) = crate::fsutil::atomic_write(&dest, data) {
+            log::warn!(target: "scanner", "Failed to cache embedded cover {:?}: {}", dest, err);
+            return None;
+        }
+    }
+    Some(dest.to_string_lossy().to_string())
 }
 
 fn read_track_info(
     path: &Path,
     name_template: Option<&str>,
     cover_cache: &mut CoverLookupCache,
-) -> AppResult<TrackInfo> {
+) -> AppResult<ScannedTrack> {
     use lofty::prelude::*;
     use lofty::probe::Probe;
+    use lofty::tag::ItemKey;
 
     let tagged = Probe::open(path)
         .map_err(|e| crate::error::AppError::Metadata(e.to_string()))?
@@ -191,9 +234,17 @@ fn read_track_info(
             file_stem.clone()
         });
     let raw_artist = tag.and_then(|t| t.artist().map(|s| s.to_string()))
+        .or_else(|| {
+            tag.and_then(|t| t.get_string(&ItemKey::Composer))
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        })
         .unwrap_or_else(|| "Unknown Artist".to_string());
     let raw_album = tag.and_then(|t| t.album().map(|s| s.to_string()))
         .unwrap_or_else(|| "Unknown Album".to_string());
+
+    let disc_number = tag.and_then(|t| t.disk()).unwrap_or(u32::MAX);
+    let track_number = tag.and_then(|t| t.track()).unwrap_or(u32::MAX);
 
     let title = if should_use_parsed_title(&raw_title, &file_stem) {
         parsed
@@ -219,21 +270,44 @@ fn read_track_info(
     } else {
         raw_album
     };
-    let cover_url =
-        find_nearby_cover(path, cover_cache).map(|p| p.to_string_lossy().to_string());
+    let cover_url = find_nearby_cover(path, cover_cache)
+        .map(|p| p.to_string_lossy().to_string())
+        .or_else(|| {
+            tag.and_then(|t| t.pictures().first())
+                .and_then(persist_embedded_cover)
+        });
 
-    Ok(TrackInfo {
-        id: format!("local:{}", path.display()),
-        title,
-        artist,
-        album,
-        duration_ms,
-        source: TrackSource::Local,
-        url: path.to_string_lossy().to_string(),
-        cover_url,
-        added_at: 0,
-        sync_payload: None,
-        playlist_key: None,
+    let parent_dir = path
+        .parent()
+        .map(|p| p.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let file_name_lower = path
+        .file_name()
+        .map(|s| s.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let sort_key = (
+        parent_dir,
+        album.to_lowercase(),
+        disc_number,
+        track_number,
+        file_name_lower,
+    );
+
+    Ok(ScannedTrack {
+        track: TrackInfo {
+            id: format!("local:{}", path.display()),
+            title,
+            artist,
+            album,
+            duration_ms,
+            source: TrackSource::Local,
+            url: path.to_string_lossy().to_string(),
+            cover_url,
+            added_at: 0,
+            sync_payload: None,
+            playlist_key: None,
+        },
+        sort_key,
     })
 }
 

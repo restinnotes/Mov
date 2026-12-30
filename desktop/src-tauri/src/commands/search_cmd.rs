@@ -1,4 +1,5 @@
 use crate::api::netease::client::NeteaseArtistRef;
+use crate::api::qq::client::QqSingerRef;
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 use chrono::{DateTime, Datelike, Utc};
@@ -16,6 +17,8 @@ pub struct SearchResult {
     pub album_id: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub artists_meta: Option<Vec<NeteaseArtistRef>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub qq_singers: Option<Vec<QqSingerRef>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fee: Option<i64>,
     pub duration_ms: u64,
@@ -76,6 +79,7 @@ async fn search_netease(query: &str, state: &State<'_, AppState>) -> AppResult<V
             album: r.album,
             album_id: r.album_id,
             artists_meta: (!r.artist_refs.is_empty()).then_some(r.artist_refs),
+            qq_singers: None,
             fee: r.fee,
             duration_ms: r.duration_ms,
             source: "netease".into(),
@@ -185,6 +189,82 @@ fn parse_album(row: &Value) -> Option<NeteaseAlbumResult> {
     })
 }
 
+#[derive(Debug, Serialize)]
+struct NeteaseArtistResult {
+    id: u64,
+    name: String,
+    alias: String,
+    cover_url: Option<String>,
+    album_size: u64,
+    music_size: u64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct NeteaseArtistPage {
+    items: Vec<NeteaseArtistResult>,
+    next_offset: Option<u32>,
+}
+
+#[tauri::command]
+pub async fn search_netease_artists(
+    query: String,
+    offset: u32,
+    state: State<'_, AppState>,
+) -> AppResult<NeteaseArtistPage> {
+    let body = state
+        .netease()
+        .search_artists(&query, ALBUM_PAGE_SIZE, offset)
+        .await?;
+    let result = &body["result"];
+    let total = result["artistCount"].as_u64();
+    let rows = match result["artists"].as_array() {
+        Some(rows) => rows.as_slice(),
+        None if total == Some(0) && result["artists"].is_null() => &[],
+        None => return Err(AppError::Api("Missing NetEase artist results".into())),
+    };
+    let items: Vec<_> = rows
+        .iter()
+        .filter_map(|row| {
+            let id = row["id"].as_u64().filter(|&id| id > 0)?;
+            let name = row["name"].as_str()?.trim();
+            if name.is_empty() {
+                return None;
+            }
+            let alias = row["alias"]
+                .as_array()
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .collect::<Vec<_>>()
+                        .join(" / ")
+                })
+                .unwrap_or_default();
+            let cover_url = row["img1v1Url"]
+                .as_str()
+                .or_else(|| row["picUrl"].as_str())
+                .filter(|s| !s.is_empty())
+                .map(|s| s.replacen("http://", "https://", 1));
+            Some(NeteaseArtistResult {
+                id,
+                name: name.to_owned(),
+                alias,
+                cover_url,
+                album_size: row["albumSize"].as_u64().unwrap_or(0),
+                music_size: row["musicSize"].as_u64().unwrap_or(0),
+            })
+        })
+        .collect();
+    let next_offset = offset.checked_add(rows.len() as u32).filter(|&next| {
+        next > offset
+            && total.map_or(rows.len() >= ALBUM_PAGE_SIZE as usize, |n| {
+                u64::from(next) < n
+            })
+    });
+    Ok(NeteaseArtistPage { items, next_offset })
+}
+
 async fn search_qq(
     query: &str,
     state: &State<'_, AppState>,
@@ -233,6 +313,7 @@ async fn search_qq(
             album: song.album_name,
             album_id: None,
             artists_meta: None,
+            qq_singers: (!song.singers.is_empty()).then_some(song.singers),
             fee: Some(song.fee),
             duration_ms: song.duration_ms,
             source: "qq".into(),
@@ -322,6 +403,7 @@ fn parse_bilibili_page(data: &serde_json::Value, page: u64) -> BilibiliSearchPag
                 album: String::new(),
                 album_id: None,
                 artists_meta: None,
+                qq_singers: None,
                 fee: None,
                 duration_ms: duration,
                 source: "bilibili".into(),
@@ -365,6 +447,7 @@ async fn search_youtube(query: &str, state: &State<'_, AppState>) -> AppResult<V
             album: item.album,
             album_id: None,
             artists_meta: None,
+            qq_singers: None,
             fee: None,
             duration_ms: item.duration_ms,
             source: "youtube".into(),
@@ -390,6 +473,7 @@ async fn search_lrclib(query: &str, state: &State<'_, AppState>) -> AppResult<Ve
             album: String::new(),
             album_id: None,
             artists_meta: None,
+            qq_singers: None,
             fee: None,
             duration_ms: (r.duration * 1000.0) as u64,
             source: "lrclib".into(),

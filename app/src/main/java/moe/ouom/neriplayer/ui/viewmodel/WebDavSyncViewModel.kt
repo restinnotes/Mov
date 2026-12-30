@@ -79,7 +79,8 @@ class WebDavSyncViewModel : ViewModel() {
         password: String,
         handoff: Boolean,
         autoSync: Boolean,
-        newRecovery: String?
+        newRecovery: String?,
+        syncPlatformCredentials: Boolean = true
     ) {
         val appContext = context.applicationContext
         val trimmedUser = username.trim()
@@ -103,15 +104,22 @@ class WebDavSyncViewModel : ViewModel() {
 
             if (result.isSuccess) {
                 val auth = result.getOrThrow()
+                val effectiveRecovery = newRecovery.takeIf { isRegister && auth.keyId == null }
+                val effectivePlatformSync = syncPlatformCredentials && (!isRegister || effectiveRecovery != null)
                 storage?.saveConfiguration(
                     serverUrl = auth.serverUrl,
                     username = auth.account,
                     password = auth.token,
                     basePath = auth.basePath,
-                    handoff = handoff,
+                    handoff = handoff && autoSync,
                     requiredId = auth.keyId,
-                    recovery = newRecovery.takeIf { isRegister && auth.keyId == null }
+                    recovery = effectiveRecovery
                 )
+                withContext(Dispatchers.IO) {
+                    val credStore = moe.ouom.neriplayer.data.sync.webdav.MovCredentialVaultStore(appContext)
+                    credStore.setSyncEnabled(auth.account, effectivePlatformSync)
+                    credStore.setAutoRestoreEnabled(auth.account, effectivePlatformSync)
+                }
                 toggleAutoSync(appContext, autoSync)
                 loadConfiguration()
                 _uiState.value = _uiState.value.copy(
@@ -122,13 +130,19 @@ class WebDavSyncViewModel : ViewModel() {
                     basePath = auth.basePath,
                     username = auth.account,
                     successMessage = when {
-                        !autoSync -> "已登录，曲库自动同步已关闭。"
+                        !autoSync && !effectivePlatformSync -> "已登录，可随时在设置里单独开启同步。"
                         _uiState.value.requiresRecovery -> "已登录，关闭此窗口后请在「加密与恢复」输入恢复码。"
                         isRegister -> "注册成功，正在同步云端数据…"
                         else -> "登录成功，正在同步云端数据…"
                     }
                 )
                 if (autoSync && !_uiState.value.requiresRecovery) performSync(appContext)
+                if (effectivePlatformSync && !_uiState.value.requiresRecovery && storage?.recoveryCode() != null) {
+                    viewModelScope.launch(Dispatchers.IO) {
+                        moe.ouom.neriplayer.data.sync.webdav.MovAccountBindingClient
+                            .autoSyncWithMasterKey(appContext, enableIfNoCloudVault = isRegister)
+                    }
+                }
             } else {
                 _uiState.value = _uiState.value.copy(
                     isValidating = false,
@@ -260,6 +274,11 @@ class WebDavSyncViewModel : ViewModel() {
         }
         loadConfiguration()
         performSync(context)
+        val appContext = context.applicationContext
+        viewModelScope.launch(Dispatchers.IO) {
+            moe.ouom.neriplayer.data.sync.webdav.MovAccountBindingClient
+                .autoSyncWithMasterKey(appContext, enableIfNoCloudVault = false)
+        }
         return true
     }
 

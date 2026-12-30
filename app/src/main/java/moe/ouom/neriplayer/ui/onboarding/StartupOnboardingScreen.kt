@@ -1402,21 +1402,6 @@ private fun PlatformContent(
         },
         onClick = if (hasSavedNeteaseCookies) onManageNetease else onOpenNetease
     )
-    Spacer(Modifier.height(12.dp))
-    PlatformCard(
-        icon = painterResource(R.drawable.ic_youtube),
-        title = stringResource(R.string.common_youtube),
-        status = statusTextForYouTube(youTubeState),
-        connected = youTubeState == YouTubeAuthState.Valid,
-        actionText = if (hasSavedYouTubeAuth) {
-            stringResource(R.string.onboarding_platform_action_manage)
-        } else if (youTubeState == YouTubeAuthState.Valid) {
-            stringResource(R.string.onboarding_platform_action_logout)
-        } else {
-            stringResource(R.string.onboarding_platform_action_connect)
-        },
-        onClick = if (hasSavedYouTubeAuth) onManageYouTube else onOpenYouTube
-    )
     Spacer(Modifier.height(18.dp))
     HintCard(body = stringResource(R.string.onboarding_platforms_hint))
 }

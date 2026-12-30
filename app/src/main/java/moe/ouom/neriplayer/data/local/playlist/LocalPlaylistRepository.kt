@@ -1256,6 +1256,26 @@ class LocalPlaylistRepository private constructor(
         }
     }
 
+    suspend fun updatePlaylistCustomCover(playlistId: Long, customCoverUrl: String?) {
+        withContext(Dispatchers.IO) {
+            val normalized = customCoverUrl?.trim()?.takeIf { it.isNotEmpty() }
+            commitPlaylistMutation {
+                val updated = _playlists.value.map { playlist ->
+                    if (playlist.id != playlistId || SystemLocalPlaylists.isSystemPlaylist(playlist, context)) {
+                        playlist
+                    } else {
+                        playlist.copy(
+                            customCoverUrl = normalized,
+                            customCoverUpdatedAt = System.currentTimeMillis(),
+                            modifiedAt = System.currentTimeMillis()
+                        )
+                    }
+                }
+                publishLocked(updated)
+            }
+        }
+    }
+
     suspend fun removeSongsFromPlaylistByIdentity(playlistId: Long, songs: List<SongItem>) {
         removeSongsFromPlaylistByIdentityWithResult(playlistId, songs)
     }

@@ -307,10 +307,15 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         safeModeActive = SafeModeManager.shouldEnterSafeMode(this)
         val startupSettingsSnapshot = readBootstrapSettingsSnapshotSync(this)
-        val startupThemeSnapshot = StartupThemeSnapshotProvider.read(
+        val rawStartupThemeSnapshot = StartupThemeSnapshotProvider.read(
             context = this,
             safeModeActive = safeModeActive
         )
+        val startupThemeSnapshot = if (moe.ouom.neriplayer.core.demo.MovDemoStub.enabled) {
+            rawStartupThemeSnapshot.copy(forceDark = true, followSystemDark = false)
+        } else {
+            rawStartupThemeSnapshot
+        }
         NightModeHelper.applyNightMode(
             followSystemDark = startupThemeSnapshot.followSystemDark,
             forceDark = startupThemeSnapshot.forceDark
@@ -479,6 +484,9 @@ class MainActivity : ComponentActivity() {
                             pendingStartupCrashReport = startupCrashReportManager.readPendingReport()
                         }
                         LaunchedEffect(Unit) {
+                            if (moe.ouom.neriplayer.core.demo.MovDemoStub.enabled) {
+                                moe.ouom.neriplayer.core.demo.MovDemoStub.applyDemoDefaultsOnce(settingsRepository)
+                            }
                             handleIncomingIntent(intent)
                         }
                         SideEffect {
@@ -1145,6 +1153,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
+        if (moe.ouom.neriplayer.core.demo.MovDemoStub.enabled) {
+            val showHints = intent?.getBooleanExtra("mov_demo_hints", false) == true
+            moe.ouom.neriplayer.core.demo.MovDemoStub.setCoachHintsEnabled(showHints, applicationContext)
+            intent?.getStringExtra("mov_demo_screen")?.let { screen ->
+                moe.ouom.neriplayer.core.demo.MovDemoStub.requestScreen(screen)
+                return
+            }
+        }
         if (handleLauncherShortcutIntent(intent)) return
         if (handleListenTogetherInviteIntent(intent)) return
         handleExternalAudioIntent(intent)

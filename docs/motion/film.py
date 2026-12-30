@@ -1288,7 +1288,7 @@ def draw_closing(c, t, last_phone_img, last_desk_img):
 
     da = out4(u, 2.25, 0.85)
     box(c, 800 - 188, 586, 376, 58, 29, GOLD, da)
-    label(c, "mov.restinnotes.me", 800, 615, 24, "cap", INK, da, 0.5)
+    label(c, "mov-download.pages.dev", 800, 615, 24, "cap", INK, da, 0.5)
 
     label(
         c, "BGM · Beethoven Piano Sonata No. 30, Op. 109 (I) · Artur Schnabel",

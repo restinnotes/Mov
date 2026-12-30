@@ -199,4 +199,54 @@ class BiliPartRecognitionTest {
         val ambiguous = engine.recognize(PlayableSource("bili:ambig", "bili:ambig", "", "Piano Sonata in B-flat Major, Op. 106"))
         assertTrue("Ambiguous unnumbered opus should not guess a composer: ${ambiguous.works}", ambiguous.works.isEmpty())
     }
+
+    @Test fun movementMarkingsLikeMenuettoAndAdieuNeverMisattributeBeethovenSonataToElgar() {
+        val seed = bootstrapFixture()
+        val dict = object : Dictionary by seed {
+            override fun possible(key: String) =
+                key in setOf("menuetto", "minuetto", "adieu", "arietta", "andantino", "trio") ||
+                    seed.possible(key)
+            override fun alias(key: String) = when (key) {
+                "menuetto" -> listOf(AliasRef("oo:elgar-menuetto", "work"))
+                "adieu" -> listOf(AliasRef("oo:elgar-adieu", "work"))
+                "minuetto" -> listOf(AliasRef("oo:granados-minuetto", "work"))
+                "arietta" -> listOf(AliasRef("oo:pachelbel-arietta", "work"))
+                "andantino" -> listOf(AliasRef("oo:busoni-andantino", "work"))
+                "trio" -> listOf(AliasRef("oo:satie-trio", "work"))
+                else -> seed.alias(key)
+            }
+            override fun work(id: String) = when (id) {
+                "oo:elgar-menuetto" -> Work(id, "Menuetto, for orchestra", "local:elgar", "orchestral")
+                "oo:elgar-adieu" -> Work(id, "Adieu", "local:elgar", "piano")
+                "oo:granados-minuetto" -> Work(id, "Minuetto", "local:granados", "piano")
+                "oo:pachelbel-arietta" -> Work(id, "Arietta", "local:pachelbel", "organ")
+                "oo:busoni-andantino" -> Work(id, "Andantino", "local:busoni", "chamber")
+                "oo:satie-trio" -> Work(id, "Trio", "local:satie", "chamber")
+                else -> seed.work(id)
+            }
+            override fun composer(id: String) = when (id) {
+                "local:elgar" -> Composer(id, "Edward Elgar")
+                "local:granados" -> Composer(id, "Enrique Granados")
+                "local:pachelbel" -> Composer(id, "Johann Pachelbel")
+                "local:busoni" -> Composer(id, "Ferruccio Busoni")
+                "local:satie" -> Composer(id, "Erik Satie")
+                else -> seed.composer(id)
+            }
+        }
+        val engine = RecognitionEngine(dict)
+        val samples = listOf(
+            "Piano Sonata No. 1, Op. 2 No. 1: III. Menuetto. Allegretto",
+            "III. Menuetto - Trio",
+            "Piano Sonata No. 18, Op. 31 No. 3: III. Menuetto. Moderato e grazioso",
+            "II. Arietta: Adagio molto semplice e cantabile",
+            "Sonata No. 26: II. Abwesenheit (Adieu)",
+            "III. Minuetto",
+            "II. Andantino"
+        )
+        for (title in samples) {
+            val rec = engine.recognize(PlayableSource("local:$title", "local:$title", "", title))
+            assertFalse("'$title' must not be misattributed to Elgar: ${rec.composer}", rec.composer?.id == "local:elgar")
+            assertTrue("'$title' must not invent a composer from a movement marking: ${rec.works}", rec.works.isEmpty())
+        }
+    }
 }

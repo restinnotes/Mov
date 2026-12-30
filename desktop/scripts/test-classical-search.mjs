@@ -121,4 +121,46 @@ check('周杰伦 晴天', p => {
   assert.deepEqual(p.byPlatform.youtube, ['周杰伦 晴天'])
 })
 
+// 6. Unspaced Chinese composer+work+movement, genre/orchestra guard, ambiguity, duplicate guard & EN shorthands
+check('贝多芬第七交响曲', p => {
+  assert.ok(p.byPlatform.bilibili.includes('贝多芬第七交响曲'), JSON.stringify(p.byPlatform.bilibili))
+  assert.ok(p.byPlatform.youtube.includes('Beethoven Symphony No. 7'), JSON.stringify(p.byPlatform.youtube))
+  assert.ok(p.byPlatform.youtube.includes('Beethoven Op. 92'), JSON.stringify(p.byPlatform.youtube))
+})
+check('贝多芬第一交响曲第二乐章', p => {
+  assert.ok(p.byPlatform.bilibili.some(x => x.includes('贝多芬') && x.includes('一交响曲') && x.includes('第二乐章')), JSON.stringify(p.byPlatform.bilibili))
+  assert.ok(p.byPlatform.youtube.some(x => x.includes('Beethoven') && x.includes('Symphony No. 1') && x.includes('Movement 2')), JSON.stringify(p.byPlatform.youtube))
+})
+check('Beethoven Symphony No. 9', p => {
+  assert.ok(p.byPlatform.bilibili.includes('贝多芬 第九交响曲'), JSON.stringify(p.byPlatform.bilibili))
+  assert.ok(!p.allVariants.some(x => /vienna/i.test(x)), JSON.stringify(p.allVariants))
+})
+check('Furtwängler Beethoven 9', p => {
+  assert.ok(p.byPlatform.bilibili.some(x => x.includes('富特文格勒') && x.includes('贝多芬')), JSON.stringify(p.byPlatform.bilibili))
+})
+check('Mahler 9', p => {
+  assert.ok(p.byPlatform.bilibili.includes('马勒 第9交响曲'), JSON.stringify(p.byPlatform.bilibili))
+  assert.ok(p.byPlatform.youtube.includes('Mahler Symphony No. 9'), JSON.stringify(p.byPlatform.youtube))
+})
+check('李帕蒂 肖邦圆舞曲', p => {
+  assert.ok(p.byPlatform.youtube.some(x => x.includes('Lipatti') && x.includes('Chopin') && /Waltz/i.test(x)), JSON.stringify(p.byPlatform.youtube))
+})
+check('拉赫玛尼诺夫 拉三', p => {
+  assert.ok(!p.allVariants.some(x => /Rachmaninoff\s+Rachmaninoff/i.test(x)), JSON.stringify(p.allVariants))
+  assert.ok(p.byPlatform.youtube.includes('Rachmaninoff Piano Concerto No. 3'), JSON.stringify(p.byPlatform.youtube))
+})
+check('里希特', p => {
+  assert.ok(p.byPlatform.youtube.includes('Richter'), JSON.stringify(p.byPlatform.youtube))
+  assert.ok(!p.byPlatform.youtube.includes('Sviatoslav Richter'), JSON.stringify(p.byPlatform.youtube))
+})
+check('卡尔里希特', p => {
+  assert.ok(p.byPlatform.youtube.includes('Karl Richter'), JSON.stringify(p.byPlatform.youtube))
+})
+check('富特汪格勒 贝九', p => {
+  assert.ok(p.byPlatform.youtube.some(x => x.includes('Furtwangler') && x.includes('Beethoven Symphony No. 9')), JSON.stringify(p.byPlatform.youtube))
+})
+check('拉赫马尼诺夫 拉三', p => {
+  assert.ok(!p.allVariants.some(x => /Rachmaninoff\s+Rachmaninoff/i.test(x)), JSON.stringify(p.allVariants))
+})
+
 console.log('All classical search expansion assertions passed!')

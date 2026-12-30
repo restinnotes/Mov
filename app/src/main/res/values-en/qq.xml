@@ -6,7 +6,9 @@
     <string name="qq_source">QQ Music</string>
     <string name="qq_song">Songs</string>
     <string name="qq_album">Albums</string>
+    <string name="qq_singer">Artists</string>
     <string name="qq_playlist">Playlists</string>
+    <string name="qq_view_artist">View artist</string>
     <string name="qq_mine">My playlists</string>
     <string name="qq_more">Load more</string>
     <string name="qq_all">Play all</string>

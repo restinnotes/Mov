@@ -7,6 +7,7 @@ enum class ClassicalSearchPlatform {
     BILIBILI,
     NETEASE,
     YOUTUBE,
+    QQ,
 }
 
 data class ClassicalSearchPlan(
@@ -614,7 +615,7 @@ object ClassicalSearchExpansion {
         Claude Debussy|克洛德·德彪西|Debussy|德彪西
         Maurice Ravel|莫里斯·拉威尔|Ravel|拉威尔
         Pyotr Ilyich Tchaikovsky|彼得·伊里奇·柴可夫斯基|Tchaikovsky|柴可夫斯基
-        Sergei Rachmaninoff|谢尔盖·拉赫玛尼诺夫|Rachmaninoff|Rachmaninov|拉赫玛尼诺夫
+        Sergei Rachmaninoff|谢尔盖·拉赫玛尼诺夫|拉赫马尼诺夫|Rachmaninoff|Rachmaninov|拉赫玛尼诺夫
         Jean Sibelius|让·西贝柳斯|Sibelius|西贝柳斯
         Antonio Vivaldi|安东尼奥·维瓦尔第|Vivaldi|维瓦尔第
         Anton Bruckner|安东·布鲁克纳|Bruckner|布鲁克纳
@@ -712,6 +713,72 @@ object ClassicalSearchExpansion {
         Regex("""(?:^|(?<=[\s,，]))小奏(?=$|[\s,，])""") to "小提琴奏鸣曲",
         Regex("""(?:^|(?<=[\s,，]))大奏(?=$|[\s,，])""") to "大提琴奏鸣曲",
         Regex("""(?:^|(?<=[\s,，]))弦四(?=$|[\s,，])""") to "弦乐四重奏",
+        Regex("""(?i)\b(beethoven)\s+([1-9])(?=$|[\s,，.;:!?])""") to "$1 Symphony No. $2",
+        Regex("""(?i)\b(mahler)\s+([1-9])(?=$|[\s,，.;:!?])""") to "$1 Symphony No. $2",
+        Regex("""(?i)\b(bruckner)\s+([1-9])(?=$|[\s,，.;:!?])""") to "$1 Symphony No. $2",
+        Regex("""(?i)\b(brahms)\s+([1-4])(?=$|[\s,，.;:!?])""") to "$1 Symphony No. $2",
+        Regex("""(?i)\b(tchaikovsky)\s+([4-6])(?=$|[\s,，.;:!?])""") to "$1 Symphony No. $2",
+        Regex("""(?i)\b(dvorak)\s+(9)(?=$|[\s,，.;:!?])""") to "$1 Symphony No. $2",
+        Regex("""(?i)\b(shostakovich)\s+(5|7|10)(?=$|[\s,，.;:!?])""") to "$1 Symphony No. $2",
+        Regex("""(?i)\b(rachmaninoff|rachmaninov|rach)\s+([23])(?=$|[\s,，.;:!?])""") to "Rachmaninoff Piano Concerto No. $2",
+    )
+
+    // Bare genre / ensemble words must never resolve to a person or orchestra on their own
+    // (e.g. "Vienna Symphony" registers surname "Symphony", hijacking "Beethoven Symphony No. 9").
+    private val genericGenreOrEnsembleKeys = setOf(
+        "symphony", "symphonie", "sinfonie", "symphonies",
+        "concerto", "konzert", "concertos",
+        "sonata", "sonate", "sonatas",
+        "quartet", "quartett", "quartets",
+        "trio", "trios", "quintet", "quintets",
+        "orchestra", "orchester", "orchestre",
+        "philharmonic", "philharmonia", "philharmoniker",
+        "ensemble", "choir", "chorus", "chor", "academy", "consort", "players",
+        "suite", "suites", "partita", "partitas",
+        "etude", "etudes", "etuden", "prelude", "preludes", "fugue", "fuge",
+        "waltz", "waltzes", "valse", "nocturne", "nocturnes",
+        "ballade", "ballades", "scherzo", "scherzos", "impromptu", "impromptus",
+        "mazurka", "mazurkas", "polonaise", "polonaises",
+        "intermezzo", "intermezzi", "rhapsody", "rhapsodie",
+        "fantasia", "fantasie", "fantasy", "variations", "variationen",
+        "requiem", "mass", "messe", "opera", "overture", "cantata", "passion", "chaconne",
+    )
+
+    private val bareZhGenrePluralEn = mapOf(
+        "圆舞曲" to "Waltzes",
+        "夜曲" to "Nocturnes",
+        "练习曲" to "Etudes",
+        "前奏曲" to "Preludes",
+        "叙事曲" to "Ballades",
+        "谐谑曲" to "Scherzos",
+        "诙谐曲" to "Scherzos",
+        "即兴曲" to "Impromptus",
+        "玛祖卡" to "Mazurkas",
+        "马祖卡" to "Mazurkas",
+        "波兰舞曲" to "Polonaises",
+        "间奏曲" to "Intermezzi",
+        "奏鸣曲" to "Sonatas",
+        "交响曲" to "Symphonies",
+        "协奏曲" to "Concertos",
+        "弦乐四重奏" to "String Quartets",
+        "组曲" to "Suites",
+        "变奏曲" to "Variations",
+        "狂想曲" to "Rhapsodies",
+    )
+
+    private val movementZhRegex = Regex("""第\s*([0-9一二两三四五六七八九十]{1,3})\s*乐章""")
+    private val movementEnRegex = Regex("""(?i)\b(?:movement|mvt\.?|mov\.?)\s*([0-9]{1,2}|[ivx]{1,4})\b""")
+    private val romanToInt = mapOf(
+        "i" to 1, "ii" to 2, "iii" to 3, "iv" to 4, "v" to 5,
+        "vi" to 6, "vii" to 7, "viii" to 8, "ix" to 9, "x" to 10,
+    )
+    private val hanOnlyTokenRegex = Regex("""^[\u3400-\u9FFF]{4,}$""")
+
+    private data class ExtractedMovement(
+        val movementZh: String,
+        val movementEn: String,
+        val movementKey: String,
+        val remaining: String,
     )
 
     private val structuredGenres = listOf(
@@ -806,7 +873,10 @@ object ClassicalSearchExpansion {
                 val zhFull = names[1].takeIf(::isHanText) ?: names.firstOrNull(::isHanText) ?: enName
                 val keys = names.map(CatalogKeys::normalize).filter { it.length >= 2 }.toMutableSet()
                 val surname = enName.split(' ').lastOrNull().orEmpty()
-                if (surname.length >= 4) keys += CatalogKeys.normalize(surname)
+                val isEnsemble = enEnsembleRegex.containsMatchIn(enName) || zhEnsembleSuffixRegex.containsMatchIn(zhFull)
+                if (!isEnsemble && surname.length >= 4 && CatalogKeys.normalize(surname) !in genericGenreOrEnsembleKeys) {
+                    keys += CatalogKeys.normalize(surname)
+                }
                 val rec = PersonRecord(
                     id = "$kind:${CatalogKeys.normalize(enName)}",
                     kind = kind,
@@ -1002,7 +1072,7 @@ object ClassicalSearchExpansion {
 
     private fun lookupPeople(phrase: String, dictionary: Dictionary?): List<PersonRecord> {
         val key = CatalogKeys.normalize(phrase)
-        if (key.length < 2) return emptyList()
+        if (key.length < 2 || key in genericGenreOrEnsembleKeys) return emptyList()
         val out = ArrayList<PersonRecord>()
         val seenIds = HashSet<String>()
 
@@ -1197,7 +1267,80 @@ object ClassicalSearchExpansion {
         return null
     }
 
-    private fun parseStructuredWorkPhrase(text: String): Pair<ParsedStructuredWork, String>? {
+    private fun extractMovement(text: String): ExtractedMovement? {
+        movementZhRegex.find(text)?.let { zm ->
+            val n = parseChineseOrArabicNumber(zm.groupValues[1])
+            if (n != null && n in 1..30) {
+                val orig = zm.value.replace(Regex("""\s+"""), "")
+                val rem = (text.substring(0, zm.range.first) + " " + text.substring(zm.range.last + 1))
+                    .replace(Regex("""\s+"""), " ").trim()
+                return ExtractedMovement(orig, "Movement $n", CatalogKeys.normalize(orig), rem)
+            }
+        }
+        movementEnRegex.find(text)?.let { em ->
+            val raw = em.groupValues[1].lowercase(Locale.ROOT)
+            val n = raw.toIntOrNull() ?: romanToInt[raw]
+            if (n != null && n in 1..30) {
+                val rem = (text.substring(0, em.range.first) + " " + text.substring(em.range.last + 1))
+                    .replace(Regex("""\s+"""), " ").trim()
+                return ExtractedMovement("第${n}乐章", "Movement $n", CatalogKeys.normalize("movement$n"), rem)
+            }
+        }
+        return null
+    }
+
+    private fun canonicalPersonKey(p: PersonRecord): String = CatalogKeys.normalize(stripDiacritics(p.enName))
+
+    private fun isKnownPersonToken(phrase: String, dictionary: Dictionary?): Boolean =
+        lookupPeople(phrase, dictionary).isNotEmpty()
+
+    private fun isResolvableHanRemainder(rem: String, dictionary: Dictionary?): Boolean {
+        if (rem.isEmpty()) return false
+        val expanded = expandChineseShorthands(rem)
+        if (parseStructuredWorkPhrase(expanded, allowBareGenre = true) != null) return true
+        val pk = CatalogKeys.normalize(expanded)
+        if (supplementalWorks.any { s -> CatalogKeys.normalize(s.enName) == pk || CatalogKeys.normalize(s.zhName) == pk || s.aliases.any { CatalogKeys.normalize(it) == pk } }) {
+            return true
+        }
+        if (dictionary != null && dictionary.possible(pk) && dictionary.alias(pk).any { it.kind == "work" }) return true
+        if (isKnownPersonToken(rem, dictionary)) return true
+        if (hanOnlyTokenRegex.matches(rem)) {
+            for (len in minOf(rem.length - 2, 8) downTo 2) {
+                if (isKnownPersonToken(rem.substring(0, len), dictionary) &&
+                    isResolvableHanRemainder(rem.substring(len), dictionary)
+                ) return true
+            }
+        }
+        return false
+    }
+
+    private fun splitGluedHanTokens(tokens: List<String>, dictionary: Dictionary?): List<String> {
+        val out = ArrayList<String>(tokens.size)
+        for (tok in tokens) {
+            val pk = CatalogKeys.normalize(tok)
+            val wholeStruct = parseStructuredWorkPhrase(tok)
+            val alreadyKnown = lookupPeople(tok, dictionary).isNotEmpty() ||
+                (wholeStruct != null && wholeStruct.second.isEmpty()) ||
+                supplementalWorks.any { s -> CatalogKeys.normalize(s.enName) == pk || CatalogKeys.normalize(s.zhName) == pk || s.aliases.any { CatalogKeys.normalize(it) == pk } }
+            if (!hanOnlyTokenRegex.matches(tok) || alreadyKnown) {
+                out += tok
+                continue
+            }
+            var splitParts: List<String>? = null
+            for (len in minOf(tok.length - 2, 8) downTo 2) {
+                val head = tok.substring(0, len)
+                val tail = tok.substring(len)
+                if (isKnownPersonToken(head, dictionary) && isResolvableHanRemainder(tail, dictionary)) {
+                    splitParts = listOf(head) + splitGluedHanTokens(listOf(tail), dictionary)
+                    break
+                }
+            }
+            if (splitParts != null) out += splitParts else out += tok
+        }
+        return out
+    }
+
+    private fun parseStructuredWorkPhrase(text: String, allowBareGenre: Boolean = false): Pair<ParsedStructuredWork, String>? {
         val zhM = zhGenreRegex.find(text)
         if (zhM != null) {
             val accZh = zhM.groupValues[1]
@@ -1220,7 +1363,8 @@ object ClassicalSearchExpansion {
                 val isSpecificInstrumentGenre = genre.zh.length >= 4
                 val beforeChar = text.getOrNull(zhM.range.first - 1)
                 val isPartOfCompound = ordBefore.isEmpty() && noteZh.isEmpty() && beforeChar != null && beforeChar in '\u3400'..'\u9FFF'
-                if (!isPartOfCompound && (ordinal != null || keyEn != null || isSpecificInstrumentGenre)) {
+                val isStandaloneBare = allowBareGenre && text.trim() == zhM.value.trim()
+                if (!isPartOfCompound && (ordinal != null || keyEn != null || isSpecificInstrumentGenre || isStandaloneBare)) {
                     val remaining = (text.substring(0, zhM.range.first) + " " + text.substring(zhM.range.last + 1))
                         .replace(Regex("""\s+"""), " ")
                         .trim()
@@ -1293,6 +1437,7 @@ object ClassicalSearchExpansion {
                 ClassicalSearchPlatform.BILIBILI to emptyList,
                 ClassicalSearchPlatform.NETEASE to emptyList,
                 ClassicalSearchPlatform.YOUTUBE to emptyList,
+                ClassicalSearchPlatform.QQ to emptyList,
             ),
             relevanceKeys = emptyList(),
             composerKeys = emptyList(),
@@ -1302,9 +1447,14 @@ object ClassicalSearchExpansion {
         if (original.isEmpty()) return emptyPlan
 
         var working = expandChineseShorthands(original)
+        val extractedMvt = extractMovement(working)
+        if (extractedMvt != null) {
+            working = extractedMvt.remaining
+        }
         var matchedComposer: PersonRecord? = null
         var matchedPerformer: PersonRecord? = null
         var matchedPerformerRawZh = ""
+        var matchedPerformerAmbiguous = false
         var matchedWork: WorkRecord? = null
         var matchedCatPrefix = ""
         var matchedCatNum = ""
@@ -1353,10 +1503,10 @@ object ClassicalSearchExpansion {
         // Step 3: Collect ALL person candidates first, then assign composer/performer roles cleanly
         val unmatchedTokens = ArrayList<String>()
         if (matchedWork == null) {
-            val tokens = splitSmartTokens(working)
+            val tokens = splitGluedHanTokens(splitSmartTokens(working), dictionary)
             val consumed = BooleanArray(tokens.size)
 
-            data class PersonCand(val phrase: String, val composer: PersonRecord?, val performer: PersonRecord?)
+            data class PersonCand(val phrase: String, val composer: PersonRecord?, val performer: PersonRecord?, val ambiguous: Boolean)
             val candidates = ArrayList<PersonCand>()
             for (i in tokens.indices) {
                 if (consumed[i]) continue
@@ -1369,7 +1519,8 @@ object ClassicalSearchExpansion {
                     val comp = hits.firstOrNull { it.kind == "composer" }
                     val perf = hits.firstOrNull { it.kind == "performer" }
                     if (comp != null || perf != null) {
-                        candidates += PersonCand(phrase, comp, perf)
+                        val distinctNames = hits.map(::canonicalPersonKey).toSet()
+                        candidates += PersonCand(phrase, comp, perf, distinctNames.size > 1)
                         for (k in i until i + span) consumed[k] = true
                         break
                     }
@@ -1377,33 +1528,47 @@ object ClassicalSearchExpansion {
             }
 
             val used = HashSet<Int>()
+            val usedPersonKeys = HashSet<String>()
             fun isCoreComposer(c: PersonRecord?) = c != null && CatalogKeys.normalize(c.enName) in coreComposerKeys
 
             candidates.forEachIndexed { idx, c ->
                 if (matchedComposer == null && c.composer != null && c.performer == null) {
                     matchedComposer = c.composer
+                    usedPersonKeys += canonicalPersonKey(c.composer)
                     used += idx
                 }
             }
             candidates.forEachIndexed { idx, c ->
                 if (idx in used) return@forEachIndexed
                 if (matchedComposer == null && isCoreComposer(c.composer)) {
-                    matchedComposer = c.composer
+                    matchedComposer = c.composer!!
+                    usedPersonKeys += canonicalPersonKey(c.composer)
                     used += idx
                 }
             }
             candidates.forEachIndexed { idx, c ->
                 if (idx in used) return@forEachIndexed
                 if (matchedPerformer == null && c.performer != null) {
+                    val pk = canonicalPersonKey(c.performer)
+                    if (pk in usedPersonKeys) {
+                        used += idx
+                        return@forEachIndexed
+                    }
                     matchedPerformer = c.performer
+                    matchedPerformerAmbiguous = c.ambiguous
                     if (isHanText(c.phrase)) matchedPerformerRawZh = c.phrase
+                    usedPersonKeys += pk
                     used += idx
                 }
             }
             candidates.forEachIndexed { idx, c ->
                 if (idx in used) return@forEachIndexed
                 if (matchedComposer == null && c.composer != null) {
-                    matchedComposer = c.composer
+                    val ck = canonicalPersonKey(c.composer)
+                    if (ck !in usedPersonKeys) {
+                        matchedComposer = c.composer
+                        usedPersonKeys += ck
+                    }
                     used += idx
                 }
             }
@@ -1463,7 +1628,7 @@ object ClassicalSearchExpansion {
                 if (wholeLeftover != null) {
                     matchedWork = wholeLeftover
                 } else {
-                    val struct = parseStructuredWorkPhrase(leftoverText)
+                    val struct = parseStructuredWorkPhrase(leftoverText, allowBareGenre = (matchedComposer != null || matchedPerformer != null))
                     if (struct != null) {
                         structuredWork = struct.first
                         if (struct.second.isNotEmpty()) {
@@ -1535,14 +1700,14 @@ object ClassicalSearchExpansion {
 
         // Step 5: Build concise, platform-tailored search variants
         val isSinglePersonOnly = matchedWork == null && matchedCatalogue.isEmpty() && structuredWork == null &&
-            unmatchedTokens.isEmpty() && ((matchedComposer != null) xor (matchedPerformer != null))
+            extractedMvt == null && unmatchedTokens.isEmpty() && ((matchedComposer != null) xor (matchedPerformer != null))
 
         val composerEn = matchedComposer?.let {
             if (isSinglePersonOnly) stripDiacritics(it.enName) else it.enShort
         }.orEmpty()
         val composerZh = matchedComposer?.zhShort.orEmpty()
         val performerEn = matchedPerformer?.let {
-            if (isSinglePersonOnly) stripDiacritics(it.enName) else it.enShort
+            if (isSinglePersonOnly && !matchedPerformerAmbiguous) stripDiacritics(it.enName) else it.enShort
         }.orEmpty()
         val performerZh = matchedPerformer?.let {
             matchedPerformerRawZh.ifEmpty { it.zhShort }
@@ -1581,7 +1746,7 @@ object ClassicalSearchExpansion {
                     workEnPrimary = "${sw.genre.en} in ${sw.keyEn}"
                     workZh = "${sw.keyZh}${sw.genre.zh}"
                 } else {
-                    workEnPrimary = sw.genre.en
+                    workEnPrimary = if (matchedCatalogue.isEmpty()) bareZhGenrePluralEn[sw.genre.zh] ?: sw.genre.en else sw.genre.en
                     workZh = sw.genre.zh
                 }
             }
@@ -1590,25 +1755,38 @@ object ClassicalSearchExpansion {
         val isGenericEn = workEnPrimary.isNotEmpty() && genericWorkEnRegex.matches(workEnPrimary.trim())
         val isGenericZh = workZh.isNotEmpty() && genericWorkZhRegex.matches(workZh.trim())
         val extraTail = unmatchedTokens.filterNot { it.matches(Regex("""(?i)^no\.?\s*\d+$""")) }.joinToString(" ")
+        val mvtZh = extractedMvt?.movementZh.orEmpty()
+        val mvtEn = extractedMvt?.movementEn.orEmpty()
+
+        // Avoid expanding non-classical pop artists from the large dictionary (e.g. "周杰伦 晴天")
+        // when no work/catalogue/movement or curated classical entity pair is present.
+        fun isCuratedPerson(p: PersonRecord?): Boolean =
+            p != null && staticPeople.byKey.values.any { list -> list.any { canonicalPersonKey(it) == canonicalPersonKey(p) } }
+        val allowPartialPersonTranslation =
+            matchedWork != null || matchedCatalogue.isNotEmpty() || structuredWork != null || extractedMvt != null ||
+            (matchedComposer != null && matchedPerformer != null) ||
+            isCuratedPerson(matchedComposer) || isCuratedPerson(matchedPerformer)
 
         val zhTitleQuery = when {
             isSinglePersonOnly -> if (isHanText(original)) "" else joinTerms(composerZh, performerZh)
-            workZh.isNotEmpty() -> joinTerms(performerZh, composerZh, workZh, if (isGenericZh) matchedCatalogue else "", extraTail)
+            workZh.isNotEmpty() -> joinTerms(performerZh, composerZh, workZh, if (isGenericZh) matchedCatalogue else "", mvtZh, extraTail)
+            allowPartialPersonTranslation && (composerZh.isNotEmpty() || performerZh.isNotEmpty()) -> joinTerms(performerZh, composerZh, matchedCatalogue, mvtZh, extraTail)
             else -> ""
         }
         val zhCatalogueQuery = if (!isSinglePersonOnly && matchedCatalogue.isNotEmpty() && (composerZh.isNotEmpty() || performerZh.isNotEmpty())) {
-            joinTerms(performerZh, composerZh, matchedCatalogue, extraTail)
+            joinTerms(performerZh, composerZh, matchedCatalogue, mvtZh, extraTail)
         } else ""
         val enTitleQuery = when {
             isSinglePersonOnly -> joinTerms(composerEn, performerEn)
-            workEnPrimary.isNotEmpty() -> joinTerms(performerEn, composerEn, workEnPrimary, if (isGenericEn) matchedCatalogue else "", extraTail)
+            workEnPrimary.isNotEmpty() -> joinTerms(performerEn, composerEn, workEnPrimary, if (isGenericEn) matchedCatalogue else "", mvtEn, extraTail)
+            allowPartialPersonTranslation && (composerEn.isNotEmpty() || performerEn.isNotEmpty()) -> joinTerms(performerEn, composerEn, matchedCatalogue, mvtEn, extraTail)
             else -> ""
         }
         val enAltTitleQuery = if (!isSinglePersonOnly && workEnAlt.isNotEmpty()) {
-            joinTerms(performerEn, composerEn, workEnAlt, extraTail)
+            joinTerms(performerEn, composerEn, workEnAlt, mvtEn, extraTail)
         } else ""
         val enCatalogueQuery = if (!isSinglePersonOnly && matchedCatalogue.isNotEmpty() && (composerEn.isNotEmpty() || performerEn.isNotEmpty())) {
-            joinTerms(performerEn, composerEn, matchedCatalogue, extraTail)
+            joinTerms(performerEn, composerEn, matchedCatalogue, mvtEn, extraTail)
         } else ""
 
         val origIsHan = isHanText(original)
@@ -1632,6 +1810,7 @@ object ClassicalSearchExpansion {
         val bilibili = dedupeQueries(biliCandidates, 3)
         val youtube = dedupeQueries(ytCandidates, 3)
         val netease = dedupeQueries(neteaseCandidates, 3)
+        val qq = dedupeQueries(neteaseCandidates, 3)
         val allVariants = dedupeQueries(
             listOf(original, zhTitleQuery, enTitleQuery, enAltTitleQuery, enCatalogueQuery, zhCatalogueQuery),
             6,
@@ -1656,6 +1835,7 @@ object ClassicalSearchExpansion {
         if (workEnAlt.isNotEmpty()) workKeys += CatalogKeys.normalize(workEnAlt)
         if (workZh.isNotEmpty()) workKeys += CatalogKeys.normalize(workZh)
         if (matchedCatalogue.isNotEmpty()) workKeys += CatalogKeys.normalize(matchedCatalogue)
+        extractedMvt?.movementKey?.let { workKeys += it }
 
         val cleanCompKeys = composerKeys.filter { it.length >= 2 }
         val cleanPerfKeys = performerKeys.filter { it.length >= 2 }
@@ -1670,6 +1850,7 @@ object ClassicalSearchExpansion {
                 ClassicalSearchPlatform.BILIBILI to bilibili,
                 ClassicalSearchPlatform.NETEASE to netease,
                 ClassicalSearchPlatform.YOUTUBE to youtube,
+                ClassicalSearchPlatform.QQ to qq,
             ),
             relevanceKeys = relKeys,
             composerKeys = cleanCompKeys,
@@ -1691,12 +1872,16 @@ object ClassicalSearchExpansion {
         val hasComposer = plan.composerKeys.any { haystack.contains(it) }
         val hasWork = plan.workKeys.any { haystack.contains(it) }
         val hasPerformer = plan.performerKeys.any { haystack.contains(it) }
+        val origKey = CatalogKeys.normalize(plan.original)
+        val hasOriginal = origKey.length >= 2 && haystack.contains(origKey)
         var bonus = 0
         if (hasComposer) bonus += 24
         if (hasWork) bonus += 28
         if (hasPerformer) bonus += 24
-        if (variantIndex > 0 && !hasComposer && !hasWork && !hasPerformer) {
-            bonus -= 45
+        if (!hasComposer && !hasWork && !hasPerformer && !hasOriginal) {
+            // Demote zero-relevance fuzzy recall noise from BOTH primary and expanded queries
+            // so genuine classical recordings in expanded variants always outrank unrelated videos.
+            bonus -= 110
         }
         return bonus
     }

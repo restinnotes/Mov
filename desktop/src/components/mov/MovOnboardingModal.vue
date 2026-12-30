@@ -3,21 +3,23 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { useAuthStore } from '@/stores/auth'
 import { useSyncStore } from '@/stores/sync'
+import { useAccountBindingStore } from '@/stores/accountBinding'
 import { useOpenStatsStore } from '@/stores/openStats'
 import { useMovWorkspaceStore } from '@/stores/movWorkspace'
 import { useToastStore } from '@/stores/toast'
 import MovSourceMark from '@/components/mov/MovSourceMark.vue'
-import MovIcon from '@/components/mov/MovIcon.vue'
 import { generateMovRecoveryCode, markDesktopOnboardingDone } from '@/modules/onboarding/movOnboarding'
 
 const ws = useMovWorkspaceStore()
 const auth = useAuthStore()
 const syncStore = useSyncStore()
+const accountBinding = useAccountBindingStore()
 const openStats = useOpenStatsStore()
 const toast = useToastStore()
 
-const TOTAL_STEPS = 3
+const TOTAL_STEPS = 2
 const step = ref(0)
+const openStatsDraft = ref(openStats.hasExplicitChoice ? openStats.enabled : true)
 
 // QQ 音乐状态
 const qqId = ref('')
@@ -53,8 +55,9 @@ const cloudMode = ref<'register' | 'login'>('register')
 const cloudUsername = ref('')
 const cloudPassword = ref('')
 const cloudPasswordConfirm = ref('')
-const cloudHandoff = ref(true)
 const cloudEncrypt = ref(true)
+const cloudSyncLibrary = ref(true)
+const cloudSyncPlatforms = ref(true)
 const recoveryCode = ref('')
 const savedCode = ref(false)
 const cloudSubmitting = ref(false)
@@ -65,11 +68,27 @@ function openCloudForm(mode: 'register' | 'login') {
   cloudUsername.value = ''
   cloudPassword.value = ''
   cloudPasswordConfirm.value = ''
-  cloudHandoff.value = true
   cloudEncrypt.value = mode === 'register'
+  cloudSyncLibrary.value = true
+  cloudSyncPlatforms.value = true
   recoveryCode.value = generateMovRecoveryCode()
   savedCode.value = false
   showCloudForm.value = true
+}
+
+watch(cloudEncrypt, (enabled) => {
+  if (cloudMode.value === 'register' && !enabled) {
+    cloudSyncPlatforms.value = false
+  }
+})
+
+async function onTogglePlatformBinding(event: Event) {
+  const checked = (event.target as HTMLInputElement).checked
+  if (checked && !accountBinding.hasCloudVault && accountBinding.hasMasterRecoveryCode) {
+    await accountBinding.enableWithMasterKey(false)
+  } else {
+    await accountBinding.setSyncEnabled(checked)
+  }
 }
 
 function copyRecoveryCode() {
@@ -103,12 +122,17 @@ async function submitCloudAuth() {
     cloudMode.value,
     u,
     p,
-    cloudHandoff.value,
+    cloudSyncLibrary.value,
     cloudMode.value === 'register' && cloudEncrypt.value ? recoveryCode.value : undefined,
+    {
+      autoSync: cloudSyncLibrary.value,
+      syncPlatformCreds: cloudSyncPlatforms.value && (cloudMode.value !== 'register' || cloudEncrypt.value),
+    },
   )
   cloudSubmitting.value = false
   if (ok) {
     showCloudForm.value = false
+    void accountBinding.refreshStatus()
   }
 }
 
@@ -116,50 +140,42 @@ const platforms = computed(() => [
   {
     key: 'bilibili',
     title: '哔哩哔哩',
-    benefit: '追更关注 UP 主、导入收藏夹与高清音质',
     connected: auth.bilibili.loggedIn,
+    expired: false,
     status: auth.bilibili.loggedIn
       ? (auth.bilibili.nickname ? `已连接 · ${auth.bilibili.nickname}` : '已连接')
-      : auth.loggingIn === 'bilibili' ? '正在登录…' : '未连接',
+      : auth.loggingIn === 'bilibili' ? '登录中…' : '',
     busy: auth.loggingIn === 'bilibili',
     action: () => void auth.loginBilibili(),
   },
   {
     key: 'netease',
     title: '网易云音乐',
-    benefit: '导入个人歌单、专辑检索与会员音质',
     connected: auth.netease.loggedIn,
+    expired: false,
     status: auth.netease.loggedIn
       ? (auth.netease.nickname ? `已连接 · ${auth.netease.nickname}` : '已连接')
-      : auth.loggingIn === 'netease' ? '正在登录…' : '未连接',
+      : auth.loggingIn === 'netease' ? '登录中…' : '',
     busy: auth.loggingIn === 'netease',
     action: () => void auth.loginNetease(),
   },
   {
     key: 'qq',
     title: 'QQ 音乐',
-    benefit: '古典唱片专辑检索、个人歌单与高品质播放',
     connected: qqConnected.value,
+    expired: qqId.value === 'expired',
     status: qqId.value === 'expired'
-      ? '授权已过期'
-      : qqConnected.value ? `已连接 · ${qqId.value}` : qqBusy.value ? '正在登录…' : '未连接',
+      ? '已过期'
+      : qqConnected.value ? `已连接 · ${qqId.value}` : qqBusy.value ? '登录中…' : '',
     busy: qqBusy.value,
     action: () => void loginQq(),
   },
-  {
-    key: 'youtube',
-    title: 'YouTube Music',
-    benefit: '海外古典曲库与个人播放列表',
-    connected: auth.youtube.loggedIn,
-    status: auth.youtube.loggedIn
-      ? (auth.youtube.nickname ? `已连接 · ${auth.youtube.nickname}` : '已连接')
-      : auth.loggingIn === 'youtube' ? '正在登录…' : '未连接',
-    busy: auth.loggingIn === 'youtube',
-    action: () => void auth.loginYoutube(),
-  },
 ])
 
-function finish() {
+function finish(commitOpenStats = true) {
+  if (commitOpenStats) {
+    openStats.setEnabled(openStatsDraft.value)
+  }
   markDesktopOnboardingDone()
   ws.showOnboardingModal = false
   showCloudForm.value = false
@@ -169,7 +185,7 @@ function nextStep() {
   if (step.value < TOTAL_STEPS - 1) {
     step.value += 1
   } else {
-    finish()
+    finish(true)
   }
 }
 
@@ -184,7 +200,7 @@ function onKeydown(e: KeyboardEvent) {
     if (showCloudForm.value) {
       showCloudForm.value = false
     } else {
-      finish()
+      finish(false)
     }
   }
 }
@@ -193,8 +209,10 @@ watch(() => ws.showOnboardingModal, (open) => {
   if (open) {
     step.value = 0
     showCloudForm.value = false
+    openStatsDraft.value = openStats.hasExplicitChoice ? openStats.enabled : true
     syncStore.dialogError = null
     void refreshQqStatus()
+    if (syncStore.isMovCloudConnected) void accountBinding.refreshStatus()
   }
 })
 
@@ -226,22 +244,21 @@ onUnmounted(() => {
               <span class="brand-name">Mov.</span>
               <span class="step-pill">{{ step + 1 }} / {{ TOTAL_STEPS }}</span>
             </div>
-            <button type="button" class="skip-btn" @click="finish">跳过</button>
+            <button type="button" class="skip-btn" @click="finish(false)">跳过</button>
           </header>
 
-          <!-- 3-segment thin progress -->
+          <!-- 2-segment thin progress -->
           <div class="onboard-progress" aria-hidden="true">
             <span v-for="idx in TOTAL_STEPS" :key="idx" :class="{ active: idx - 1 <= step }" />
           </div>
 
           <!-- Body -->
           <div class="onboard-body mov-scroll">
-            <!-- Step 1: Platforms -->
+            <!-- Step 1: Connect Music Platforms -->
             <section v-if="step === 0" class="step-pane">
-              <div class="step-kicker">第 1 步 · 音源平台</div>
-              <h2 class="step-title">关联你常用的音乐平台</h2>
+              <h2 class="step-title">连接音乐平台</h2>
               <p class="step-sub">
-                不登录也能搜索录音或扫描本地音乐目录；连上常用平台后，可直接导入收藏夹/歌单、追更 UP 主并获得更高音质。
+                跳过也能听本地和公开录音。
               </p>
 
               <div class="platform-list">
@@ -254,12 +271,15 @@ onUnmounted(() => {
                   <div class="platform-icon">
                     <MovSourceMark :source="p.key" :size="22" colored />
                   </div>
-                  <div class="platform-info">
-                    <div class="platform-title-line">
-                      <strong>{{ p.title }}</strong>
-                      <span class="status-tag" :class="{ on: p.connected }">{{ p.status }}</span>
-                    </div>
-                    <p class="platform-desc">{{ p.benefit }}</p>
+                  <div class="platform-title-line">
+                    <strong>{{ p.title }}</strong>
+                    <span
+                      v-if="p.status"
+                      class="status-tag"
+                      :class="{ on: p.connected, expired: p.expired }"
+                    >
+                      {{ p.status }}
+                    </span>
                   </div>
                   <button
                     type="button"
@@ -273,58 +293,50 @@ onUnmounted(() => {
                 </div>
               </div>
 
-              <p class="step-footnote">
-                可现在连接，也可以直接点「下一步」跳过，稍后随时在「设置 → 账号与云同步」里管理。
-              </p>
+              <button type="button" class="jump-account-link" @click="step = 1">
+                已有 Mov. 账号？直接登录 →
+              </button>
             </section>
 
-            <!-- Step 2: Mov. Cloud Sync + Open Stats -->
-            <section v-else-if="step === 1" class="step-pane">
-              <div class="step-kicker">第 2 步 · 同步与统计</div>
-              <h2 class="step-title">直接注册账号开启云同步</h2>
+            <!-- Step 2: Mov. Account + Open Stats -->
+            <section v-else class="step-pane">
+              <h2 class="step-title">Mov. 账号</h2>
               <p class="step-sub">
-                不用填服务器地址或 WebDAV。在这里直接注册一个 Mov. 账号，手机、电脑和网页端就能自动同步歌单、收藏与播放进度。
+                在手机和电脑间端到端加密同步歌单、听歌记录与平台登录态，两项均可单独开关。
               </p>
 
-              <!-- Card A: Mov. Cloud -->
+              <!-- Mov. Cloud Card -->
               <div class="feature-card" :class="{ connected: syncStore.isMovCloudConnected }">
-                <div class="feature-head">
-                  <div class="feature-icon accent">
-                    <span class="material-symbols-rounded">cloud_done</span>
-                  </div>
-                  <div class="feature-meta">
-                    <strong>Mov. 跨端云同步</strong>
-                    <span v-if="syncStore.isMovCloudConnected" class="meta-on">
-                      已登录 · {{ syncStore.webdav.username || 'Mov. 账号' }}
-                    </span>
-                    <span v-else class="meta-sub">只需用户名和密码，支持端到端加密与跨设备续听</span>
-                  </div>
-                </div>
-
                 <template v-if="syncStore.isMovCloudConnected">
+                  <div class="feature-head">
+                    <div class="feature-icon accent">
+                      <span class="material-symbols-rounded">cloud_done</span>
+                    </div>
+                    <div class="feature-meta">
+                      <strong>已登录 · {{ syncStore.webdav.username || 'Mov. 账号' }}</strong>
+                    </div>
+                  </div>
                   <div class="connected-toggles">
                     <label class="toggle-line">
-                      <span>自动同步歌单、收藏与收听统计</span>
+                      <span>同步歌单、听歌记录与跨设备续听</span>
                       <input type="checkbox" v-model="syncStore.webdav.autoSync" />
                     </label>
                     <label class="toggle-line">
-                      <span>跨设备续听（播放时约每分钟分享进度）</span>
+                      <span>同步平台登录态（端到端加密）</span>
                       <input
                         type="checkbox"
-                        :checked="syncStore.webdav.handoff"
-                        @change="syncStore.setHandoff(($event.target as HTMLInputElement).checked)"
+                        :checked="accountBinding.syncEnabled"
+                        :disabled="accountBinding.busy || (!accountBinding.hasMasterRecoveryCode && !accountBinding.hasCloudVault)"
+                        @change="onTogglePlatformBinding"
                       />
                     </label>
                   </div>
                 </template>
 
                 <template v-else-if="!showCloudForm">
-                  <p class="feature-desc">
-                    同步内容包括歌单、我喜欢的音乐、最近播放、收听统计与跨设备续听；也可稍后在设置里改用 GitHub 或自定义 WebDAV。
-                  </p>
                   <div class="cloud-cta-row">
                     <button type="button" class="btn-primary" @click="openCloudForm('register')">
-                      注册新账号
+                      注册账号
                     </button>
                     <button type="button" class="btn-outline" @click="openCloudForm('login')">
                       登录已有账号
@@ -340,7 +352,7 @@ onUnmounted(() => {
                       :class="{ active: cloudMode === 'register' }"
                       @click="cloudMode = 'register'; syncStore.dialogError = null"
                     >
-                      注册新账号
+                      注册账号
                     </button>
                     <button
                       type="button"
@@ -355,7 +367,7 @@ onUnmounted(() => {
                     <input
                       v-model="cloudUsername"
                       type="text"
-                      placeholder="用户名或邮箱（3–48 位）"
+                      placeholder="用户名或邮箱"
                       autocomplete="username"
                       @keyup.enter="submitCloudAuth"
                     />
@@ -376,19 +388,32 @@ onUnmounted(() => {
                     />
                   </div>
 
-                  <label class="check-line">
-                    <input type="checkbox" v-model="cloudHandoff" />
-                    <span>开启跨设备续听（播放时约每分钟同步曲目与进度）</span>
-                  </label>
+                  <div class="sync-option-group">
+                    <label class="check-line">
+                      <input type="checkbox" v-model="cloudSyncLibrary" />
+                      <span>同步歌单、听歌记录与跨设备续听{{ cloudMode === 'register' && cloudEncrypt ? '（端到端加密）' : '' }}</span>
+                    </label>
+                    <label class="check-line" :class="{ muted: cloudMode === 'register' && !cloudEncrypt }">
+                      <input
+                        type="checkbox"
+                        v-model="cloudSyncPlatforms"
+                        :disabled="cloudMode === 'register' && !cloudEncrypt"
+                      />
+                      <span>
+                        同步平台登录态（端到端加密）
+                        <template v-if="cloudMode === 'register' && !cloudEncrypt"> · 需先开启端到端加密</template>
+                      </span>
+                    </label>
+                  </div>
 
                   <template v-if="cloudMode === 'register'">
                     <label class="check-line">
                       <input type="checkbox" v-model="cloudEncrypt" />
-                      <span>为新账号开启端到端加密（推荐）</span>
+                      <span>端到端加密（推荐，同时加密歌单、记录与平台登录态）</span>
                     </label>
                     <div v-if="cloudEncrypt" class="recovery-box">
                       <p class="recovery-hint">
-                        请单独保存恢复码。换设备登录后需输入此码解密，丢失后无法找回。
+                        开启后不可退回未加密状态。账号密码不能解密，换设备或退出重登需输入恢复码；恢复码和已解锁设备同时丢失时无法找回。
                       </p>
                       <div class="recovery-row">
                         <code class="recovery-code">{{ recoveryCode }}</code>
@@ -396,7 +421,7 @@ onUnmounted(() => {
                       </div>
                       <label class="check-line">
                         <input type="checkbox" v-model="savedCode" />
-                        <span>我已将恢复码保存在安全的地方</span>
+                        <span>我已保存恢复码</span>
                       </label>
                     </div>
                   </template>
@@ -417,80 +442,30 @@ onUnmounted(() => {
                 </div>
               </div>
 
-              <!-- Card B: Open Stats -->
-              <div class="feature-card">
+              <p class="proxy-hint">
+                云同步走海外节点，直连失败请开代理，也可在设置改用坚果云 WebDAV。
+              </p>
+
+              <!-- Compact Single-Row Open Stats Toggle -->
+              <div class="feature-card compact-row">
                 <div class="feature-head">
                   <div class="feature-icon">
                     <span class="material-symbols-rounded">bar_chart</span>
                   </div>
                   <div class="feature-meta">
-                    <strong>开放统计（可选）</strong>
-                    <span :class="openStats.enabled ? 'meta-on' : 'meta-sub'">
-                      {{ openStats.enabled ? '已开启 · 匿名贡献古典收听趋势' : '默认关闭 · 匿名参与社区收听榜单' }}
-                    </span>
+                    <strong>参与社区收听统计（可随时关闭）</strong>
+                    <span class="meta-sub">完成引导后，使用独立随机编号按天上传音源、曲库标识、收听时长和播放次数。不上传账号、歌单、原标题或本地路径。</span>
                   </div>
-                  <label class="mov-switch" aria-label="参与开放统计">
+                  <label class="mov-switch" aria-label="参与社区收听统计">
                     <input
                       type="checkbox"
-                      :checked="openStats.enabled"
+                      v-model="openStatsDraft"
                       :disabled="openStats.busy"
-                      @change="openStats.setEnabled(($event.target as HTMLInputElement).checked)"
                     />
                     <span class="track"><span class="thumb" /></span>
                   </label>
                 </div>
-                <p class="feature-desc">
-                  仅上传去标识化的曲库标准 ID、来源与每日收听时长，不上传标题、本地路径、歌单或账号信息，与私人云同步完全独立。随时可在「设置 → 关于」查看内容或一键撤回。
-                </p>
               </div>
-            </section>
-
-            <!-- Step 3: Quick Tips -->
-            <section v-else class="step-pane">
-              <div class="step-kicker">第 3 步 · 快速上手</div>
-              <h2 class="step-title">几个容易错过的好用细节</h2>
-              <p class="step-sub">花十秒扫一眼，桌面听古典会顺手很多。</p>
-
-              <div class="tips-grid">
-                <article class="tip-card">
-                  <div class="tip-icon"><MovIcon name="queue" :size="18" /></div>
-                  <div>
-                    <strong>只收藏想要的乐章</strong>
-                    <p>点曲目旁的分 P 数量，开启「多选」勾选需要的乐章，就能按顺序一键加入歌单或批量下载。</p>
-                  </div>
-                </article>
-                <article class="tip-card">
-                  <div class="tip-icon"><MovIcon name="compass" :size="18" /></div>
-                  <div>
-                    <strong>聚合搜索与跨平台混排</strong>
-                    <p>在「探索」用聚合搜索对比各平台录音；本地文件、B 站、网易云和 QQ 音乐可拖进同一张歌单。</p>
-                  </div>
-                </article>
-                <article class="tip-card">
-                  <div class="tip-icon"><MovIcon name="smart" :size="18" /></div>
-                  <div>
-                    <strong>智能歌单 & 实听统计</strong>
-                    <p>忘了原视频标题也没关系，「智能歌单」自动按作曲家、作品与演奏者整理听过的录音。</p>
-                  </div>
-                </article>
-                <article class="tip-card">
-                  <div class="tip-icon"><MovIcon name="panel" :size="18" /></div>
-                  <div>
-                    <strong>常用快捷键</strong>
-                    <p class="kbd-line">
-                      <kbd>Space</kbd> 播放
-                      <kbd>Q</kbd> 队列与评论
-                      <kbd>Ctrl+F</kbd> 搜索
-                      <kbd>Ctrl+P</kbd> 播放页
-                      <kbd>R</kbd> 循环
-                    </p>
-                  </div>
-                </article>
-              </div>
-
-              <p class="step-footnote">
-                之后随时可以在「设置 → 关于」重看新手引导或打开完整使用指南。
-              </p>
             </section>
           </div>
 
@@ -520,9 +495,24 @@ onUnmounted(() => {
   backdrop-filter: blur(8px);
 }
 
+.jump-account-link {
+  margin-top: 10px;
+  padding: 4px 2px;
+  border: 0;
+  background: none;
+  color: var(--mov-gold);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
 .mov-onboard-card {
-  width: min(620px, 94vw);
-  max-height: min(680px, 88vh);
+  width: min(560px, 94vw);
+  max-height: min(640px, 88vh);
   display: flex;
   flex-direction: column;
   border-radius: 22px;
@@ -578,9 +568,9 @@ onUnmounted(() => {
 
 .onboard-progress {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 8px;
-  padding: 0 24px 14px;
+  padding: 0 24px 16px;
 
   span {
     height: 3px;
@@ -597,7 +587,7 @@ onUnmounted(() => {
 .onboard-body {
   flex: 1 1 auto;
   min-height: 0;
-  padding: 4px 24px 16px;
+  padding: 4px 24px 20px;
 }
 
 .step-pane {
@@ -606,15 +596,8 @@ onUnmounted(() => {
   gap: 12px;
 }
 
-.step-kicker {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--mov-gold);
-  letter-spacing: 0.03em;
-}
-
 .step-title {
-  margin: -4px 0 0;
+  margin: 0;
   font-family: var(--mov-serif);
   font-size: 24px;
   font-weight: 600;
@@ -622,17 +605,23 @@ onUnmounted(() => {
 }
 
 .step-sub {
-  margin: 0;
+  margin: -2px 0 4px;
   font-size: 13.5px;
   color: var(--mov-sub);
   line-height: 1.55;
+}
+
+.proxy-hint {
+  margin: -4px 4px 0;
+  font-size: 12px;
+  color: var(--mov-sub);
+  line-height: 1.45;
 }
 
 .platform-list {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  margin-top: 4px;
 }
 
 .platform-row {
@@ -652,8 +641,8 @@ onUnmounted(() => {
 }
 
 .platform-icon {
-  width: 40px;
-  height: 40px;
+  width: 38px;
+  height: 38px;
   border-radius: 10px;
   background: var(--mov-rail-bg);
   display: grid;
@@ -661,36 +650,38 @@ onUnmounted(() => {
   flex: none;
 }
 
-.platform-info {
+.platform-title-line {
   flex: 1;
   min-width: 0;
-}
-
-.platform-title-line {
   display: flex;
   align-items: center;
   gap: 8px;
 
   strong {
-    font-size: 14px;
+    font-size: 14.5px;
     font-weight: 600;
+    white-space: nowrap;
   }
 }
 
 .status-tag {
   font-size: 12px;
   color: var(--mov-sub);
+  background: var(--mov-rail-bg);
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 
   &.on {
     color: var(--mov-gold);
+    background: var(--mov-tint);
   }
-}
 
-.platform-desc {
-  margin: 3px 0 0;
-  font-size: 12.5px;
-  color: var(--mov-sub);
-  line-height: 1.4;
+  &.expired {
+    color: #f28b82;
+  }
 }
 
 .row-action {
@@ -722,7 +713,7 @@ onUnmounted(() => {
 .feature-card {
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  gap: 12px;
   padding: 15px 16px;
   border-radius: 16px;
   background: var(--mov-surface);
@@ -731,6 +722,10 @@ onUnmounted(() => {
   &.connected {
     border-color: color-mix(in srgb, var(--mov-gold) 42%, transparent);
     background: color-mix(in srgb, var(--mov-gold) 7%, var(--mov-surface));
+  }
+
+  &.compact-row {
+    padding: 13px 16px;
   }
 }
 
@@ -741,9 +736,9 @@ onUnmounted(() => {
 }
 
 .feature-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: 11px;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
   background: var(--mov-rail-bg);
   color: var(--mov-gold);
   display: grid;
@@ -763,7 +758,7 @@ onUnmounted(() => {
   gap: 2px;
 
   strong {
-    font-size: 15px;
+    font-size: 14.5px;
     font-weight: 600;
   }
 }
@@ -771,18 +766,7 @@ onUnmounted(() => {
 .meta-sub {
   font-size: 12.5px;
   color: var(--mov-sub);
-}
-
-.meta-on {
-  font-size: 12.5px;
-  color: var(--mov-gold);
-}
-
-.feature-desc {
-  margin: 0;
-  font-size: 12.5px;
-  color: var(--mov-sub);
-  line-height: 1.55;
+  line-height: 1.4;
 }
 
 .cloud-cta-row {
@@ -821,7 +805,16 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding-top: 4px;
+}
+
+.sync-option-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.check-line.muted {
+  opacity: 0.6;
 }
 
 .mode-tabs {
@@ -870,15 +863,14 @@ onUnmounted(() => {
 
 .check-line {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 8px;
   font-size: 12.5px;
   color: var(--mov-low);
-  line-height: 1.45;
+  line-height: 1.4;
   cursor: pointer;
 
   input {
-    margin-top: 2px;
     accent-color: var(--mov-gold);
   }
 }
@@ -897,7 +889,7 @@ onUnmounted(() => {
   margin: 0;
   font-size: 12px;
   color: var(--mov-sub);
-  line-height: 1.45;
+  line-height: 1.4;
 }
 
 .recovery-row {
@@ -991,71 +983,6 @@ onUnmounted(() => {
   }
 }
 
-.tips-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  margin-top: 4px;
-}
-
-.tip-card {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 13px 14px;
-  border-radius: 14px;
-  background: var(--mov-surface);
-  border: 1px solid var(--mov-line);
-
-  strong {
-    display: block;
-    font-size: 13.5px;
-    font-weight: 600;
-    margin-bottom: 4px;
-  }
-
-  p {
-    margin: 0;
-    font-size: 12.5px;
-    color: var(--mov-sub);
-    line-height: 1.5;
-  }
-}
-
-.tip-icon {
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
-  background: var(--mov-tint);
-  color: var(--mov-gold);
-  display: grid;
-  place-items: center;
-  flex: none;
-}
-
-.kbd-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px 6px;
-
-  kbd {
-    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-    font-size: 11px;
-    padding: 1px 6px;
-    border-radius: 5px;
-    background: var(--mov-rail-bg);
-    border: 1px solid var(--mov-line);
-    color: var(--mov-text);
-  }
-}
-
-.step-footnote {
-  margin: 2px 0 0;
-  font-size: 12px;
-  color: var(--mov-sub);
-}
-
 .onboard-foot {
   display: flex;
   align-items: center;
@@ -1108,11 +1035,5 @@ onUnmounted(() => {
 
 .foot-next {
   min-width: 128px;
-}
-
-@media (max-width: 560px) {
-  .tips-grid {
-    grid-template-columns: 1fr;
-  }
 }
 </style>

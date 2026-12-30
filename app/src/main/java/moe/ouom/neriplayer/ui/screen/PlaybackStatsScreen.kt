@@ -67,6 +67,7 @@ import moe.ouom.neriplayer.core.classical.listening.LocalListeningEvidence
 import moe.ouom.neriplayer.core.classical.listening.classicalListeningRows
 import moe.ouom.neriplayer.core.classical.listening.listeningMeasure
 import moe.ouom.neriplayer.core.classical.listening.listeningSources
+import moe.ouom.neriplayer.core.demo.MovDemoStub
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.data.stats.PlaybackStatBucket
@@ -106,6 +107,30 @@ fun PlaybackStatsScreen(
         while (true) {
             now = System.currentTimeMillis()
             delay((PlaybackStatsPeriod.DAY.resolvePlaybackStatsTimeRange(now).endExclusive - now).coerceAtLeast(1L))
+        }
+    }
+    if (MovDemoStub.enabled) {
+        val demoContext = LocalContext.current.applicationContext
+        val demoBundle = remember(demoContext, now) { MovDemoStub.statsBundle(demoContext, now) }
+        if (demoBundle != null) {
+            val demoSources = remember(demoBundle) { listeningSources(demoBundle.tracks, demoBundle.daily) }
+            val demoResolver = remember { LocalListeningEvidence() }
+            val resolvedEvidence by produceState<Map<String, RecordingRecognition>?>(demoBundle.evidence, demoBundle) {
+                value = demoBundle.evidence ?: demoResolver.resolve(demoContext, demoSources)
+            }
+            PlaybackStatsContent(
+                stats = demoBundle.tracks,
+                dailyStats = demoBundle.daily,
+                nowMillis = now,
+                onBack = onBack,
+                onSongClick = onSongClick,
+                offlineMode = false,
+                onClear = {},
+                classicalEvidence = resolvedEvidence.orEmpty(),
+                classicalEvidenceLoading = resolvedEvidence == null,
+                missingBiliEvidenceCount = 0,
+            )
+            return
         }
     }
     // Counters change while music plays; only new/changed source metadata warrants recognition.
@@ -193,7 +218,15 @@ internal fun PlaybackStatsContent(
     val scope = rememberCoroutineScope()
     val period = PlaybackStatsPeriods[pagerState.currentPage]
     var sortMode by rememberSaveable { mutableStateOf(StatsSortMode.LISTEN_TIME) }
-    var dimension by rememberSaveable { mutableStateOf(ListeningDimension.RECORDING) }
+    var dimension by rememberSaveable {
+        mutableStateOf(
+            if (MovDemoStub.enabled && MovDemoStub.pendingScreen.value == "stats") {
+                ListeningDimension.COMPOSER
+            } else {
+                ListeningDimension.RECORDING
+            }
+        )
+    }
     var showInfo by remember { mutableStateOf(false) }
     var showSort by remember { mutableStateOf(false) }
     var showClear by remember { mutableStateOf(false) }
@@ -263,6 +296,7 @@ internal fun PlaybackStatsContent(
                     }
                 },
                 actions = {
+                    moe.ouom.neriplayer.ui.component.classical.ListeningReviewButton()
                     HapticIconButton(onClick = { showInfo = true }) {
                         Icon(Icons.Outlined.Info, stringResource(R.string.stats_about_title))
                     }
@@ -302,6 +336,13 @@ internal fun PlaybackStatsContent(
                         }
                     },
                     playbackLabels = true
+                )
+            }
+            if (ClassicalCatalog.enabled && activePanel.hasAnyStats) {
+                moe.ouom.neriplayer.ui.component.classical.MovCoachHintBanner(
+                    hintKey = "stats_listening_v1",
+                    text = "时长只算实际听过的部分。合演时，每位演奏者都计入这段时间。",
+                    modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }
             HorizontalPager(

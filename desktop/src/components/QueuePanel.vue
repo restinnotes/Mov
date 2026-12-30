@@ -200,7 +200,7 @@ const queueContextMenuItems = computed<readonly ContextMenuItem[]>(() => {
 })
 
 function playFromQueue(index: number) {
-  player.play(player.queue[index])
+  player.jumpTo(index)
 }
 
 function removeFromQueue(index: number) {
@@ -209,7 +209,6 @@ function removeFromQueue(index: number) {
 
 function clearQueue() {
   player.clearQueue()
-  player.queueIndex = -1
 }
 
 function openQueueContextMenu(event: MouseEvent, index: number) {
@@ -249,7 +248,7 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
       break
     case 'original': void openExternalVideo(track); break
     case 'play':
-      player.play(track)
+      player.jumpTo(index)
       break
     case 'play-next':
       player.addToQueueNext(track)
@@ -272,6 +271,9 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
       <div style="flex: 1" />
       <input v-model="query" class="mov-queue-filter" type="search" aria-label="搜索队列" placeholder="搜索队列" />
       <button class="qi-clear-btn" @click="locate" aria-label="定位当前项" title="定位当前项"><span class="material-symbols-rounded">my_location</span></button>
+      <button v-if="player.canRestoreQueue" class="qi-clear-btn" title="恢复上一个播放队列" aria-label="恢复上一个播放队列" @click="player.restorePreviousQueue()">
+        <span class="material-symbols-rounded">restore</span>
+      </button>
       <button v-if="player.queue.length > 0" class="qi-clear-btn" @click="clearQueue">
         <span class="material-symbols-rounded">delete_sweep</span>
         <span>{{ t('player.clear_queue') }}</span>
@@ -371,6 +373,9 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
         <h3>{{ t('player.queue') }}</h3>
         <span class="queue-count">{{ player.queue.length }}</span>
         <div style="flex: 1" />
+        <button v-if="player.canRestoreQueue" class="queue-clear" title="恢复上一个播放队列" aria-label="恢复上一个播放队列" @click="player.restorePreviousQueue()">
+          <span class="material-symbols-rounded">restore</span>
+        </button>
         <button v-if="player.queue.length > 0" class="queue-clear" @click="clearQueue">
           {{ t('player.clear_queue') }}
         </button>

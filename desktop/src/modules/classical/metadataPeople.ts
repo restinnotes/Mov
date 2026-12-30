@@ -189,7 +189,7 @@ János Starker|亚诺什·斯塔克|斯塔克
 Jörg Demus|约尔格·德穆斯|Jorg Demus|德穆斯|Demus
 Karel Ančerl|卡雷尔·安切尔|安切尔
 Karl Böhm|卡尔·伯姆|伯姆|卡爾·貝姆|贝姆
-Karl Richter|卡尔·李希特|卡尔·里希特|卡尔·里赫特|卡爾·李希特
+Karl Richter|卡尔·李希特|卡尔·里希特|卡尔·里赫特|卡爾·李希特|里希特|李希特
 Kathleen Ferrier|凯瑟琳·费里尔|费里尔
 Kirill Kondrashin|基里尔·康德拉申|康德拉申
 Kirsten Flagstad|基尔斯滕·弗拉格斯塔德|弗拉格斯塔德
@@ -278,7 +278,7 @@ Samuel Barber|塞缪尔·巴伯|塞繆爾·巴伯|巴伯|森姆·巴伯
 Samuil Feinberg|萨穆伊尔·费恩伯格
 Serge Koussevitzky|谢尔盖·库谢维茨基|謝爾蓋·庫塞維茲基|库塞维茨基|庫塞維茨基
 Sergei Prokofiev|谢尔盖·普罗科菲耶夫|普罗科菲耶夫|普羅高菲夫|謝爾蓋·普羅科菲耶夫|謝爾蓋·普羅高菲夫|謝爾蓋·浦羅哥菲夫
-Sergei Rachmaninoff|谢尔盖·拉赫玛尼诺夫|拉赫曼尼諾夫|拉赫曼尼诺夫|拉赫玛尼诺夫|拉赫瑪尼諾夫|謝爾蓋·拉赫曼尼諾夫|謝爾蓋·拉赫瑪尼諾夫
+Sergei Rachmaninoff|谢尔盖·拉赫玛尼诺夫|拉赫马尼诺夫|Rachmaninov|拉赫曼尼諾夫|拉赫曼尼诺夫|拉赫玛尼诺夫|拉赫瑪尼諾夫|謝爾蓋·拉赫曼尼諾夫|謝爾蓋·拉赫瑪尼諾夫
 Sergiu Celibidache|谢尔盖·切利比达奇|切利比达克|柴利比达克|謝爾蓋·傑利畢達克
 Shura Cherkassky|舒拉·切尔卡斯基|切尔卡斯基
 Siegmund von Hausegger|西格蒙德·冯·豪泽格|Siegmund Hausegger|豪泽格|Hausegger
@@ -286,7 +286,7 @@ Simon Rattle|西蒙·拉特尔|拉圖|拉特尔|賽門·拉圖
 Smetana Quartet|斯美塔那四重奏|斯美塔那弦乐四重奏
 Solomon|所罗门·卡特纳|所罗门
 Stanislav Neuhaus|斯坦尼斯拉夫·涅高兹|小涅高兹
-Sviatoslav Richter|斯维亚托斯拉夫·里赫特|斯維亞托斯拉夫·里赫特|李希特|李赫特|里赫特
+Sviatoslav Richter|斯维亚托斯拉夫·里赫特|斯維亞托斯拉夫·里赫特|里希特|李希特|李赫特|里赫特
 Szymon Goldberg|希蒙·哥德堡|希蒙·戈德堡|西蒙·哥德堡
 Sächsische Staatskapelle Dresden|德累斯顿国家管弦乐团|德累斯顿国立管弦乐团|萨克森德累斯顿国立乐团
 Takahiro Sonoda|园田高弘|Sonoda
@@ -307,7 +307,7 @@ Walter Gieseking|瓦尔特·吉泽金|吉泽金|季雪金
 Walter Kraft|瓦尔特·克拉夫特|克拉夫特
 Wanda Landowska|旺达·兰多芙丝卡|兰多芙丝卡|兰多夫斯卡
 Wilhelm Backhaus|威廉·巴克豪斯|威漢姆・巴克豪斯|巴克豪斯
-Wilhelm Furtwängler|威廉·富特文格勒|威廉·福特文格勒|威廉·福特萬格勒|富特文格勒|福特万格勒|福特文格勒|Furtwangler|Furtwaengler
+Wilhelm Furtwängler|威廉·富特文格勒|威廉·福特文格勒|威廉·福特萬格勒|富特文格勒|富特汪格勒|福特万格勒|福特文格勒|Furtwangler|Furtwaengler
 Wilhelm Kempff|威廉·肯普夫|肯普佛|肯普夫
 Willem Mengelberg|威廉·门格尔贝格|威廉·门盖尔贝格|门格尔贝格|门盖尔贝格|門蓋爾貝格|門格爾貝格|Mengelberg
 William Kapell|威廉·卡佩尔|卡佩尔

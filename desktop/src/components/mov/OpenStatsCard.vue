@@ -30,22 +30,25 @@ onMounted(() => {
 
 const lastUploadedText = computed(() => {
   if (!openStats.lastUploadedAt) return ''
-  return new Date(openStats.lastUploadedAt).toLocaleString()
+  return new Date(openStats.lastUploadedAt).toLocaleString('zh-CN')
 })
 
 const summaryText = computed(() => {
   if (openStats.error) return openStats.error
   if (openStats.status) return openStats.status
-  if (openStats.enabled) {
-    return lastUploadedText.value
-      ? `已参与 · 上次贡献于 ${lastUploadedText.value}`
-      : '已开启 · 将每 6 小时自动同步一次去标识化的按日统计。'
+  if (!openStats.enabled) {
+    return openStats.hasRemoteToken
+      ? '自动上传已关闭。你仍可查看或撤回本机上传的统计。'
+      : '已关闭。开启后会按天上传音源、曲库标识、收听时长和播放次数。'
   }
-  return '默认关闭。自愿贡献去标识化的按日收听统计（仅含曲库标准 ID、来源与时长），与私人云同步完全独立。'
+  return lastUploadedText.value
+    ? `每 6 小时自动上传，上次上传于 ${lastUploadedText.value}。`
+    : '已开启，每 6 小时上传一次本机的收听统计。'
 })
 
 function formatMinutes(ms: number): string {
   const min = Math.floor(ms / 60000)
+  if (ms <= 0) return '0 秒'
   if (min < 1) return `${Math.max(1, Math.round(ms / 1000))} 秒`
   if (min < 60) return `${min} 分钟`
   const h = Math.floor(min / 60)
@@ -99,18 +102,12 @@ async function changeCommunityPeriod(period: 'week' | 'month' | 'year') {
   await openTab('community')
 }
 
-async function syncNow() {
-  const ok = await openStats.uploadNow(30, true)
-  if (ok) toast.success('已同步开放统计')
-  else if (openStats.error) toast.error(openStats.error)
-}
-
 async function handleWithdraw() {
   try {
     await openStats.withdrawAll()
     confirmWithdraw.value = false
     mine.value = null
-    toast.success('已撤回全部开放统计贡献')
+    toast.success('已撤回本机上传的统计')
   } catch {
     toast.error('撤回失败，请稍后重试')
   }
@@ -121,31 +118,23 @@ async function handleWithdraw() {
   <div class="setting-card open-stats-card">
     <div class="setting-icon-wrap"><span class="material-symbols-rounded">bar_chart</span></div>
     <div class="setting-info">
-      <div class="setting-title">开放统计</div>
+      <div class="setting-title">参与社区收听统计</div>
       <div class="setting-desc">{{ summaryText }}</div>
-      <div class="chip-wrap open-stats-actions">
-        <button class="m3-chip sm" type="button" @click="openTab('preview')">查看贡献内容</button>
-        <button class="m3-chip sm" type="button" @click="openTab('mine')">我的贡献</button>
-        <button class="m3-chip sm" type="button" @click="openTab('community')">社区概况</button>
-        <button
-          v-if="openStats.enabled"
-          class="m3-chip sm"
-          type="button"
-          :disabled="openStats.busy"
-          @click="syncNow"
-        >{{ openStats.busy ? '同步中…' : '立即贡献' }}</button>
-        <button
-          v-if="openStats.hasRemoteToken || openStats.enabled"
-          class="m3-chip sm danger"
-          type="button"
-          :disabled="openStats.busy"
-          @click="confirmWithdraw = true"
-        >撤回全部</button>
-      </div>
     </div>
-    <label class="m3-switch" aria-label="参与开放统计">
+    <div class="open-stats-actions">
+      <button class="m3-chip sm" type="button" @click="openTab('preview')">查看详情</button>
+      <button
+        v-if="openStats.hasRemoteToken"
+        class="m3-chip sm danger"
+        type="button"
+        :disabled="openStats.busy"
+        @click="confirmWithdraw = true"
+      >撤回上传</button>
+    </div>
+    <label class="m3-switch">
       <input
         type="checkbox"
+        aria-label="参与社区收听统计"
         :checked="openStats.enabled"
         :disabled="openStats.busy"
         @change="openStats.setEnabled(($event.target as HTMLInputElement).checked)"
@@ -156,12 +145,12 @@ async function handleWithdraw() {
 
   <Teleport to="body">
     <div v-if="dialogOpen" class="open-stats-overlay" @click.self="dialogOpen = false">
-      <section class="open-stats-dialog" role="dialog" aria-modal="true" aria-label="开放统计详情" @keydown.esc="dialogOpen = false">
+      <section class="open-stats-dialog" role="dialog" aria-modal="true" aria-label="社区收听统计详情" @keydown.esc="dialogOpen = false">
         <header>
-          <h2>开放统计</h2>
+          <h2>社区收听统计</h2>
           <div class="tab-bar">
-            <button :class="{ active: activeTab === 'preview' }" type="button" @click="openTab('preview')">待贡献预览</button>
-            <button :class="{ active: activeTab === 'mine' }" type="button" @click="openTab('mine')">我的贡献</button>
+            <button :class="{ active: activeTab === 'preview' }" type="button" @click="openTab('preview')">上传预览</button>
+            <button :class="{ active: activeTab === 'mine' }" type="button" @click="openTab('mine')">已上传</button>
             <button :class="{ active: activeTab === 'community' }" type="button" @click="openTab('community')">社区概况</button>
           </div>
           <button type="button" class="close-btn" @click="dialogOpen = false">关闭</button>
@@ -172,7 +161,7 @@ async function handleWithdraw() {
 
         <template v-else-if="activeTab === 'preview' && preview">
           <p class="hint">
-            以下内容仅来自本机近 30 天记录（不含其他同步设备），<strong>不会上传音频文件、本地路径、歌单、原始标题或账号信息</strong>。
+            开启后，Mov. 会用独立随机编号上传本机近 30 天的日期、音源、曲库标识、收听时长和次数，用于汇总社区收听情况。<strong>不上传音频、文件路径、歌单、原标题或账号信息。</strong>
           </p>
           <div class="stat-row">
             <span>{{ preview.dayCount }} 天</span>
@@ -180,7 +169,7 @@ async function handleWithdraw() {
             <span>{{ preview.totalPlays }} 次播放</span>
             <span>{{ preview.recognizedEntryCount }}/{{ preview.entryCount }} 条已识别曲库 ID</span>
           </div>
-          <p class="hint">{{ sourceBreakdown(preview.sources) || '暂无可贡献记录' }}</p>
+          <p class="hint">{{ sourceBreakdown(preview.sources) || '暂无可上传的记录' }}</p>
           <details v-if="preview.days.length" class="json-preview">
             <summary>查看将上传的原始 JSON（最近 3 天）</summary>
             <pre>{{ JSON.stringify(preview.days.slice(-3), null, 2) }}</pre>
@@ -200,7 +189,7 @@ async function handleWithdraw() {
               <span>{{ formatMinutes(d.listenMs) }} · {{ d.plays }} 次 · {{ d.entryCount }} 条</span>
             </li>
           </ul>
-          <p v-else class="hint">云端暂无你的贡献记录。</p>
+          <p v-else class="hint">云端暂无本机上传的统计。</p>
         </template>
 
         <template v-else-if="activeTab === 'community' && community">
@@ -250,9 +239,9 @@ async function handleWithdraw() {
     </div>
 
     <div v-if="confirmWithdraw" class="open-stats-overlay" @click.self="confirmWithdraw = false">
-      <section class="open-stats-dialog confirm" role="alertdialog" aria-modal="true" aria-label="撤回全部贡献">
-        <h2>撤回全部开放统计贡献？</h2>
-        <p class="hint">这会关闭本机的开放统计开关，并删除云端与这台设备随机凭据关联的全部按日记录。本机播放统计不会被删除。</p>
+      <section class="open-stats-dialog confirm" role="alertdialog" aria-modal="true" aria-label="撤回本机上传的全部统计">
+        <h2>撤回本机上传的全部统计？</h2>
+        <p class="hint">撤回会关闭自动上传，删除云端与本机随机编号关联的全部收听统计。本机播放记录和统计会保留。</p>
         <div class="confirm-actions">
           <button type="button" @click="confirmWithdraw = false">取消</button>
           <button type="button" class="danger-btn" :disabled="openStats.busy" @click="handleWithdraw">
@@ -264,9 +253,27 @@ async function handleWithdraw() {
   </Teleport>
 </template>
 
-<style scoped>
+<style scoped lang="scss">
+@use '@/styles/settings-controls';
+
 .open-stats-actions {
-  margin-top: 8px;
+  display: flex;
+  gap: 8px;
+}
+
+@container settings (max-width: 620px) {
+  .open-stats-card {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+  }
+  .open-stats-actions {
+    grid-column: 2 / -1;
+    grid-row: 2;
+    flex-wrap: wrap;
+  }
+  .m3-switch {
+    grid-area: 1 / 3;
+  }
 }
 .open-stats-overlay {
   position: fixed;

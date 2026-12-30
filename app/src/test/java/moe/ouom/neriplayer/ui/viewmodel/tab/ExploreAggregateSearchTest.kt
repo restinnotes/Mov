@@ -8,6 +8,7 @@ import moe.ouom.neriplayer.data.search.resolveClassicalAggregateSources
 import moe.ouom.neriplayer.data.search.ClassicalAggregateSource
 import moe.ouom.neriplayer.data.search.ClassicalDefaultSearchMode
 import moe.ouom.neriplayer.data.search.normalizeDefaultSearchMode
+import moe.ouom.neriplayer.data.settings.EnabledSources
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
@@ -88,6 +89,19 @@ class ExploreAggregateSearchTest {
         assertEquals(
             ClassicalDefaultSearchMode.BILIBILI,
             normalizeDefaultSearchMode("BOGUS", youtubeAvailable = true)
+        )
+    }
+
+    @Test
+    fun `official flavor falls back when netease is disabled`() {
+        assertEquals(
+            ExploreSearchMode.Provider(SearchSource.QQ),
+            resolveInitialSearchMode(
+                classical = false,
+                defaultMode = ClassicalDefaultSearchMode.BILIBILI,
+                youtubeAvailable = true,
+                enabledSources = EnabledSources(bilibili = false, netease = false)
+            )
         )
     }
 

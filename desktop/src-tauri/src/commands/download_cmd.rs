@@ -757,6 +757,34 @@ fn emit_download_progress(
     let _ = app.emit("download-progress", payload);
 }
 
+fn merge_download_candidate_urls(primary: String, extras: Option<Vec<String>>) -> Vec<String> {
+    let mut urls = Vec::with_capacity(1 + extras.as_ref().map_or(0, Vec::len));
+    let primary_trimmed = primary.trim();
+    if !primary_trimmed.is_empty() {
+        urls.push(primary_trimmed.to_string());
+    }
+    if let Some(extras) = extras {
+        for candidate in extras {
+            let trimmed = candidate.trim();
+            if !trimmed.is_empty() && !urls.iter().any(|existing| existing == trimmed) {
+                urls.push(trimmed.to_string());
+            }
+        }
+    }
+    urls
+}
+
+fn is_bili_download_cdn(url: &str) -> bool {
+    url::Url::parse(url)
+        .ok()
+        .and_then(|parsed| parsed.host_str().map(str::to_ascii_lowercase))
+        .is_some_and(|host| {
+            ["bilivideo.com", "bilivideo.cn", "mountaintoys.cn"]
+                .iter()
+                .any(|domain| host == *domain || host.ends_with(&format!(".{domain}")))
+        })
+}
+
 // 播放/下载编排函数的参数都是相互独立的运行时上下文，聚成结构体只是换个地方堆字段
 #[allow(clippy::too_many_arguments)]
 async fn perform_download(
@@ -764,6 +792,7 @@ async fn perform_download(
     client: reqwest::Client,
     cancel_flag: Arc<AtomicBool>,
     url: String,
+    fallback_urls: Option<Vec<String>>,
     track_id: String,
     title: String,
     artist: String,
@@ -787,31 +816,109 @@ async fn perform_download(
         return Err(AppError::Other("Track already downloaded".into()));
     }
 
-    // 根据 URL 域名动态设置 Referer（复用 player_cmd 逻辑，覆盖 B 站 Akamai 等海外 CDN）
-    let referer = crate::commands::player_cmd::playback_referer(&url);
+    let candidate_urls = merge_download_candidate_urls(url, fallback_urls);
+    if candidate_urls.is_empty() {
+        return Err(AppError::Api("Download URL is empty".into()));
+    }
 
-    // YouTube googlevideo CDN 校验拉流 UA 与直链 `c=` 客户端一致, 不一致 403;
-    // 故 googlevideo 直链按客户端选匹配 UA, 其它平台用桌面 Chrome UA (对齐 player_cmd)
-    let user_agent = if url.contains("googlevideo.com") || url.contains("youtube.com") {
-        crate::api::youtube::playback::stream_user_agent_for_url(&url)
-    } else {
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+    let max_attempts_per_url = if candidate_urls.len() == 1 { 3 } else { 2 };
+    let mut last_http_err: Option<AppError> = None;
+    let mut resp_opt = None;
+    'outer: for (cand_idx, candidate_url) in candidate_urls.iter().enumerate() {
+        // 根据每个候选 URL 动态设置 Referer / UA（覆盖 B 站 backup CDN 与 YouTube 回退流）
+        let referer = crate::commands::player_cmd::playback_referer(candidate_url);
+        let user_agent = if candidate_url.contains("googlevideo.com")
+            || candidate_url.contains("youtube.com")
+        {
+            crate::api::youtube::playback::stream_user_agent_for_url(candidate_url)
+        } else {
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+        };
+        let is_bili_url =
+            source.eq_ignore_ascii_case("bilibili") || referer == "https://www.bilibili.com";
+        let add_bili_range = is_bili_download_cdn(candidate_url);
+
+        for attempt in 0..max_attempts_per_url {
+            if cancel_flag.load(Ordering::Relaxed) {
+                return Err(AppError::Other("Download cancelled".into()));
+            }
+            if attempt > 0 || cand_idx > 0 {
+                let backoff_ms = if attempt == 0 {
+                    150
+                } else if attempt == 1 {
+                    400
+                } else {
+                    1000
+                };
+                tokio::time::sleep(std::time::Duration::from_millis(backoff_ms)).await;
+                if cancel_flag.load(Ordering::Relaxed) {
+                    return Err(AppError::Other("Download cancelled".into()));
+                }
+            }
+            let mut req = client
+                .get(candidate_url)
+                .header("Referer", referer)
+                .header("User-Agent", user_agent);
+            if is_bili_url {
+                req = req.header("Origin", "https://www.bilibili.com");
+            }
+            if add_bili_range {
+                req = req.header("Range", "bytes=0-");
+            }
+            match req.send().await {
+                Ok(resp) => {
+                    let status = resp.status().as_u16();
+                    if resp.status().is_success() {
+                        if add_bili_range && status == 206 {
+                            let valid_range = resp
+                                .headers()
+                                .get(reqwest::header::CONTENT_RANGE)
+                                .and_then(|v| v.to_str().ok())
+                                .and_then(|raw| raw.trim().strip_prefix("bytes 0-"))
+                                .and_then(|rest| rest.split_once('/'))
+                                .and_then(|(end_s, total_s)| {
+                                    let end = end_s.parse::<u64>().ok()?;
+                                    let total = total_s.parse::<u64>().ok()?;
+                                    Some(total > 0 && end + 1 == total)
+                                })
+                                .unwrap_or(false);
+                            if !valid_range {
+                                last_http_err = Some(AppError::Api(
+                                    "Bilibili download returned an invalid or incomplete Content-Range".into(),
+                                ));
+                                break;
+                            }
+                        }
+                        resp_opt = Some(resp);
+                        break 'outer;
+                    }
+                    let has_more_candidates = cand_idx + 1 < candidate_urls.len();
+                    last_http_err = Some(AppError::Api(format!("HTTP {}", resp.status())));
+                    // 有备选 URL 时遇到 403/410 直接切下一个候选节点，避免在失效节点上空等重试
+                    if matches!(status, 403 | 410) && has_more_candidates {
+                        break;
+                    }
+                    let retryable = matches!(status, 403 | 408 | 410 | 429 | 500..=599);
+                    if !retryable || attempt + 1 >= max_attempts_per_url {
+                        break;
+                    }
+                }
+                Err(err) => {
+                    last_http_err = Some(AppError::Network(err));
+                    if attempt + 1 >= max_attempts_per_url {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    let resp = match resp_opt {
+        Some(r) => r,
+        None => {
+            return Err(last_http_err
+                .unwrap_or_else(|| AppError::Api("Download request failed".into())))
+        }
     };
-
-    let resp = client
-        .get(&url)
-        .header("Referer", referer)
-        .header("User-Agent", user_agent)
-        .send()
-        .await?;
-
-    if cancel_flag.load(Ordering::Relaxed) {
-        return Err(AppError::Other("Download cancelled".into()));
-    }
-
-    if !resp.status().is_success() {
-        return Err(AppError::Api(format!("HTTP {}", resp.status())));
-    }
 
     // 从 Content-Type 推断扩展名
     let content_type = resp
@@ -1042,6 +1149,7 @@ pub async fn download_track(
     app: AppHandle,
     state: State<'_, AppState>,
     url: String,
+    fallback_urls: Option<Vec<String>>,
     track_id: String,
     title: String,
     artist: String,
@@ -1078,6 +1186,7 @@ pub async fn download_track(
             client,
             task_cancel_flag,
             url,
+            fallback_urls,
             task_track_id.clone(),
             title,
             artist,
@@ -1395,5 +1504,36 @@ mod tests {
         assert!(!has_download_size_mismatch(12, 12));
         assert!(has_download_size_mismatch(12, 11));
         assert!(has_download_size_mismatch(12, 0));
+    }
+
+    #[test]
+    fn merge_download_candidate_urls_dedupes_and_preserves_order() {
+        let merged = merge_download_candidate_urls(
+            "https://primary.example/a.m4s".into(),
+            Some(vec![
+                "  ".into(),
+                "https://primary.example/a.m4s".into(),
+                "https://backup1.example/a.m4s".into(),
+                "https://backup1.example/a.m4s".into(),
+                "https://backup2.example/a.m4s".into(),
+            ]),
+        );
+        assert_eq!(
+            merged,
+            vec![
+                "https://primary.example/a.m4s",
+                "https://backup1.example/a.m4s",
+                "https://backup2.example/a.m4s",
+            ]
+        );
+    }
+
+    #[test]
+    fn bili_download_cdn_matches_known_domains_only() {
+        assert!(is_bili_download_cdn("https://upos-sz-mirrorcos.bilivideo.com/x.m4s"));
+        assert!(is_bili_download_cdn("https://cn-hbwh.bilivideo.cn/x.m4s"));
+        assert!(is_bili_download_cdn("https://xy.mountaintoys.cn/x.m4s"));
+        assert!(!is_bili_download_cdn("https://m801.music.126.net/x.mp3"));
+        assert!(!is_bili_download_cdn("https://evil.example/bilivideo.com/x.m4s"));
     }
 }

@@ -21,6 +21,7 @@ const props = defineProps<{
   video: any | null
   initialSelectAll?: boolean
   downloadOnly?: boolean
+  initialQuery?: string
 }>()
 
 const emit = defineEmits<{
@@ -132,7 +133,7 @@ watch(
       return
     }
     selectionMode.value = Boolean(props.initialSelectAll || props.downloadOnly)
-    query.value = ''
+    query.value = (props.initialQuery || '').trim()
     titleExpanded.value = false
     void loadPages()
   },
@@ -243,6 +244,14 @@ function onAddToPlaylistClick() {
   emit('update:open', false)
 }
 
+function queueSelected(next: boolean) {
+  const tracks = reviewTracks.value.filter((_, i) => selectedPages.value.has(pages.value[i].page))
+  if (!tracks.length) return
+  if (next) player.addTracksToQueueNext(tracks)
+  else player.addTracksToQueueEnd(tracks)
+  close()
+}
+
 function downloadSelected() {
   // Build from the full list first so a single selection keeps its part title.
   const tracks = reviewTracks.value.filter((_, i) => selectedPages.value.has(pages.value[i].page))
@@ -291,7 +300,7 @@ function close() {
               <span class="bpd-count" :class="{ error: loadState === 'error' }">{{ statusText }}</span>
             </div>
             <button
-              v-if="!downloadOnly && loadState === 'ok' && pages.length > 0"
+              v-if="!downloadOnly && loadState === 'ok' && pages.length > 1"
               type="button"
               class="bpd-mode-btn"
               :class="{ active: selectionMode }"
@@ -397,6 +406,10 @@ function close() {
                 </span>
               </button>
               <div class="bpd-footer-spacer" />
+              <template v-if="!downloadOnly">
+                <button class="bpd-btn" type="button" :disabled="!selectedPages.size" @click="queueSelected(true)">下一首播放</button>
+                <button class="bpd-btn" type="button" :disabled="!selectedPages.size" @click="queueSelected(false)">加入队尾</button>
+              </template>
               <button
                 type="button"
                 class="bpd-btn"
@@ -423,8 +436,6 @@ function close() {
                 <MovIcon name="play" :size="13" />
                 <span>播放全部 {{ pages.length }} 个分 P</span>
               </button>
-              <div class="bpd-footer-spacer" />
-              <span class="bpd-footer-hint">点击任意一行直接播放</span>
             </template>
           </div>
         </div>
@@ -756,6 +767,7 @@ function close() {
 
 .bpd-footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   padding: 11px 18px;
@@ -767,10 +779,6 @@ function close() {
   flex: 1;
 }
 
-.bpd-footer-hint {
-  font-size: 12px;
-  color: var(--mov-sub, rgba(245, 236, 226, 0.52));
-}
 
 .bpd-btn {
   height: 32px;

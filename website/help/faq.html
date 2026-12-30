@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f7f3ed" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#171513" media="(prefers-color-scheme: dark)">
+<title>常见问题｜Mov. 帮助</title>
+<link rel="stylesheet" href="manual.css">
+</head>
+<body class="manual-page">
+<main class="mov-manual" id="manual-top">
+<header class="manual-topbar">
+  <nav class="manual-nav" aria-label="帮助文档"><a class="manual-brand" href="https://mov-download.pages.dev/" aria-label="Mov. 官网">Mov.</a><div class="manual-nav-links"><a href="guide.html">功能与操作</a><a href="advanced.html">账号与同步</a><a href="faq.html" aria-current="page">常见问题</a><a href="privacy.html">隐私与联网</a></div></nav>
+</header>
+<header class="doc-hero"><div class="doc-hero-inner"><div class="doc-kicker">Mov. 帮助文档</div><h1>常见问题</h1><div class="doc-lead"><p>账号、搜索、离线文件与跨端同步的常见问题。</p></div><nav class="doc-jump-bar" aria-label="本页章节"><a href="#faq-account"><span>01</span>账号与搜索</a><a href="#faq-playback"><span>02</span>播放与文件</a><a href="#faq-sync"><span>03</span>同步与网络</a><a href="#faq-guide"><span>04</span>其他</a></nav></div></header><div class="doc-shell"><aside class="doc-toc" aria-label="本页目录"><div class="toc-label">本页目录</div><nav><div class="toc-group"><a class="toc-h2" href="#faq-account"><span class="toc-num">01</span><span>账号与搜索</span></a></div><div class="toc-group"><a class="toc-h2" href="#faq-playback"><span class="toc-num">02</span><span>播放与文件</span></a></div><div class="toc-group"><a class="toc-h2" href="#faq-sync"><span class="toc-num">03</span><span>同步与网络</span></a></div><div class="toc-group"><a class="toc-h2" href="#faq-guide"><span class="toc-num">04</span><span>其他</span></a></div></nav></aside><article class="doc-article"><section class="doc-section" id="faq-account"><div class="sec-head"><span class="sec-num">01</span><h2>账号与搜索</h2></div><div class="fold-list"><details class="fold-item" id="sec-1-1"><summary>不注册 Mov. 账号能听歌吗？</summary><div class="fold-body"><p>可以。本地音频和各平台的公开曲目打开就能听；只有需要手机和电脑同步歌单、续听进度时，才需要注册或登录 Mov. 账号。</p></div></details><details class="fold-item" id="sec-1-2"><summary>搜不到某个平台的结果？</summary><div class="fold-body"><p>先检查「启用的音源」里有没有把它关掉（Windows 还要看搜索栏右侧的「聚合来源」有没有勾上）。如果某个平台连续几次请求失败，聚合搜索会暂时跳过它，点一下「重试」或直接切到那个平台单独搜就行。</p></div></details><details class="fold-item" id="sec-1-3"><summary>为什么有些搜索结果折叠在底部？</summary><div class="fold-body"><p>这些曲目大概率需要对应平台会员，或当前地区暂时不能播，默认收在底部免得刷屏。想看的话点开就能浏览，最终能不能播以平台权限为准。</p></div></details><details class="fold-item" id="sec-1-4"><summary>为什么只能试听，或者不让下载？</summary><div class="fold-body"><p>当你在对应平台没有这首歌的完整播放权限时，平台只会返回试听片段。Mov. 会主动拦截试听版下载，免得你存下一堆只有几十秒的残缺文件。</p></div></details></div></section><section class="doc-section" id="faq-playback"><div class="sec-head"><span class="sec-num">02</span><h2>播放与文件</h2></div><div class="fold-list"><details class="fold-item" id="sec-2-1"><summary>熄屏一会就停播了？</summary><div class="fold-body"><p>这是手机系统的省电策略把后台杀掉了。去系统设置里找到 Mov.，允许后台运行，并把电池优化改成「不受限」即可。</p></div></details><details class="fold-item" id="sec-2-2"><summary>下载的音频文件在哪？</summary><div class="fold-body"><ul>
+<li><strong>Android</strong>：受安卓系统限制，离线下载的文件放在 Mov. 私有目录里，系统音乐 App 扫不到，直接在「媒体库 → 离线」里听和管理就行。</li>
+<li><strong>Windows</strong>：在左侧栏「下载管理」直接打开本地目录，也可在「设置 → 存储与网络」修改保存位置。</li>
+</ul></div></details><details class="fold-item" id="sec-2-3"><summary>作品、作曲家或演奏者识别错了怎么改？</summary><div class="fold-body"><p>在「智能歌单」或「播放统计」里点「AI 整理」，把清单发给你常用的 AI 校对后再贴回来即可，完整步骤见 <a href="guide.html#review">实听时长统计与 AI 整理</a>。</p></div></details></div></section><section class="doc-section" id="faq-sync"><div class="sec-head"><span class="sec-num">03</span><h2>同步与网络</h2></div><div class="fold-list"><details class="fold-item" id="sec-3-1"><summary>手机和电脑的歌单没同步上？</summary><div class="fold-body"><p>按顺序查三件事：</p>
+<ol>
+<li>两台设备登录的是同一个 Mov. 账号，且都打开了「自动同步」。</li>
+<li>如果开过端到端加密，新设备已经输入 64 位恢复码解锁。</li>
+<li>当前网络能正常连上同步节点（官方节点在海外，直连超时可开代理试试）。</li>
+</ol></div></details><details class="fold-item" id="sec-3-2"><summary>哪些平台需要代理？同步一直连不上怎么办？</summary><div class="fold-body"><p>本地音频、B 站、网易云和 QQ 音乐都可以直连；YouTube 需要代理（Android 端遇到节点地区不支持 YouTube Music 时会自动改走普通 YouTube，换完节点重试即可）。官方同步节点如果一直超时，可以改用 <a href="advanced.html#sync">自建同步（WebDAV / GitHub 私有仓库）</a>。</p></div></details><details class="fold-item" id="sec-3-3"><summary>电脑上为什么没有手机里的本地音乐？</summary><div class="fold-body"><p>云同步只同步歌单和听歌记录，<strong>不会上传音频文件本身</strong>。本地无损文件需要自己拷贝到电脑上，再添加到媒体库的本地目录里。</p></div></details><details class="fold-item" id="sec-3-4"><summary>64 位恢复码丢了怎么办？</summary><div class="fold-body"><p>只要手里还有一台<strong>已经解锁</strong>的设备，就能在加密设置里重新查看并备份恢复码。如果恢复码和所有已解锁设备全都丢了，服务器也没法解密，只能清空云端重新上传一份，详见 <a href="advanced.html#e2ee">端到端加密与 64 位恢复码</a>。</p></div></details></div></section><section class="doc-section" id="faq-guide"><div class="sec-head"><span class="sec-num">04</span><h2>其他</h2></div><div class="fold-list"><details class="fold-item" id="sec-4-1"><summary>支持 macOS、iOS 或鸿蒙吗？</summary><div class="fold-body"><p>目前官方维护 Android 和 Windows 版；macOS 正在规划中；iOS 和鸿蒙 NEXT 暂不官方维护（源码公开在 GitHub）。</p></div></details><details class="fold-item" id="sec-4-2"><summary>怎么重看新手引导和页面提示？</summary><div class="fold-body"><p>到「设置 → 关于 → 新手引导」里就能重新打开。</p></div></details></div></section><footer class="manual-foot"><a href="#manual-top">回到顶部 ↑</a><a href="privacy.html">下一篇：隐私与联网 →</a><a href="https://mov-download.pages.dev/">Mov. 官网 ↗</a></footer></article></div>
+</main>
+</body>
+</html>

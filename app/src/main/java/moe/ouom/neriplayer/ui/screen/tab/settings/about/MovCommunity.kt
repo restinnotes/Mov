@@ -97,8 +97,8 @@ private fun OpenStatsSetting(context: Context) {
             supportingContent = {
                 Text(
                     status
-                        ?: if (enabled) "已开启 · 每 6 小时自动贡献一次去标识化的按日统计。"
-                        else "默认关闭。自愿贡献曲库标准 ID、来源与收听时长，不上传标题、路径、歌单或账号信息。"
+                        ?: if (enabled) "已开启 · 每 6 小时自动上传一次匿名按日统计（仅含曲库标准 ID、来源与时长）。"
+                        else "已关闭。不会上传任何收听统计；随时可重新开启或撤回历史记录。"
                 )
             },
             trailingContent = {
@@ -129,53 +129,8 @@ private fun OpenStatsSetting(context: Context) {
                             .onFailure { status = "预览失败：${it.message}" }
                     }
                 },
-                label = { Text("查看贡献内容") },
+                label = { Text("查看详情") },
             )
-            FilterChip(
-                selected = false,
-                onClick = {
-                    activeDialog = "mine"
-                    mine = null
-                    scope.launch {
-                        runCatching { manager.fetchMine() }
-                            .onSuccess { mine = it }
-                            .onFailure { status = "读取失败：${it.message}" }
-                    }
-                },
-                label = { Text("我的贡献") },
-            )
-            FilterChip(
-                selected = false,
-                onClick = {
-                    activeDialog = "community"
-                    summary = null
-                    scope.launch {
-                        runCatching { manager.fetchSummary("month") }
-                            .onSuccess { summary = it }
-                            .onFailure { status = "读取失败：${it.message}" }
-                    }
-                },
-                label = { Text("社区概况") },
-            )
-            if (enabled) {
-                FilterChip(
-                    selected = false,
-                    enabled = !busy,
-                    onClick = {
-                        busy = true
-                        scope.launch {
-                            runCatching { manager.uploadNow(30) }
-                                .onSuccess { days ->
-                                    hasToken = manager.hasToken()
-                                    status = if (days > 0) "已贡献 $days 天的统计。" else "近期暂无可贡献记录。"
-                                }
-                                .onFailure { status = "上传失败：${it.message}" }
-                            busy = false
-                        }
-                    },
-                    label = { Text(if (busy) "同步中…" else "立即贡献") },
-                )
-            }
             if (enabled || hasToken) {
                 FilterChip(
                     selected = false,

@@ -36,7 +36,7 @@ import {
   PlaybackStartupWatchdog,
   resolvePlaybackFailureAdvanceAction,
 } from '@/modules/playback/playbackPolicy'
-import { resolvePlaybackQueueStartIndex } from '@/modules/playback/playbackQueue'
+import { planQueueInsertion, resolvePlaybackQueueStartIndex } from '@/modules/playback/playbackQueue'
 import {
   isPlaybackSeekCompletionCurrent,
   resolvePlaybackLoadStart,
@@ -61,8 +61,6 @@ import {
   isSameTrackIdentity,
   trackPlaybackIdentityKey,
 } from '@/modules/playback/biliParts'
-import { missingAlbumTracks } from '@/modules/netease/album'
-import { isNeteaseTrack, loadNeteaseTrackAlbum } from '@/modules/netease/navigation'
 import { summarizeLogError } from '@/utils/logSanitizer'
 
 const log = createLogger('player')
@@ -293,7 +291,24 @@ const PAUSE_BACKWARD_TOLERANCE_MS = 250
 let consecutivePlayFailures = 0
 const MAX_CONSECUTIVE_FAILURES = 10
 let _isAutoSkipping = false
+let _isAutoAdvancing = false
+let manualPlaybackIntent = 0
+
+function claimManualPlaybackIntent(): number {
+  return ++manualPlaybackIntent
+}
+
+function isManualPlaybackIntentCurrent(intent: number): boolean {
+  return intent === manualPlaybackIntent
+}
 let _stallRecovering = false
+let _stallRecoveryTrackKey = ''
+let _stallRecoveryPosMs = -1
+let _stallRecoveryCount = 0
+const MAX_STALL_RECOVERIES_AT_SAME_SPOT = 3
+const NEAR_END_PREFETCH_WINDOW_MS = 45_000
+let _nearEndPrefetchToken = 0
+let _pendingResumeOnOnline = false
 
 // Shuffle 三栈模型
 let shuffleBag: number[] = []       // 未播放索引池
@@ -1090,6 +1105,15 @@ export const usePlayerStore = defineStore('player', () => {
       // 节流保存播放进度（每 15s）
       if (_interpIsPlaying) {
         maybePersistProgress()
+        // 长曲目（如古典乐章）起播时预热的下一首 URL 可能在曲终前过期，在临近尾声时再预热一次
+        if (
+          e.payload.durationMs > NEAR_END_PREFETCH_WINDOW_MS * 2
+          && e.payload.durationMs - normalizedPositionMs <= NEAR_END_PREFETCH_WINDOW_MS
+          && _nearEndPrefetchToken !== playbackRequestToken
+        ) {
+          _nearEndPrefetchToken = playbackRequestToken
+          maybePrefetchNext()
+        }
       }
     })
 
@@ -1115,8 +1139,25 @@ export const usePlayerStore = defineStore('player', () => {
       if (e.payload.requestGeneration !== playbackRequestToken) return
       const track = currentTrack.value
       if (!track || _stallRecovering) return
-      _stallRecovering = true
       const resumeAt = Math.max(0, Math.round(e.payload.positionMs))
+      const trackKey = trackPlaybackIdentityKey(track)
+      if (trackKey === _stallRecoveryTrackKey && Math.abs(resumeAt - _stallRecoveryPosMs) <= 5000) {
+        _stallRecoveryCount += 1
+      } else {
+        _stallRecoveryTrackKey = trackKey
+        _stallRecoveryPosMs = resumeAt
+        _stallRecoveryCount = 1
+      }
+      if (_stallRecoveryCount > MAX_STALL_RECOVERIES_AT_SAME_SPOT) {
+        log.warn('playback-stalled recovery cap reached:', { trackKey, resumeAt, count: _stallRecoveryCount })
+        _stallRecoveryCount = 0
+        if (!_isAutoSkipping) {
+          _isAutoSkipping = true
+          void next(true, 'local').finally(() => { _isAutoSkipping = false })
+        }
+        return
+      }
+      _stallRecovering = true
       void play(track, 'local', resumeAt, true)
         .catch(() => {
           if (!_isAutoSkipping) {
@@ -1147,21 +1188,33 @@ export const usePlayerStore = defineStore('player', () => {
       previous()
     })
 
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', () => {
+        if (!_pendingResumeOnOnline) return
+        _pendingResumeOnOnline = false
+        if (currentTrack.value && !isPlaying.value && !isLoadingAudio.value) {
+          void play(currentTrack.value, 'local', currentRenderedPosition(), true)
+        }
+      })
+    }
+
     listen<{ positionMs: number }>('media:seek-requested', (e) => {
       void seekTo(e.payload.positionMs)
     })
   }
 
+  let queueRevision = 0
   async function autoExpandBiliParts(track: TrackInfo, token: number) {
+    const revision = queueRevision
     const bvid = extractTrackBvid(track)
     if (!bvid) return
     const pages = await fetchBiliVideoPages(bvid)
     if (token !== playbackRequestToken) return
-    if (pages.length <= 1) return
+    if (revision !== queueRevision || pages.length <= 1) return
 
     const index = queueIndex.value
     if (!isSameTrackIdentity(queue.value[index], track)) return
-    const merged = expandBiliQueue(queue.value, index, bvid, pages)
+    const merged = expandBiliQueue(queue.value.slice(index), 0, bvid, pages)
     if (!merged) return
     const { part, remap } = merged
     const update = (target: TrackInfo) => {
@@ -1177,15 +1230,19 @@ export const usePlayerStore = defineStore('player', () => {
     }
     update(merged.tracks[merged.current])
     update(track)
-    if (merged.added.length || remap.size !== queue.value.length) {
-      const shift = (indices: number[]) => indices.flatMap(i => remap.has(i) ? [remap.get(i)!] : [])
+    if (merged.added.length || remap.size !== queue.value.length - index) {
       if (shuffleEnabled.value) {
-        shuffleBag = [...shift(shuffleBag), ...merged.added]
+        const shift = (indices: number[]) => indices.flatMap(i => i < index ? [i]
+          : remap.has(i - index) ? [index + remap.get(i - index)!] : [])
+        shuffleBag = shift(shuffleBag)
         shuffleHistory = shift(shuffleHistory)
         shuffleFuture = shift(shuffleFuture)
+        for (const i of merged.added) {
+          if (i > merged.current) shuffleFuture.unshift(index + i)
+        }
       }
-      queue.value = merged.tracks
-      queueIndex.value = merged.current
+      queue.value = [...queue.value.slice(0, index), ...merged.tracks]
+      queueIndex.value = index + merged.current
     }
     savePlayerState()
   }
@@ -1196,9 +1253,13 @@ export const usePlayerStore = defineStore('player', () => {
     startPositionMs = 0,
     forceResolve = false,
     allowRememberedPosition = true,
+    expandParts = false,
   ) {
     initEvents()
     markCommandSource(commandSource)
+    if (!_isAutoSkipping && !_isAutoAdvancing) {
+      manualPlaybackIntent++
+    }
     const token = ++playbackRequestToken
     const requestStarted = performance.now()
     tracePlaybackUi(
@@ -1267,13 +1328,14 @@ export const usePlayerStore = defineStore('player', () => {
       ? track.audioUrl.trim()
       : null
     let trackCommitted = false
-    const effectiveStartPositionMs = startPositionMs > 1000
+    const explicitPosition = startPositionMs > 0 && !allowRememberedPosition
+    const effectiveStartPositionMs = explicitPosition || startPositionMs > 1000
       ? startPositionMs
       : (allowRememberedPosition && commandSource === 'local'
         ? resolveRememberedResumePosition(track)
         : 0)
     const usedRememberedResume = !(startPositionMs > 1000) && effectiveStartPositionMs > 1000
-    let requestedStartMs = effectiveStartPositionMs > 1000
+    let requestedStartMs = explicitPosition || effectiveStartPositionMs > 1000
       ? track.durationMs > 0
         ? clampPlaybackPosition(effectiveStartPositionMs, track.durationMs)
         : Math.max(0, Math.round(effectiveStartPositionMs))
@@ -1324,14 +1386,16 @@ export const usePlayerStore = defineStore('player', () => {
     function commitTrack() {
       if (trackCommitted) return
       currentTrack.value = track
-      queueIndex.value = resolvePlaybackQueueStartIndex(
-        queue.value,
-        track.id,
-        track.playlistKey,
-        extractTrackCid(track),
-      )
+      const exact = queue.value.indexOf(track)
+      if (exact >= 0) queueIndex.value = exact
+      else if (!isSameTrackIdentity(queue.value[queueIndex.value], track)) {
+        queueIndex.value = resolvePlaybackQueueStartIndex(
+          queue.value, track.id, track.playlistKey, extractTrackCid(track),
+        )
+      }
       // 手动点选队列中的分 P 也算已播放，不能再从随机池抽到它。
       if (shuffleEnabled.value) {
+        shuffleFuture = shuffleFuture.filter(i => i !== queueIndex.value)
         const pending = shuffleBag.indexOf(queueIndex.value)
         if (pending >= 0) shuffleBag.splice(pending, 1)
       }
@@ -1357,7 +1421,10 @@ export const usePlayerStore = defineStore('player', () => {
     hasPlaybackSession.value = true
     // 网络和解码尚未完成时也保存用户的最新播放意图
     savePlayerState()
-    void autoExpandBiliParts(track, token)
+    const work = expandParts ? extractTrackBvid(track) : null
+    if (work && extractTrackBvid(queue.value[queueIndex.value - 1]) !== work) {
+      void autoExpandBiliParts(track, token).catch(error => log.warn('Bili parts:', error))
+    }
     // overlap-crossfade 切歌时旧会话仍在出声直到新会话淡入, 立即置 false 会让播放按钮
     // 闪示暂停态（PB-10）。此场景保持播放态, 仅非交叉淡入切歌才落 false
     if (!(useOverlapCrossfade && wasPlayingBeforeSwitch)) {
@@ -1837,6 +1904,19 @@ export const usePlayerStore = defineStore('player', () => {
       isLoadingAudio.value = false
 
       const toast = useToastStore()
+      // 断网时原地暂停等待网络恢复后自动续播，不再把队列后面的歌连续跳过
+      if (
+        isRemotePlaybackTrack(track)
+        && typeof navigator !== 'undefined'
+        && navigator.onLine === false
+      ) {
+        _pendingResumeOnOnline = true
+        consecutivePlayFailures = 0
+        toast.show((i18n.global as any).t('player.offline_wait_reconnect', '网络已断开，恢复后将自动续播'), 'info')
+        return
+      }
+      _pendingResumeOnOnline = false
+
       toast.error((i18n.global as any).t('player.play_failed', { msg }))
 
       // 连续失败熔断 + 自动 skip
@@ -1880,6 +1960,18 @@ export const usePlayerStore = defineStore('player', () => {
       _needsReload = false
       const savedPos = positionMs.value
       await play(currentTrack.value, commandSource, savedPos)
+      return
+    }
+
+    // URL 过期检测（10min）：暂停超 10 分钟后通过空格/底栏恢复播放，同样需要重解析直链
+    if (
+      !isPlaying.value
+      && currentTrack.value
+      && isRemotePlaybackTrack(currentTrack.value)
+      && lastUrlResolveTime > 0
+      && Date.now() - lastUrlResolveTime > URL_EXPIRY_MS
+    ) {
+      await play(currentTrack.value, commandSource, currentRenderedPosition(), true)
       return
     }
 
@@ -1929,6 +2021,7 @@ export const usePlayerStore = defineStore('player', () => {
 
   async function pause(commandSource: PlaybackCommandSource = 'local') {
     markCommandSource(commandSource)
+    _pendingResumeOnOnline = false
     playbackStartupWatchdog.cancel()
     // 乐观更新
     isPlaying.value = false
@@ -2137,7 +2230,12 @@ export const usePlayerStore = defineStore('player', () => {
       await play(currentTrack.value, 'local', 0, false, false)
       return
     }
-    await next(repeatMode.value === 'all', 'local', false)
+    _isAutoAdvancing = true
+    try {
+      await next(repeatMode.value === 'all', 'local', false)
+    } finally {
+      _isAutoAdvancing = false
+    }
   }
 
   /**
@@ -2155,7 +2253,10 @@ export const usePlayerStore = defineStore('player', () => {
     log.info('next:', { source: commandSource, force, shuffle: shuffleEnabled.value, repeat: repeatMode.value, index: queueIndex.value, queueLen: queue.value.length })
     if (queue.value.length === 0) return
     // 用户手动操作重置失败计数（自动 skip 不重置）
-    if (!_isAutoSkipping) consecutivePlayFailures = 0
+    if (!_isAutoSkipping) {
+      consecutivePlayFailures = 0
+      _pendingResumeOnOnline = false
+    }
 
     let nextIdx: number
     if (shuffleEnabled.value) {
@@ -2165,20 +2266,16 @@ export const usePlayerStore = defineStore('player', () => {
         shuffleHistory.push(queueIndex.value)
         nextIdx = shuffleFuture.pop()!
       } else if (shuffleBag.length > 0) {
-        // 从未播放池随机取
+        // 顺序消费 Fisher-Yates 洗好的 shuffleBag，确保与 nextPrefetchTracks 预热的 shuffleBag[0] 对齐
         shuffleHistory.push(queueIndex.value)
-        const bagIdx = Math.floor(Math.random() * shuffleBag.length)
-        nextIdx = shuffleBag[bagIdx]
-        shuffleBag.splice(bagIdx, 1)
+        nextIdx = shuffleBag.shift()!
       } else {
         // bag 已空
         if (force || repeatMode.value === 'all') {
           rebuildShuffleBag()
           if (shuffleBag.length > 0) {
             shuffleHistory.push(queueIndex.value)
-            const bagIdx = Math.floor(Math.random() * shuffleBag.length)
-            nextIdx = shuffleBag[bagIdx]
-            shuffleBag.splice(bagIdx, 1)
+            nextIdx = shuffleBag.shift()!
           } else {
             return
           }
@@ -2209,6 +2306,7 @@ export const usePlayerStore = defineStore('player', () => {
    */
   async function previous(commandSource: PlaybackCommandSource = 'local') {
     markCommandSource(commandSource)
+    manualPlaybackIntent++
     log.info('previous:', { source: commandSource, shuffle: shuffleEnabled.value, positionMs: Math.round(positionMs.value) })
     consecutivePlayFailures = 0
     if (queue.value.length === 0) return
@@ -2477,12 +2575,84 @@ export const usePlayerStore = defineStore('player', () => {
     ])
   }
 
+  let sourceKey = ''
+  const canRestoreQueue = ref(false)
+  function snapshotQueue() {
+    return {
+      tracks: queue.value.slice(), index: queueIndex.value, position: currentRenderedPosition(),
+      shuffle: shuffleEnabled.value, repeat: repeatMode.value, sourceKey,
+      bag: shuffleBag.slice(), history: shuffleHistory.slice(), future: shuffleFuture.slice(),
+    }
+  }
+  let previousQueue: ReturnType<typeof snapshotQueue> | undefined
+  function beforeReplace(key: string) {
+    queueRevision++
+    previousQueue = undefined
+    canRestoreQueue.value = false
+    if (queue.value[queueIndex.value] && !useListenTogetherStore().roomId) {
+      const snapshot = snapshotQueue()
+      previousQueue = snapshot
+      canRestoreQueue.value = true
+      useToastStore().show('已切换播放队列', 'info', {
+        duration: 5000,
+        action: { label: '撤销', handler: () => {
+          if (previousQueue === snapshot) restorePreviousQueue()
+        } },
+      })
+    }
+    sourceKey = key
+  }
+
+  function restorePreviousQueue() {
+    const saved = previousQueue
+    if (!saved || useListenTogetherStore().roomId) return
+    queueRevision++
+    previousQueue = undefined
+    canRestoreQueue.value = false
+    queue.value = saved.tracks
+    queueIndex.value = saved.index
+    shuffleEnabled.value = saved.shuffle
+    repeatMode.value = saved.repeat
+    sourceKey = saved.sourceKey
+    shuffleBag = saved.bag
+    shuffleHistory = saved.history
+    shuffleFuture = saved.future
+    void play(queue.value[saved.index], 'local', saved.position, false, false)
+  }
+
+  function jumpTo(index: number) {
+    if (!queue.value[index]) return
+    if (queueIndex.value === index && currentTrack.value) {
+      claimManualPlaybackIntent()
+      return
+    }
+    if (shuffleEnabled.value) {
+      if (queueIndex.value >= 0) shuffleHistory.push(queueIndex.value)
+      shuffleFuture = shuffleFuture.filter(i => i !== index)
+    }
+    void play(queue.value[index])
+  }
+
+  function playSourceList(tracks: TrackInfo[], key: string) {
+    playAll(tracks, undefined, undefined, undefined, key)
+  }
+
+  function playListRow(tracks: TrackInfo[], track: TrackInfo, key: string) {
+    if (key && key === sourceKey) {
+      const index = isSameTrackIdentity(queue.value[queueIndex.value], track) ? queueIndex.value
+        : queue.value.findIndex(row => isSameTrackIdentity(row, track))
+      if (index >= 0) return jumpTo(index)
+    }
+    playAll(tracks, track.id, track.playlistKey, extractTrackCid(track), key)
+  }
+
   // 批量替换队列，并且只发起一次目标曲目的播放请求
   function playAll(
     tracks: TrackInfo[],
     requestedTrackId?: string,
     requestedPlaylistKey?: string,
     requestedBiliCid?: number | null,
+    key = '',
   ) {
     const startIndex = resolvePlaybackQueueStartIndex(
       tracks,
@@ -2503,6 +2673,7 @@ export const usePlayerStore = defineStore('player', () => {
       tracks[startIndex],
       `index=${startIndex}, tracks=${tracks.length}, requestedId=${requestedTrackId || '-'}`,
     )
+    beforeReplace(key)
     queue.value = [...tracks]
     queueIndex.value = startIndex
     resetShuffleOrder()
@@ -2510,8 +2681,9 @@ export const usePlayerStore = defineStore('player', () => {
   }
 
   // 随机选首曲，后续交给同一个随机播放开关。关闭时可直接按歌单顺序继续。
-  function shufflePlay(tracks: TrackInfo[]) {
+  function shufflePlay(tracks: TrackInfo[], key = '') {
     if (tracks.length === 0) return
+    beforeReplace(key)
     shuffleEnabled.value = true
     queue.value = [...tracks]
     queueIndex.value = Math.floor(Math.random() * tracks.length)
@@ -2519,68 +2691,58 @@ export const usePlayerStore = defineStore('player', () => {
     void play(queue.value[queueIndex.value])
   }
 
-  // 仅探索页点播补全专辑，歌单、下一首和接力播放保持原队列范围。
-  async function playSearchResult(track: TrackInfo) {
-    playPreservingQueue(track)
-    if (!isNeteaseTrack(track)) return
-    const token = playbackRequestToken
-    const originalQueue = queue.value
-    try {
-      const album = await loadNeteaseTrackAlbum(track)
-      const index = queueIndex.value
-      if (token !== playbackRequestToken || originalQueue !== queue.value ||
-          !isSameTrackIdentity(queue.value[index], track) || album.length < 2) return
-      const { before, after } = missingAlbumTracks(queue.value, track, album)
-      if (!before.length && !after.length) return
-      queue.value.splice(index + 1, 0, ...after)
-      queue.value.splice(index, 0, ...before)
-      queueIndex.value += before.length
-      if (shuffleEnabled.value) {
-        shiftShuffleIndicesForInsert(index + 1, after.length)
-        shiftShuffleIndicesForInsert(index, before.length)
-      }
-      savePlayerState()
-    } catch (error) {
-      log.warn('Could not expand NetEase search result to album:', error)
-    }
+  function playSearchResult(track: TrackInfo) {
+    playPreservingQueue(track, undefined, true)
   }
 
-  /**
-   * 对齐手机端 Mov. `playSongAppendingToQueue` / `planQueueAppendAndPlay`：
-   * 若队列中已存在同一曲目则直接跳转播放，否则追加到队列末尾并播放，绝不清空当前队列。
-   */
-  function playPreservingQueue(track: TrackInfo, startMs?: number) {
-    const playAt = (item: TrackInfo) => play(item, 'local', startMs ?? 0, false, startMs === undefined)
-    const existing = queue.value.findIndex(t => isSameTrackIdentity(t, track))
+  function pendingIndices() {
+    return shuffleEnabled.value ? new Set([...shuffleBag, ...shuffleFuture]) : undefined
+  }
+
+  function insertAfterCurrent(track: TrackInfo) {
+    const plan = planQueueInsertion(queue.value, queueIndex.value, track, isSameTrackIdentity, pendingIndices())
+    if (!plan) return
+    queueRevision++
+    const { existing, previous, target } = plan
     if (existing >= 0) {
-      queueIndex.value = existing
-      savePlayerState()
-      void playAt(queue.value[existing])
-      return
+      if (shuffleEnabled.value) shiftShuffleIndicesForRemove(existing)
+      track = queue.value.splice(existing, 1)[0]
     }
-    queue.value.push(track)
-    const idx = queue.value.length - 1
-    queueIndex.value = idx
-    savePlayerState()
-    void playAt(track)
+    // Give a replay its own object so committing it cannot select a historical occurrence.
+    queue.value.splice(target, 0, { ...track })
+    queueIndex.value = previous
+    if (shuffleEnabled.value) {
+      shiftShuffleIndicesForInsert(target)
+      shuffleBag = shuffleBag.filter(i => i !== target)
+    }
+    return target
   }
 
-  // 插入到当前播放曲目的下一首（队列为空时自动开始播放，对齐手机端 addToQueueNextImpl）
-  function addToQueueNext(track: TrackInfo) {
-    if (queue.value.length === 0) {
-      playPreservingQueue(track)
+  function playPreservingQueue(track: TrackInfo, startMs?: number, expandParts = false) {
+    const target = insertAfterCurrent(track)
+    if (target === undefined && startMs === undefined) {
+      claimManualPlaybackIntent()
       return
     }
-    const existing = queue.value.findIndex(t => isSameTrackIdentity(t, track))
-    if (existing >= 0 && existing === queueIndex.value) return
-    if (existing !== -1) {
-      if (shuffleEnabled.value) shiftShuffleIndicesForRemove(existing)
-      queue.value.splice(existing, 1)
-      if (existing < queueIndex.value) queueIndex.value--
+    if (target !== undefined && shuffleEnabled.value && queueIndex.value >= 0) {
+      shuffleHistory.push(queueIndex.value)
     }
-    const idx = queueIndex.value + 1
-    queue.value.splice(idx, 0, track)
-    if (shuffleEnabled.value) shiftShuffleIndicesForInsert(idx)
+    const item = queue.value[target ?? queueIndex.value]
+    void play(item, 'local', startMs ?? 0, false, startMs === undefined, expandParts)
+  }
+
+  function addToQueueNext(track: TrackInfo) {
+    addTracksToQueueNext([track])
+  }
+
+  function addTracksToQueueNext(tracks: TrackInfo[]) {
+    if (!tracks.length) return
+    const unique = [...new Map(tracks.map(t => [trackPlaybackIdentityKey(t), t])).values()]
+    if (!queue.value.length) playPreservingQueue(unique.shift()!)
+    for (const track of unique.reverse()) {
+      const target = insertAfterCurrent(track)
+      if (target !== undefined && shuffleEnabled.value) shuffleFuture.push(target)
+    }
     savePlayerState()
   }
 
@@ -2592,7 +2754,9 @@ export const usePlayerStore = defineStore('player', () => {
   function addTracksToQueueEnd(tracks: TrackInfo[]) {
     if (!tracks.length) return 0
     const start = queue.value.length
-    const seen = new Set(queue.value.map(trackPlaybackIdentityKey))
+    const pending = pendingIndices()
+    const seen = new Set(queue.value.filter((_, i) => i === queueIndex.value ||
+      (pending ? pending.has(i) : i > queueIndex.value)).map(trackPlaybackIdentityKey))
     const additions = tracks.filter(track => {
       const key = trackPlaybackIdentityKey(track)
       if (seen.has(key)) return false
@@ -2600,7 +2764,8 @@ export const usePlayerStore = defineStore('player', () => {
       return true
     })
     if (!additions.length) return 0
-    queue.value.push(...additions)
+    queueRevision++
+    queue.value.push(...additions.map(track => ({ ...track })))
     if (!start) {
       queueIndex.value = 0
       if (shuffleEnabled.value) rebuildShuffleBag()
@@ -2615,34 +2780,40 @@ export const usePlayerStore = defineStore('player', () => {
   // 从队列移除指定索引
   function removeFromQueue(index: number) {
     if (index < 0 || index >= queue.value.length) return
+    queueRevision++
+    if (queue.value.length === 1) return clearQueue()
     const wasCurrentTrack = index === queueIndex.value
 
     if (shuffleEnabled.value) shiftShuffleIndicesForRemove(index)
 
     queue.value.splice(index, 1)
-    if (queue.value.length === 0) {
-      queueIndex.value = -1
-      currentTrack.value = null
-      shuffleBag = []
-      shuffleHistory = []
-      shuffleFuture = []
-      pause()
-      savePlayerState()
-      return
-    }
     if (index < queueIndex.value) {
       queueIndex.value--
     } else if (wasCurrentTrack) {
       // 被删除的是当前曲目，索引保持（指向下一首），但不超界
       queueIndex.value = Math.min(queueIndex.value, queue.value.length - 1)
-      // 同步 currentTrack 到新索引指向的曲目
-      currentTrack.value = queue.value[queueIndex.value]
+      if (isPlaying.value || isLoadingAudio.value) void play(queue.value[queueIndex.value])
+      else {
+        currentTrack.value = queue.value[queueIndex.value]
+        durationMs.value = currentTrack.value.durationMs || 0
+        setRenderedPosition(0)
+        _needsReload = true
+      }
     }
     savePlayerState()
   }
 
-  // 清空队列
   function clearQueue() {
+    queueRevision++
+    claimManualPlaybackIntent()
+    void pause()
+    previousQueue = undefined
+    canRestoreQueue.value = false
+    sourceKey = ''
+    currentTrack.value = null
+    durationMs.value = 0
+    setRenderedPosition(0)
+    hasPlaybackSession.value = false
     queue.value = []
     queueIndex.value = -1
     shuffleBag = []
@@ -2735,6 +2906,7 @@ export const usePlayerStore = defineStore('player', () => {
     progress, interpolatedPositionMs, interpolatedProgress,
     currentTimeFormatted, durationFormatted,
     play, togglePlayPause, pause, resume, seekTo, next, previous,
+    claimManualPlaybackIntent, isManualPlaybackIntentCurrent,
     flushPlayerState, currentRenderedPosition,
     toggleRepeatMode, toggleShuffle, cyclePlayMode, applyListenTogetherPlaybackMode,
     playMode, setVolume, setSpeed, setListenTogetherSyncPlaybackRate, getCurrentStreamUrl,
@@ -2742,6 +2914,7 @@ export const usePlayerStore = defineStore('player', () => {
     applyPersistedSettings,
     startSleepTimer, extendSleepTimer, startSleepTimerEndOfTrack, startSleepTimerEndOfQueue,
     cancelSleepTimer, setSleepTimerFinishCurrentOnExpiry,
+    playSourceList, playListRow, addTracksToQueueNext, jumpTo, canRestoreQueue, restorePreviousQueue,
     playAll, playPreservingQueue, playSearchResult, shufflePlay, addToQueueNext, addToQueueEnd, addTracksToQueueEnd, removeFromQueue, clearQueue,
     prefetchPlaybackTracks,
     updateCurrentTrackInfo, patchCurrentTrackSyncPayload, restoreOriginalTrackInfo, hasOriginalTrackInfo,

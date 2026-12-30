@@ -3,13 +3,16 @@ package moe.ouom.neriplayer.ui.screen.tab
 import android.text.format.DateUtils
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,16 +22,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Subscriptions
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -48,6 +55,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +64,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -76,15 +85,21 @@ import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.core.player.source.toSongItem
 import moe.ouom.neriplayer.data.model.SongItem
 import androidx.compose.ui.unit.sp
+import moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog
 import moe.ouom.neriplayer.core.classical.catalog.ClassicalDisplayNormalizer
 import moe.ouom.neriplayer.core.classical.catalog.ClassicalMetadataLanguage
+import moe.ouom.neriplayer.core.classical.playlists.HistoryTopic
+import moe.ouom.neriplayer.core.demo.MovDemoStub
 import moe.ouom.neriplayer.ui.component.classical.MovRecordingArtwork
 import moe.ouom.neriplayer.ui.component.classical.MovRecordingContent
 import moe.ouom.neriplayer.ui.component.classical.MovRecordingLeadingColumn
 import moe.ouom.neriplayer.ui.component.classical.rememberClassicalTitleDisplay
+import moe.ouom.neriplayer.ui.screen.ClassicalExploreDiscoveryPanelContent
+import moe.ouom.neriplayer.ui.screen.ClassicalHomeSmartPlaylistsPreview
 import moe.ouom.neriplayer.ui.screen.ClassicalRecordingRowMetadata
 import moe.ouom.neriplayer.ui.screen.ClassicalRecordingRowText
 import moe.ouom.neriplayer.ui.screen.classicalRecordingRowText
+import moe.ouom.neriplayer.ui.screen.rememberClassicalSmartPlaylistsData
 import moe.ouom.neriplayer.ui.screen.tab.settings.auth.SettingsBiliAuthDialogs
 import moe.ouom.neriplayer.ui.viewmodel.artist.toBiliVideoItem
 import moe.ouom.neriplayer.ui.viewmodel.auth.BiliAuthEvent
@@ -102,8 +117,13 @@ import moe.ouom.neriplayer.util.media.offlineCachedImageRequest
 internal fun rememberMusicUpdates(offline: Boolean): MusicUpdatesViewModel {
     val vm: MusicUpdatesViewModel = viewModel()
     val cookies by AppContainer.biliCookieRepo.cookieFlow.collectAsStateWithLifecycle()
-    val mid = cookies["DedeUserID"]?.toLongOrNull()
-        ?.takeIf { !offline && it > 0 && !cookies["SESSDATA"].isNullOrBlank() } ?: 0L
+    val context = LocalContext.current
+    val mid = if (MovDemoStub.enabled) {
+        MovDemoStub.demoAccountMid(context)
+    } else {
+        cookies["DedeUserID"]?.toLongOrNull()
+            ?.takeIf { !offline && it > 0 && !cookies["SESSDATA"].isNullOrBlank() } ?: 0L
+    }
     LifecycleResumeEffect(mid, offline, cookies["SESSDATA"]) {
         vm.bind(mid, offline)
         onPauseOrDispose { }
@@ -113,8 +133,13 @@ internal fun rememberMusicUpdates(offline: Boolean): MusicUpdatesViewModel {
 }
 
 @Composable
-private fun HomeBiliLogin(onDismiss: () -> Unit, onSuccess: () -> Unit) {
-    val auth: BiliAuthViewModel = viewModel(key = "home-bili-login")
+internal fun BiliQuickLoginHost(
+    showSheet: Boolean,
+    key: String,
+    onDismiss: () -> Unit,
+    onSuccess: () -> Unit,
+) {
+    val auth: BiliAuthViewModel = viewModel(key = key)
     var message by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(auth) {
         auth.events.collect { event ->
@@ -125,7 +150,7 @@ private fun HomeBiliLogin(onDismiss: () -> Unit, onSuccess: () -> Unit) {
         }
     }
     SettingsBiliAuthDialogs(
-        showSheet = true,
+        showSheet = showSheet,
         initialTab = 0,
         onDismissSheet = onDismiss,
         inlineMsg = message,
@@ -134,7 +159,12 @@ private fun HomeBiliLogin(onDismiss: () -> Unit, onSuccess: () -> Unit) {
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+private enum class HomeFeedTab {
+    UPDATES,
+    SMART_PLAYLISTS,
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MusicUpdatesShelf(
     vm: MusicUpdatesViewModel,
@@ -143,12 +173,17 @@ internal fun MusicUpdatesShelf(
     onPlay: (SongItem) -> Unit,
     showingParts: Boolean,
     onBrowse: (UploaderVideo, () -> Unit) -> Unit,
+    onOpenTopic: ((HistoryTopic) -> Unit)? = null,
+    onSearchTopic: ((String) -> Unit)? = null,
+    onMessage: (String) -> Unit = {},
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
-    val radar by vm.radar.collectAsStateWithLifecycle()
     val needsLogin = state.account == 0L || state.loginRequired
-    var loginOpen by remember(offline) { mutableStateOf(false) }
-    var radarOpen by remember(state.account, offline) { mutableStateOf(false) }
+    val smartPlaylistsEnabled = ClassicalCatalog.enabled
+    var activeTab by rememberSaveable { mutableStateOf(HomeFeedTab.UPDATES) }
+    var smartPlaylistsActivated by rememberSaveable { mutableStateOf(false) }
+    var loginOpen by rememberSaveable(offline) { mutableStateOf(false) }
+    var smartPlaylistsOpen by remember { mutableStateOf(false) }
     var all by remember(state.account) { mutableStateOf(false) }
     var choosing by remember(state.account) { mutableStateOf(false) }
     val play: (UploaderVideo) -> Unit = {
@@ -160,194 +195,236 @@ internal fun MusicUpdatesShelf(
         vm.ensureFollowsLoaded()
         choosing = true
     }
+    if (MovDemoStub.enabled) {
+        val demoScreen by MovDemoStub.pendingScreen.collectAsStateWithLifecycle()
+        val demoSeq by MovDemoStub.pendingScreenSeq.collectAsStateWithLifecycle()
+        LaunchedEffect(demoScreen, demoSeq) {
+            if (demoScreen == "feed") {
+                activeTab = HomeFeedTab.UPDATES
+                val firstUp = state.follows.firstOrNull()
+                if (firstUp != null) vm.focusUploader(firstUp)
+            }
+        }
+    }
+
+    LaunchedEffect(activeTab, smartPlaylistsEnabled) {
+        if (activeTab == HomeFeedTab.SMART_PLAYLISTS) {
+            if (smartPlaylistsEnabled) {
+                smartPlaylistsActivated = true
+            } else {
+                activeTab = HomeFeedTab.UPDATES
+            }
+        }
+    }
+
+    val smartPlaylistsData = if (smartPlaylistsEnabled && (smartPlaylistsActivated || smartPlaylistsOpen)) {
+        rememberClassicalSmartPlaylistsData(offline)
+    } else {
+        null
+    }
 
     Column(Modifier.fillMaxWidth()) {
-        FlowRow(
-            modifier = Modifier.fillMaxWidth().padding(start = 8.dp, top = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            itemVerticalAlignment = Alignment.CenterVertically,
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 4.dp, top = 4.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.Outlined.Subscriptions,
-                    contentDescription = null,
-                    modifier = Modifier.size(22.dp),
-                    tint = MaterialTheme.colorScheme.primary,
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState())
+                    .selectableGroup(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                HomeFeedTabHeader(
+                    icon = Icons.Outlined.Subscriptions,
+                    label = stringResource(R.string.mov_updates_title),
+                    selected = activeTab == HomeFeedTab.UPDATES,
+                    onClick = { activeTab = HomeFeedTab.UPDATES },
                 )
-                Text(
-                    stringResource(R.string.mov_updates_title),
-                    Modifier.padding(start = 8.dp),
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+                if (smartPlaylistsEnabled) {
+                    HomeFeedTabHeader(
+                        icon = Icons.Outlined.AutoAwesome,
+                        label = stringResource(R.string.smart_pl_title),
+                        selected = activeTab == HomeFeedTab.SMART_PLAYLISTS,
+                        onClick = {
+                            smartPlaylistsActivated = true
+                            activeTab = HomeFeedTab.SMART_PLAYLISTS
+                        },
+                    )
+                }
             }
-            if (!offline && needsLogin) {
-                TextButton(onClick = { loginOpen = true }) { Text(stringResource(R.string.login_title)) }
-            } else if (!offline) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (state.loading) {
-                        CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), strokeWidth = 2.dp)
+            when (activeTab) {
+                HomeFeedTab.UPDATES -> if (!offline) {
+                    if (needsLogin) {
+                        TextButton(
+                            onClick = { loginOpen = true },
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                        ) {
+                            Text(stringResource(R.string.login_title))
+                        }
                     } else {
-                        IconButton(onClick = { vm.refresh() }) {
-                            Icon(Icons.Default.Refresh, stringResource(R.string.action_refresh))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (state.loading) {
+                                CircularProgressIndicator(Modifier.padding(8.dp).size(18.dp), strokeWidth = 2.dp)
+                            } else {
+                                IconButton(
+                                    onClick = { vm.refresh() },
+                                    modifier = Modifier.size(34.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Default.Refresh,
+                                        contentDescription = stringResource(R.string.action_refresh),
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = openPicker,
+                                modifier = Modifier.size(34.dp),
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Tune,
+                                    contentDescription = stringResource(R.string.mov_updates_manage),
+                                    modifier = Modifier.size(20.dp),
+                                    tint = if (state.focusedUps.isNotEmpty()) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                )
+                            }
+                            TextButton(
+                                onClick = { all = true },
+                                contentPadding = PaddingValues(horizontal = 6.dp),
+                            ) {
+                                Text(stringResource(R.string.common_all))
+                            }
                         }
                     }
-                    IconButton(onClick = openPicker) {
-                        Icon(
-                            Icons.Outlined.Tune,
-                            contentDescription = stringResource(R.string.mov_updates_manage),
-                            tint = if (state.focusedUp != null) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
+                }
+                HomeFeedTab.SMART_PLAYLISTS -> {
+                    TextButton(
+                        onClick = {
+                            smartPlaylistsActivated = true
+                            smartPlaylistsOpen = true
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                    ) {
+                        Text(stringResource(R.string.common_all))
+                    }
+                }
+            }
+        }
+
+        when (activeTab) {
+            HomeFeedTab.UPDATES -> {
+                if (state.focusedUps.isNotEmpty()) {
+                    val chipText = if (state.focusedUps.size == 1) {
+                        state.focusedUps.first().name
+                    } else {
+                        "已选 ${state.focusedUps.size} 位 UP 主"
+                    }
+                    Row(Modifier.padding(horizontal = 8.dp)) {
+                        InputChip(
+                            selected = true,
+                            onClick = { vm.focusUploaders(emptyList()) },
+                            label = { Text(chipText, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            trailingIcon = {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = stringResource(R.string.mov_updates_all_ups),
+                                    modifier = Modifier.size(16.dp),
+                                )
                             },
                         )
                     }
-                    TextButton(onClick = { all = true }) { Text(stringResource(R.string.common_all)) }
+                }
+                val message = when {
+                    offline -> R.string.offline_mode_bottom_hint
+                    state.account == 0L -> R.string.mov_updates_signed_out
+                    state.loginRequired -> R.string.mov_updates_expired
+                    state.failed && state.videos.isEmpty() -> R.string.mov_updates_failed
+                    state.loading -> null
+                    state.videos.isEmpty() -> R.string.mov_updates_empty
+                    else -> null
+                }
+                if (message != null) {
+                    Text(
+                        stringResource(message),
+                        Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (!offline && !needsLogin) state.videos.take(3).forEach { entry ->
+                    UpdateRow(entry.video, entry.partitionName, inspect, play)
                 }
             }
-        }
-        state.focusedUp?.let { up ->
-            Row(Modifier.padding(horizontal = 8.dp)) {
-                InputChip(
-                    selected = true,
-                    onClick = { vm.focusUploader(null) },
-                    label = { Text(up.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    trailingIcon = {
-                        Icon(
-                            Icons.Default.Close,
-                            contentDescription = stringResource(R.string.mov_updates_all_ups),
-                            modifier = Modifier.size(16.dp),
-                        )
-                    },
-                )
-            }
-        }
-        val message = when {
-            offline -> R.string.offline_mode_bottom_hint
-            state.account == 0L -> R.string.mov_updates_signed_out
-            state.loginRequired -> R.string.mov_updates_expired
-            state.failed && state.videos.isEmpty() -> R.string.mov_updates_failed
-            state.loading -> null
-            state.videos.isEmpty() -> R.string.mov_updates_empty
-            else -> null
-        }
-        if (message != null) {
-            Text(
-                stringResource(message),
-                Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        if (!offline && !needsLogin) state.videos.take(3).forEach { entry ->
-            UpdateRow(entry.video, entry.partitionName, inspect, play)
-        }
-
-        val openRadar = {
-            radarOpen = true
-            if (radar.videos.isEmpty()) vm.refreshRadar()
-        }
-        Row(
-            Modifier.fillMaxWidth().padding(start = 8.dp, top = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                Icons.Outlined.Explore,
-                contentDescription = null,
-                modifier = Modifier.size(22.dp),
-                tint = MaterialTheme.colorScheme.primary,
-            )
-            Text(
-                stringResource(R.string.mov_radar_title),
-                Modifier.padding(start = 8.dp).weight(1f),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            if (!offline) {
-                TextButton(onClick = openRadar) {
-                    Text(stringResource(if (radar.videos.isEmpty()) R.string.mov_radar_browse else R.string.common_all))
+            HomeFeedTab.SMART_PLAYLISTS -> {
+                if (smartPlaylistsData != null) {
+                    ClassicalHomeSmartPlaylistsPreview(
+                        data = smartPlaylistsData,
+                        maxItems = 4,
+                        onOpenTopic = { topic ->
+                            if (onOpenTopic != null) {
+                                onOpenTopic(topic)
+                            } else {
+                                smartPlaylistsOpen = true
+                            }
+                        },
+                    )
                 }
             }
-        }
-        if (!offline && radar.videos.isNotEmpty()) {
-            radar.videos.take(2).forEach { UpdateRow(it, "", inspect, play) }
-        } else {
-            Text(
-                stringResource(if (offline) R.string.offline_mode_bottom_hint else R.string.mov_radar_source),
-                Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
+    BiliQuickLoginHost(
+        showSheet = loginOpen,
+        key = "home-bili-login",
+        onDismiss = { loginOpen = false },
+        onSuccess = {
+            loginOpen = false
+            if (vm.state.value.loginRequired) vm.refresh()
+        },
+    )
     when {
-        loginOpen -> HomeBiliLogin(
-            onDismiss = { loginOpen = false },
-            onSuccess = {
-                loginOpen = false
-                if (vm.state.value.loginRequired) vm.refresh()
-            },
-        )
-        radarOpen && !showingParts -> ModalBottomSheet(
-            onDismissRequest = { radarOpen = false },
+        smartPlaylistsOpen && smartPlaylistsData != null -> ModalBottomSheet(
+            onDismissRequest = { smartPlaylistsOpen = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         ) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        stringResource(R.string.mov_radar_title),
-                        Modifier.weight(1f).padding(start = 8.dp),
-                        style = MaterialTheme.typography.titleLarge,
-                    )
-                    if (radar.videos.isNotEmpty()) {
-                        TextButton(onClick = {
-                            radarOpen = false
-                            onPlayBatch(radar.videos.map { it.toBiliVideoItem().toSongItem() })
-                        }) { Text(stringResource(R.string.player_play_all)) }
+            ClassicalExploreDiscoveryPanelContent(
+                data = smartPlaylistsData,
+                offline = offline,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                onSongClick = { songs, index ->
+                    smartPlaylistsOpen = false
+                    onPlayBatch(if (index in songs.indices) songs.drop(index) else songs)
+                },
+                onSearchQuery = onSearchTopic?.let { search ->
+                    { query ->
+                        smartPlaylistsOpen = false
+                        search(query)
                     }
-                    if (radar.expired) {
-                        TextButton(onClick = {
-                            radarOpen = false
-                            loginOpen = true
-                        }) { Text(stringResource(R.string.login_title)) }
-                    } else if (radar.loading) {
-                        CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), strokeWidth = 2.dp)
-                    } else {
-                        TextButton(onClick = vm::refreshRadar) {
-                            Text(stringResource(if (radar.failed) R.string.action_retry else R.string.mov_radar_next))
-                        }
+                },
+                modifier = Modifier.fillMaxWidth().fillMaxHeight(0.85f),
+                onOpenTopic = onOpenTopic?.let { open ->
+                    { topic ->
+                        smartPlaylistsOpen = false
+                        open(topic)
                     }
-                }
-                Text(
-                    stringResource(when {
-                        radar.expired -> R.string.mov_updates_expired
-                        radar.failed -> R.string.mov_radar_failed
-                        radar.emptyBatch -> R.string.mov_radar_empty
-                        else -> R.string.mov_radar_source
-                    }),
-                    Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                androidx.compose.runtime.key(radar.videos.firstOrNull()?.bvid) {
-                    LazyColumn(Modifier.fillMaxWidth()) {
-                        items(radar.videos, key = { it.bvid }) { video ->
-                            UpdateRow(video, "", { onBrowse(it) { radarOpen = false } }, play)
-                        }
-                    }
-                }
-            }
+                },
+                onMessage = onMessage,
+            )
         }
         choosing -> ModalBottomSheet(
             onDismissRequest = { choosing = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         ) {
-            SingleUpPickerSheet(state) { picked ->
+            UpFilterSheet(state) { picked ->
                 choosing = false
-                vm.focusUploader(picked)
+                vm.focusUploaders(picked)
             }
         }
         all && !showingParts -> ModalBottomSheet(
@@ -357,13 +434,64 @@ internal fun MusicUpdatesShelf(
             MusicUpdatesList(
                 state = state,
                 onPickUp = openPicker,
-                onClearUp = { vm.focusUploader(null) },
+                onClearUp = { vm.focusUploaders(emptyList()) },
                 onLoadMoreVideos = vm::loadMoreVideos,
                 onLoadPosts = vm::loadPosts,
                 inspect = inspect,
                 play = play,
             )
         }
+    }
+}
+
+@Composable
+private fun HomeFeedTabHeader(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .selectable(
+                selected = selected,
+                role = Role.Tab,
+                onClick = onClick,
+            )
+            .padding(horizontal = 6.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(if (selected) 19.dp else 16.dp),
+                tint = color,
+            )
+            Text(
+                text = label,
+                style = if (selected) {
+                    MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold)
+                } else {
+                    MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium)
+                },
+                color = color,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+        Spacer(Modifier.height(3.dp))
+        Box(
+            modifier = Modifier
+                .size(width = 22.dp, height = 2.5.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(if (selected) color else Color.Transparent),
+        )
     }
 }
 
@@ -438,11 +566,14 @@ private fun byline(name: String, partitionName: String = "", timestamp: Long?, f
 }
 
 @Composable
-private fun SingleUpPickerSheet(state: MusicUpdates, onSelect: (BiliFollow?) -> Unit) {
+private fun UpFilterSheet(state: MusicUpdates, onApply: (List<BiliFollow>) -> Unit) {
     var query by remember { mutableStateOf("") }
-    val candidates = remember(state.follows, state.videos, state.musicUploaderMids, state.focusedUp) {
+    var selectedMids by remember(state.focusedUps) {
+        mutableStateOf(state.focusedUps.map { it.mid }.toSet())
+    }
+    val candidates = remember(state.follows, state.videos, state.musicUploaderMids, state.focusedUps) {
         val byMid = linkedMapOf<Long, BiliFollow>()
-        state.focusedUp?.let { byMid[it.mid] = it }
+        state.focusedUps.forEach { byMid[it.mid] = it }
         for (entry in state.videos) {
             val v = entry.video
             if (v.uploaderMid > 0L && v.uploaderName.isNotBlank()) {
@@ -452,8 +583,9 @@ private fun SingleUpPickerSheet(state: MusicUpdates, onSelect: (BiliFollow?) -> 
         for (follow in state.follows) {
             byMid[follow.mid] = follow
         }
+        val initialSelected = state.focusedUps.map { it.mid }.toSet()
         byMid.values.sortedWith(
-            compareByDescending<BiliFollow> { it.mid == state.focusedUp?.mid }
+            compareByDescending<BiliFollow> { it.mid in initialSelected }
                 .thenByDescending { it.mid in state.musicUploaderMids }
         )
     }
@@ -466,16 +598,31 @@ private fun SingleUpPickerSheet(state: MusicUpdates, onSelect: (BiliFollow?) -> 
     }
 
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).imePadding()) {
-        Text(
-            stringResource(R.string.mov_updates_manage),
-            style = MaterialTheme.typography.titleLarge,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            stringResource(R.string.mov_updates_hint),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = if (selectedMids.isEmpty()) {
+                    stringResource(R.string.mov_updates_manage)
+                } else {
+                    "已选 ${selectedMids.size} 位"
+                },
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.weight(1f),
+            )
+            if (selectedMids.isNotEmpty()) {
+                TextButton(onClick = { selectedMids = emptySet() }) {
+                    Text("清空")
+                }
+            }
+            TextButton(onClick = {
+                val picked = candidates.filter { it.mid in selectedMids }
+                onApply(picked)
+            }) {
+                Text("完成")
+            }
+        }
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
@@ -486,10 +633,10 @@ private fun SingleUpPickerSheet(state: MusicUpdates, onSelect: (BiliFollow?) -> 
         LazyColumn {
             if (trimmed.isEmpty()) {
                 item(key = "all_ups") {
-                    val selected = state.focusedUp == null
+                    val selected = selectedMids.isEmpty()
                     Row(
                         Modifier.fillMaxWidth()
-                            .clickable { onSelect(null) }
+                            .clickable { onApply(emptyList()) }
                             .padding(vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -508,7 +655,7 @@ private fun SingleUpPickerSheet(state: MusicUpdates, onSelect: (BiliFollow?) -> 
                         }
                         MovRecordingContent(
                             title = stringResource(R.string.mov_updates_all_ups),
-                            subtitle = stringResource(R.string.mov_updates_all_ups_desc),
+                            subtitle = "",
                             current = selected,
                             titleLines = 1,
                             subtitleLines = 1,
@@ -533,36 +680,28 @@ private fun SingleUpPickerSheet(state: MusicUpdates, onSelect: (BiliFollow?) -> 
                 }
             } else {
                 items(filtered, key = { it.mid }) { up ->
-                    val selected = state.focusedUp?.mid == up.mid
-                    val subtitle = buildString {
-                        if (up.mid in state.musicUploaderMids) {
-                            append(stringResource(R.string.mov_updates_music_badge))
-                            if (up.sign.isNotBlank()) append(" · ")
-                        }
-                        append(up.sign)
+                    val selected = up.mid in selectedMids
+                    val toggle = {
+                        selectedMids = if (selected) selectedMids - up.mid else selectedMids + up.mid
                     }
                     Row(
                         Modifier.fillMaxWidth()
-                            .clickable { onSelect(up) }
-                            .padding(vertical = 9.dp),
+                            .clickable(onClick = toggle)
+                            .padding(vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         MovRecordingArtwork(up.avatar, false)
                         MovRecordingContent(
                             title = up.name,
-                            subtitle = subtitle,
+                            subtitle = up.sign,
                             current = selected,
                             titleLines = 1,
                             subtitleLines = 1,
                         )
-                        if (selected) {
-                            Icon(
-                                Icons.Default.Check,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(start = 8.dp).size(20.dp),
-                            )
-                        }
+                        Checkbox(
+                            checked = selected,
+                            onCheckedChange = { toggle() },
+                        )
                     }
                 }
             }
@@ -586,13 +725,13 @@ private fun MusicUpdatesList(
     val context = LocalContext.current
     val biliExternalApp = rememberBiliExternalAppPreference()
 
-    LaunchedEffect(postsTab, state.focusedUp?.mid) {
+    LaunchedEffect(postsTab, state.focusedUps) {
         if (postsTab && state.posts == null) onLoadPosts(true)
     }
 
-    val displayedPosts = remember(state.posts, musicOnlyPosts, state.focusedUp?.mid) {
+    val displayedPosts = remember(state.posts, musicOnlyPosts, state.focusedUps) {
         val list = state.posts.orEmpty()
-        if (state.focusedUp != null || !musicOnlyPosts) list else list.filter { it.isMusicRelated }
+        if (state.focusedUps.isNotEmpty() || !musicOnlyPosts) list else list.filter { it.isMusicRelated }
     }
 
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
@@ -604,12 +743,16 @@ private fun MusicUpdatesList(
             FilterChip(!postsTab, { postsTab = false }, { Text(stringResource(R.string.mov_updates_videos)) })
             FilterChip(postsTab, { postsTab = true }, { Text(stringResource(R.string.mov_updates_posts)) })
             Spacer(Modifier.weight(1f))
-            val focused = state.focusedUp
-            if (focused != null) {
+            if (state.focusedUps.isNotEmpty()) {
+                val chipLabel = if (state.focusedUps.size == 1) {
+                    state.focusedUps.first().name
+                } else {
+                    "已选 ${state.focusedUps.size} 位"
+                }
                 InputChip(
                     selected = true,
                     onClick = onClearUp,
-                    label = { Text(focused.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    label = { Text(chipLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     trailingIcon = {
                         Icon(
                             Icons.Default.Close,
@@ -618,13 +761,12 @@ private fun MusicUpdatesList(
                         )
                     },
                 )
-            } else {
-                IconButton(onClick = onPickUp) {
-                    Icon(Icons.Outlined.Tune, stringResource(R.string.mov_updates_manage))
-                }
+            }
+            IconButton(onClick = onPickUp) {
+                Icon(Icons.Outlined.Tune, stringResource(R.string.mov_updates_manage))
             }
         }
-        if (postsTab && state.focusedUp == null) {
+        if (postsTab && state.focusedUps.isEmpty()) {
             Row(
                 Modifier.padding(top = 4.dp, bottom = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -686,7 +828,7 @@ private fun MusicUpdatesList(
                         Column(Modifier.fillMaxWidth().padding(16.dp)) {
                             Text(
                                 stringResource(
-                                    if (state.focusedUp == null && musicOnlyPosts && !state.posts.isNullOrEmpty()) {
+                                    if (state.focusedUps.isEmpty() && musicOnlyPosts && !state.posts.isNullOrEmpty()) {
                                         R.string.mov_updates_no_music_posts
                                     } else {
                                         R.string.mov_updates_no_posts
@@ -695,7 +837,7 @@ private fun MusicUpdatesList(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (state.focusedUp == null && musicOnlyPosts && !state.posts.isNullOrEmpty()) {
+                                if (state.focusedUps.isEmpty() && musicOnlyPosts && !state.posts.isNullOrEmpty()) {
                                     TextButton(onClick = { musicOnlyPosts = false }) {
                                         Text(stringResource(R.string.mov_updates_posts_all_follows))
                                     }

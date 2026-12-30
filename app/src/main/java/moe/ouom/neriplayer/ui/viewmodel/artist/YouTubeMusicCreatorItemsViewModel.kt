@@ -17,6 +17,7 @@ import kotlinx.coroutines.withContext
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.api.youtube.YouTubeMusicCreatorItem
 import moe.ouom.neriplayer.core.api.youtube.YouTubeMusicCreatorSection
+import moe.ouom.neriplayer.core.api.youtube.isYouTubeWebChannelVideosEndpoint
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.core.logging.NPLogger
 
@@ -164,13 +165,24 @@ class YouTubeMusicCreatorItemsViewModel(application: Application) : AndroidViewM
                 current.copy(playbackQueueLoading = true, playbackQueueError = null)
             }
             try {
-                val queue = withContext(Dispatchers.IO) {
-                    loadYouTubeMusicCreatorPlaybackQueue(
-                        section = section,
-                        selectedItem = item,
-                        fetchFirstPage = client::getCreatorItems,
-                        fetchContinuation = client::getCreatorItemsContinuation
+                val loadedItems = _uiState.value.items
+                val queue = if (
+                    isYouTubeWebChannelVideosEndpoint(section.moreEndpoint) &&
+                    loadedItems.isNotEmpty()
+                ) {
+                    buildYouTubeMusicCreatorPlaybackQueue(
+                        items = loadedItems,
+                        selectedItem = item
                     )
+                } else {
+                    withContext(Dispatchers.IO) {
+                        loadYouTubeMusicCreatorPlaybackQueue(
+                            section = section,
+                            selectedItem = item,
+                            fetchFirstPage = client::getCreatorItems,
+                            fetchContinuation = client::getCreatorItemsContinuation
+                        )
+                    }
                 } ?: throw IllegalStateException("No playable YouTube Music items")
                 if (sectionKey != currentSectionKey) {
                     return@launch

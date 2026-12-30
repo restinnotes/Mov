@@ -327,6 +327,7 @@ export const useDownloadStore = defineStore('download', () => {
         ? `Bilibili|${cid}` : track.album || ''
       await invoke('download_track', {
         url: resolved.url,
+        fallbackUrls: resolved.candidateUrls?.length ? resolved.candidateUrls : null,
         trackId: key,
         title: track.title,
         artist: track.artist,
@@ -357,9 +358,19 @@ export const useDownloadStore = defineStore('download', () => {
       downloading.value.delete(key)
       if (cancelled) return
       log.error('Download failed:', e)
-      const msg = typeof e === 'string' ? e : e?.message || String(e)
-      const lowerMsg = msg.toLowerCase()
-      if (!msg.includes('already downloaded') && !lowerMsg.includes('cancelled') && !lowerMsg.includes('canceled')) {
+      const rawMsg = typeof e === 'string' ? e : e?.message || String(e)
+      const lowerMsg = rawMsg.toLowerCase()
+      const qqErrorKey = lowerMsg.includes('qq_preview')
+        ? 'download.preview_only'
+        : lowerMsg.includes('qq_vip')
+          ? 'download.qq_vip'
+          : lowerMsg.includes('qq_expired')
+            ? 'download.qq_expired'
+            : lowerMsg.includes('qq_unavailable')
+              ? 'download.qq_unavailable'
+              : null
+      const msg = qqErrorKey ? (i18n.global as any).t(qqErrorKey) : rawMsg
+      if (!rawMsg.includes('already downloaded') && !lowerMsg.includes('cancelled') && !lowerMsg.includes('canceled')) {
         toast.error((i18n.global as any).t('download.download_failed') + `: ${msg}`)
       }
     }

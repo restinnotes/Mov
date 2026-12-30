@@ -117,6 +117,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SpeakerGroup
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Info
@@ -395,7 +396,8 @@ private fun StableNowPlayingCoverImage(
     coverRequestSizePx: Int,
     offlineMode: Boolean,
     contentDescription: String?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop
 ) {
     val requestedCoverUrl = coverUrl?.trim()?.takeIf { it.isNotEmpty() }
     var displayedCoverUrl by remember(songKey) { mutableStateOf(requestedCoverUrl) }
@@ -444,7 +446,7 @@ private fun StableNowPlayingCoverImage(
                         )
                     },
                     contentDescription = contentDescription,
-                    contentScale = ContentScale.Crop,
+                    contentScale = contentScale,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -1212,6 +1214,7 @@ private fun NowPlayingQueueSelectionToolbar(
     onSelectAll: () -> Unit,
     onInvertSelection: () -> Unit,
     onExport: () -> Unit,
+    onDownload: (() -> Unit)? = null,
     onRemoveSelected: (() -> Unit)? = null,
     onExitSelection: () -> Unit
 ) {
@@ -1260,6 +1263,17 @@ private fun NowPlayingQueueSelectionToolbar(
         HapticTextButton(onClick = onInvertSelection) {
             Text(stringResource(R.string.action_inverse_select))
         }
+        if (onDownload != null) {
+            HapticIconButton(
+                enabled = canExport,
+                onClick = onDownload
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Download,
+                    contentDescription = stringResource(R.string.cd_download_selected)
+                )
+            }
+        }
         if (onRemoveSelected != null) {
             HapticIconButton(
                 enabled = canExport,
@@ -1301,6 +1315,7 @@ internal fun NowPlayingQueueSheet(
     val screenScope = rememberCoroutineScope()
     val localPlaylistRepo = remember(context) { LocalPlaylistRepository.getInstance(context) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val previousQueue by PlayerManager.previousQueue.collectAsStateWithLifecycle()
     val playerPlaylists by PlayerManager.playlistsFlow.collectAsStateWithLifecycle()
     val allLocalPlaylists by localPlaylistRepo.playlists.collectAsStateWithLifecycle(
         initialValue = playerPlaylists
@@ -1615,14 +1630,29 @@ internal fun NowPlayingQueueSheet(
                             } else {
                                 queueItemKeys
                             }
-                            if (selectedKeys.isEmpty()) selectionMode = false
                         },
                         onInvertSelection = {
                             selectedKeys = invertNowPlayingQueueSelection(
                                 queueEntries.map { it.song },
                                 selectedKeys
                             )
-                            if (selectedKeys.isEmpty()) selectionMode = false
+                        },
+                        onDownload = {
+                            val onlineSongs = selectedSongs.filterNot { it.isLocalSong() }
+                            if (onlineSongs.isNotEmpty()) {
+                                moe.ouom.neriplayer.core.download.GlobalDownloadManager.startBatchDownload(
+                                    context,
+                                    onlineSongs
+                                )
+                                exitSelection()
+                                screenScope.launch {
+                                    snackbarHostState.showNeriSnackbar("已加入 ${onlineSongs.size} 首下载任务")
+                                }
+                            } else {
+                                screenScope.launch {
+                                    snackbarHostState.showNeriSnackbar("所选曲目均为本地文件，无需下载")
+                                }
+                            }
                         },
                         onExport = {
                             if (selectedSongs.isNotEmpty()) {
@@ -1665,7 +1695,18 @@ internal fun NowPlayingQueueSheet(
                             selectionMode = true
                             selectedKeys = emptySet()
                         },
-                        onRequestClear = { showClearQueueDialog = true }
+                        onRequestClear = { showClearQueueDialog = true },
+                        onRestore = previousQueue?.takeUnless { PlayerManager.isListenTogetherActive() }
+                            ?.let { snapshot -> { PlayerManager.restorePreviousQueue(snapshot) } }
+                    )
+                }
+
+                if (classicalQueueGrouping && displayedQueue.size > 1) {
+                    moe.ouom.neriplayer.ui.component.classical.MovCoachHintBanner(
+                        hintKey = "queue_long_press_v1",
+                        text = if (allowQueueReorder) "长按曲目可多选或拖拽排序" else "长按曲目可多选",
+                        active = isActivePage && !selectionMode,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                     )
                 }
 
@@ -1799,13 +1840,18 @@ internal fun NowPlayingQueueSheet(
                                 compactPart = classicalQueueGrouping && row.groupKey != null,
                                 partLabel = queuePartLabel,
                                 showPartArtist = row.groupKey?.let { key ->
-                                    queueGroupHeaders[key]?.firstQueueIndex?.let { firstIndex ->
-                                        queueEntriesSnapshot.getOrNull(firstIndex)?.song?.displayArtist()
-                                            ?.let { it != entry.song.displayArtist() }
-                                    }
+                                    val firstIdx = queueGroupHeaders[key]?.firstQueueIndex ?: return@let false
+                                    val count = queueGroupHeaders[key]?.count ?: 0
+                                    val artists = (firstIdx until (firstIdx + count))
+                                        .mapNotNull { idx ->
+                                            queueEntriesSnapshot.getOrNull(idx)?.song?.displayArtist()
+                                                ?.trim()?.takeIf(String::isNotEmpty)
+                                        }
+                                        .toSet()
+                                    artists.size > 1
                                 } == true,
                                 onPlay = {
-                                    PlayerManager.playFromQueue(entryPos)
+                                    if (entryPos != currentIndexInQueueEntries) PlayerManager.playFromQueue(entryPos)
                                     if (!embedded) dismissQueue()
                                 },
                                 onLongPress = {
@@ -2017,6 +2063,7 @@ fun NowPlayingScreen(
     onEnterArtist: (NeteaseArtistSummary) -> Unit = {},
     onEnterBiliUploader: (BiliUploaderSummary) -> Unit = {},
     onEnterYouTubeCreator: (YouTubeMusicCreatorSummary) -> Unit = {},
+    onEnterQqSinger: (mid: String, name: String) -> Unit = { _, _ -> },
     lyricBlurEnabled: Boolean,
     lyricBlurAmount: Float,
     lyricFontScales: LyricFontScales,
@@ -2203,6 +2250,18 @@ fun NowPlayingScreen(
 
     // Snackbar状态
     val snackbarHostState = remember { SnackbarHostState() }
+    val previousQueue by PlayerManager.previousQueue.collectAsStateWithLifecycle()
+    LaunchedEffect(previousQueue) {
+        val snapshot = previousQueue ?: return@LaunchedEffect
+        if (PlayerManager.notifiedSnapshot === snapshot) return@LaunchedEffect
+        PlayerManager.notifiedSnapshot = snapshot
+        if (snackbarHostState.showNeriSnackbar(
+                message = composeResources.getString(R.string.queue_replaced),
+                actionLabel = composeResources.getString(R.string.playlist_batch_export_undo),
+                duration = androidx.compose.material3.SnackbarDuration.Short
+            ) == androidx.compose.material3.SnackbarResult.ActionPerformed
+        ) PlayerManager.restorePreviousQueue(snapshot)
+    }
     var detailSong by remember { mutableStateOf<SongItem?>(null) }
     var pendingSyncConfirmAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var pendingSyncConfirmLabel by remember { mutableStateOf("") }
@@ -2302,6 +2361,10 @@ fun NowPlayingScreen(
         mutableStateOf<List<YouTubeMusicCreatorSummary>>(emptyList())
     }
     var resolvingArtistNavigation by remember { mutableStateOf(false) }
+    var resolvingQqSinger by remember { mutableStateOf(false) }
+    var qqSingerPickerCandidates by remember {
+        mutableStateOf<List<moe.ouom.neriplayer.core.api.qq.QqSingerRef>>(emptyList())
+    }
     var resolvingBiliUploader by remember { mutableStateOf(false) }
     var resolvingYouTubeCreator by remember { mutableStateOf(false) }
 
@@ -2331,15 +2394,50 @@ fun NowPlayingScreen(
         }
     }
 
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+
     fun openYouTubeCreatorCandidates(creators: List<YouTubeMusicCreatorSummary>) {
         val distinctCreators = creators
             .filter { it.browseId.isNotBlank() && it.title.isNotBlank() }
             .distinctBy(YouTubeMusicCreatorSummary::browseId)
         when (distinctCreators.size) {
-            0 -> screenScope.launch {
-                snackbarHostState.showNeriSnackbar(
-                    composeResources.getString(R.string.youtube_creator_not_available)
-                )
+            0 -> {
+                val song = currentSong
+                val videoId = song?.let { moe.ouom.neriplayer.data.platform.youtube.extractYouTubeMusicVideoId(it.mediaUri) }
+                if (videoId.isNullOrBlank()) {
+                    screenScope.launch {
+                        snackbarHostState.showNeriSnackbar(
+                            composeResources.getString(R.string.youtube_creator_not_available)
+                        )
+                    }
+                } else {
+                    screenScope.launch {
+                        val channelUrl = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val req = okhttp3.Request.Builder()
+                                    .url("https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=$videoId&format=json")
+                                    .header("User-Agent", "Mozilla/5.0")
+                                    .build()
+                                AppContainer.sharedOkHttpClient.newCall(req).execute().use { resp ->
+                                    if (!resp.isSuccessful) return@use null
+                                    val json = org.json.JSONObject(resp.body.string())
+                                    json.optString("author_url").takeIf { it.startsWith("https://") }
+                                }
+                            }.getOrNull()
+                        }
+                        if (!channelUrl.isNullOrBlank()) {
+                            runCatching { uriHandler.openUri(channelUrl) }.onFailure {
+                                snackbarHostState.showNeriSnackbar(
+                                    composeResources.getString(R.string.youtube_creator_not_available)
+                                )
+                            }
+                        } else {
+                            snackbarHostState.showNeriSnackbar(
+                                composeResources.getString(R.string.youtube_creator_not_available)
+                            )
+                        }
+                    }
+                }
             }
             1 -> openResolvedYouTubeCreator(distinctCreators.first())
             else -> youtubeCreatorPickerCandidates = distinctCreators
@@ -2436,6 +2534,39 @@ fun NowPlayingScreen(
         }
     }
 
+    val openCurrentQqSinger: () -> Unit = {
+        val song = currentSong
+        val mid = song?.audioId?.trim().orEmpty()
+        if (song != null && song.channelId.equals("qq", ignoreCase = true) && mid.isNotBlank() && !resolvingQqSinger) {
+            resolvingQqSinger = true
+            screenScope.launch {
+                val singers = try {
+                    moe.ouom.neriplayer.core.api.qq.QqMusic.resolveSingers(mid)
+                } catch (e: CancellationException) {
+                    resolvingQqSinger = false
+                    throw e
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                resolvingQqSinger = false
+                if (currentSong?.sameIdentityAs(song) != true) return@launch
+                when (singers.size) {
+                    0 -> snackbarHostState.showNeriSnackbar(composeResources.getString(R.string.artist_not_available))
+                    1 -> {
+                        val first = singers.first()
+                        onEnterQqSinger(first.mid, first.name)
+                        onNavigateUp()
+                    }
+                    else -> qqSingerPickerCandidates = singers
+                }
+            }
+        } else if (song != null && song.channelId.equals("qq", ignoreCase = true)) {
+            screenScope.launch {
+                snackbarHostState.showNeriSnackbar(composeResources.getString(R.string.artist_not_available))
+            }
+        }
+    }
+
     val openCurrentArtist: () -> Unit = {
         when {
             classical && currentSong?.isClassicalBiliCreditSource() == true -> Unit
@@ -2444,6 +2575,9 @@ fun NowPlayingScreen(
             }
             currentSong?.let(::isYouTubeMusicArtistNavigationSource) == true -> {
                 openCurrentYouTubeCreator()
+            }
+            currentSong?.channelId.equals("qq", ignoreCase = true) -> {
+                openCurrentQqSinger()
             }
             else -> {
                 openCurrentNeteaseArtist()
@@ -2869,6 +3003,20 @@ fun NowPlayingScreen(
         }
     }
 
+    val coverFullKeys by AppContainer.settingsRepo.coverFullAspectKeysFlow
+        .collectAsStateWithLifecycle(initialValue = emptySet())
+    val coverModeKey = remember(currentSong) {
+        val song = currentSong ?: return@remember null
+        val bvid = song.biliBvidOrNull()
+        when {
+            !bvid.isNullOrBlank() -> "bilibili:$bvid"
+            song.albumId > 0L && (song.channelId.equals("netease", ignoreCase = true) || song.channelId.equals("qq", ignoreCase = true)) ->
+                "${song.channelId?.lowercase()}:album:${song.albumId}"
+            else -> song.stableKey()
+        }
+    }
+    val coverFullMode = coverModeKey != null && coverModeKey in coverFullKeys
+
     val previewCoverUrl = actualCoverUrl
     if (showCoverPreview && !previewCoverUrl.isNullOrBlank()) {
         NowPlayingCoverPreviewDialog(
@@ -2876,7 +3024,19 @@ fun NowPlayingScreen(
             songName = currentSong?.displayName().orEmpty(),
             offlineMode = offlineMode,
             onDownload = requestCoverDownload,
-            onDismiss = { showCoverPreview = false }
+            onDismiss = { showCoverPreview = false },
+            fullAspect = coverFullMode,
+            onSetFullAspect = coverModeKey?.let { key ->
+                { full ->
+                    screenScope.launch {
+                        AppContainer.settingsRepo.setCoverFullAspect(key, full)
+                        snackbarHostState.showNeriSnackbar(
+                            if (full) "已设为完整显示，将记住此录音的封面样式"
+                            else "已设为方形裁剪，将记住此录音的封面样式"
+                        )
+                    }
+                }
+            }
         )
     }
 
@@ -3204,10 +3364,10 @@ fun NowPlayingScreen(
                                         ),
                                         animatedVisibilityScope = this@AnimatedContent
                                     )
-                                    // Classical 竖屏：BBPlayer 式圆形封面；其余保持上游圆角。
+                                    // Classical 竖屏：方形默认用 BBPlayer 圆形封面；用户切为「完整显示」时改用圆角矩形不裁剪。
                                     .clip(
                                         if (moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled &&
-                                            !useWideLandscapeLayout && !isLandscape
+                                            !useWideLandscapeLayout && !isLandscape && !coverFullMode
                                         ) {
                                             CircleShape
                                         } else {
@@ -3272,7 +3432,8 @@ fun NowPlayingScreen(
                                     contentDescription = currentSong?.customName
                                         ?: currentSong?.name
                                         ?: "",
-                                    modifier = Modifier.fillMaxSize()
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = if (coverFullMode) ContentScale.Fit else ContentScale.Crop
                                 )
                             }
 
@@ -3758,7 +3919,10 @@ fun NowPlayingScreen(
                         currentSong?.movRecordingSource() in setOf(MovRecordingSource.BILIBILI, MovRecordingSource.NETEASE)
                     ) ({ showCommentsScreen = true }) else null,
                     onEnterAlbum = onEnterAlbum,
-                    onOpenArtist = openCurrentNeteaseArtist,
+                    onOpenArtist = openCurrentArtist,
+                    onViewCover = if (!actualCoverUrl.isNullOrBlank()) {
+                        { showCoverPreview = true }
+                    } else null,
                     onNavigateUp = onNavigateUp,
                     snackbarHostState = snackbarHostState,
                     lyricFontScalePage = LyricFontScalePage.COVER,
@@ -3792,6 +3956,34 @@ fun NowPlayingScreen(
                 )
             }
 
+            if (qqSingerPickerCandidates.isNotEmpty()) {
+                AlertDialog(
+                    onDismissRequest = { qqSingerPickerCandidates = emptyList() },
+                    title = { Text(stringResource(R.string.music_view_artist_generic)) },
+                    text = {
+                        Column {
+                            qqSingerPickerCandidates.forEach { singer ->
+                                androidx.compose.material3.TextButton(
+                                    onClick = {
+                                        qqSingerPickerCandidates = emptyList()
+                                        onEnterQqSinger(singer.mid, singer.name)
+                                        onNavigateUp()
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(singer.name)
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        androidx.compose.material3.TextButton(onClick = { qqSingerPickerCandidates = emptyList() }) {
+                            Text(stringResource(R.string.action_cancel))
+                        }
+                    }
+                )
+            }
+
             if (youtubeCreatorPickerCandidates.isNotEmpty()) {
                 YouTubeMusicCreatorPickerSheet(
                     creators = youtubeCreatorPickerCandidates,
@@ -3806,6 +3998,7 @@ fun NowPlayingScreen(
             biliPartsSong?.let { partsSong ->
                 moe.ouom.neriplayer.ui.component.classical.BiliVideoPartsSheet(
                     song = partsSong,
+                    onPlaySelection = { PlayerManager.playPlaylist(it, 0) },
                     onDismiss = { biliPartsSong = null },
                     onPlay = { part ->
                         PlayerManager.playSongAppendingToQueue(part)
@@ -4161,6 +4354,7 @@ fun MoreOptionsSheet(
     onShowSongDetails: (SongItem) -> Unit = {},
     onEnterAlbum: (AlbumSummary) -> Unit,
     onOpenArtist: (() -> Unit)? = null,
+    onViewCover: (() -> Unit)? = null,
     onNavigateUp: () -> Unit,
     snackbarHostState: SnackbarHostState,
     lyricFontScalePage: LyricFontScalePage,
@@ -4268,6 +4462,7 @@ fun MoreOptionsSheet(
                                 dismissSheet { open() }
                             }
                         },
+                        onViewCover = onViewCover,
                         onDismissSheet = { afterHidden ->
                             dismissSheet(afterHidden)
                         }

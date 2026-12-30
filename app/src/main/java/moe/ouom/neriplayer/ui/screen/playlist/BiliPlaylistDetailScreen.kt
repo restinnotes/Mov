@@ -138,6 +138,7 @@ import moe.ouom.neriplayer.ui.viewmodel.playlist.BiliPlaylistDetailViewModel
 import moe.ouom.neriplayer.ui.viewmodel.playlist.BiliVideoItem
 import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.data.model.sameIdentityAs
+import moe.ouom.neriplayer.data.model.stableKey
 import moe.ouom.neriplayer.ui.haptic.HapticIconButton
 import moe.ouom.neriplayer.ui.haptic.HapticFloatingActionButton
 import moe.ouom.neriplayer.core.logging.NPLogger
@@ -161,8 +162,7 @@ import kotlin.random.Random
 fun BiliPlaylistDetailScreen(
     playlist: BiliPlaylist,
     onBack: () -> Unit = {},
-    onPlayAudio: (List<BiliVideoItem>, Int) -> Unit = { _, _ -> },
-    onPlayParts: (BiliClient.VideoBasicInfo, Int, String) -> Unit = { _, _, _ -> },
+    onSongClick: (List<SongItem>, Int) -> Unit = { _, _ -> },
     suppressVisibilityTransition: Boolean = false,
     offlineMode: Boolean = false
 ) {
@@ -224,6 +224,9 @@ fun BiliPlaylistDetailScreen(
     val allLocalPlaylists by repo.playlists.collectAsState(initial = emptyList())
     val favoriteSongs = remember(allLocalPlaylists, context) {
         FavoritesPlaylist.firstOrNull(allLocalPlaylists, context)?.songs.orEmpty()
+    }
+    val favoriteKeys = remember(favoriteSongs) {
+        favoriteSongs.mapTo(HashSet(favoriteSongs.size)) { it.stableKey() }
     }
     val movMode = ClassicalLowPower.enabled
     val redesignedFavorites = movMode &&
@@ -501,7 +504,7 @@ fun BiliPlaylistDetailScreen(
         )
         if (startIndex < 0) return
         PlayerManager.setShuffle(shuffle)
-        onPlayAudio(ui.videos, startIndex)
+        onSongClick(ui.videos.map { it.toSongItem() }, startIndex)
     }
 
     val detailVisibilityState = rememberMainTabDetailVisibilityState(
@@ -861,9 +864,7 @@ fun BiliPlaylistDetailScreen(
                                     contentType = { _, _ -> "bili_playlist_video" }
                                 ) { index, item ->
                                     val songItem = remember(item) { item.toSongItem() }
-                                    val isFavoriteSong = favoriteSongs.any {
-                                        it.sameIdentityAs(songItem)
-                                    }
+                                    val isFavoriteSong = favoriteKeys.contains(songItem.stableKey())
                                     PlaylistModernListItemSurface(
                                         coverUrl = displayHeaderCoverUrl,
                                         offlineMode = offlineMode
@@ -898,7 +899,7 @@ fun BiliPlaylistDetailScreen(
                                                                 val fullList = ui.videos
                                                                 val originalIndex =
                                                                     fullList.indexOfFirst { it.bvid == item.bvid }
-                                                                onPlayAudio(fullList, originalIndex)
+                                                                if (originalIndex >= 0) PlayerManager.playListRow(fullList.map { it.toSongItem() }, originalIndex, onSongClick)
                                                             } else {
                                                                 partsInfo = info
                                                                 showPartsSheet = true
@@ -1247,7 +1248,16 @@ fun BiliPlaylistDetailScreen(
                                                         selectedParts + page.page
                                                     }
                                                 } else {
-                                                    onPlayParts(currentPartsInfo, index, originalVideoItem?.coverUrl ?: "")
+                                                    val videos = ui.videos
+                                                    val at = videos.indexOfFirst { it.bvid == currentPartsInfo.bvid }
+                                                    if (at >= 0) {
+                                                        val parts = moe.ouom.neriplayer.core.classical.queue.buildBiliVideoPartSongs(
+                                                            currentPartsInfo, originalVideoItem?.coverUrl.orEmpty()
+                                                        )
+                                                        val songs = videos.take(at).map { it.toSongItem() } + parts +
+                                                            videos.drop(at + 1).map { it.toSongItem() }
+                                                        if (index in parts.indices) PlayerManager.playListRow(songs, at + index, onSongClick)
+                                                    }
                                                     scope.launch { partsSheetState.hide() }.invokeOnCompletion {
                                                         if (!partsSheetState.isVisible) showPartsSheet = false
                                                     }

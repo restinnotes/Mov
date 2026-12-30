@@ -1,5 +1,6 @@
 package moe.ouom.neriplayer.ui.screen.artist
 
+import moe.ouom.neriplayer.core.player.PlayerManager
 import android.app.Application
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -263,7 +264,7 @@ private fun ArtistContent(
                     ArtistSongRow(
                         index = index + 1,
                         song = song,
-                        onClick = { onSongClick(ui.songs, index) },
+                        onClick = { PlayerManager.playListRow(ui.songs, index, onSongClick) },
                         offlineMode = offlineMode
                     )
                 }
@@ -423,34 +424,36 @@ private fun ArtistHeaderCard(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Spacer(Modifier.height(14.dp))
-            FilledTonalButton(
-                enabled = header != null && !followUpdating,
-                onClick = onToggleFollow
-            ) {
-                if (followUpdating) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp
-                    )
-                } else {
-                    Icon(
-                        imageVector = if (header?.followed == true) {
-                            Icons.Outlined.Favorite
+            if (!moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled) {
+                Spacer(Modifier.height(14.dp))
+                FilledTonalButton(
+                    enabled = header != null && !followUpdating,
+                    onClick = onToggleFollow
+                ) {
+                    if (followUpdating) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Icon(
+                            imageVector = if (header?.followed == true) {
+                                Icons.Outlined.Favorite
+                            } else {
+                                Icons.Outlined.FavoriteBorder
+                            },
+                            contentDescription = null
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (header?.followed == true) {
+                            stringResource(R.string.artist_followed)
                         } else {
-                            Icons.Outlined.FavoriteBorder
-                        },
-                        contentDescription = null
+                            stringResource(R.string.artist_follow)
+                        }
                     )
                 }
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    if (header?.followed == true) {
-                        stringResource(R.string.artist_followed)
-                    } else {
-                        stringResource(R.string.artist_follow)
-                    }
-                )
             }
         }
     }

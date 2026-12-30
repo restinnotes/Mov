@@ -96,7 +96,7 @@ object AutoSettingsSchema {
         @AutoSetting(order = 43)
         val usbDeviceAttachHandlingEnabled = autoSwitchSetting(
             key = "usb_device_attach_handling_enabled",
-            defaultValue = true,
+            defaultValue = false,
             titleRes = R.string.settings_usb_device_attach_handling,
             descriptionRes = R.string.settings_usb_device_attach_handling_desc,
             icon = AutoSettingIcon.Usb

@@ -437,6 +437,7 @@ pub async fn login_qq(app: AppHandle, state: State<'_, AppState>) -> AppResult<S
         if has_id && (has_login_cookie(&entries, "qqmusic_key") || has_login_cookie(&entries, "qm_keyst")) {
             let raw = entries.iter().map(|c| format!("{}={}", c.name, c.value)).collect::<Vec<_>>().join("; ");
             let _ = window.destroy();
+            crate::api::qq::catalog::invalidate_qq_entitlement_cache();
             return crate::api::qq::protocol::import(&state.qq(), &raw).await;
         }
         if close.load(Ordering::Acquire) || tokio::time::Instant::now() > deadline {
@@ -1066,7 +1067,10 @@ pub async fn logout(platform: String, app: AppHandle, state: State<'_, AppState>
 
     // 清除内存状态
     match platform.as_str() {
-        "netease" => auth.netease = None,
+        "netease" => {
+            crate::api::qq::catalog::invalidate_netease_entitlement_cache();
+            auth.netease = None
+        }
         "bilibili" => auth.bilibili = None,
         "youtube" => auth.youtube = None,
         _ => return Err(AppError::Other(format!("Unknown platform: {}", platform))),

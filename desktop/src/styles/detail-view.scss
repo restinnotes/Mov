@@ -11,6 +11,19 @@
   -webkit-overflow-scrolling: touch;
 }
 
+.detail-view.music-page {
+  padding: 0 var(--mov-side-pad) 24px;
+
+  > .mov-page-head {
+    position: sticky;
+    top: 0;
+    z-index: 11;
+    background: var(--mov-base);
+    padding-block: var(--mov-page-top) 12px;
+    margin-bottom: 8px;
+  }
+}
+
 .detail-header {
   /* 常驻：返回与搜索是详情页的主要导航，滚走了就得先滚回顶部才能搜 */
   position: sticky;
@@ -367,7 +380,7 @@
 }
 
 .track-title {
-  font-size: 14px;
+  font-size: var(--mov-row-title-size, 14px);
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -376,7 +389,7 @@
 }
 
 .track-meta {
-  font-size: 12px;
+  font-size: var(--mov-row-meta-size, 12px);
   color: var(--md-on-surface-variant);
   margin-top: 2px;
   min-width: 0;
@@ -387,7 +400,7 @@
 }
 
 .track-duration {
-  font-size: 12px;
+  font-size: var(--mov-row-meta-size, 12px);
   color: var(--md-on-surface-variant);
   flex-shrink: 0;
   font-variant-numeric: tabular-nums;

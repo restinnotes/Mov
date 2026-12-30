@@ -300,7 +300,7 @@ private fun MiuixSettingsPageRow(
     onClick: () -> Unit
 ) {
     val entry = page.movHomeEntry()
-    val title = stringResource(entry?.title ?: page.titleRes)
+    val title = entry?.customTitle ?: stringResource(entry?.title ?: page.titleRes)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -350,13 +350,16 @@ private fun MiuixSettingsPageRow(
                     MaterialTheme.colorScheme.onSurface
                 }
             )
-            Text(
-                text = stringResource(entry?.description ?: page.descriptionRes),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            val descriptionRes = if (entry != null) entry.description else page.descriptionRes
+            if (descriptionRes != null) {
+                Text(
+                    text = stringResource(descriptionRes),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
         Icon(
             imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,

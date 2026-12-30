@@ -45,11 +45,16 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -125,12 +130,15 @@ internal fun NowPlayingCoverPreviewDialog(
     songName: String,
     offlineMode: Boolean,
     onDownload: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    fullAspect: Boolean = false,
+    onSetFullAspect: ((Boolean) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val title = songName.ifBlank { stringResource(R.string.cover_preview_title) }
     var transform by remember(coverUrl) { mutableStateOf(CoverPreviewTransform()) }
     var intrinsicArtworkSize by remember(coverUrl) { mutableStateOf(Size.Unspecified) }
+    var showMenu by remember { mutableStateOf(false) }
     val backdropModel = remember(context, coverUrl, offlineMode) {
         offlineCachedImageRequest(
             context = context,
@@ -217,6 +225,68 @@ internal fun NowPlayingCoverPreviewDialog(
                                 modifier = Modifier.weight(1f)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
+                            if (onSetFullAspect != null) {
+                                Box {
+                                    HapticFilledIconButton(
+                                        onClick = { showMenu = true },
+                                        colors = IconButtonDefaults.filledIconButtonColors(
+                                            containerColor = Color.White.copy(alpha = 0.12f),
+                                            contentColor = Color.White
+                                        )
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.MoreVert,
+                                            contentDescription = stringResource(R.string.nowplaying_more_options)
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = showMenu,
+                                        onDismissRequest = { showMenu = false }
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text("播放页封面") },
+                                            enabled = false,
+                                            onClick = {}
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("方形裁剪") },
+                                            leadingIcon = {
+                                                if (!fullAspect) {
+                                                    Icon(Icons.Outlined.Check, contentDescription = null)
+                                                }
+                                            },
+                                            onClick = {
+                                                showMenu = false
+                                                onSetFullAspect(false)
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("完整显示") },
+                                            leadingIcon = {
+                                                if (fullAspect) {
+                                                    Icon(Icons.Outlined.Check, contentDescription = null)
+                                                }
+                                            },
+                                            onClick = {
+                                                showMenu = false
+                                                onSetFullAspect(true)
+                                            }
+                                        )
+                                        HorizontalDivider()
+                                        DropdownMenuItem(
+                                            text = { Text("保存封面") },
+                                            leadingIcon = {
+                                                Icon(Icons.Outlined.Download, contentDescription = null)
+                                            },
+                                            onClick = {
+                                                showMenu = false
+                                                onDownload()
+                                            }
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(6.dp))
+                            }
                             HapticFilledIconButton(
                                 onClick = onDismiss,
                                 colors = IconButtonDefaults.filledIconButtonColors(

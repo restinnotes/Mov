@@ -3,10 +3,10 @@ import { computed, ref, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { useToastStore } from './toast'
 import { useHistoryStore } from './history'
+import { useAccountBindingStore } from './accountBinding'
 import { useSettingsStore } from './settings'
 import { useAuthStore } from './auth'
 import i18n from '@/i18n'
-import { setLocale } from '@/i18n'
 import { createLogger } from '@/utils/logger'
 
 const log = createLogger('sync')
@@ -337,7 +337,7 @@ export const useSyncStore = defineStore('sync', () => {
       issue.time < webdav.value.lastSyncTime) return null
     const hint = issue.reason === 'auth' ? '请重新登录'
       : issue.reason === 'key' ? '请检查加密与恢复设置'
-      : issue.reason === 'network' ? '无法连接，请检查网络' : '未能完成同步'
+      : issue.reason === 'network' ? '无法连接，请检查网络或代理' : '未能完成同步'
     return { time: issue.time, hint }
   })
 
@@ -388,25 +388,57 @@ export const useSyncStore = defineStore('sync', () => {
       return false
     } finally { isSyncing.value = false }
     await syncWebDav(false)
+    void useAccountBindingStore().autoSyncWithMasterKey(false)
     return true
   }
 
-  async function movCloudAuth(mode: 'login' | 'register', username: string, password: string, handoff: boolean, recoveryCode?: string) {
+  async function movCloudAuth(
+    mode: 'login' | 'register',
+    username: string,
+    password: string,
+    handoff: boolean,
+    recoveryCode?: string,
+    options?: { autoSync?: boolean; syncPlatformCreds?: boolean },
+  ) {
     dialogError.value = null
     const toast = useToastStore()
+    const autoSync = options?.autoSync ?? true
+    const effectiveHandoff = handoff && autoSync
+    const effectiveSyncCreds = (options?.syncPlatformCreds ?? true) && (mode !== 'register' || Boolean(recoveryCode))
     try {
-      await invoke('mov_cloud_auth', { mode, username, password, handoff, recoveryCode })
+      await invoke('mov_cloud_auth', {
+        mode,
+        username,
+        password,
+        handoff: effectiveHandoff,
+        recoveryCode,
+        autoSync,
+      })
       setFailure(null)
       await loadConfigs()
+      const binding = useAccountBindingStore()
+      await binding.setSyncEnabled(effectiveSyncCreds)
       if (webdav.value.vault === 'locked') {
-        toast.show('已登录，请在端到端加密设置中输入恢复码', 'info')
+        toast.show(
+          effectiveSyncCreds
+            ? '已登录，请在端到端加密设置中输入恢复码以解锁歌单与平台登录态'
+            : '已登录，请在端到端加密设置中输入恢复码以解锁歌单同步',
+          'info',
+        )
         return true
       }
-      toast.success(mode === 'register' ? '注册成功，正在同步云端数据…' : '登录成功，正在同步云端数据…')
-      void syncWebDav(false)
+      if (!autoSync && !effectiveSyncCreds) {
+        toast.success(mode === 'register' ? '注册成功，可随时在设置中开启同步' : '登录成功，可随时在设置中开启同步')
+      } else {
+        toast.success(mode === 'register' ? '注册成功，正在同步云端数据…' : '登录成功，正在同步云端数据…')
+      }
+      if (autoSync) void syncWebDav(false)
+      if (effectiveSyncCreds) void binding.autoSyncWithMasterKey(mode === 'register')
       return true
     } catch (e: any) {
-      dialogError.value = e?.toString() || '登录失败'
+      const raw = e?.toString() || '登录失败'
+      const isNet = /network|timeout|timed out|dns|connect|socket|send request|error sending/i.test(raw)
+      dialogError.value = isNet ? '无法连接云同步服务，请检查网络或代理设置' : raw
       return false
     }
   }
@@ -597,7 +629,6 @@ export const useSyncStore = defineStore('sync', () => {
       } else {
         localStorage.removeItem('neri:lt-uuid')
       }
-      if (result.settings?.locale) setLocale(result.settings.locale, false)
       await auth.checkStatus()
       await loadConfigs()
       toast.success(t('settings.import_config_success'))

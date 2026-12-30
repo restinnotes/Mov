@@ -19,6 +19,7 @@ import moe.ouom.neriplayer.core.api.youtube.YouTubeMusicCreatorDetail
 import moe.ouom.neriplayer.core.api.youtube.YouTubeMusicCreatorItem
 import moe.ouom.neriplayer.core.api.youtube.YouTubeMusicCreatorSection
 import moe.ouom.neriplayer.core.api.youtube.YouTubeMusicCreatorSummary
+import moe.ouom.neriplayer.core.api.youtube.isYouTubeWebChannelVideosEndpoint
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.data.platform.youtube.buildYouTubeMusicMediaUri
@@ -121,13 +122,20 @@ class YouTubeMusicCreatorDetailViewModel(
                 }
             }
             try {
-                val queue = withContext(Dispatchers.IO) {
-                    loadYouTubeMusicCreatorPlaybackQueue(
-                        section = section,
-                        selectedItem = selectedItem,
-                        fetchFirstPage = client::getCreatorItems,
-                        fetchContinuation = client::getCreatorItemsContinuation
+                val queue = if (isYouTubeWebChannelVideosEndpoint(section.moreEndpoint)) {
+                    buildYouTubeMusicCreatorPlaybackQueue(
+                        items = section.items,
+                        selectedItem = selectedItem
                     )
+                } else {
+                    withContext(Dispatchers.IO) {
+                        loadYouTubeMusicCreatorPlaybackQueue(
+                            section = section,
+                            selectedItem = selectedItem,
+                            fetchFirstPage = client::getCreatorItems,
+                            fetchContinuation = client::getCreatorItemsContinuation
+                        )
+                    }
                 } ?: throw IllegalStateException("No playable YouTube Music items")
                 if (currentCreator?.browseId != creatorBrowseId) {
                     return@launch

@@ -325,6 +325,10 @@ impl NeteaseClient {
         self.cloud_search(keyword, "10", limit, offset).await
     }
 
+    pub async fn search_artists(&self, keyword: &str, limit: u32, offset: u32) -> AppResult<Value> {
+        self.cloud_search(keyword, "100", limit, offset).await
+    }
+
     pub async fn search(&self, keyword: &str, limit: u32, offset: u32) -> AppResult<Vec<NeteaseSearchResult>> {
         let body = self.cloud_search(keyword, "1", limit, offset).await?;
         let Some(songs) = body["result"]["songs"].as_array() else {

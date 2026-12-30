@@ -475,6 +475,24 @@ impl YouTubeClient {
         Ok((data, updated))
     }
 
+    /// 公开歌单详情(无需登录，匿名 InnerTube browse)
+    pub async fn get_playlist_detail_public(&self, browse_id: &str) -> AppResult<Value> {
+        let body = json!({
+            "context": self.build_context(),
+            "browseId": browse_id
+        });
+        self.innertube_post("browse", &body).await
+    }
+
+    /// 公开歌单分页 continuation(无需登录，匿名 InnerTube browse)
+    pub async fn continue_playlist_public(&self, continuation: &str) -> AppResult<Value> {
+        let body = json!({
+            "context": self.build_context(),
+            "continuation": continuation
+        });
+        self.innertube_post("browse", &body).await
+    }
+
     /// 歌单详情(携带会话刷新)
     pub async fn get_playlist_detail_with_session(
         &self,

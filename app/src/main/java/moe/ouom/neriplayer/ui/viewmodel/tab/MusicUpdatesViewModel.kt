@@ -31,6 +31,7 @@ import moe.ouom.neriplayer.core.api.bili.rankRadarVideos
 import moe.ouom.neriplayer.core.api.bili.BiliVideoPartition
 import moe.ouom.neriplayer.data.history.PlayHistoryRepository
 import moe.ouom.neriplayer.core.di.AppContainer
+import moe.ouom.neriplayer.core.demo.MovDemoStub
 import moe.ouom.neriplayer.core.logging.NPLogger
 import org.json.JSONArray
 import org.json.JSONObject
@@ -45,7 +46,7 @@ internal data class ClassicalRadar(
 
 internal data class MusicUpdates(
     val account: Long = 0L,
-    val focusedUp: BiliFollow? = null,
+    val focusedUps: List<BiliFollow> = emptyList(),
     val videos: List<BiliFeedVideo> = emptyList(),
     val hasMoreVideos: Boolean = false,
     val loadingMoreVideos: Boolean = false,
@@ -59,7 +60,10 @@ internal data class MusicUpdates(
     val failed: Boolean = false,
     val loginRequired: Boolean = false,
     val postsFailed: Boolean = false,
-)
+) {
+    val focusedUp: BiliFollow?
+        get() = focusedUps.singleOrNull()
+}
 
 internal data class FilteredMusicVideos(
     val items: List<BiliFeedVideo>,
@@ -190,8 +194,17 @@ internal class MusicUpdatesViewModel(application: Application) : AndroidViewMode
     val radar = radarState.asStateFlow()
 
     private var offline = false
+    private var demoRadarBatch = 0
 
     fun refreshRadar() {
+        if (MovDemoStub.enabled) {
+            demoRadarBatch += 1
+            radarState.value = ClassicalRadar(
+                videos = MovDemoStub.radarBatch(getApplication(), demoRadarBatch),
+                loading = false,
+            )
+            return
+        }
         if (offline || radarJob?.isActive == true) return
         val accountMid = mutable.value.account
         if (accountMid <= 0L) {
@@ -302,6 +315,27 @@ internal class MusicUpdatesViewModel(application: Application) : AndroidViewMode
     }
 
     fun bind(mid: Long, offline: Boolean) {
+        if (MovDemoStub.enabled) {
+            this.offline = false
+            val ctx = getApplication<Application>()
+            val demoFollows = MovDemoStub.follows(ctx)
+            val demoVideos = MovDemoStub.feedVideos(ctx)
+            allVideos = demoVideos
+            mutable.value = MusicUpdates(
+                account = MovDemoStub.demoAccountMid(ctx),
+                videos = demoVideos,
+                follows = demoFollows,
+                musicUploaderMids = demoFollows.map { it.mid }.toSet(),
+                loading = false,
+            )
+            if (radarState.value.videos.isEmpty()) {
+                radarState.value = ClassicalRadar(
+                    videos = MovDemoStub.radarBatch(ctx, demoRadarBatch),
+                    loading = false,
+                )
+            }
+            return
+        }
         if (mutable.value.account != mid || this.offline != offline) {
             this.offline = offline
             radarJob?.cancel()
@@ -338,9 +372,28 @@ internal class MusicUpdatesViewModel(application: Application) : AndroidViewMode
     }
 
     fun focusUploader(up: BiliFollow?) {
+        focusUploaders(listOfNotNull(up))
+    }
+
+    fun focusUploaders(ups: List<BiliFollow>) {
+        val distinctUps = ups.distinctBy { it.mid }
+        val mids = distinctUps.map { it.mid }.toSet()
+        if (MovDemoStub.enabled) {
+            val ctx = getApplication<Application>()
+            val filtered = MovDemoStub.feedVideos(ctx, focusedMids = mids)
+            mutable.update {
+                it.copy(
+                    focusedUps = distinctUps,
+                    videos = filtered,
+                    loading = false,
+                    failed = false,
+                )
+            }
+            return
+        }
         val current = mutable.value
         if (current.account <= 0L) return
-        if (up?.mid == current.focusedUp?.mid) return
+        if (mids == current.focusedUps.map { it.mid }.toSet()) return
 
         refreshJob?.cancel()
         loadMoreVideosJob?.cancel()
@@ -348,10 +401,10 @@ internal class MusicUpdatesViewModel(application: Application) : AndroidViewMode
         focusedVideoPage = 0
         focusedPostOffset = ""
 
-        if (up == null) {
+        if (distinctUps.isEmpty()) {
             mutable.update {
                 it.copy(
-                    focusedUp = null,
+                    focusedUps = emptyList(),
                     videos = allVideos,
                     hasMoreVideos = allHasMoreVideos,
                     loadingMoreVideos = false,
@@ -367,10 +420,10 @@ internal class MusicUpdatesViewModel(application: Application) : AndroidViewMode
             return
         }
 
-        val immediate = allVideos.filter { it.video.uploaderMid == up.mid }
+        val immediate = allVideos.filter { it.video.uploaderMid in mids }
         mutable.update {
             it.copy(
-                focusedUp = up,
+                focusedUps = distinctUps,
                 videos = immediate,
                 hasMoreVideos = false,
                 loadingMoreVideos = false,
@@ -382,10 +435,11 @@ internal class MusicUpdatesViewModel(application: Application) : AndroidViewMode
                 postsFailed = false,
             )
         }
-        refreshFocusedUploader(up)
+        refreshFocusedUploaders(distinctUps)
     }
 
     fun ensureFollowsLoaded() {
+        if (MovDemoStub.enabled) return
         val current = mutable.value
         val mid = current.account
         if (mid <= 0L || current.loadingFollows || current.follows.isNotEmpty()) return
@@ -407,12 +461,20 @@ internal class MusicUpdatesViewModel(application: Application) : AndroidViewMode
     }
 
     fun refresh() {
+        if (MovDemoStub.enabled) {
+            val ctx = getApplication<Application>()
+            val focusedMids = mutable.value.focusedUps.map { it.mid }.toSet()
+            mutable.update {
+                it.copy(videos = MovDemoStub.feedVideos(ctx, focusedMids), loading = false, failed = false)
+            }
+            return
+        }
         val current = mutable.value
         val mid = current.account
         if (mid <= 0L) return
-        val focused = current.focusedUp
-        if (focused != null) {
-            refreshFocusedUploader(focused)
+        val focusedList = current.focusedUps
+        if (focusedList.isNotEmpty()) {
+            refreshFocusedUploaders(focusedList)
             return
         }
 
@@ -501,9 +563,9 @@ internal class MusicUpdatesViewModel(application: Application) : AndroidViewMode
         }
     }
 
-    private fun refreshFocusedUploader(up: BiliFollow) {
+    private fun refreshFocusedUploaders(ups: List<BiliFollow>) {
         val mid = mutable.value.account
-        if (mid <= 0L) return
+        if (mid <= 0L || ups.isEmpty()) return
         refreshJob?.cancel()
         loadMoreVideosJob?.cancel()
         postsJob?.cancel()
@@ -520,46 +582,97 @@ internal class MusicUpdatesViewModel(application: Application) : AndroidViewMode
                 postsFailed = false,
             )
         }
+        val mids = ups.map { it.mid }.toSet()
         refreshJob = viewModelScope.launch {
             try {
-                val page = client.getUploaderVideos(
-                    mid = up.mid,
-                    page = 1,
-                    pageSize = FOCUSED_UP_PAGE_SIZE,
-                    tid = BILI_MUSIC_ROOT_TID,
-                )
-                focusedVideoPage = page.page
-                val items = page.items.map { video ->
-                    BiliFeedVideo(
-                        video = video.copy(
-                            uploaderMid = up.mid,
-                            uploaderName = video.uploaderName.ifBlank { up.name },
-                        ),
-                        partitionName = "",
+                if (ups.size == 1) {
+                    val up = ups.first()
+                    val page = client.getUploaderVideos(
+                        mid = up.mid,
+                        page = 1,
+                        pageSize = FOCUSED_UP_PAGE_SIZE,
+                        tid = BILI_MUSIC_ROOT_TID,
                     )
-                }
-                val fromFeed = allVideos.filter { it.video.uploaderMid == up.mid }
-                val merged = mergeFeedVideos(fromFeed, items)
-                val updatedMusicMids = if (merged.isNotEmpty()) {
-                    (mutable.value.musicUploaderMids + up.mid).also { saveKnownMusicMids(mid, it) }
+                    focusedVideoPage = page.page
+                    val items = page.items.map { video ->
+                        BiliFeedVideo(
+                            video = video.copy(
+                                uploaderMid = up.mid,
+                                uploaderName = video.uploaderName.ifBlank { up.name },
+                            ),
+                            partitionName = "",
+                        )
+                    }
+                    val fromFeed = allVideos.filter { it.video.uploaderMid == up.mid }
+                    val merged = mergeFeedVideos(fromFeed, items)
+                    val updatedMusicMids = if (merged.isNotEmpty()) {
+                        (mutable.value.musicUploaderMids + up.mid).also { saveKnownMusicMids(mid, it) }
+                    } else {
+                        mutable.value.musicUploaderMids
+                    }
+                    mutable.update {
+                        it.copy(
+                            videos = merged,
+                            hasMoreVideos = page.hasMore,
+                            musicUploaderMids = updatedMusicMids,
+                            loading = false,
+                            failed = false,
+                        )
+                    }
                 } else {
-                    mutable.value.musicUploaderMids
-                }
-                mutable.update {
-                    it.copy(
-                        videos = merged,
-                        hasMoreVideos = page.hasMore,
-                        musicUploaderMids = updatedMusicMids,
-                        loading = false,
-                        failed = false,
-                    )
+                    val fetchedItems = coroutineScope {
+                        ups.map { up ->
+                            async {
+                                try {
+                                    val page = client.getUploaderVideos(
+                                        mid = up.mid,
+                                        page = 1,
+                                        pageSize = FOCUSED_UP_PAGE_SIZE,
+                                        tid = BILI_MUSIC_ROOT_TID,
+                                    )
+                                    page.items.map { video ->
+                                        BiliFeedVideo(
+                                            video = video.copy(
+                                                uploaderMid = up.mid,
+                                                uploaderName = video.uploaderName.ifBlank { up.name },
+                                            ),
+                                            partitionName = "",
+                                        )
+                                    }
+                                } catch (cancel: CancellationException) {
+                                    throw cancel
+                                } catch (login: BiliLoginRequired) {
+                                    throw login
+                                } catch (_: Exception) {
+                                    emptyList()
+                                }
+                            }
+                        }.awaitAll().flatten()
+                    }
+                    val fromFeed = allVideos.filter { it.video.uploaderMid in mids }
+                    val merged = mergeFeedVideos(fromFeed, fetchedItems)
+                    val discovered = merged.mapNotNull { it.video.uploaderMid.takeIf { id -> id > 0L } }.toSet()
+                    val updatedMusicMids = if (discovered.isNotEmpty()) {
+                        (mutable.value.musicUploaderMids + discovered).also { saveKnownMusicMids(mid, it) }
+                    } else {
+                        mutable.value.musicUploaderMids
+                    }
+                    mutable.update {
+                        it.copy(
+                            videos = merged,
+                            hasMoreVideos = false,
+                            musicUploaderMids = updatedMusicMids,
+                            loading = false,
+                            failed = false,
+                        )
+                    }
                 }
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: BiliLoginRequired) {
                 mutable.value = MusicUpdates(account = mid, loginRequired = true)
             } catch (error: Exception) {
-                NPLogger.w(TAG, "Failed to refresh music videos for uploader ${up.mid}", error)
+                NPLogger.w(TAG, "Failed to refresh music videos for uploaders $mids", error)
                 mutable.update { it.copy(loading = false, failed = true) }
             }
         }
@@ -675,9 +788,13 @@ internal class MusicUpdatesViewModel(application: Application) : AndroidViewMode
         val current = mutable.value
         val mid = current.account
         if (mid <= 0L || postsJob?.isActive == true) return
-        val focused = current.focusedUp
-        if (focused != null) {
-            loadFocusedPosts(focused, reset)
+        val focusedList = current.focusedUps
+        if (focusedList.size == 1) {
+            loadFocusedPosts(focusedList.first(), reset)
+            return
+        }
+        if (focusedList.size > 1) {
+            loadMultiFocusedPosts(focusedList)
             return
         }
         if (!reset && (!current.hasMorePosts || allPostOffset.isBlank())) return
@@ -743,6 +860,48 @@ internal class MusicUpdatesViewModel(application: Application) : AndroidViewMode
                         postsFailed = true,
                     )
                 }
+            }
+        }
+    }
+
+    private fun loadMultiFocusedPosts(ups: List<BiliFollow>) {
+        val mid = mutable.value.account
+        val mids = ups.map { it.mid }.toSet()
+        mutable.update { it.copy(posts = null, hasMorePosts = false, loadingMorePosts = false, postsFailed = false) }
+        postsJob = viewModelScope.launch {
+            try {
+                val collected = coroutineScope {
+                    ups.map { up ->
+                        async {
+                            try {
+                                client.getSpacePostFeed(upMid = up.mid, offset = "").items
+                                    .map { it.copy(isMusicRelated = true) }
+                            } catch (cancel: CancellationException) {
+                                throw cancel
+                            } catch (login: BiliLoginRequired) {
+                                throw login
+                            } catch (_: Exception) {
+                                allPosts?.filter { it.up.mid == up.mid }?.map { it.copy(isMusicRelated = true) }.orEmpty()
+                            }
+                        }
+                    }.awaitAll().flatten()
+                }
+                val merged = collected.distinctBy { it.id }.sortedByDescending { it.published ?: 0L }
+                mutable.update {
+                    it.copy(
+                        posts = merged,
+                        hasMorePosts = false,
+                        loadingMorePosts = false,
+                        postsFailed = false,
+                    )
+                }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: BiliLoginRequired) {
+                mutable.value = MusicUpdates(account = mid, loginRequired = true)
+            } catch (error: Exception) {
+                NPLogger.w(TAG, "Multi-uploader posts failed for $mids", error)
+                mutable.update { it.copy(posts = emptyList(), loadingMorePosts = false, postsFailed = true) }
             }
         }
     }

@@ -57,7 +57,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import moe.ouom.neriplayer.core.api.bili.BiliClient
-import moe.ouom.neriplayer.core.api.bili.buildBiliSongAlbum
 import moe.ouom.neriplayer.core.api.youtube.YouTubeMusicCreatorSection
 import moe.ouom.neriplayer.core.api.youtube.YouTubeMusicCreatorSummary
 import moe.ouom.neriplayer.core.di.AppContainer
@@ -79,7 +78,6 @@ import moe.ouom.neriplayer.ui.screen.playlist.NeteasePlaylistDetailScreen
 import moe.ouom.neriplayer.ui.screen.playlist.YouTubeMusicPlaylistDetailScreen
 import moe.ouom.neriplayer.ui.screen.tab.ExploreScreen
 import moe.ouom.neriplayer.ui.shouldSuppressRestoredMainTabHostEntry
-import moe.ouom.neriplayer.ui.viewmodel.playlist.BiliVideoItem
 import moe.ouom.neriplayer.ui.viewmodel.tab.AlbumSummary
 import moe.ouom.neriplayer.ui.viewmodel.tab.BiliPlaylist
 import moe.ouom.neriplayer.ui.viewmodel.tab.PlaylistSummary
@@ -159,6 +157,7 @@ internal fun ExploreHostScreen(
     onSongClickWithSourceRoute: (List<SongItem>, Int, String?) -> Unit = { songs, index, _ ->
         onSongClick(songs, index)
     },
+    biliPlaylistSourceRoute: (BiliPlaylist) -> String? = { null },
     neteasePlaylistSourceRoute: (PlaylistSummary) -> String? = { null },
     onSongPlayPreservingQueue: (SongItem) -> Unit = {},
     onSongPlayNext: (SongItem) -> Unit = {},
@@ -166,6 +165,8 @@ internal fun ExploreHostScreen(
     onPlayParts: (BiliClient.VideoBasicInfo, Int, String) -> Unit = { _, _, _ -> },
     pendingSearchQuery: String? = null,
     onPendingSearchConsumed: () -> Unit = {},
+    pendingQqSinger: moe.ouom.neriplayer.core.api.qq.QqSingerRef? = null,
+    onPendingQqSingerConsumed: () -> Unit = {},
     coherentFeedbackEnabled: Boolean = false,
     renderScene: @Composable (
         revealTopFraction: Float,
@@ -180,54 +181,16 @@ internal fun ExploreHostScreen(
     var selected by remember { mutableStateOf<ExploreSelectedItem?>(null) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var pendingNeteaseCoverWarmupJob by remember { mutableStateOf<Job?>(null) }
-    var pendingNeteaseCoverWarmupToken by remember { mutableIntStateOf(0) }
-
-    fun cancelPendingNeteaseCoverWarmup() {
-        pendingNeteaseCoverWarmupToken += 1
-        pendingNeteaseCoverWarmupJob?.cancel()
-        pendingNeteaseCoverWarmupJob = null
-    }
-
-    fun openAfterNeteaseCoverWarmup(
-        coverUrl: String?,
-        item: ExploreSelectedItem
-    ) {
-        val token = pendingNeteaseCoverWarmupToken + 1
-        pendingNeteaseCoverWarmupToken = token
-        pendingNeteaseCoverWarmupJob?.cancel()
-        pendingNeteaseCoverWarmupJob = scope.launch {
-            CoverArtColorCache.preload(context, coverUrl, offlineMode)
-            if (pendingNeteaseCoverWarmupToken == token) {
-                selected = item
-                pendingNeteaseCoverWarmupJob = null
-            }
-        }
-    }
-
     fun openExploreSelectedItem(item: ExploreSelectedItem) {
-        when (item) {
-            is ExploreSelectedItem.Netease -> {
-                openAfterNeteaseCoverWarmup(item.playlist.picUrl, item)
-            }
-            is ExploreSelectedItem.NeteaseArtistAlbum -> {
-                openAfterNeteaseCoverWarmup(item.album.picUrl, item)
-            }
-            else -> {
-                cancelPendingNeteaseCoverWarmup()
-                selected = item
-            }
-        }
+        selected = item
     }
 
     fun closeSelectedDetail() {
-        cancelPendingNeteaseCoverWarmup()
         selected = resolveExploreSelectedDetailBackTarget(selected)
     }
 
     LaunchedEffect(offlineMode) {
         if (offlineMode) {
-            cancelPendingNeteaseCoverWarmup()
             selected = null
         }
     }
@@ -255,10 +218,14 @@ internal fun ExploreHostScreen(
     val latestOnPendingSearchConsumed by rememberUpdatedState(onPendingSearchConsumed)
     LaunchedEffect(pendingSearchQuery) {
         val q = pendingSearchQuery?.trim()?.takeIf { it.isNotEmpty() } ?: return@LaunchedEffect
-        cancelPendingNeteaseCoverWarmup()
         selected = null
         searchQuery = q
         latestOnPendingSearchConsumed()
+    }
+    LaunchedEffect(pendingQqSinger) {
+        if (pendingQqSinger != null) {
+            selected = null
+        }
     }
     var pendingGridRestoreIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     var pendingGridRestoreOffset by rememberSaveable { mutableIntStateOf(0) }
@@ -368,6 +335,8 @@ internal fun ExploreHostScreen(
                                 },
                                 offlineMode = offlineMode,
                                 onOpenTopic = onOpenTopic,
+                                externalQqSinger = pendingQqSinger,
+                                onExternalQqSingerConsumed = onPendingQqSingerConsumed,
                                 onPlay = { pl ->
                                     captureExploreScrollPosition()
                                     AppContainer.launchBackgroundIo {
@@ -492,10 +461,9 @@ internal fun ExploreHostScreen(
                                 BiliPlaylistDetailScreen(
                                     playlist = current.playlist,
                                     onBack = ::closeSelectedDetail,
-                                    onPlayAudio = { videos, index ->
-                                        onSongClick(videos.map(BiliVideoItem::toExploreSongItem), index)
+                                    onSongClick = { songs, index ->
+                                        onSongClickWithSourceRoute(songs, index, biliPlaylistSourceRoute(current.playlist))
                                     },
-                                    onPlayParts = onPlayParts,
                                     offlineMode = offlineMode
                                 )
                             }
@@ -565,18 +533,4 @@ internal fun ExploreHostScreen(
             }
         }
     }
-}
-
-private fun BiliVideoItem.toExploreSongItem(): SongItem {
-    return SongItem(
-        id = id,
-        name = title,
-        artist = uploader,
-        album = buildBiliSongAlbum(bvid = bvid),
-        albumId = 0L,
-        durationMs = durationSec * 1000L,
-        coverUrl = coverUrl,
-        channelId = "bilibili",
-        audioId = id.toString()
-    )
 }

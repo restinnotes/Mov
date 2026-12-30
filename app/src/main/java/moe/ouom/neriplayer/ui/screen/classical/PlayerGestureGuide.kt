@@ -36,6 +36,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import moe.ouom.neriplayer.R
+import moe.ouom.neriplayer.core.demo.MovDemoStub
+import moe.ouom.neriplayer.ui.component.classical.MOV_PARTS_COVER_GUIDE_PREFS
+import moe.ouom.neriplayer.ui.component.classical.MOV_PLAYER_GUIDE_PREFS
 
 internal class PlayerGestureGuide {
     var visible by mutableStateOf(false)
@@ -45,9 +48,10 @@ internal class PlayerGestureGuide {
         visible = false
     }
 
-    suspend fun showOnce(context: Context) {
+    suspend fun showOnce(context: Context, hasParts: Boolean) {
+        if (MovDemoStub.enabled && !MovDemoStub.showCoachHints) return
         val prefs = withContext(Dispatchers.IO) {
-            context.getSharedPreferences("mov_player_guide", Context.MODE_PRIVATE)
+            context.getSharedPreferences(MOV_PLAYER_GUIDE_PREFS, Context.MODE_PRIVATE)
                 .takeUnless { it.getBoolean("shown", false) }
         } ?: return
         visible = true
@@ -55,7 +59,11 @@ internal class PlayerGestureGuide {
             // 只在播放页实际绘制后记录，避免预加载消耗首次引导。
             withFrameNanos { }
             prefs.edit().putBoolean("shown", true).apply()
-            delay(5_000)
+            if (hasParts) {
+                context.getSharedPreferences(MOV_PARTS_COVER_GUIDE_PREFS, Context.MODE_PRIVATE)
+                    .edit().putBoolean("shown", true).apply()
+            }
+            delay(5_500)
         } finally {
             dismiss()
         }
@@ -63,60 +71,143 @@ internal class PlayerGestureGuide {
 }
 
 @Composable
-internal fun rememberPlayerGestureGuide(active: Boolean): PlayerGestureGuide {
+internal fun rememberPlayerGestureGuide(active: Boolean, hasParts: Boolean = false): PlayerGestureGuide {
     val guide = remember { PlayerGestureGuide() }
+    val context = LocalContext.current.applicationContext
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(active, hasParts, lifecycle) {
+        if (active) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            guide.showOnce(context, hasParts)
+        }
+    }
+    return guide
+}
+
+internal class CoverPartsGuide {
+    var visible by mutableStateOf(false)
+        private set
+
+    fun dismiss() {
+        visible = false
+    }
+
+    suspend fun showOnce(context: Context) {
+        if (MovDemoStub.enabled && !MovDemoStub.showCoachHints) return
+        val prefs = withContext(Dispatchers.IO) {
+            context.getSharedPreferences(MOV_PARTS_COVER_GUIDE_PREFS, Context.MODE_PRIVATE)
+                .takeUnless { it.getBoolean("shown", false) }
+        } ?: return
+        visible = true
+        try {
+            withFrameNanos { }
+            prefs.edit().putBoolean("shown", true).apply()
+            delay(4_500)
+        } finally {
+            dismiss()
+        }
+    }
+}
+
+@Composable
+internal fun rememberCoverPartsGuide(active: Boolean): CoverPartsGuide {
+    val guide = remember { CoverPartsGuide() }
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(active, lifecycle) {
         if (active) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             guide.showOnce(context)
+        } else {
+            guide.dismiss()
         }
     }
     return guide
 }
 
 // 按下时只观察，不消费事件，也不在手势中途移除父级输入节点。
-internal fun Modifier.dismissGuideOnTouch(guide: PlayerGestureGuide): Modifier {
-    val visible = guide.visible
-    return pointerInput(guide, visible) {
+internal fun Modifier.dismissGuideOnTouch(
+    guide: PlayerGestureGuide,
+    partsGuide: CoverPartsGuide? = null
+): Modifier {
+    val visible = guide.visible || (partsGuide?.visible == true)
+    return pointerInput(guide, partsGuide, visible) {
         if (visible) awaitPointerEventScope {
             awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             guide.dismiss()
+            partsGuide?.dismiss()
         }
     }
 }
 
 @Composable
-internal fun PlayerSwipeHints(visible: Boolean, modifier: Modifier = Modifier) {
+internal fun PlayerSwipeHints(
+    visible: Boolean,
+    hasParts: Boolean = false,
+    modifier: Modifier = Modifier
+) {
     AnimatedVisibility(visible, modifier, enter = fadeIn(tween(180)), exit = fadeOut(tween(160))) {
         val motion = remember { Animatable(0f) }
         LaunchedEffect(Unit) {
             motion.animateTo(1f, tween(450))
             motion.animateTo(0f, tween(350))
         }
-        Row(
-            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.56f)).padding(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Box(
+            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.56f)).padding(12.dp)
         ) {
-            for (left in listOf(true, false)) {
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        if (left) Icons.AutoMirrored.Outlined.ArrowBack else Icons.AutoMirrored.Outlined.ArrowForward,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(30.dp).graphicsLayer {
-                            translationX = motion.value * (if (left) -10.dp else 10.dp).toPx()
-                        }
-                    )
-                    Text(
-                        stringResource(if (left) R.string.player_guide_queue else R.string.player_guide_comments),
-                        modifier = Modifier.padding(top = 6.dp),
-                        style = MaterialTheme.typography.labelLarge,
-                        textAlign = TextAlign.Center,
-                        color = Color.White
-                    )
+            Row(
+                Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                for (left in listOf(true, false)) {
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            if (left) Icons.AutoMirrored.Outlined.ArrowBack else Icons.AutoMirrored.Outlined.ArrowForward,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(30.dp).graphicsLayer {
+                                translationX = motion.value * (if (left) -10.dp else 10.dp).toPx()
+                            }
+                        )
+                        Text(
+                            stringResource(if (left) R.string.player_guide_queue else R.string.player_guide_comments),
+                            modifier = Modifier.padding(top = 6.dp),
+                            style = MaterialTheme.typography.labelLarge,
+                            textAlign = TextAlign.Center,
+                            color = Color.White
+                        )
+                    }
                 }
             }
+            if (hasParts) {
+                Text(
+                    text = "长按封面看分 P",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 8.dp)
+                        .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 12.dp, vertical = 5.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun CoverLongPressPartsHint(visible: Boolean, modifier: Modifier = Modifier) {
+    AnimatedVisibility(visible, modifier, enter = fadeIn(tween(180)), exit = fadeOut(tween(160))) {
+        Box(
+            Modifier.fillMaxSize().padding(bottom = 14.dp),
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            Text(
+                text = "长按封面查看全部分 P",
+                style = MaterialTheme.typography.labelLarge,
+                color = Color.White,
+                modifier = Modifier
+                    .background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(999.dp))
+                    .padding(horizontal = 14.dp, vertical = 7.dp)
+            )
         }
     }
 }

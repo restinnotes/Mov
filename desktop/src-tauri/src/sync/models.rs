@@ -388,14 +388,40 @@ pub struct SyncPlaylist {
     pub is_deleted: bool,
     #[serde(default)]
     pub song_order_version: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_cover_url: Option<String>,
+    #[serde(default)]
+    pub custom_cover_updated_at: i64,
+}
+
+/// 规范化可跨端同步的自定义歌单封面：仅允许 http(s) 或紧凑 data:image/*;base64,...（上限 256 KiB）
+pub const MAX_SYNC_PLAYLIST_COVER_LEN: usize = 262_144;
+
+pub fn normalize_sync_playlist_cover_url(raw: Option<&str>) -> Option<String> {
+    let trimmed = raw?.trim();
+    if trimmed.is_empty() || trimmed.len() > MAX_SYNC_PLAYLIST_COVER_LEN {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("https://")
+        || lower.starts_with("http://")
+        || (lower.starts_with("data:image/") && lower.contains(";base64,"))
+    {
+        Some(trimmed.to_string())
+    } else {
+        None
+    }
 }
 
 impl SyncPlaylist {
     pub(crate) fn normalized_for_display_order(&self) -> Self {
         let mut normalized = self.clone();
+        normalized.custom_cover_url = normalize_sync_playlist_cover_url(self.custom_cover_url.as_deref());
         if self.is_deleted {
             normalized.songs.clear();
             normalized.song_order_version = DISPLAY_ORDER_SONG_ORDER_VERSION;
+            normalized.custom_cover_url = None;
+            normalized.custom_cover_updated_at = 0;
             return normalized;
         }
 
@@ -1173,6 +1199,8 @@ mod legacy_json_tests {
             modified_at: 20,
             is_deleted: false,
             song_order_version: 0,
+            custom_cover_url: None,
+            custom_cover_updated_at: 0,
         };
 
         let normalized = playlist.normalized_for_display_order();
@@ -1213,6 +1241,8 @@ mod legacy_json_tests {
             modified_at: 20,
             is_deleted: false,
             song_order_version: DISPLAY_ORDER_SONG_ORDER_VERSION,
+            custom_cover_url: None,
+            custom_cover_updated_at: 0,
         };
 
         let normalized = playlist.normalized_for_display_order();

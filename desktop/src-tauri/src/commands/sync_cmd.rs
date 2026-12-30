@@ -713,6 +713,7 @@ pub async fn mov_cloud_auth(
     password: String,
     handoff: Option<bool>,
     recovery_code: Option<String>,
+    auto_sync: Option<bool>,
 ) -> AppResult<Value> {
     let endpoint = if mode.eq_ignore_ascii_case("register") {
         "/v1/auth/register"
@@ -779,7 +780,7 @@ pub async fn mov_cloud_auth(
         username: account.clone(),
         password: token,
         base_path: base_path.clone(),
-        auto_sync: true,
+        auto_sync: auto_sync.unwrap_or(true),
         data_saver: true,
         ..Default::default()
     };
@@ -863,6 +864,7 @@ pub async fn mov_cloud_logout(app: AppHandle, state: State<'_, AppState>) -> App
     if mov::official(&config.server_url) && !config.password.is_empty() {
         set_cloud_value(&app, &config.username, "handoff", false.into())?;
         mov::forget(&config.username)?;
+        let _ = Vault::forget_cred(&config.username);
         let _ = state
             .http()
             .post(format!("{MOV_CLOUD_SYNC_URL}/v1/auth/logout"))
@@ -1089,6 +1091,8 @@ pub async fn export_playlists(app: AppHandle) -> AppResult<Value> {
             modified_at: pl.modified_at as i64,
             is_deleted: false,
             song_order_version: 1,
+            custom_cover_url: crate::sync::models::normalize_sync_playlist_cover_url(pl.custom_cover_url.as_deref()),
+            custom_cover_updated_at: pl.custom_cover_updated_at as i64,
         }
     }).collect();
 

@@ -19,11 +19,18 @@ pub struct QqSongUrl {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QqSingerRef {
+    pub mid: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QqSearchResult {
     pub fee: i64,
     pub song_mid: String,
     pub song_name: String,
     pub artists: Vec<String>,
+    pub singers: Vec<QqSingerRef>,
     pub album_name: String,
     pub album_mid: Option<String>,
     pub singer_mid: Option<String>,
@@ -157,7 +164,7 @@ fn html_unescape(value: &str) -> String {
 pub(super) fn qq_filename_candidates(song_mid: &str, quality: &str) -> Vec<(String, u64, String)> {
     let ordered = match quality {
         "lossless" | "flac" => vec![
-            ("F000", "flac", 999_000),
+            ("F000", "flac", 0),
             ("M800", "mp3", 320_000),
             ("M500", "mp3", 128_000),
             ("C400", "m4a", 96_000),

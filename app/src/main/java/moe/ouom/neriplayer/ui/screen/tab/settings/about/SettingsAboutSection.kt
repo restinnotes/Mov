@@ -45,7 +45,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import moe.ouom.neriplayer.ui.component.classical.resetAllMovCoachHints
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import moe.ouom.neriplayer.BuildConfig
@@ -76,25 +78,18 @@ internal fun SettingsAboutContent(
     onCopyValue: (String) -> Unit,
     onOpenGitHubRepo: () -> Unit
 ) {
+    val context = LocalContext.current
     SettingsAboutIntroItem()
-    val showManual = remember { mutableStateOf(false) }
-    ListItem(
-        leadingContent = { Icon(Icons.AutoMirrored.Outlined.MenuBook, contentDescription = null) },
-        headlineContent = { Text("使用指南") },
-        supportingContent = { Text("实机截图与常见问题") },
-        modifier = Modifier.settingsItemClickable { showManual.value = true },
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-    )
     ListItem(
         leadingContent = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null) },
         headlineContent = { Text("新手引导") },
-        supportingContent = { Text("重新查看平台关联、Mov. 云同步与上手提示") },
-        modifier = Modifier.settingsItemClickable { MovWelcomeOnboardingController.requestReplay() },
+        supportingContent = { Text("重新查看欢迎设置，并重置各页面操作提示") },
+        modifier = Modifier.settingsItemClickable {
+            resetAllMovCoachHints(context)
+            MovWelcomeOnboardingController.requestReplay()
+        },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent)
     )
-    if (showManual.value) {
-        MovManualDialog { showManual.value = false }
-    }
     ListeningStatsSetting()
     MovUpdate(settings = true)
     SettingsBuildUuidItem(onCopyValue)

@@ -669,7 +669,163 @@ const CHINESE_SHORTHAND_EXPANSIONS: Array<[RegExp, string]> = [
   [/(?:^|(?<=[\s,，]))小奏(?=$|[\s,，])/gu, '小提琴奏鸣曲'],
   [/(?:^|(?<=[\s,，]))大奏(?=$|[\s,，])/gu, '大提琴奏鸣曲'],
   [/(?:^|(?<=[\s,，]))弦四(?=$|[\s,，])/gu, '弦乐四重奏'],
+  [/\b(beethoven)\s+([1-9])(?=$|[\s,，.;:!?])/giu, '$1 Symphony No. $2'],
+  [/\b(mahler)\s+([1-9])(?=$|[\s,，.;:!?])/giu, '$1 Symphony No. $2'],
+  [/\b(bruckner)\s+([1-9])(?=$|[\s,，.;:!?])/giu, '$1 Symphony No. $2'],
+  [/\b(brahms)\s+([1-4])(?=$|[\s,，.;:!?])/giu, '$1 Symphony No. $2'],
+  [/\b(tchaikovsky)\s+([4-6])(?=$|[\s,，.;:!?])/giu, '$1 Symphony No. $2'],
+  [/\b(dvorak)\s+(9)(?=$|[\s,，.;:!?])/giu, '$1 Symphony No. $2'],
+  [/\b(shostakovich)\s+(5|7|10)(?=$|[\s,，.;:!?])/giu, '$1 Symphony No. $2'],
+  [/\b(rachmaninoff|rachmaninov|rach)\s+([23])(?=$|[\s,，.;:!?])/giu, 'Rachmaninoff Piano Concerto No. $2'],
 ]
+
+// Bare genre / ensemble words that must NEVER resolve as an orchestra/person on their own
+// (e.g. "Vienna Symphony" registers surname "Symphony", which otherwise hijacks "Beethoven Symphony No. 9").
+const GENERIC_GENRE_OR_ENSEMBLE_KEYS = new Set<string>([
+  'symphony', 'symphonie', 'sinfonie', 'symphonies',
+  'concerto', 'konzert', 'concertos',
+  'sonata', 'sonate', 'sonatas',
+  'quartet', 'quartett', 'quartets',
+  'trio', 'trios', 'quintet', 'quintets',
+  'orchestra', 'orchester', 'orchestre',
+  'philharmonic', 'philharmonia', 'philharmoniker',
+  'ensemble', 'choir', 'chorus', 'chor', 'academy', 'consort', 'players',
+  'suite', 'suites', 'partita', 'partitas',
+  'etude', 'etudes', 'etuden', 'prelude', 'preludes', 'fugue', 'fuge',
+  'waltz', 'waltzes', 'valse', 'nocturne', 'nocturnes',
+  'ballade', 'ballades', 'scherzo', 'scherzos', 'impromptu', 'impromptus',
+  'mazurka', 'mazurkas', 'polonaise', 'polonaises',
+  'intermezzo', 'intermezzi', 'rhapsody', 'rhapsodie',
+  'fantasia', 'fantasie', 'fantasy', 'variations', 'variationen',
+  'requiem', 'mass', 'messe', 'opera', 'overture', 'cantata', 'passion', 'chaconne',
+])
+
+const BARE_ZH_GENRE_PLURAL_EN: Record<string, string> = {
+  圆舞曲: 'Waltzes',
+  夜曲: 'Nocturnes',
+  练习曲: 'Etudes',
+  前奏曲: 'Preludes',
+  叙事曲: 'Ballades',
+  谐谑曲: 'Scherzos',
+  诙谐曲: 'Scherzos',
+  即兴曲: 'Impromptus',
+  玛祖卡: 'Mazurkas',
+  马祖卡: 'Mazurkas',
+  波兰舞曲: 'Polonaises',
+  间奏曲: 'Intermezzi',
+  奏鸣曲: 'Sonatas',
+  交响曲: 'Symphonies',
+  协奏曲: 'Concertos',
+  弦乐四重奏: 'String Quartets',
+  组曲: 'Suites',
+  变奏曲: 'Variations',
+  狂想曲: 'Rhapsodies',
+}
+
+const ENSEMBLE_NAME_RE = /\b(?:Orchestra|Orchester|Orchestre|Philharmonic|Philharmonia|Philharmoniker|Symphony|Quartet|Quartett|Trio|Quintet|Ensemble|Choir|Chorus|Consort|Academy|Players)\b/i
+
+const MOVEMENT_ZH_RE = /第\s*([0-9一二两三四五六七八九十]{1,3})\s*乐章/u
+const MOVEMENT_EN_RE = /\b(?:movement|mvt\.?|mov\.?)\s*([0-9]{1,2}|[ivx]{1,4})\b/iu
+const ROMAN_TO_INT: Record<string, number> = {
+  i: 1, ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 7, viii: 8, ix: 9, x: 10,
+}
+
+function extractMovement(text: string): { movementZh: string; movementEn: string; movementKey: string; remaining: string } | null {
+  const zm = text.match(MOVEMENT_ZH_RE)
+  if (zm) {
+    const n = parseChineseOrArabicNumber(zm[1])
+    if (n !== null && n >= 1 && n <= 30) {
+      const originalMvt = zm[0].replace(/\s+/g, '')
+      const remaining = (text.slice(0, zm.index) + ' ' + text.slice((zm.index || 0) + zm[0].length)).replace(/\s+/g, ' ').trim()
+      return {
+        movementZh: originalMvt,
+        movementEn: `Movement ${n}`,
+        movementKey: normalizeCatalogKey(originalMvt),
+        remaining,
+      }
+    }
+  }
+  const em = text.match(MOVEMENT_EN_RE)
+  if (em) {
+    const raw = em[1].toLowerCase()
+    const n = /^\d+$/.test(raw) ? Number(raw) : (ROMAN_TO_INT[raw] ?? null)
+    if (n !== null && n >= 1 && n <= 30) {
+      const remaining = (text.slice(0, em.index) + ' ' + text.slice((em.index || 0) + em[0].length)).replace(/\s+/g, ' ').trim()
+      return {
+        movementZh: `第${n}乐章`,
+        movementEn: `Movement ${n}`,
+        movementKey: normalizeCatalogKey(`movement${n}`),
+        remaining,
+      }
+    }
+  }
+  return null
+}
+
+function isEnsembleName(name: string): boolean {
+  return ENSEMBLE_NAME_RE.test(stripDiacritics(name)) || /(?:乐团|乐队|四重奏|三重奏|五重奏|合唱团|室内乐|合奏团|爱乐)$/.test(name)
+}
+
+function canonicalPersonKey(c: ClassicalSearchConcept): string {
+  return normalizeCatalogKey(stripDiacritics(c.enName))
+}
+
+function isKnownPersonToken(phrase: string, index: ClassicalSearchIndex): boolean {
+  const key = normalizeCatalogKey(phrase)
+  if (!key || key.length < 2 || GENERIC_GENRE_OR_ENSEMBLE_KEYS.has(key)) return false
+  const direct = index.conceptsByKey.get(key)
+  if (direct?.some(c => c.kind === 'composer' || c.kind === 'performer')) return true
+  if (index.dictionary && index.dictionary.possible(key)) {
+    const refs = index.dictionary.alias(key)
+    if (refs.some(r => r.kind === 'composer' || r.kind === 'performer')) return true
+  }
+  return false
+}
+
+function isResolvableHanRemainder(rem: string, index: ClassicalSearchIndex): boolean {
+  if (!rem) return false
+  const expanded = expandChineseShorthands(rem)
+  if (parseStructuredWorkPhrase(expanded, true)) return true
+  if (lookupExactConcepts(expanded, index).length > 0) return true
+  if (isKnownPersonToken(rem, index)) return true
+  // Also allow recursive check for multi-entity glued Han like "李帕蒂肖邦圆舞曲"
+  if (/^[\u3400-\u9fff]{4,}$/u.test(rem)) {
+    for (let len = Math.min(rem.length - 2, 8); len >= 2; len--) {
+      if (isKnownPersonToken(rem.slice(0, len), index) && isResolvableHanRemainder(rem.slice(len), index)) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+/**
+ * Splits glued Han tokens such as "贝多芬第七交响曲", "肖邦圆舞曲", "李帕蒂肖邦圆舞曲"
+ * ONLY when the leading prefix is a known composer/performer and the remainder is a valid
+ * structured work, genre, known entity, or recursively splittable phrase.
+ */
+function splitGluedHanTokens(tokens: string[], index: ClassicalSearchIndex): string[] {
+  const out: string[] = []
+  for (const tok of tokens) {
+    const wholeStruct = parseStructuredWorkPhrase(tok)
+    if (!/^[\u3400-\u9fff]{4,}$/u.test(tok) || lookupExactConcepts(tok, index).length > 0 || (wholeStruct && !wholeStruct.remaining)) {
+      out.push(tok)
+      continue
+    }
+    let splitParts: string[] | null = null
+    for (let len = Math.min(tok.length - 2, 8); len >= 2; len--) {
+      const head = tok.slice(0, len)
+      const tail = tok.slice(len)
+      if (isKnownPersonToken(head, index) && isResolvableHanRemainder(tail, index)) {
+        splitParts = [head, ...splitGluedHanTokens([tail], index)]
+        break
+      }
+    }
+    if (splitParts) out.push(...splitParts)
+    else out.push(tok)
+  }
+  return out
+}
 
 const GENRE_SYNONYM_GROUPS: string[][] = [
   ['symphony', 'symphonie', 'sinfonie', '交响曲', '交响'],
@@ -1000,8 +1156,12 @@ export function getClassicalSearchIndex(compiled: CompiledClassicalCatalog | nul
     for (const p of Object.values(raw.performer || {})) {
       const aliases = Array.from(new Set([p.name, ...(aliasByEntity.get(p.id) || [])].filter(Boolean)))
       const zhName = aliases.find(isHanText) || p.name
-      const surname = p.name.trim().split(/\s+/).pop() || ''
-      if (surname.length >= 4 && !aliases.includes(surname)) aliases.push(surname)
+      if (!isEnsembleName(p.name)) {
+        const surname = p.name.trim().split(/\s+/).pop() || ''
+        if (surname.length >= 4 && !GENERIC_GENRE_OR_ENSEMBLE_KEYS.has(normalizeCatalogKey(surname)) && !aliases.includes(surname)) {
+          aliases.push(surname)
+        }
+      }
       registerConcept({
         id: p.id,
         kind: 'performer',
@@ -1057,8 +1217,12 @@ export function getClassicalSearchIndex(compiled: CompiledClassicalCatalog | nul
         }
       } else {
         const aliases = [...names]
-        const surname = enName.split(/\s+/).pop() || ''
-        if (surname.length >= 4 && !aliases.includes(surname)) aliases.push(surname)
+        if (!isEnsembleName(enName)) {
+          const surname = enName.split(/\s+/).pop() || ''
+          if (surname.length >= 4 && !GENERIC_GENRE_OR_ENSEMBLE_KEYS.has(normalizeCatalogKey(surname)) && !aliases.includes(surname)) {
+            aliases.push(surname)
+          }
+        }
         registerConcept({
           id: `${defaultKind}:${enKey}`,
           kind: defaultKind,
@@ -1146,11 +1310,15 @@ function conceptFromDictionaryWork(w: Work, token: string): ClassicalSearchConce
   }
 }
 
-function lookupExactConcepts(token: string, index: ClassicalSearchIndex): ClassicalSearchConcept[] {
+function lookupExactConcepts(token: string, index: ClassicalSearchIndex, allowGenericSingle = false): ClassicalSearchConcept[] {
   const key = normalizeCatalogKey(token)
   if (!key || key.length < 2) return []
+  const isBlockedGeneric = !allowGenericSingle && GENERIC_GENRE_OR_ENSEMBLE_KEYS.has(key)
   const direct = index.conceptsByKey.get(key)
-  if (direct?.length) return direct
+  if (direct?.length) {
+    const filtered = isBlockedGeneric ? direct.filter(c => c.kind === 'work') : direct
+    if (filtered.length) return filtered
+  }
 
   // Fall back to full offline catalog dictionary (18.6k composers, 62k performers, 25k works, 149k aliases)
   if (index.dictionary && index.dictionary.possible(key)) {
@@ -1159,6 +1327,7 @@ function lookupExactConcepts(token: string, index: ClassicalSearchIndex): Classi
       const fromDict: ClassicalSearchConcept[] = []
       const seen = new Set<string>()
       for (const ref of refs) {
+        if (isBlockedGeneric && (ref.kind === 'composer' || ref.kind === 'performer')) continue
         if (seen.has(`${ref.kind}:${ref.id}`)) continue
         seen.add(`${ref.kind}:${ref.id}`)
         if (ref.kind === 'composer') {
@@ -1585,7 +1754,7 @@ function lookupWorkByComposerAndStructured(
   return null
 }
 
-function parseStructuredWorkPhrase(text: string): { parsed: ParsedStructuredWork; remaining: string } | null {
+function parseStructuredWorkPhrase(text: string, allowBareGenre = false): { parsed: ParsedStructuredWork; remaining: string } | null {
   // 1. Chinese key + ordinal + genre: e.g. "降B大调第21钢琴奏鸣曲", "b小调奏鸣曲", "第9交响曲", "第三钢琴协奏曲", "小提琴协奏曲"
   const zhGenreAlt = STRUCTURED_GENRES.flatMap(g => g.zhPatterns)
     .sort((a, b) => b.length - a.length)
@@ -1608,12 +1777,13 @@ function parseStructuredWorkPhrase(text: string): { parsed: ParsedStructuredWork
         keyEn = `${noteZh.toUpperCase()}${accEn} ${modeZh === '大' ? 'major' : 'minor'}`
         keyZh = `${accZh || ''}${noteZh.toUpperCase()}${modeZh}调`
       }
-      // Require either ordinal, key, or a specific instrument+genre (like 小提琴协奏曲/大提琴协奏曲) so bare "练习曲" doesn't swallow "交响练习曲"
+      // Require either ordinal, key, specific instrument+genre (like 小提琴协奏曲), or standalone bare genre when allowed
       const isSpecificInstrumentGenre = genre.zh.length >= 4
       const fullMatch = zhM[0]
       const beforeChar = zhM.index && zhM.index > 0 ? text[zhM.index - 1] : ''
       const isPartOfCompoundTitle = !ordBefore && !noteZh && /[\u3400-\u9fff]/.test(beforeChar)
-      if (!isPartOfCompoundTitle && (ordinal !== null || keyEn !== null || isSpecificInstrumentGenre)) {
+      const isStandaloneBareGenre = allowBareGenre && text.trim() === fullMatch.trim()
+      if (!isPartOfCompoundTitle && (ordinal !== null || keyEn !== null || isSpecificInstrumentGenre || isStandaloneBareGenre)) {
         const remaining = (text.slice(0, zhM.index) + ' ' + text.slice((zhM.index || 0) + fullMatch.length))
           .replace(/\s+/g, ' ')
           .trim()
@@ -1722,8 +1892,15 @@ export function buildExploreClassicalSearchPlan(
   let matchedCatalogue = ''
   let structuredWork: ParsedStructuredWork | null = null
 
-  // Step 1: Extract catalogue number first if present anywhere (e.g. "Op. 13", "BWV 1004", "K. 488", "Hob. XVI:52", "Op. 27 No. 2")
+  // Step 0: Extract explicit movement clause first so unspaced inputs like
+  // "贝多芬第一交响曲第二乐章" never lose "第二" during parsing or expansion.
   let working = expandedInput
+  const extractedMvt = extractMovement(working)
+  if (extractedMvt) {
+    working = extractedMvt.remaining
+  }
+
+  // Step 1: Extract catalogue number first if present anywhere (e.g. "Op. 13", "BWV 1004", "K. 488", "Hob. XVI:52", "Op. 27 No. 2")
   const hobCat = working.match(CATALOGUE_HOB_INLINE_RE)
   if (hobCat) {
     matchedCatPrefix = `hob${hobCat[1].toLowerCase()}`
@@ -1764,11 +1941,12 @@ export function buildExploreClassicalSearchPlan(
 
   // Step 3: Parse tokens for composer & performer FIRST (so work disambiguation ALWAYS knows the composer!)
   let matchedPerformerRawZh = ''
+  let matchedPerformerAmbiguous = false
   const unmatchedTokens: string[] = []
   const deferredWorkTokens: string[] = []
   if (!matchedWork) {
     // Check if there is a structured genre/ordinal/key phrase first, but ONLY strip it after we peek at tokens
-    const tokens = splitSmartTokens(working)
+    const tokens = splitGluedHanTokens(splitSmartTokens(working), index)
     const consumed = new Array<boolean>(tokens.length).fill(false)
 
     // Pass A: Collect ALL person candidates first so dual-role artists (Furtwängler, Bernstein, etc.)
@@ -1779,6 +1957,7 @@ export function buildExploreClassicalSearchPlan(
       phrase: string
       composer: ClassicalSearchConcept | null
       performer: ClassicalSearchConcept | null
+      ambiguous: boolean
     }> = []
     for (let i = 0; i < tokens.length; i++) {
       if (consumed[i]) continue
@@ -1791,7 +1970,8 @@ export function buildExploreClassicalSearchPlan(
         const comp = hits.find(c => c.kind === 'composer') ?? null
         const perf = hits.find(c => c.kind === 'performer') ?? null
         if (comp || perf) {
-          personCandidates.push({ start: i, span, phrase, composer: comp, performer: perf })
+          const distinctNames = new Set(hits.filter(c => c.kind === 'composer' || c.kind === 'performer').map(canonicalPersonKey))
+          personCandidates.push({ start: i, span, phrase, composer: comp, performer: perf, ambiguous: distinctNames.size > 1 })
           for (let k = i; k < i + span; k++) consumed[k] = true
           break
         }
@@ -1799,7 +1979,9 @@ export function buildExploreClassicalSearchPlan(
     }
 
     // Assign roles: pure composers first -> core composers -> pure performers -> remaining dual-role
+    // Never assign the SAME canonical person to both composer and performer (e.g. "拉赫玛尼诺夫 拉三").
     const usedCand = new Set<number>()
+    const usedPersonKeys = new Set<string>()
     const isCoreComposer = (c: ClassicalSearchConcept | null) =>
       Boolean(c && index.coreComposerKeys.has(normalizeCatalogKey(c.enName)))
 
@@ -1808,6 +1990,7 @@ export function buildExploreClassicalSearchPlan(
       const cand = personCandidates[idx]
       if (!matchedComposer && cand.composer && !cand.performer) {
         matchedComposer = cand.composer
+        usedPersonKeys.add(canonicalPersonKey(cand.composer))
         usedCand.add(idx)
       }
     }
@@ -1817,6 +2000,7 @@ export function buildExploreClassicalSearchPlan(
       const cand = personCandidates[idx]
       if (!matchedComposer && cand.composer && isCoreComposer(cand.composer)) {
         matchedComposer = cand.composer
+        usedPersonKeys.add(canonicalPersonKey(cand.composer))
         usedCand.add(idx)
       }
     }
@@ -1825,8 +2009,15 @@ export function buildExploreClassicalSearchPlan(
       if (usedCand.has(idx)) continue
       const cand = personCandidates[idx]
       if (!matchedPerformer && cand.performer) {
+        const pKey = canonicalPersonKey(cand.performer)
+        if (usedPersonKeys.has(pKey)) {
+          usedCand.add(idx)
+          continue
+        }
         matchedPerformer = cand.performer
+        matchedPerformerAmbiguous = cand.ambiguous
         if (isHanText(cand.phrase)) matchedPerformerRawZh = cand.phrase
+        usedPersonKeys.add(pKey)
         usedCand.add(idx)
       }
     }
@@ -1835,7 +2026,11 @@ export function buildExploreClassicalSearchPlan(
       if (usedCand.has(idx)) continue
       const cand = personCandidates[idx]
       if (!matchedComposer && cand.composer) {
-        matchedComposer = cand.composer
+        const cKey = canonicalPersonKey(cand.composer)
+        if (!usedPersonKeys.has(cKey)) {
+          matchedComposer = cand.composer
+          usedPersonKeys.add(cKey)
+        }
         usedCand.add(idx)
       }
     }
@@ -1876,8 +2071,9 @@ export function buildExploreClassicalSearchPlan(
       if (wholeLeftoverWork) {
         matchedWork = wholeLeftoverWork
       } else {
-        // Parse structured genre + ordinal + key (e.g. "第9交响曲", "第三钢琴协奏曲", "b小调奏鸣曲", "Symphony No. 9")
-        const struct = parseStructuredWorkPhrase(leftoverText)
+        // Parse structured genre + ordinal + key (e.g. "第9交响曲", "第三钢琴协奏曲", "b小调奏鸣曲", "Symphony No. 9", or bare "圆舞曲" alongside a composer/performer)
+        const allowBare = Boolean(matchedComposer || matchedPerformer)
+        const struct = parseStructuredWorkPhrase(leftoverText, allowBare)
         if (struct) {
           structuredWork = struct.parsed
           if (struct.remaining) {
@@ -1960,6 +2156,7 @@ export function buildExploreClassicalSearchPlan(
     !matchedWork &&
     !matchedCatalogue &&
     !structuredWork &&
+    !extractedMvt &&
     unmatchedTokens.length === 0 &&
     ((matchedComposer && !matchedPerformer) || (!matchedComposer && matchedPerformer))
 
@@ -1970,7 +2167,9 @@ export function buildExploreClassicalSearchPlan(
     ? (matchedComposer.zhShort || deriveShortZhPerson(matchedComposer.zhName, matchedComposer.enName, 'composer'))
     : ''
   const performerEn = matchedPerformer
-    ? (isSinglePersonOnly ? stripDiacritics(matchedPerformer.enName) : (matchedPerformer.enShort || deriveShortEnPerson(matchedPerformer.enName)))
+    ? (isSinglePersonOnly && !matchedPerformerAmbiguous
+        ? stripDiacritics(matchedPerformer.enName)
+        : (matchedPerformer.enShort || deriveShortEnPerson(matchedPerformer.enName)))
     : ''
   const performerZh = matchedPerformer
     ? (matchedPerformerRawZh || matchedPerformer.zhShort || deriveShortZhPerson(matchedPerformer.zhName, matchedPerformer.enName, 'performer'))
@@ -2007,7 +2206,7 @@ export function buildExploreClassicalSearchPlan(
       workEnPrimary = `${g.en} in ${structuredWork.keyEn}`
       workZh = `${structuredWork.keyZh}${g.zh}`
     } else {
-      workEnPrimary = g.en
+      workEnPrimary = (!matchedCatalogue && BARE_ZH_GENRE_PLURAL_EN[g.zh]) || g.en
       workZh = g.zh
     }
   }
@@ -2025,37 +2224,53 @@ export function buildExploreClassicalSearchPlan(
     )
 
   const extraTail = unmatchedTokens.filter(t => !/^no\.?\s*\d+$/i.test(t)).join(' ')
+  const mvtZh = extractedMvt?.movementZh ?? ''
+  const mvtEn = extractedMvt?.movementEn ?? ''
   const joinTerms = (...parts: Array<string | undefined | null>) =>
     parts.filter((p): p is string => Boolean(p && p.trim())).join(' ').replace(/\s+/g, ' ').trim()
+
+  // Avoid expanding non-classical pop artists from the large Wikidata dump (e.g. "周杰伦 晴天")
+  // when neither a classical work/catalogue/movement nor a curated classical entity pair is present.
+  const hasCuratedPerson = (c: ClassicalSearchConcept | null) =>
+    Boolean(c && index.conceptsById.has(c.id))
+  const allowPartialPersonTranslation =
+    Boolean(matchedWork || matchedCatalogue || structuredWork || extractedMvt) ||
+    (Boolean(matchedComposer) && Boolean(matchedPerformer)) ||
+    hasCuratedPerson(matchedComposer) ||
+    hasCuratedPerson(matchedPerformer)
 
   // Build canonical complementary query variants:
   // 1. zhTitleQuery: concise Chinese work name WITHOUT forcing Op. (except when work title is generic like "夜曲" -> "肖邦 夜曲 Op. 27")
   const zhTitleQuery = isSinglePersonOnly
     ? (isHanText(original) ? '' : joinTerms(composerZh, performerZh))
     : workZh
-      ? joinTerms(performerZh, composerZh, workZh, isGenericWorkZh ? matchedCatalogue : '', extraTail)
-      : ''
+      ? joinTerms(performerZh, composerZh, workZh, isGenericWorkZh ? matchedCatalogue : '', mvtZh, extraTail)
+      : (allowPartialPersonTranslation && (composerZh || performerZh))
+        ? joinTerms(performerZh, composerZh, matchedCatalogue, mvtZh, extraTail)
+        : ''
 
   // 2. zhCatalogueQuery: concise Chinese composer + catalogue (useful when user searched by title like "舒曼 交响练习曲" -> also search "舒曼 Op. 13")
   const zhCatalogueQuery = !isSinglePersonOnly && matchedCatalogue && (composerZh || performerZh)
-    ? joinTerms(performerZh, composerZh, matchedCatalogue, extraTail)
+    ? joinTerms(performerZh, composerZh, matchedCatalogue, mvtZh, extraTail)
     : ''
 
   // 3. enTitleQuery: concise international work title (e.g. "Schumann Symphonic Etudes" or "Kempff Schumann Symphonic Etudes")
   const enTitleQuery = isSinglePersonOnly
     ? joinTerms(composerEn, performerEn)
     : workEnPrimary
-      ? joinTerms(performerEn, composerEn, workEnPrimary, isGenericWorkEn ? matchedCatalogue : '', extraTail)
-      : ''
+      ? joinTerms(performerEn, composerEn, workEnPrimary, isGenericWorkEn ? matchedCatalogue : '', mvtEn, extraTail)
+      : (allowPartialPersonTranslation && (composerEn || performerEn))
+        ? joinTerms(performerEn, composerEn, matchedCatalogue, mvtEn, extraTail)
+        : ''
 
   // 4. enAltTitleQuery: alternative French/German/English title (e.g. "Schumann Etudes symphoniques", "Bach Chaconne BWV 1004")
   const enAltTitleQuery = !isSinglePersonOnly && workEnAlt
-    ? joinTerms(performerEn, composerEn, workEnAlt, extraTail)
+    ? joinTerms(performerEn, composerEn, workEnAlt, mvtEn, extraTail)
     : ''
 
   // 5. enCatalogueQuery: concise EN composer + catalogue (e.g. "Schumann Op. 13", "Bach BWV 1004", "Mozart K. 488")
   const enCatalogueQuery = !isSinglePersonOnly && matchedCatalogue && (composerEn || performerEn)
-    ? joinTerms(performerEn, composerEn, matchedCatalogue, extraTail)
+    ? joinTerms(performerEn, composerEn, matchedCatalogue, mvtEn, extraTail)
     : ''
 
   // Platform-tailored ordering:
@@ -2113,6 +2328,7 @@ export function buildExploreClassicalSearchPlan(
   if (workEnAlt) workKeys.add(normalizeCatalogKey(workEnAlt))
   if (workZh) workKeys.add(normalizeCatalogKey(workZh))
   if (matchedCatalogue) workKeys.add(normalizeCatalogKey(matchedCatalogue))
+  if (extractedMvt?.movementKey) workKeys.add(extractedMvt.movementKey)
 
   const relevanceKeys = Array.from(new Set([...composerKeys, ...performerKeys, ...workKeys])).filter(k => k.length >= 2)
 

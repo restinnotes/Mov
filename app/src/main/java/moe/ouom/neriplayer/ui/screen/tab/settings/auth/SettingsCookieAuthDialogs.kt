@@ -90,6 +90,16 @@ internal fun SettingsBiliAuthDialogs(
 ) {
     val context = LocalContext.current
     val composeResources = LocalResources.current
+    val webLoginLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            val json = result.data?.getStringExtra(BiliQrLoginActivity.RESULT_COOKIE) ?: "{}"
+            vm.importCookiesFromMap(vm.parseJsonToMap(json))
+        } else {
+            onInlineMsgChange(composeResources.getString(R.string.settings_cookie_cancelled))
+        }
+    }
 
     if (showSavedCookieDialog) {
         SavedCookieActionDialog(
@@ -113,23 +123,10 @@ internal fun SettingsBiliAuthDialogs(
                 onInlineMsgChange(null)
                 injectedBrowserLogin()
             }
-        } ?: run {
-            val webLoginLauncher = rememberLauncherForActivityResult(
-                contract = ActivityResultContracts.StartActivityForResult()
-            ) { result ->
-                if (result.resultCode == android.app.Activity.RESULT_OK) {
-                    val json = result.data?.getStringExtra(BiliQrLoginActivity.RESULT_COOKIE) ?: "{}"
-                    vm.importCookiesFromMap(vm.parseJsonToMap(json))
-                } else {
-                    onInlineMsgChange(composeResources.getString(R.string.settings_cookie_cancelled))
-                }
-            }
-            val defaultBrowserLogin: () -> Unit = {
-                onInlineMsgChange(null)
-                AppContainer.pauseYouTubeBackgroundWebWorkForForegroundLogin()
-                webLoginLauncher.launch(Intent(context, BiliQrLoginActivity::class.java))
-            }
-            defaultBrowserLogin
+        } ?: {
+            onInlineMsgChange(null)
+            AppContainer.pauseYouTubeBackgroundWebWorkForForegroundLogin()
+            webLoginLauncher.launch(Intent(context, BiliQrLoginActivity::class.java))
         }
 
         SettingsCookieLoginSheet(
@@ -177,6 +174,16 @@ internal fun SettingsYouTubeAuthDialogs(
 ) {
     val context = LocalContext.current
     val composeResources = LocalResources.current
+    val webLoginLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            val json = result.data?.getStringExtra(YouTubeWebLoginActivity.RESULT_AUTH_JSON) ?: "{}"
+            vm.importAuthFromJson(json)
+        } else {
+            onInlineMsgChange(composeResources.getString(R.string.settings_cookie_cancelled))
+        }
+    }
 
     if (showSavedCookieDialog) {
         SavedCookieActionDialog(
@@ -200,23 +207,10 @@ internal fun SettingsYouTubeAuthDialogs(
                 onInlineMsgChange(null)
                 injectedBrowserLogin()
             }
-        } ?: run {
-            val webLoginLauncher = rememberLauncherForActivityResult(
-                contract = ActivityResultContracts.StartActivityForResult()
-            ) { result ->
-                if (result.resultCode == android.app.Activity.RESULT_OK) {
-                    val json = result.data?.getStringExtra(YouTubeWebLoginActivity.RESULT_AUTH_JSON) ?: "{}"
-                    vm.importAuthFromJson(json)
-                } else {
-                    onInlineMsgChange(composeResources.getString(R.string.settings_cookie_cancelled))
-                }
-            }
-            val defaultBrowserLogin: () -> Unit = {
-                onInlineMsgChange(null)
-                AppContainer.pauseYouTubeBackgroundWebWorkForForegroundLogin()
-                webLoginLauncher.launch(Intent(context, YouTubeWebLoginActivity::class.java))
-            }
-            defaultBrowserLogin
+        } ?: {
+            onInlineMsgChange(null)
+            AppContainer.pauseYouTubeBackgroundWebWorkForForegroundLogin()
+            webLoginLauncher.launch(Intent(context, YouTubeWebLoginActivity::class.java))
         }
 
         SettingsCookieLoginSheet(

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useTrackDownload } from '@/stores/trackDownload'
 import MovRowMenu from '@/components/mov/MovRowMenu.vue'
-import { extractTrackBvid } from '@/modules/playback/biliParts'
+import { extractTrackBvid, extractTrackCid } from '@/modules/playback/biliParts'
 import { trackRowBindings } from '@/modules/playback/trackRow'
 import { hasOriginal, openOriginal } from '@/modules/sourceInspector/openOriginal'
 import { ref, computed, onMounted } from 'vue'
@@ -240,23 +240,23 @@ async function loadDetail() {
 
 function playAll() {
   if (tracks.value.length === 0) return
-  player.playAll(tracks.value)
+  player.playSourceList(tracks.value, route.path)
 }
 
 function shufflePlay() {
   if (tracks.value.length === 0) return
-  player.shufflePlay(tracks.value)
+  player.shufflePlay(tracks.value, route.path)
 }
 
 const recordingActions = ref<InstanceType<typeof MovRecordingActions> | null>(null)
 
-function playSingle(track: TrackInfo) {
-  const queue = filteredTracks.value
+function playSingle(track: TrackInfo, parts?: TrackInfo[]) {
+  const queue = tracks.value
   const index = queue.findIndex(row => row.id === track.id)
   if (index < 0 || selectionMode.value) return
   const items = queue.slice()
-  items[index] = track
-  void player.playAll(items, track.id)
+  items.splice(index, 1, ...(parts ?? [track]))
+  player.playListRow(items, track, route.path)
 }
 
 function playTrack(track: TrackInfo) {
@@ -451,6 +451,7 @@ onMounted(() => {
           @select-all="toggleSelectAllVisible"
           @invert-selection="invertSelectionVisible"
           @play="playSelected"
+          @queue-next="player.addTracksToQueueNext(selectedTracks); leaveSelectionMode()"
           @queue="queueSelected"
           @playlist="openBatchAddToPlaylist"
           @download="downloadSelected"
@@ -464,7 +465,7 @@ onMounted(() => {
             :class="{ active: player.currentTrack?.id === track.id, selected: selectionMode && selectedIds.has(track.id), 'selection-mode': selectionMode }"
             :data-track-key="track.id"
             v-bind="trackRowBindings(() => playTrack(track), selectionMode)"
-            @pointerdown.left="!selectionMode && recordingActions?.prepare(extractTrackBvid(track))"
+            @pointerdown.left="!selectionMode && recordingActions?.prepare(extractTrackCid(track) ? null : extractTrackBvid(track))"
             @contextmenu.prevent.stop="openTrackContextMenu($event, track)"
           >
             <button v-if="selectionMode" class="track-select" @click.stop="toggleSelected(track.id)">

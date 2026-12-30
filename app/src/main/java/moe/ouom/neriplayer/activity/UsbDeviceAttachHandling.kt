@@ -13,7 +13,7 @@ internal fun usbDeviceAttachAliasComponentState(
     handlingEnabled: Boolean
 ): Int {
     return if (handlingEnabled) {
-        PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+        PackageManager.COMPONENT_ENABLED_STATE_ENABLED
     } else {
         PackageManager.COMPONENT_ENABLED_STATE_DISABLED
     }

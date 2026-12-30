@@ -981,7 +981,8 @@ internal fun PlayerManager.playFromQueueImpl(
     index: Int,
     commandSource: PlaybackCommandSource = PlaybackCommandSource.LOCAL,
     bypassLoudVolumeWarning: Boolean = false,
-    includeBiliSeason: Boolean = false
+    expandParts: Boolean = false,
+    resumeMs: Long? = null
 ) {
     ensureInitialized()
     if (!initialized) return
@@ -1005,7 +1006,7 @@ internal fun PlayerManager.playFromQueueImpl(
                     index = index,
                     commandSource = commandSource,
                     bypassLoudVolumeWarning = true,
-                    includeBiliSeason = includeBiliSeason
+                    expandParts = expandParts, resumeMs = resumeMs
                 )
             }
         )
@@ -1014,7 +1015,9 @@ internal fun PlayerManager.playFromQueueImpl(
     }
 
     currentIndex = index
-    playAtIndex(index, commandSource = commandSource, includeBiliSeason = includeBiliSeason)
+    playAtIndex(index, commandSource = commandSource, expandParts = expandParts,
+        resumePositionMs = resumeMs ?: 0L, allowRememberedLongFormPosition = resumeMs == null &&
+            commandSource == PlaybackCommandSource.LOCAL)
     emitPlaybackCommand(
         type = "PLAY_FROM_QUEUE",
         source = commandSource,
@@ -1027,7 +1030,8 @@ internal fun PlayerManager.playFromQueueImpl(
 internal fun PlayerManager.playSongAppendingToQueueImpl(
     song: SongItem,
     bypassLoudVolumeWarning: Boolean = false,
-    includeBiliSeason: Boolean = false
+    expandParts: Boolean = false,
+    resumeMs: Long? = null
 ) {
     ensureInitialized()
     if (!initialized) return
@@ -1036,15 +1040,18 @@ internal fun PlayerManager.playSongAppendingToQueueImpl(
     if (requestUsbExclusiveLoudPlaybackConfirmation(
             commandSource = source,
             bypassWarning = bypassLoudVolumeWarning,
-            continuePlayback = { playSongAppendingToQueueImpl(song, true, includeBiliSeason) }
+            continuePlayback = { playSongAppendingToQueueImpl(song, true, expandParts, resumeMs) }
         )) return
-    val plan = moe.ouom.neriplayer.core.classical.queue.planQueueAppendAndPlay(currentPlaylist, song)
-    if (plan.queue != currentPlaylist) {
+    val plan = moe.ouom.neriplayer.core.classical.queue.planQueueAppendAndPlay(currentPlaylist, song, currentIndex)
+    if (plan.targetIndex == currentIndex && plan.queue === currentPlaylist && resumeMs == null &&
+        _currentSongFlow.value != null) return
+    if (plan.queue !== currentPlaylist) {
+        shuffleRestorePlaylistReference = null
         currentPlaylist = plan.queue
         _currentQueueFlow.value = currentPlaylist
         bumpCurrentQueueDisplayRevision()
     }
-    playFromQueueImpl(plan.targetIndex, source, bypassLoudVolumeWarning = true, includeBiliSeason = includeBiliSeason)
+    playFromQueueImpl(plan.targetIndex, source, bypassLoudVolumeWarning = true, expandParts = expandParts, resumeMs = resumeMs)
 }
 
 /** Extend the logical queue while leaving the active media and playback position intact. */
@@ -1053,9 +1060,11 @@ internal fun PlayerManager.mergeBiliPartsIntoQueue(
     parts: List<SongItem>,
     resolvedRootCid: Long? = null
 ): Boolean = applyBiliQueueExpansion { queue, index ->
-    moe.ouom.neriplayer.core.classical.queue.mergeBiliVideoPartsAfterCurrent(
-        queue, index, tappedKey, parts, resolvedRootCid
-    )
+    // Direct playback may complete the pending work, never gather parts from history.
+    val merged = moe.ouom.neriplayer.core.classical.queue.mergeBiliVideoPartsAfterCurrent(
+        queue.drop(index), 0, tappedKey, parts, resolvedRootCid
+    ) ?: return@applyBiliQueueExpansion null
+    merged.copy(queue = queue.take(index) + merged.queue, currentIndex = index + merged.currentIndex)
 }
 
 internal fun PlayerManager.applyBiliQueueExpansion(
@@ -1064,6 +1073,7 @@ internal fun PlayerManager.applyBiliQueueExpansion(
     ensureInitialized()
     if (!initialized || shouldBlockLocalRoomControl(PlaybackCommandSource.LOCAL)) return false
     val merged = plan(currentPlaylist, currentIndex) ?: return false
+    shuffleRestorePlaylistReference = null
     currentPlaylist = merged.queue
     currentIndex = merged.currentIndex
     _currentQueueFlow.value = currentPlaylist
@@ -1197,6 +1207,7 @@ internal fun PlayerManager.moveQueueItemImpl(fromIndex: Int, toIndex: Int) {
     val newPlaylist = currentPlaylist.toMutableList()
     newPlaylist.add(toIndex, newPlaylist.removeAt(fromIndex))
     val oldIndex = currentIndex
+    shuffleRestorePlaylistReference = null
     currentPlaylist = newPlaylist
     _currentQueueFlow.value = currentPlaylist
     currentIndex = resolveQueueCurrentIndexAfterMove(
@@ -1240,6 +1251,10 @@ private fun PlayerManager.emptyPlaybackQueueAndStop() {
     clearUsbExclusiveInterruptedPlaybackIntent("clear_playback_queue")
     restoredResumePositionMs = 0L
     restoredShouldResumePlayback = false
+    previousQueue.value = null
+    notifiedSnapshot = null
+    queueSourceTracks = emptyList()
+    queueSourceRoute.value = null
     localPlaylistPlaybackSource = null
     shuffleRestorePlaylistReference = null
     shuffleRestoreCurrentIndex = -1
@@ -1268,6 +1283,7 @@ internal fun PlayerManager.removeQueueItemImpl(index: Int) {
     val shouldContinuePlayback = removingCurrent && isTransportActiveWithoutInitialization()
     val newPlaylist = currentPlaylist.toMutableList()
     newPlaylist.removeAt(index)
+    shuffleRestorePlaylistReference = null
     currentPlaylist = newPlaylist
     _currentQueueFlow.value = currentPlaylist
     currentIndex = resolveQueueCurrentIndexAfterRemoval(
@@ -1352,6 +1368,7 @@ internal fun PlayerManager.reorderQueueImpl(
         fallbackCurrentIndex = oldIndex
     )
 
+    shuffleRestorePlaylistReference = null
     currentPlaylist = queue.toList()
     _currentQueueFlow.value = currentPlaylist
     currentIndex = newIndex.coerceIn(currentPlaylist.indices)
@@ -1375,107 +1392,40 @@ internal fun PlayerManager.reorderQueueImpl(
     }
 }
 
-internal fun PlayerManager.addToQueueNextImpl(song: SongItem) {
+internal fun PlayerManager.addToQueueNextImpl(song: SongItem) = enqueueSong(song, atEnd = false)
+
+internal fun PlayerManager.addToQueueEndImpl(song: SongItem) = enqueueSong(song, atEnd = true)
+
+private fun PlayerManager.enqueueSong(song: SongItem, atEnd: Boolean) {
     ensureInitialized()
-    if (!initialized) return
-    if (
-        shouldBlockLocalRoomControl(PlaybackCommandSource.LOCAL) ||
-        shouldBlockLocalSongSwitch(song, PlaybackCommandSource.LOCAL)
-    ) {
-        return
-    }
-
+    if (!initialized || shouldBlockLocalRoomControl(PlaybackCommandSource.LOCAL) ||
+        shouldBlockLocalSongSwitch(song, PlaybackCommandSource.LOCAL)) return
     if (currentPlaylist.isEmpty()) {
-        NPLogger.d(
-            "NERI-PlayerManager",
-            "addToQueueNext(): queue empty, fallback to playPlaylist, song=${song.name}/${song.id}"
-        )
-        playPlaylist(listOf(song), 0)
+        playSongAppendingToQueueImpl(song)
         return
     }
-
-    val currentSong = _currentSongFlow.value
-    val newPlaylist = currentPlaylist.toMutableList()
-    var insertIndex = (currentIndex + 1).coerceIn(0, newPlaylist.size + 1)
-
-    val existingIndex = newPlaylist.indexOfFirst { it.sameIdentityAs(song) }
-    if (existingIndex != -1) {
-        if (existingIndex < insertIndex) {
-            insertIndex--
-        }
-        newPlaylist.removeAt(existingIndex)
-    }
-
-    insertIndex = insertIndex.coerceIn(0, newPlaylist.size)
-    newPlaylist.add(insertIndex, song)
-
-    currentPlaylist = newPlaylist
-    _currentQueueFlow.value = currentPlaylist
-    currentIndex = if (currentSong != null) {
-        queueIndexOf(currentSong, newPlaylist).takeIf { it >= 0 }
-            ?: currentIndex.coerceIn(0, newPlaylist.lastIndex)
-    } else {
-        currentIndex.coerceIn(0, newPlaylist.lastIndex)
-    }
-    bumpCurrentQueueDisplayRevision()
-    NPLogger.d(
-        "NERI-PlayerManager",
-        "addToQueueNext(): song=${song.name}/${song.id}, existingIndex=$existingIndex, insertIndex=$insertIndex, queueSize=${currentPlaylist.size}, currentIndex=$currentIndex, shuffle=${player.shuffleModeEnabled}, stack=[${debugStackHint()}]"
+    val plan = moe.ouom.neriplayer.core.classical.queue.planQueueAppendAndPlay(
+        currentPlaylist, song, currentIndex, atEnd
     )
-    emitQueueUpdateCommand()
-
-    ioScope.launch {
-        persistState()
-    }
+    updatePendingQueue(plan.queue)
 }
 
-internal fun PlayerManager.addToQueueEndImpl(song: SongItem) {
-    ensureInitialized()
-    if (!initialized) return
-    if (
-        shouldBlockLocalRoomControl(PlaybackCommandSource.LOCAL) ||
-        shouldBlockLocalSongSwitch(song, PlaybackCommandSource.LOCAL)
-    ) {
-        return
-    }
-    if (currentPlaylist.isEmpty()) {
-        NPLogger.d(
-            "NERI-PlayerManager",
-            "addToQueueEnd(): queue empty, fallback to playPlaylist, song=${song.name}/${song.id}"
-        )
-        playPlaylist(listOf(song), 0)
-        return
-    }
+internal fun PlayerManager.enqueueSelectionImpl(songs: List<SongItem>, atEnd: Boolean) {
+    if (!initialized || shouldBlockLocalRoomControl(PlaybackCommandSource.LOCAL) ||
+        songs.any { shouldBlockLocalSongSwitch(it, PlaybackCommandSource.LOCAL) }) return
+    updatePendingQueue(moe.ouom.neriplayer.core.classical.queue.planQueueSelection(
+        currentPlaylist, currentIndex, songs, atEnd
+    ))
+}
 
-    val currentSong = _currentSongFlow.value
-    val newPlaylist = currentPlaylist.toMutableList()
-
-    val existingIndex = newPlaylist.indexOfFirst { it.sameIdentityAs(song) }
-    if (existingIndex != -1) {
-        newPlaylist.removeAt(existingIndex)
-    }
-
-    newPlaylist.add(song)
-
-    currentPlaylist = newPlaylist
+private fun PlayerManager.updatePendingQueue(updated: List<SongItem>) {
+    if (updated === currentPlaylist) return
+    shuffleRestorePlaylistReference = null
+    currentPlaylist = updated
     _currentQueueFlow.value = currentPlaylist
-    currentIndex = if (currentSong != null) {
-        queueIndexOf(currentSong, newPlaylist).takeIf { it >= 0 }
-            ?: currentIndex.coerceIn(0, newPlaylist.lastIndex)
-    } else {
-        currentIndex.coerceIn(0, newPlaylist.lastIndex)
-    }
     bumpCurrentQueueDisplayRevision()
-
-    NPLogger.d(
-        "NERI-PlayerManager",
-        "addToQueueEnd(): song=${song.name}/${song.id}, existingIndex=$existingIndex, queueSize=${currentPlaylist.size}, currentIndex=$currentIndex, shuffle=${player.shuffleModeEnabled}, stack=[${debugStackHint()}]"
-    )
     emitQueueUpdateCommand()
-
-    ioScope.launch {
-        persistState()
-    }
+    ioScope.launch { persistState() }
 }
 
 private fun PlayerManager.emitQueueUpdateCommand(shouldPlay: Boolean? = null) {

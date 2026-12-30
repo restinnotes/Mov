@@ -27,12 +27,16 @@ export function hasPrimaryModifier(event: KeyboardEvent): boolean {
 /// 除主修饰键外没有别的修饰键，避免和系统/浏览器快捷键抢
 export function hasOnlyPrimaryModifier(event: KeyboardEvent): boolean {
   if (!hasPrimaryModifier(event)) return false
-  if (event.altKey) return false
+  if (event.altKey || event.shiftKey) return false
   return isMacPlatform ? !event.ctrlKey : !event.metaKey
 }
 
+export function hasOnlyAltModifier(event: KeyboardEvent): boolean {
+  return event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+}
+
 export function hasNoModifier(event: KeyboardEvent): boolean {
-  return !event.metaKey && !event.ctrlKey && !event.altKey
+  return !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey
 }
 
 /// 展示用的修饰键符号

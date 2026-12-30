@@ -189,8 +189,14 @@ internal fun ExploreDiscoveryContent(
                         style = MaterialTheme.typography.labelMedium,
                     )
                 }
+                Spacer(Modifier.weight(1f))
+                moe.ouom.neriplayer.ui.component.classical.ListeningReviewButton()
             }
             if (!topics.isNullOrEmpty()) {
+                moe.ouom.neriplayer.ui.component.classical.MovCoachHintBanner(
+                    hintKey = "smart_review_v1",
+                    text = "演奏者分错了？用「AI 整理」校对，原标题会保留。"
+                )
                 Row(
                     Modifier.fillMaxWidth()
                         .horizontalScroll(rememberScrollState()).selectableGroup(),

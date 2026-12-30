@@ -75,8 +75,15 @@ window.__TAURI_INTERNALS__ = {
         if (window.failParts) throw Error('offline')
         return Array.from({length:args.bvid===videos[0].bvid ? 1 : 2},
           (_,i)=>({page:i+1,part:'Movement '+i,duration:30,cid:101+i}))
-      case 'get_settings':return {settings:{}}
+      case 'get_settings':return {settings:{locale:'ja'}}
+      case 'mov_open_stats_status':return {hasToken:true}
+      case 'mov_open_stats_upload':
+      case 'mov_open_stats_withdraw_all':
+        window.statsMutation=cmd
+        return {ok:true}
       case 'list_playlists':return [{id:23,name:'Quartets',track_count:2}]
+      case 'get_playlist_detail':return {id:23,name:'Quartets',
+        tracks:await window.__TAURI_INTERNALS__.invoke('get_playlist_tracks',args)}
       case 'get_playlist_tracks':return [track, {
         ...track, source:'bilibili', id:'bilibili:'+videos[1].bvid, title:'Concert',
         sync_payload:{bvid:videos[1].bvid}
@@ -113,6 +120,90 @@ def layout(page):
     assert page.locator('#mov-content').evaluate("e=>e.children.length>0")
     print(w,h,page.url,boxes['content'])
 
+def check_music_navigation(page):
+    back = page.locator('#mov-top [title="后退"]')
+    forward = page.locator('#mov-top [title="前进"]')
+    assert back.is_disabled() and forward.is_disabled()
+    smart = page.locator('#mov-rail [title="智能歌单"]')
+    smart.click()
+    page.locator('.topic-name').first.click()
+    page.click('.mov-smart .back-link')
+    page.wait_for_url(origin+'/smart')
+    assert forward.is_enabled()
+    forward.click()
+    page.locator('.detail-hero').wait_for()
+    smart.click()
+    page.wait_for_url(origin+'/smart')
+    back.click()
+    page.wait_for_url(origin+'/')
+    assert back.is_disabled() and forward.is_enabled()
+    forward.click()
+    page.locator('.smart-head').wait_for()
+    title = page.locator('#mov-content h1.mov-page-title')
+    # Use layout coordinates, independent of the route's scale transition.
+    def title_layout():
+        return title.evaluate("""el=>{
+            let x=0
+            for (let p=el; p && p.id!=='mov-content'; p=p.offsetParent) x+=p.offsetLeft
+            return [x,getComputedStyle(el).font]
+        }""")
+    reference = title_layout()
+    for label in ('最近播放', '下载管理', '播放统计', '设置'):
+        page.click(f'#mov-rail [title="{label}"]')
+        title.filter(has_text=label).wait_for()
+        assert title_layout()==reference, (label,title_layout(),reference)
+        assert not page.locator('#mov-content .back-btn').count()
+        assert back.is_enabled() and forward.is_disabled()
+        layout(page)
+
+    page.click('.settings-guide')
+    page.click('.manual-dialog .manual-bar button:last-child')
+    nav = page.locator('.settings-nav')
+    def category(label):
+        return nav.get_by_role('button', name=label, exact=True)
+    category('外观与显示').click()
+    page.locator('.dark-mode-pills').wait_for()
+    assert page.locator('html').get_attribute('lang')=='zh-CN'
+    assert not page.get_by_text('选择界面显示语言',exact=True).count()
+    assert not page.get_by_role('button',name='日本語',exact=True).count()
+    metadata = page.locator('.setting-card').filter(has_text='古典曲目名称语言')
+    for label in ('中文','英文'):
+        metadata.get_by_role('button',name=label,exact=True).click()
+        assert metadata.locator('.m3-chip.active').inner_text()==label
+    scroll = page.locator('.settings-content-scroll')
+    page.set_viewport_size({'width':1241,'height':660})
+    page.click('#mov-top [title*="(Q)"]')
+    page.locator('#mov-side').wait_for()
+    assert category('外观与显示').get_attribute('aria-current')=='page'
+    page.click('#mov-top [title*="(Q)"]')
+    page.set_viewport_size({'width':680,'height':540})
+    assert nav.locator('button:visible').count()==7
+    assert nav.bounding_box()['x']+nav.bounding_box()['width']<=scroll.bounding_box()['x']
+    assert nav.evaluate('el=>el.scrollHeight===el.clientHeight')
+    category('播放与音质').click()
+    page.locator('.settings-section-panel:visible').filter(has_text='音质设置').wait_for()
+    assert scroll.evaluate('el=>el.scrollWidth===el.clientWidth && el.scrollHeight>el.clientHeight')
+    scroll.evaluate('el=>el.scrollTop=100')
+    category('关于').click()
+    page.locator('.about-card').wait_for()
+    stats=page.locator('.open-stats-card')
+    assert stats.evaluate("""el=>['grid','flex'].includes(getComputedStyle(el).display)
+        && el.scrollWidth<=el.clientWidth && el.querySelector('.track').offsetWidth===52
+        && el.querySelector('.setting-icon-wrap').offsetWidth===36""")
+    assert not stats.get_by_role('checkbox').is_checked()
+    stats.get_by_text('查看详情').click()
+    page.locator('.open-stats-dialog .close-btn').click()
+    stats.get_by_text('撤回上传').click()
+    page.get_by_role('alertdialog').get_by_text('取消').click()
+    assert not page.evaluate('window.statsMutation')
+    category('播放与音质').click()
+    page.wait_for_function("document.querySelector('.settings-content-scroll').scrollTop===100")
+    layout(page)
+    back.click()
+    page.locator('.period-bar').wait_for()
+    layout(page)
+    print('Music history, title alignment, settings navigation and scroll restoration passed')
+
 with sync_playwright() as pw:
     browser=pw.chromium.launch(channel=os.environ.get('MOV_BROWSER','msedge'), headless=True)
     page=browser.new_page(viewport={"width":1440,"height":900})
@@ -122,10 +213,14 @@ with sync_playwright() as pw:
     page.route("**/*",serve)
     page.add_init_script(bridge)
     page.goto(origin)
-    page.wait_for_selector('#mov-content > *')
+    page.locator('.recent-row').first.wait_for()
+    check_music_navigation(page)
+    page.set_viewport_size({"width":1440,"height":900})
+    page.goto(origin)
+    page.locator('.recent-row').first.wait_for()
     page.wait_for_timeout(500)
     layout(page)
-    one, multi = page.locator('.feed-item').all()
+    one, multi = page.locator('.feed-item[data-track-row]').all()
     for row in (one, multi, page.locator('.recent-row').first):
         row.hover()
         assert row.locator('button.mov-row-menu').count()==row.locator('button').count()==1
@@ -151,10 +246,12 @@ with sync_playwright() as pw:
     recent = page.locator('.recent-row').first
     recent.click()
     assert page.locator('.bpd-modal').count()==0
+    # The stored history entry already points to P2. Only whole videos need a picker.
     recent.dblclick()
-    page.wait_for_selector('.bpd-modal')
-    page.locator('.bpd-overlay').click(position={'x':3,'y':3})
-    page.wait_for_selector('.bpd-modal',state='hidden')
+    page.wait_for_function("window.audioRequests.some(([id,cid])=>id==='BV1Q4y1x7x9a' && cid===102)")
+    assert page.locator('.bpd-modal').count()==0
+    page.goto(origin)
+    multi.wait_for()
     for via_button in (True, False):
         if via_button:
             multi.locator('.mov-row-menu').click()
@@ -238,6 +335,7 @@ with sync_playwright() as pw:
         page.wait_for_timeout(550)
         layout(page)
         if path=='/explore':
+            page.locator('.platforms .plat-btn').filter(has_text='B 站').click()
             page.fill('[data-shortcut-search]', '舒伯特 956')
             page.wait_for_selector('.group-more .retry-btn')
             assert page.locator('.result-row').count()==20

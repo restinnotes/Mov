@@ -2,9 +2,11 @@
 import MovRowMenu from '@/components/mov/MovRowMenu.vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { returnToParent } from '@/utils/returnToParent'
 import { useBiliRadarStore } from '@/stores/biliRadar'
 import { useMovWorkspaceStore, type BiliMusicUpdateItem } from '@/stores/movWorkspace'
 import { useAuthStore } from '@/stores/auth'
+import { useSettingsStore } from '@/stores/settings'
 import { usePlayerStore, type TrackInfo } from '@/stores/player'
 import { useClassicalCatalogStore } from '@/stores/classicalCatalog'
 import { biliNormalizedPlaylistRow } from '@/modules/classical/presentation'
@@ -12,7 +14,9 @@ import MovRecordingActions from '@/components/mov/MovRecordingActions.vue'
 import { formatTrackDuration } from '@/utils/timeFormat'
 import BilibiliCoverImage from '@/components/BilibiliCoverImage.vue'
 import MovIcon from '@/components/mov/MovIcon.vue'
+import MovCoachHint from '@/components/mov/MovCoachHint.vue'
 import MovSourceMark from '@/components/mov/MovSourceMark.vue'
+import { trackRowBindings } from '@/modules/playback/trackRow'
 
 const router = useRouter()
 const route = useRoute()
@@ -21,6 +25,7 @@ const radar = useBiliRadarStore()
 const player = usePlayerStore()
 const ws = useMovWorkspaceStore()
 const auth = useAuthStore()
+const settings = useSettingsStore()
 const classical = useClassicalCatalogStore()
 
 function feedRowDisplay(item: BiliMusicUpdateItem) {
@@ -49,9 +54,15 @@ const authors = computed(() => {
 
 const filteredItems = computed(() => {
   if (isRadar.value) return radar.items
-  return ws.focusedAuthor
-    ? ws.feedItems.filter(item => item.author === ws.focusedAuthor)
+  return ws.focusedAuthors.length
+    ? ws.feedItems.filter(item => ws.focusedAuthors.includes(item.author))
     : ws.feedItems
+})
+
+const filterLabel = computed(() => {
+  if (ws.focusedAuthors.length === 0) return '筛选 UP 主'
+  if (ws.focusedAuthors.length === 1) return ws.focusedAuthors[0]
+  return `已选 ${ws.focusedAuthors.length} 位`
 })
 
 function feedItemToTrack(item: BiliMusicUpdateItem): TrackInfo {
@@ -78,10 +89,24 @@ function formatPubDate(ts: number): string {
   return `${d.getMonth() + 1}-${String(d.getDate()).padStart(2, '0')}`
 }
 
+const radarBatchKey = computed(() =>
+  isRadar.value && radar.items.length
+    ? `${radar.items.length}:${radar.items.map(item => item.bvid).join(',')}`
+    : '',
+)
+
+watch(radarBatchKey, (next, prev) => {
+  if (!isRadar.value || !prev || !next || next === prev) return
+  const scroller = document.getElementById('mov-content')
+  if (scroller && scroller.scrollTop > 8) {
+    scroller.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+})
+
 watch(
-  [() => auth.bilibili.loggedIn, isRadar],
-  ([loggedIn, radarMode]) => {
-    if (!loggedIn) return
+  [() => auth.bilibili.loggedIn, () => settings.bilibiliEnabled, isRadar],
+  ([loggedIn, biliEnabled, radarMode]) => {
+    if (!loggedIn || !biliEnabled) return
     if (radarMode) {
       void radar.ensureLoaded()
     } else {
@@ -94,36 +119,36 @@ watch(
 
 <template>
   <div class="mov-feed-page">
-    <div class="feed-head">
+    <div class="feed-head" :class="{ 'is-radar': isRadar }">
       <div>
-        <button class="back-link" @click="router.push({ name: 'home' })">
+        <button class="back-link" @click="returnToParent(router, 'home')">
           <MovIcon name="left" :size="16" />
           <span>返回首页</span>
         </button>
         <h1>{{ isRadar ? '推荐' : '更新' }}</h1>
-        <p class="feed-sub">{{ isRadar ? '来自哔哩哔哩的古典音乐视频（结合你的首页推荐与收听历史筛选）' : '已关注 B 站 UP 主最新音乐区视频投稿（自动按音乐分区过滤）' }}</p>
+        <p class="feed-sub">{{ isRadar ? '来自你的 B 站首页推荐，已筛选出音乐内容' : '关注 UP 主的最新投稿' }}</p>
         <p v-if="isRadar && radar.message && radar.items.length" class="feed-sub" role="status">{{ radar.message }}</p>
       </div>
       <div v-if="isRadar" class="feed-actions">
         <button v-if="radar.items.length" class="gold-btn" @click="player.playAll(radar.items.map(feedItemToTrack))">
           全部播放
         </button>
-        <button v-if="auth.bilibili.loggedIn" class="pill-btn" :disabled="radar.loading" @click="radar.refresh()">
-          <MovIcon name="refresh" :size="15" />
-          {{ radar.loading ? '筛选中…' : '换一批' }}
+        <button v-if="auth.bilibili.loggedIn && !radar.expired" class="pill-btn" :disabled="radar.loading" @click="radar.refresh()">
+          <MovIcon name="refresh" :size="15" :class="{ 'is-spinning': radar.loading }" />
+          {{ radar.loading ? '筛选中…' : (radar.failed ? '重试' : '换一批') }}
         </button>
       </div>
       <div v-else class="feed-actions">
         <button
           class="pill-btn"
-          :class="{ on: Boolean(ws.focusedAuthor) }"
+          :class="{ on: ws.focusedAuthors.length > 0 }"
           :disabled="!auth.bilibili.loggedIn || authors.length === 0"
           @click="showAuthorPicker = true"
         >
           <MovIcon name="filter" :size="15" />
-          <span>{{ ws.focusedAuthor || '只看某位 UP 主' }}</span>
+          <span>{{ filterLabel }}</span>
         </button>
-        <button v-if="ws.focusedAuthor" class="pill-btn" @click="ws.focusedAuthor = ''">全部关注</button>
+        <button v-if="ws.focusedAuthors.length" class="pill-btn" @click="ws.clearFocusedAuthors()">全部关注</button>
         <button class="pill-btn" :disabled="ws.feedLoading || !auth.bilibili.loggedIn" @click="ws.refreshMusicUpdates(true)">
           <MovIcon name="refresh" :size="15" />
           <span>{{ ws.feedLoading ? '刷新中…' : '刷新' }}</span>
@@ -131,7 +156,19 @@ watch(
       </div>
     </div>
 
-    <div v-if="!auth.bilibili.loggedIn" class="feed-empty">
+    <MovCoachHint
+      v-if="isRadar"
+      hint-key="explore_for_you_v1"
+      :active="isRadar && settings.bilibiliEnabled"
+      text="「为你推荐」来自你的 B 站首页推荐，会自动筛选其中的音乐内容。"
+    />
+
+    <div v-if="!settings.bilibiliEnabled" class="feed-empty">
+      <p>B 站音源已在「设置 → 账号与同步 → 启用的音源」中关闭。</p>
+      <button class="gold-btn" @click="router.push({ name: 'settings' })">前往设置</button>
+    </div>
+
+    <div v-else-if="!auth.bilibili.loggedIn" class="feed-empty">
       <p v-if="isRadar">登录 B 站账号后，就能从你的首页推荐里发现古典音乐。</p>
       <p v-else>登录 B 站账号后，这里会同步展示你关注 UP 主的最新音乐区投稿。</p>
       <button class="gold-btn" @click="router.push({ name: 'settings' })">前往账号设置</button>
@@ -156,13 +193,13 @@ watch(
     </div>
 
     <div v-else-if="filteredItems.length === 0 && !ws.feedLoading" class="feed-empty">
-      <p>{{ ws.focusedAuthor ? `「${ws.focusedAuthor}」近期暂无音乐区投稿` : '暂无关注 UP 主的音乐区投稿' }}</p>
-      <button v-if="ws.focusedAuthor" class="gold-btn" @click="ws.focusedAuthor = ''">查看全部关注</button>
+      <p>{{ ws.focusedAuthors.length ? '所选 UP 主近期暂无投稿' : '暂无最新投稿' }}</p>
+      <button v-if="ws.focusedAuthors.length" class="gold-btn" @click="ws.clearFocusedAuthors()">查看全部关注</button>
       <button v-else class="gold-btn" @click="ws.refreshMusicUpdates(true)">重新加载</button>
     </div>
 
     <div v-else-if="filteredItems.length === 0 && ws.feedLoading" class="feed-empty">
-      <p>正在获取关注 UP 主的音乐区投稿…</p>
+      <p>正在获取关注 UP 主的最新投稿…</p>
     </div>
 
     <div v-else class="feed-list">
@@ -170,10 +207,8 @@ watch(
         v-for="item in filteredItems"
         :key="item.bvid"
         class="feed-row"
-        tabindex="0"
+        v-bind="trackRowBindings(() => recordingActions?.activate(feedItemToTrack(item)))"
         @pointerdown.left="recordingActions?.prepare(item.bvid)"
-        @dblclick="recordingActions?.activate(feedItemToTrack(item))"
-        @keydown.enter.self.prevent="recordingActions?.activate(feedItemToTrack(item))"
         @contextmenu.prevent="recordingActions?.openMenu($event, feedItemToTrack(item))"
       >
         <div class="feed-thumb">
@@ -199,6 +234,12 @@ watch(
           {{ ws.feedLoading ? '加载中…' : '加载更多投稿' }}
         </button>
       </div>
+      <div v-else-if="isRadar && auth.bilibili.loggedIn && !radar.expired" class="feed-more-wrap">
+        <button class="pill-btn" :disabled="radar.loading" @click="radar.refresh()">
+          <MovIcon name="refresh" :size="15" :class="{ 'is-spinning': radar.loading }" />
+          {{ radar.loading ? '筛选中…' : (radar.failed ? '重试' : '换一批') }}
+        </button>
+      </div>
     </div>
 
     <!-- 筛选 UP 主弹层 -->
@@ -206,7 +247,7 @@ watch(
       <div v-if="showAuthorPicker" class="mov-modal-backdrop" @click.self="showAuthorPicker = false">
         <div class="mov-modal-card">
           <div class="mov-modal-head">
-            <h3>按 UP 主筛选</h3>
+            <h3>{{ ws.focusedAuthors.length ? `筛选 UP 主（已选 ${ws.focusedAuthors.length} 位）` : '筛选 UP 主' }}</h3>
             <button class="mov-modal-close" @click="showAuthorPicker = false">
               <MovIcon name="close" :size="18" />
             </button>
@@ -214,20 +255,20 @@ watch(
           <div class="author-list mov-scroll">
             <button
               class="author-option"
-              :class="{ active: !ws.focusedAuthor }"
-              @click="ws.focusedAuthor = ''; showAuthorPicker = false"
+              :class="{ active: ws.focusedAuthors.length === 0 }"
+              @click="ws.clearFocusedAuthors()"
             >
-              <span>全部 UP 主</span>
+              <span>全部关注</span>
               <small>{{ ws.feedItems.length }}</small>
             </button>
             <button
               v-for="a in authors"
               :key="a.name"
               class="author-option"
-              :class="{ active: ws.focusedAuthor === a.name }"
-              @click="ws.focusedAuthor = a.name; showAuthorPicker = false"
+              :class="{ active: ws.focusedAuthors.includes(a.name) }"
+              @click="ws.toggleFocusedAuthor(a.name)"
             >
-              <span class="mov-trunc">{{ a.name }}</span>
+              <span class="mov-trunc">{{ ws.focusedAuthors.includes(a.name) ? '✓ ' : '' }}{{ a.name }}</span>
               <small>{{ a.count }}</small>
             </button>
           </div>
@@ -257,9 +298,26 @@ watch(
 
   h1 {
     margin: 8px 0 6px;
-    font: 600 clamp(24px, 2.2vw, 32px)/1.18 var(--mov-serif);
+    font: 600 var(--mov-page-title-size)/1.2 var(--mov-serif);
     color: var(--mov-text);
   }
+
+  &.is-radar {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    margin-top: -14px;
+    padding-top: 14px;
+    background: var(--mov-base);
+  }
+}
+
+.is-spinning {
+  animation: feed-spin 0.9s linear infinite;
+}
+
+@keyframes feed-spin {
+  to { transform: rotate(360deg); }
 }
 
 .back-link {
@@ -341,7 +399,6 @@ watch(
 }
 
 .feed-row {
-  user-select: none;
   &:focus { outline: none; background: var(--mov-tint); }
   &:focus-visible { outline: 1px solid var(--mov-gold); outline-offset: -1px; }
   display: grid;
@@ -396,7 +453,7 @@ watch(
 }
 
 .feed-title {
-  font-size: 14.5px;
+  font-size: var(--mov-row-title-size);
   font-weight: 500;
   line-height: 1.38;
   color: var(--mov-text);
@@ -408,7 +465,7 @@ watch(
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
-  font-size: 12.5px;
+  font-size: var(--mov-row-meta-size);
   color: var(--mov-sub);
 }
 

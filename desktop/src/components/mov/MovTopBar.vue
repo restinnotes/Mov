@@ -32,6 +32,7 @@ const ROUTE_TITLES: Record<string, string> = {
   downloads: '下载管理',
   'local-playlist': 'Mov. 歌单',
   'bili-playlist': 'B 站收藏',
+  'bili-uploader': 'UP 主主页',
   'netease-playlist': '网易云歌单',
   'netease-album': '网易云专辑',
   'netease-artist': '艺术家',
@@ -63,23 +64,15 @@ async function refreshMaximized() {
   }
 }
 
-function goBack() {
-  router.back()
-}
-
-function goForward() {
-  router.forward()
-}
+// Vue Router updates the history entry before afterEach, including on popstate.
+const historyState = ref(router.options.history.state)
+const stopHistorySync = router.afterEach(() => {
+  historyState.value = router.options.history.state
+})
+onUnmounted(stopHistorySync)
 
 function openGlobalSearch() {
-  if (ws.listenOpen) ws.listenOpen = false
-  void router.push({ name: 'explore' }).then(() => {
-    requestAnimationFrame(() => {
-      const input = document.querySelector<HTMLInputElement>('[data-shortcut-search]')
-      input?.focus()
-      input?.select()
-    })
-  })
+  window.dispatchEvent(new CustomEvent('mov:focus-search'))
 }
 
 function minimize() { appWindow.minimize().catch(() => {}) }
@@ -104,10 +97,10 @@ onUnmounted(() => {
       <MovIcon name="panel" :size="18" />
     </button>
     <span class="top-divider" />
-    <button class="top-icon-btn" title="后退" data-tauri-drag-region="false" @click="goBack">
+    <button class="top-icon-btn" title="后退 (Alt+←)" data-tauri-drag-region="false" :disabled="!historyState.back" @click="router.back()">
       <MovIcon name="left" :size="18" />
     </button>
-    <button class="top-icon-btn" title="前进" data-tauri-drag-region="false" @click="goForward">
+    <button class="top-icon-btn" title="前进 (Alt+→)" data-tauri-drag-region="false" :disabled="!historyState.forward" @click="router.forward()">
       <MovIcon name="right" :size="18" />
     </button>
     <span class="top-crumb" data-tauri-drag-region>{{ crumb }}</span>
@@ -135,7 +128,7 @@ onUnmounted(() => {
       v-if="player.hasPlaybackSession"
       class="top-icon-btn"
       :class="{ on: ws.sidePanelOpen }"
-      title="播放队列与简介 (Q)"
+      title="播放队列与简介"
       data-tauri-drag-region="false"
       @click="ws.toggleSidePanel()"
     >
@@ -192,7 +185,12 @@ onUnmounted(() => {
   flex: none;
   transition: background 0.15s, color 0.15s;
 
-  &:hover {
+  &:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+
+  &:enabled:hover {
     background: var(--mov-hover);
     color: var(--mov-gold);
   }

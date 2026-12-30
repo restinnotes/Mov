@@ -2,6 +2,7 @@
 import { trackRowBindings } from '@/modules/playback/trackRow'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { returnToParent } from '@/utils/returnToParent'
 import { invoke } from '@tauri-apps/api/core'
 import { usePlaybackStatsStore } from '@/stores/playbackStats'
 import { useHistoryStore } from '@/stores/history'
@@ -37,6 +38,8 @@ import { classicalRecordingCredit, classicalRecordingRowText } from '@/modules/c
 import BilibiliCoverImage from '@/components/BilibiliCoverImage.vue'
 import NeteaseVipBadge from '@/components/mov/NeteaseVipBadge.vue'
 import MovIcon from '@/components/mov/MovIcon.vue'
+import ClassicalReview from '@/components/ClassicalReview.vue'
+import MovCoachHint from '@/components/mov/MovCoachHint.vue'
 import MovSourceMark from '@/components/mov/MovSourceMark.vue'
 
 const stats = usePlaybackStatsStore()
@@ -263,17 +266,19 @@ function playTopic(topic: SmartPlaylistTopic, shuffle = false) {
 function playDetailList(shuffle = false) {
   const rows = detailTracks.value.map(i => i.track)
   if (!rows.length) return
-  if (shuffle) {
-    player.shufflePlay(rows)
-  } else {
-    const first = rows[0]
-    player.playAll(rows, first.id, first.playlistKey, extractTrackCid(first))
-  }
+  const key = detailSearch.value.trim() ? '' : route.fullPath
+  if (shuffle) player.shufflePlay(rows, key)
+  else player.playSourceList(rows, key)
 }
 
-function playTrackFromDetail(track: TrackInfo) {
-  const rows = detailTracks.value.map(i => i.track)
-  player.playAll(rows, track.id, track.playlistKey, extractTrackCid(track))
+function playTrackFromDetail(track: TrackInfo, parts?: TrackInfo[]) {
+  const rows = selectedTopic.value?.tracks.map(i => i.track) ?? []
+  const index = rows.findIndex(row => row === track ||
+    trackPlaybackIdentityKey(row) === trackPlaybackIdentityKey(track) ||
+    (!extractTrackCid(row) && !!extractTrackBvid(row) && extractTrackBvid(row) === extractTrackBvid(track)))
+  if (index < 0) return
+  rows.splice(index, 1, ...(parts ?? [track]))
+  player.playListRow(rows, track, route.fullPath)
 }
 
 function activateDetail(track: TrackInfo) {
@@ -350,7 +355,7 @@ const isBusy = computed(() => (stats.loading || catalogLoading.value) && allTopi
   <div class="mov-smart">
     <!-- 详情视图：单个智能歌单 -->
     <template v-if="selectedTopic">
-      <button class="back-link" @click="router.push({ name: 'smart' })">
+      <button class="back-link" @click="returnToParent(router, 'smart')">
         <MovIcon name="left" :size="15" />
         <span>返回智能歌单</span>
       </button>
@@ -469,11 +474,12 @@ const isBusy = computed(() => (stats.loading || catalogLoading.value) && allTopi
 
     <!-- 列表视图：按作曲家 / 演奏者 / 作品分类的智能歌单 -->
     <template v-else>
-      <header class="smart-head">
+      <header class="mov-page-head smart-head">
         <div>
-          <h1 class="page-title">智能歌单</h1>
-          <p class="page-sub">根据你的听歌统计与播放历史，自动按作曲家、演奏者与作品整理的专题歌单</p>
+          <h1 class="mov-page-title">智能歌单</h1>
+          <p class="page-sub">听过就能找回来，不用先收藏。</p>
         </div>
+        <ClassicalReview />
         <div class="sort-pills" role="group" aria-label="排序方式">
           <button
             class="sort-pill"
@@ -487,6 +493,11 @@ const isBusy = computed(() => (stats.loading || catalogLoading.value) && allTopi
           >按播放次数</button>
         </div>
       </header>
+      <MovCoachHint
+        hint-key="smart_review_v1"
+        :active="allTopics.length > 0"
+        text="演奏者分错了？用「AI 整理」校对，原标题会保留。"
+      />
 
       <div class="toolbar">
         <div class="dim-tabs" role="tablist">
@@ -574,28 +585,15 @@ const isBusy = computed(() => (stats.loading || catalogLoading.value) && allTopi
 <style scoped lang="scss">
 .mov-smart {
   max-width: 1120px;
-  padding: clamp(22px, 3vh, 36px) var(--mov-side-pad) 56px;
+  padding: var(--mov-page-top) var(--mov-side-pad) 56px;
   color: var(--mov-text);
 }
 
-.smart-head {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  margin-bottom: 18px;
-}
-
-.page-title {
-  margin: 0;
-  font: 600 clamp(24px, 2.2vw, 32px)/1.18 var(--mov-serif);
-  color: var(--mov-text);
-}
+.smart-head > :first-child { margin-right: auto; }
 
 .page-sub {
   margin: 6px 0 0;
-  font-size: 13px;
+  font-size: var(--mov-sub-size);
   color: var(--mov-sub);
 }
 
@@ -610,7 +608,7 @@ const isBusy = computed(() => (stats.loading || catalogLoading.value) && allTopi
 .sort-pill {
   padding: 5px 12px;
   border-radius: 6px;
-  font-size: 12.5px;
+  font-size: var(--mov-sub-size);
   color: var(--mov-sub);
   background: none;
   border: 0;
@@ -659,7 +657,7 @@ const isBusy = computed(() => (stats.loading || catalogLoading.value) && allTopi
   transition: background 0.15s, color 0.15s, border-color 0.15s;
 
   small {
-    font-size: 11.5px;
+    font-size: var(--mov-row-meta-size);
     color: var(--mov-sub);
     font-variant-numeric: tabular-nums;
   }
@@ -805,7 +803,7 @@ const isBusy = computed(() => (stats.loading || catalogLoading.value) && allTopi
 
 .topic-name,
 .row-title {
-  font-size: 14px;
+  font-size: var(--mov-row-title-size);
   font-weight: 500;
   color: var(--mov-text);
 }
@@ -813,7 +811,7 @@ const isBusy = computed(() => (stats.loading || catalogLoading.value) && allTopi
 .topic-sub,
 .row-meta {
   margin-top: 3px;
-  font-size: 12.5px;
+  font-size: var(--mov-row-meta-size);
   color: var(--mov-sub);
 }
 
@@ -915,7 +913,7 @@ const isBusy = computed(() => (stats.loading || catalogLoading.value) && allTopi
   border-radius: 999px;
   background: var(--mov-tint);
   color: var(--mov-gold);
-  font-size: 11.5px;
+  font-size: var(--mov-row-meta-size);
   font-weight: 500;
   margin-bottom: 6px;
 }
@@ -993,14 +991,14 @@ const isBusy = computed(() => (stats.loading || catalogLoading.value) && allTopi
 .row-num {
   width: 24px;
   text-align: right;
-  font-size: 12.5px;
+  font-size: var(--mov-row-meta-size);
   color: var(--mov-sub);
   font-variant-numeric: tabular-nums;
   flex: none;
 }
 
 .row-dur {
-  font-size: 12.5px;
+  font-size: var(--mov-row-meta-size);
   color: var(--mov-sub);
   font-variant-numeric: tabular-nums;
   min-width: 44px;

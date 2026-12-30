@@ -229,4 +229,142 @@ class YouTubeWebSearchAndMergeTest {
             )
         )
     }
+
+    @Test
+    fun bootstrapGeoBlockDetectionAndClientVersionNormalization() {
+        val blockedHtml = "<html><head><title>YouTube Music is not available in your area</title></head></html>"
+        assertTrue(isYouTubeMusicAreaUnavailableHtml(blockedHtml))
+        assertTrue(!isUsableYouTubePlaybackBootstrapHtml(blockedHtml))
+
+        val webHtml = """{"INNERTUBE_API_KEY":"key","INNERTUBE_CLIENT_VERSION":"2.20261222.00.00","VISITOR_DATA":"v","jsUrl":"/s/player/abc/base.js"}"""
+        assertTrue(isUsableYouTubePlaybackBootstrapHtml(webHtml))
+        val parsed = YouTubeMusicParser.parseBootstrapConfig(webHtml, "", "UA")
+        assertTrue(parsed.webRemixClientVersion.startsWith("1."))
+        assertTrue(normalizeWebRemixClientVersion("2.20261222.00.00").startsWith("1."))
+        assertEquals("1.20260501.01.00", normalizeWebRemixClientVersion("1.20260501.01.00"))
+    }
+
+    @Test
+    fun parseWebChannelDetailAndContinuationSupportsLockupViewModel() {
+        val browseRoot = JSONObject(
+            """
+            {
+              "metadata": {
+                "channelMetadataRenderer": {
+                  "title": "shellac1925",
+                  "description": "Historical 78rpm classical recordings",
+                  "avatar": { "thumbnails": [{ "url": "https://yt3.googleusercontent.com/avatar=s900" }] }
+                }
+              },
+              "header": {
+                "pageHeaderRenderer": {
+                  "content": {
+                    "pageHeaderViewModel": {
+                      "metadata": {
+                        "contentMetadataViewModel": {
+                          "metadataRows": [
+                            { "metadataParts": [{ "text": { "content": "@shellac1925" } }] },
+                            {
+                              "metadataParts": [
+                                { "text": { "content": "8.62K subscribers" } },
+                                { "text": { "content": "501 videos" } }
+                              ]
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "contents": {
+                "twoColumnBrowseResultsRenderer": {
+                  "tabs": [
+                    {
+                      "tabRenderer": {
+                        "title": "Videos",
+                        "selected": true,
+                        "content": {
+                          "richGridRenderer": {
+                            "contents": [
+                              {
+                                "richItemRenderer": {
+                                  "content": {
+                                    "lockupViewModel": {
+                                      "contentId": "Grl3U1zShiY",
+                                      "contentImage": {
+                                        "thumbnailViewModel": {
+                                          "image": {
+                                            "sources": [{ "url": "https://i.ytimg.com/vi/Grl3U1zShiY/hqdefault.jpg", "width": 480, "height": 270 }]
+                                          },
+                                          "overlays": [
+                                            {
+                                              "thumbnailBottomOverlayViewModel": {
+                                                "badges": [{ "thumbnailBadgeViewModel": { "text": "18:46" } }]
+                                              }
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      "metadata": {
+                                        "lockupMetadataViewModel": {
+                                          "title": { "content": "Tchaikovsky: Romeo and Juliet Overture (Dorati)" },
+                                          "metadata": {
+                                            "contentMetadataViewModel": {
+                                              "metadataRows": [
+                                                {
+                                                  "metadataParts": [
+                                                    { "text": { "content": "5.3K views" } },
+                                                    { "text": { "content": "14 years ago" } }
+                                                  ]
+                                                }
+                                              ]
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              {
+                                "continuationItemRenderer": {
+                                  "continuationEndpoint": {
+                                    "continuationCommand": { "token": "web-next-token-123" }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+            """.trimIndent()
+        )
+        val summary = YouTubeMusicCreatorSummary(
+            browseId = "UCoFb-hgCj9sx24dgJ-FyX-Q",
+            title = "shellac1925",
+            subtitle = "",
+            coverUrl = "",
+            channelId = "UCoFb-hgCj9sx24dgJ-FyX-Q"
+        )
+        val detail = YouTubeMusicParser.parseWebChannelDetail(browseRoot, summary)
+        assertEquals("shellac1925", detail.header.title)
+        assertEquals("8.62K subscribers", detail.header.subscriberCountText)
+        assertEquals(1, detail.sections.size)
+        val section = detail.sections.first()
+        assertEquals("Videos", section.title)
+        assertEquals(YOUTUBE_WEB_CHANNEL_VIDEOS_PARAMS, section.moreEndpoint?.params)
+        assertEquals(1, section.items.size)
+        assertEquals("Grl3U1zShiY", section.items[0].videoId)
+        assertEquals("Tchaikovsky: Romeo and Juliet Overture (Dorati)", section.items[0].title)
+        assertEquals(1_126_000L, section.items[0].durationMs)
+
+        val page = YouTubeMusicParser.parseWebChannelVideosPage(browseRoot, "Videos", "shellac1925")
+        assertEquals(YOUTUBE_WEB_CONTINUATION_PREFIX + "web-next-token-123", page.continuation)
+    }
 }

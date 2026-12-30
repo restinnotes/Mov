@@ -6,6 +6,13 @@ import { useSyncStore } from './sync'
 import { trackPlaybackIdentityKey } from '@/modules/playback/biliParts'
 import { estimatePlayback, type Checkpoint } from '@/modules/playback/handoff'
 
+function isDemoStubActive(): boolean {
+  const env = (import.meta as { env?: Record<string, unknown> }).env
+  return env?.VITE_MOV_DEMO_STUB === 'true' ||
+    (Boolean(env?.DEV) && typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('demoStub') === '1')
+}
+
 interface Remote extends Checkpoint {
   deviceId: string
   device: string
@@ -63,7 +70,14 @@ export const useHandoffStore = defineStore('handoff', () => {
     }
   }
 
+  function setDemoRemote(value: Remote | null) {
+    if (!isDemoStubActive()) return
+    offset = 0
+    show(value)
+  }
+
   async function refresh(force = false) {
+    if (isDemoStubActive()) return
     if (!account.value || (!force && Date.now() - lastRead < 15000)) return
     const version = ++readVersion
     lastRead = Date.now()
@@ -163,11 +177,21 @@ export const useHandoffStore = defineStore('handoff', () => {
       void refresh(true)
       if (player.isPlaying) start()
     }, { immediate: true })
+    let lastPlaying = player.isPlaying
     const stopState = watch([key, () => player.isPlaying, () => player.isLoadingAudio], () => {
+      const playing = player.isPlaying
       if (player.isLoadingAudio) return
-      if (session?.key !== key() || (session?.ended && player.isPlaying)) reset()
+      const resumedFromPause = playing && !lastPlaying
+      lastPlaying = playing
+      if (
+        session?.key !== key()
+        || (session?.ended && playing)
+        || (session?.lost && resumedFromPause)
+      ) {
+        reset()
+      }
       if (session?.ended) return
-      if (!session && player.isPlaying) start()
+      if (!session && playing) start()
       else if (session) schedule(0)
     })
     const stopSeek = watch(() => player.lastSeekCommand.seq, () => {
@@ -193,9 +217,30 @@ export const useHandoffStore = defineStore('handoff', () => {
     }
   }
 
+  let demoPlayTicker: ReturnType<typeof setInterval> | undefined
+
   async function takeOver() {
     const selected = remote.value
     if (!selected) return
+    if (isDemoStubActive()) {
+      const resumeMs = estimate.value?.resumeMs ?? Math.max(0, selected.positionMs - 3000)
+      show(null)
+      player.currentTrack = selected.track
+      player.hasPlaybackSession = true
+      player.durationMs = selected.track.durationMs || 1_800_000
+      player.positionMs = resumeMs
+      player.interpolatedPositionMs = resumeMs
+      player.isPlaying = true
+      clearInterval(demoPlayTicker)
+      demoPlayTicker = setInterval(() => {
+        if (player.isPlaying) {
+          const next = Math.min(player.durationMs, player.positionMs + 1000)
+          player.positionMs = next
+          player.interpolatedPositionMs = next
+        }
+      }, 1000)
+      return
+    }
     await refresh(true)
     if (!remote.value || remote.value.sessionId !== selected.sessionId || !estimate.value) return
     reset()
@@ -207,5 +252,5 @@ export const useHandoffStore = defineStore('handoff', () => {
     if (session && !session.ended) await Promise.race([send('paused'), new Promise(resolve => setTimeout(resolve, 1500))])
   }
 
-  return { connect, remote, estimate, takeOver, flush, refresh }
+  return { connect, remote, estimate, takeOver, flush, refresh, setDemoRemote }
 })

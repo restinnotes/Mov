@@ -34,6 +34,10 @@ pub struct Playlist {
     pub name: String,
     pub tracks: Vec<TrackInfo>,
     pub modified_at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_cover_url: Option<String>,
+    #[serde(default)]
+    pub custom_cover_updated_at: u64,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -88,6 +92,20 @@ impl PlaylistStore {
         self.save_locked(path)
     }
 
+    /// 持锁执行完整的「加载 -> 修改 -> 按需落盘」，避免并发命令读到旧快照后互相覆盖
+    pub fn mutate_locked<T, F>(path: &PathBuf, f: F) -> AppResult<(T, bool)>
+    where
+        F: FnOnce(&mut Self) -> AppResult<(T, bool)>,
+    {
+        let _guard = lock_io();
+        let mut store = Self::load_strict(path)?;
+        let (value, dirty) = f(&mut store)?;
+        if dirty {
+            store.save_locked(path)?;
+        }
+        Ok((value, dirty))
+    }
+
     /// 在已持有 `lock_io` 时写入，避免同步应用检查 epoch 后再次获取同一把锁
     pub(crate) fn save_locked(&self, path: &PathBuf) -> AppResult<()> {
         let json = serde_json::to_string_pretty(self)?;
@@ -113,6 +131,8 @@ impl PlaylistStore {
             name,
             tracks: Vec::new(),
             modified_at: chrono::Utc::now().timestamp_millis() as u64,
+            custom_cover_url: None,
+            custom_cover_updated_at: 0,
         });
         self.deleted_playlist_ids.retain(|deleted_id| *deleted_id != id);
         self.playlists.last().unwrap()

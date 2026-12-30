@@ -250,7 +250,8 @@ internal val sharedBiliVideoInfoCache = BiliVideoInfoCache()
 internal suspend fun PlayerManager.expandBiliVideoPartsAfterCurrent(
     tappedKey: String,
     client: BiliClient,
-    infoCache: BiliVideoInfoCache = sharedBiliVideoInfoCache
+    infoCache: BiliVideoInfoCache = sharedBiliVideoInfoCache,
+    expectedQueue: List<SongItem>? = null
 ): Boolean {
     val tapped = withContext(Dispatchers.Main.immediate) {
         currentPlaylist.getOrNull(currentIndex)
@@ -265,7 +266,8 @@ internal suspend fun PlayerManager.expandBiliVideoPartsAfterCurrent(
     if (currentSongFlow.value?.stableKey() != tappedKey) return false
     val parts = buildBiliVideoPartSongs(info, tapped.coverUrl.orEmpty())
     return withContext(Dispatchers.Main.immediate) {
-        if (currentSongFlow.value?.stableKey() != tappedKey) false
+        if (currentSongFlow.value?.stableKey() != tappedKey ||
+            (expectedQueue != null && currentPlaylist !== expectedQueue)) false
         else mergeBiliPartsIntoQueue(
             tappedKey, parts,
             resolvedRootCid = tapped.biliPlaybackCidOrNull() ?: selectBiliPlaybackPage(info.pages, tapped.name)?.cid

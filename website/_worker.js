@@ -15,7 +15,7 @@ export default {
     const asset = await env.ASSETS.fetch(url, { method: request.method })
     const range = request.headers.get('Range')?.match(/^bytes=(\d*)-(\d*)$/i)
     // Pages may omit Content-Length inside the asset binding.
-    const size = Number(asset.headers.get('Content-Length')) || 26163076
+    const size = Number(asset.headers.get('Content-Length')) || 22361061
     if (request.method !== 'GET' || asset.status !== 200 || !asset.body ||
         !size || !range || (!range[1] && !range[2])) {
       const result = new Response(asset.body, asset)

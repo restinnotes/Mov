@@ -1995,7 +1995,7 @@ object GlobalDownloadManager {
                     resolvedDurationMs = song.durationMs
                 )
                 withContext<Unit>(Dispatchers.Main.immediate) {
-                    PlayerManager.playPlaylist(listOf(quickSong), 0)
+                    PlayerManager.playSongAppendingToQueue(quickSong)
                 }
 
                 scheduleDownloadedPlaybackReferenceValidation(appContext, song, playbackReference)

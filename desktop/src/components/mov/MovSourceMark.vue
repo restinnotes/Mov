@@ -30,7 +30,7 @@ const BRAND_COLORS: Record<string, string> = {
   bilibili: '#1296DB',
   youtube: '#FF0000',
   netease: '#DF2637',
-  qq: '#1296DB',
+  qq: '#31C27C',
 }
 
 const brandStyle = computed(() => {

@@ -20,6 +20,7 @@ enum class NeteaseExploreSearchType(val apiType: Int) {
 internal val classicalNeteaseSearchTypes = listOf(
     NeteaseExploreSearchType.SONG,
     NeteaseExploreSearchType.ALBUM,
+    NeteaseExploreSearchType.ARTIST,
     NeteaseExploreSearchType.PLAYLIST,
     NeteaseExploreSearchType.PODCAST,
     NeteaseExploreSearchType.VOICE

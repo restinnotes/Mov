@@ -18,7 +18,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.core.player.PlayerManager
-import moe.ouom.neriplayer.core.player.playback.playPlaylistImpl
 import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.data.model.stableKey
 import moe.ouom.neriplayer.data.sync.model.SyncSong
@@ -90,7 +89,8 @@ internal object MovPlayback {
             combine(player.currentSongFlow, player.isPlayingFlow) { song, playing ->
                 song?.stableKey() to playing
             }.collect { (key, playing) ->
-                if (session?.key != key) reset()
+                val resumedFromPause = playing && !lastPlaying
+                if (session?.key != key || (session?.lost == true && resumedFromPause)) reset()
                 if (key != null && playing && session == null) start(key)
                 else if (session != null && playing != lastPlaying) {
                     // A seek may briefly enter buffering. Keep its two-second debounce.
@@ -321,12 +321,8 @@ internal object MovPlayback {
         scope.launch {
             read(true)
             val latest = current.value?.takeIf { it.sessionId == selected.sessionId } ?: return@launch
-            val queue = player.currentQueueFlow.value.toMutableList()
-            val existing = queue.indexOfFirst { it.stableKey() == latest.song.stableKey() }
-            if (existing < 0) queue.add(latest.song)
             reset()
-            player.playPlaylistImpl(queue, if (existing < 0) queue.lastIndex else existing,
-                handoffPositionMs = latest.estimate().resumeMs)
+            player.playSongAppendingToQueue(latest.song, resumeMs = latest.estimate().resumeMs)
         }
     }
 }

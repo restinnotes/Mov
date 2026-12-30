@@ -2,8 +2,8 @@ import { computed, ref, watch, type Ref } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import type { SearchResult } from '@/stores/search'
 
-export const qqKinds = ['song', 'album', 'playlist', 'mine'] as const
-interface Collection {
+export const qqKinds = ['song', 'album', 'singer', 'playlist', 'mine'] as const
+export interface QqCollection {
   key: string
   numeric: string
   title: string
@@ -11,20 +11,26 @@ interface Collection {
   cover_url: string
   count: number
   year: string
+  kind?: 'album' | 'playlist' | 'singer' | 'mine'
 }
 
 export function useQqBrowser(tab: Ref<string>, query: Ref<string>) {
   const kind = ref<typeof qqKinds[number]>('song')
-  const albums = ref<Collection[]>([])
+  const albums = ref<QqCollection[]>([])
   const tracks = ref<SearchResult[]>([])
-  const selected = ref<Collection | null>(null)
+  const selected = ref<QqCollection | null>(null)
+  const parentSinger = ref<QqCollection | null>(null)
+  const singerTab = ref<'songs' | 'albums'>('songs')
+  const singerAlbums = ref<QqCollection[]>([])
   const loading = ref(false)
   const signingIn = ref(false)
   const error = ref('')
   const more = ref(false)
   const enabled = computed(() => tab.value === 'qq')
+  const isViewingSinger = computed(() => selected.value?.kind === 'singer')
   let version = 0
   let page = 0
+  let suppressNextReset = false
 
   async function load() {
     const detail = selected.value
@@ -34,13 +40,57 @@ export function useQqBrowser(tab: Ref<string>, query: Ref<string>) {
     error.value = ''
     loading.value = true
     try {
-      const name = detail ? kind.value === 'album' ? 'albumTracks' : 'playlistTracks' : kind.value
-      const data = await invoke<{ items: Array<SearchResult | Collection>; more: boolean }>('qq_browse', {
-        kind: name, query: q, page: detail ? 1 : page + 1,
+      let name: string
+      let targetPage: number
+      if (detail) {
+        const detailKind = detail.kind ?? (kind.value === 'album' ? 'album' : kind.value === 'singer' ? 'singer' : 'playlist')
+        if (detailKind === 'singer') {
+          name = singerTab.value === 'albums' ? 'singerAlbums' : 'singerSongs'
+          targetPage = page + 1
+        } else {
+          name = detailKind === 'album' ? 'albumTracks' : 'playlistTracks'
+          targetPage = 1
+        }
+      } else {
+        name = kind.value
+        targetPage = page + 1
+      }
+      const data = await invoke<{ items: Array<SearchResult | QqCollection>; more: boolean }>('qq_browse', {
+        kind: name,
+        query: q,
+        page: targetPage,
       })
       if (request !== version) return
       if (detail) {
+        const detailKind = detail.kind ?? (kind.value === 'album' ? 'album' : kind.value === 'singer' ? 'singer' : 'playlist')
+        if (detailKind === 'singer') {
+          if (singerTab.value === 'albums') {
+            const seen = new Set(singerAlbums.value.map(a => a.key))
+            const before = singerAlbums.value.length
+            for (const item of data.items as QqCollection[]) {
+              if (!seen.has(item.key)) {
+                seen.add(item.key)
+                singerAlbums.value.push({ ...item, kind: 'album' })
+              }
+            }
+            page++
+            more.value = data.more && singerAlbums.value.length > before
+          } else {
+            const seen = new Set(tracks.value.map(t => t.id))
+            const before = tracks.value.length
+            for (const item of data.items as SearchResult[]) {
+              if (!seen.has(item.id)) {
+                seen.add(item.id)
+                tracks.value.push(item)
+              }
+            }
+            page++
+            more.value = data.more && tracks.value.length > before
+          }
+          return
+        }
         tracks.value = data.items as SearchResult[]
+        more.value = false
         return
       }
       const before = tracks.value.length + albums.value.length
@@ -52,7 +102,7 @@ export function useQqBrowser(tab: Ref<string>, query: Ref<string>) {
           if (mids.has(item.key) || (item.numeric && item.numeric !== '0' && numeric.has(item.numeric))) continue
           mids.add(item.key)
           numeric.add(item.numeric)
-          albums.value.push(item)
+          albums.value.push({ ...item, kind: item.kind ?? (kind.value === 'song' ? undefined : kind.value) })
         } else if (!ids.has(item.id)) {
           ids.add(item.id)
           tracks.value.push(item)
@@ -67,13 +117,69 @@ export function useQqBrowser(tab: Ref<string>, query: Ref<string>) {
     }
   }
 
-  function open(album: Collection | null) {
+  function open(item: QqCollection | null) {
     version++
-    selected.value = album
+    if (item === null && parentSinger.value && selected.value?.kind !== 'singer') {
+      // Back from singer's album -> return to singer view
+      const backSinger = parentSinger.value
+      parentSinger.value = null
+      selected.value = backSinger
+      tracks.value = []
+      singerAlbums.value = []
+      page = 0
+      more.value = false
+      error.value = ''
+      loading.value = false
+      void load()
+      return
+    }
+    if (item && selected.value?.kind === 'singer' && item.kind === 'album') {
+      parentSinger.value = selected.value
+    } else if (item === null) {
+      parentSinger.value = null
+    }
+    selected.value = item
     tracks.value = []
+    singerAlbums.value = []
+    if (item?.kind === 'singer') {
+      singerTab.value = 'songs'
+    }
+    page = 0
+    more.value = false
     error.value = ''
     loading.value = false
-    if (album) void load()
+    if (item) void load()
+  }
+
+  function setSingerTab(nextTab: 'songs' | 'albums') {
+    if (singerTab.value === nextTab) return
+    singerTab.value = nextTab
+    version++
+    tracks.value = []
+    singerAlbums.value = []
+    page = 0
+    more.value = false
+    error.value = ''
+    if (selected.value?.kind === 'singer') void load()
+  }
+
+  function openSinger(mid: string, name: string) {
+    const cleanMid = mid.trim()
+    if (!cleanMid) return
+    suppressNextReset = true
+    parentSinger.value = null
+    kind.value = 'singer'
+    const item: QqCollection = {
+      key: cleanMid,
+      numeric: '',
+      title: name || cleanMid,
+      artist: '',
+      cover_url: `https://y.gtimg.cn/music/photo_new/T001R300x300M000${cleanMid}.jpg`,
+      count: 0,
+      year: '',
+      kind: 'singer',
+    }
+    open(item)
   }
 
   async function signIn() {
@@ -83,7 +189,6 @@ export function useQqBrowser(tab: Ref<string>, query: Ref<string>) {
     try {
       await invoke<string>('login_qq')
       if (!enabled.value || (request !== version && kind.value !== 'mine')) return
-      // A different account may have signed in. Discard the previous account's rows.
       open(null)
       albums.value = []
       page = 0
@@ -97,6 +202,13 @@ export function useQqBrowser(tab: Ref<string>, query: Ref<string>) {
   }
 
   watch([enabled, kind, () => kind.value === 'mine' ? '' : query.value.trim()], (_, __, cleanup) => {
+    if (suppressNextReset && enabled.value && selected.value?.kind === 'singer') {
+      suppressNextReset = false
+      void load()
+      return
+    }
+    suppressNextReset = false
+    parentSinger.value = null
     open(null)
     albums.value = []
     page = 0
@@ -106,5 +218,22 @@ export function useQqBrowser(tab: Ref<string>, query: Ref<string>) {
     cleanup(() => clearTimeout(timer))
   }, { immediate: true })
 
-  return { kind, albums, tracks, selected, loading, error, more, open, load, signingIn, signIn }
+  return {
+    kind,
+    albums,
+    tracks,
+    selected,
+    isViewingSinger,
+    singerTab,
+    singerAlbums,
+    loading,
+    error,
+    more,
+    open,
+    openSinger,
+    setSingerTab,
+    load,
+    signingIn,
+    signIn,
+  }
 }

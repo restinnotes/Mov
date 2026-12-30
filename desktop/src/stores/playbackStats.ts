@@ -15,6 +15,12 @@ import { createLogger } from '@/utils/logger'
 
 const log = createLogger('playbackStats')
 
+function isDemoStubActive(): boolean {
+  return import.meta.env.VITE_MOV_DEMO_STUB === 'true' ||
+    (import.meta.env.DEV && typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('demoStub') === '1')
+}
+
 export type StatsPeriod = 'day' | 'week' | 'month' | 'year' | 'all'
 export type StatsSortMode = 'listenTime' | 'playCount'
 
@@ -78,7 +84,7 @@ export const usePlaybackStatsStore = defineStore('playbackStats', () => {
   let flushTimer: ReturnType<typeof setInterval> | null = null
 
   async function submit(snapshot: PlaybackStatsSnapshot<TrackedPlayback> | null) {
-    if (!snapshot) return
+    if (!snapshot || isDemoStubActive()) return
     try {
       await invoke('record_playback_session', {
         session: {
@@ -168,6 +174,7 @@ export const usePlaybackStatsStore = defineStore('playbackStats', () => {
   }
 
   async function refresh() {
+    if (isDemoStubActive()) return
     loading.value = true
     try {
       const overview = await invoke<StatsSummary[]>('get_playback_stats_overview')

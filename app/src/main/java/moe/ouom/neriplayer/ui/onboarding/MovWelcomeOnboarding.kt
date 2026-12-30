@@ -34,13 +34,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.QueueMusic
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.CloudDone
-import androidx.compose.material.icons.outlined.CloudSync
-import androidx.compose.material.icons.outlined.Explore
-import androidx.compose.material.icons.outlined.Swipe
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -59,8 +54,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
@@ -86,10 +79,12 @@ import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.api.qq.QqMusic
 import moe.ouom.neriplayer.core.classical.ClassicalLowPower
 import moe.ouom.neriplayer.core.classical.MovRecordingSource
+import moe.ouom.neriplayer.core.demo.MovDemoStub
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.data.auth.common.SavedCookieAuthState
 import moe.ouom.neriplayer.data.auth.youtube.YouTubeAuthState
 import moe.ouom.neriplayer.data.stats.OpenStatsManager
+import moe.ouom.neriplayer.data.sync.webdav.MovCredentialVaultStore
 import moe.ouom.neriplayer.data.sync.webdav.WebDavStorage
 import moe.ouom.neriplayer.ui.component.classical.MovSourceMark
 import moe.ouom.neriplayer.ui.component.classical.movSourceMarkTint
@@ -113,12 +108,12 @@ import moe.ouom.neriplayer.ui.viewmodel.debug.NeteaseAuthEvent
 import moe.ouom.neriplayer.ui.viewmodel.debug.NeteaseAuthViewModel
 
 private const val MOV_ONBOARDING_PREFS = "mov_welcome_onboarding"
-private const val KEY_COMPLETED_V1 = "completed_v1"
+private const val KEY_COMPLETED_V2 = "completed_v2"
+private const val KEY_HINTS_RESET_V2 = "hints_reset_v2"
 
 internal enum class MovWelcomeStep {
     Platforms,
-    CloudAndStats,
-    QuickTips
+    Account
 }
 
 internal fun shouldShowMovWelcomeOnboarding(
@@ -127,23 +122,30 @@ internal fun shouldShowMovWelcomeOnboarding(
     hasAnyPlatformAuth: Boolean,
     hasPlayHistory: Boolean
 ): Boolean {
-    if (completed) return false
-    if (hasMovCloud || hasAnyPlatformAuth || hasPlayHistory) return false
-    return true
+    // 0.2.0 replays onboarding once for upgrading users until they complete v2.
+    return !completed
 }
 
 internal object MovWelcomeOnboardingPrefs {
     fun isCompleted(context: Context): Boolean =
         context.applicationContext
             .getSharedPreferences(MOV_ONBOARDING_PREFS, Context.MODE_PRIVATE)
-            .getBoolean(KEY_COMPLETED_V1, false)
+            .getBoolean(KEY_COMPLETED_V2, false)
 
     fun markCompleted(context: Context) {
         context.applicationContext
             .getSharedPreferences(MOV_ONBOARDING_PREFS, Context.MODE_PRIVATE)
             .edit()
-            .putBoolean(KEY_COMPLETED_V1, true)
+            .putBoolean(KEY_COMPLETED_V2, true)
             .apply()
+    }
+
+    fun consumeHintsResetForV2(context: Context): Boolean {
+        val prefs = context.applicationContext
+            .getSharedPreferences(MOV_ONBOARDING_PREFS, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_HINTS_RESET_V2, false)) return false
+        prefs.edit().putBoolean(KEY_HINTS_RESET_V2, true).apply()
+        return true
     }
 }
 
@@ -167,28 +169,23 @@ internal fun MovWelcomeOnboardingHost() {
     var visible by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(appContext) {
-        val shouldShow = withContext(Dispatchers.IO) {
-            val completed = MovWelcomeOnboardingPrefs.isCompleted(appContext)
-            if (completed) return@withContext false
-
-            val hasMovCloud = runCatching { WebDavStorage(appContext).isConfigured() }.getOrDefault(false)
-            val hasBili = runCatching { AppContainer.biliCookieRepo.getCookiesOnce().isNotEmpty() }.getOrDefault(false)
-            val hasNetease = runCatching { AppContainer.neteaseCookieRepo.getCookiesOnce().isNotEmpty() }.getOrDefault(false)
-            val hasYouTube = runCatching { AppContainer.youtubeAuthRepo.getAuthOnce().hasSavedAuthMaterial() }.getOrDefault(false)
-            val hasQq = runCatching { QqMusic.account().isNotEmpty() }.getOrDefault(false)
-            val hasHistory = runCatching { AppContainer.playHistoryRepo.historyFlow.value.isNotEmpty() }.getOrDefault(false)
-
-            val show = shouldShowMovWelcomeOnboarding(
-                completed = false,
-                hasMovCloud = hasMovCloud,
-                hasAnyPlatformAuth = hasBili || hasNetease || hasYouTube || hasQq,
-                hasPlayHistory = hasHistory
-            )
-            if (!show) {
-                // Existing active user upgrading from an earlier version: mark silently without interrupting.
-                MovWelcomeOnboardingPrefs.markCompleted(appContext)
+        if (MovDemoStub.enabled) {
+            if (MovDemoStub.pendingScreen.value == "onboarding") {
+                visible = true
             }
-            show
+            return@LaunchedEffect
+        }
+        val shouldShow = withContext(Dispatchers.IO) {
+            if (MovWelcomeOnboardingPrefs.consumeHintsResetForV2(appContext)) {
+                moe.ouom.neriplayer.ui.component.classical.resetAllMovCoachHints(appContext)
+            }
+            val completed = MovWelcomeOnboardingPrefs.isCompleted(appContext)
+            shouldShowMovWelcomeOnboarding(
+                completed = completed,
+                hasMovCloud = false,
+                hasAnyPlatformAuth = false,
+                hasPlayHistory = false
+            )
         }
         if (shouldShow) {
             visible = true
@@ -202,6 +199,14 @@ internal fun MovWelcomeOnboardingHost() {
         }
     }
 
+    if (MovDemoStub.enabled) {
+        val demoScreen by MovDemoStub.pendingScreen.collectAsStateWithLifecycle()
+        val demoSeq by MovDemoStub.pendingScreenSeq.collectAsStateWithLifecycle()
+        LaunchedEffect(demoScreen, demoSeq) {
+            visible = demoScreen == "onboarding"
+        }
+    }
+
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn(tween(220, easing = FastOutSlowInEasing)),
@@ -210,6 +215,9 @@ internal fun MovWelcomeOnboardingHost() {
         MovWelcomeOnboardingScreen(
             onFinish = {
                 MovWelcomeOnboardingPrefs.markCompleted(appContext)
+                if (MovDemoStub.enabled) {
+                    MovDemoStub.clearOnboardingRequest()
+                }
                 visible = false
             }
         )
@@ -232,24 +240,24 @@ private fun MovWelcomeOnboardingScreen(
     var loginSuccessTitle by remember { mutableStateOf<String?>(null) }
 
     // Platform auth sheets
-    var showBiliSheet by remember { mutableStateOf(false) }
-    var showBiliSavedCookieDialog by remember { mutableStateOf(false) }
+    var showBiliSheet by rememberSaveable { mutableStateOf(false) }
+    var showBiliSavedCookieDialog by rememberSaveable { mutableStateOf(false) }
     var biliSheetTab by rememberSaveable { mutableIntStateOf(0) }
 
-    var showNeteaseSheet by remember { mutableStateOf(false) }
-    var showNeteaseConfirm by remember { mutableStateOf(false) }
-    var showNeteaseSavedCookieDialog by remember { mutableStateOf(false) }
-    var neteaseMaskedPhone by remember { mutableStateOf<String?>(null) }
+    var showNeteaseSheet by rememberSaveable { mutableStateOf(false) }
+    var showNeteaseConfirm by rememberSaveable { mutableStateOf(false) }
+    var showNeteaseSavedCookieDialog by rememberSaveable { mutableStateOf(false) }
+    var neteaseMaskedPhone by rememberSaveable { mutableStateOf<String?>(null) }
     var neteaseSheetTab by rememberSaveable { mutableIntStateOf(0) }
 
-    var showQqSheet by remember { mutableStateOf(false) }
-    var showQqSavedCookieDialog by remember { mutableStateOf(false) }
+    var showQqSheet by rememberSaveable { mutableStateOf(false) }
+    var showQqSavedCookieDialog by rememberSaveable { mutableStateOf(false) }
     var qqSheetTab by rememberSaveable { mutableIntStateOf(0) }
     var qqAccountId by remember { mutableStateOf("") }
     var qqChecking by remember { mutableStateOf(true) }
 
-    var showYouTubeSheet by remember { mutableStateOf(false) }
-    var showYouTubeSavedCookieDialog by remember { mutableStateOf(false) }
+    var showYouTubeSheet by rememberSaveable { mutableStateOf(false) }
+    var showYouTubeSavedCookieDialog by rememberSaveable { mutableStateOf(false) }
     var youTubeSheetTab by rememberSaveable { mutableIntStateOf(0) }
 
     // Mov. Cloud dialog
@@ -257,9 +265,13 @@ private fun MovWelcomeOnboardingScreen(
     var movCloudInitialRegister by remember { mutableStateOf(true) }
     var showClearWebDavDialog by remember { mutableStateOf(false) }
 
-    // Open Stats state
+    // Open Stats state: default-checked only for brand-new users in onboarding, committed on finish (not skip)
     val openStatsManager = remember(appContext) { OpenStatsManager(appContext) }
-    var openStatsEnabled by remember { mutableStateOf(openStatsManager.isEnabled()) }
+    var openStatsEnabled by remember {
+        mutableStateOf(
+            if (openStatsManager.hasExplicitChoice()) openStatsManager.isEnabled() else true
+        )
+    }
 
     val biliVm: BiliAuthViewModel = viewModel()
     val biliState by biliVm.uiState.collectAsStateWithLifecycle()
@@ -269,10 +281,20 @@ private fun MovWelcomeOnboardingScreen(
     val youTubeState by youTubeVm.uiState.collectAsStateWithLifecycle()
     val webDavVm: WebDavSyncViewModel = viewModel()
     val webDavState by webDavVm.uiState.collectAsStateWithLifecycle()
+    val credStore = remember(appContext) { MovCredentialVaultStore(appContext) }
+    var platformCredSyncEnabled by remember { mutableStateOf(true) }
     val qqAccountRevision by QqMusic.accountRevision.collectAsStateWithLifecycle()
 
     LaunchedEffect(webDavVm, context) {
         webDavVm.initialize(context)
+    }
+
+    LaunchedEffect(webDavState.isMovCloud, webDavState.username, showMovCloudDialog) {
+        if (webDavState.isMovCloud && webDavState.username.isNotBlank()) {
+            platformCredSyncEnabled = withContext(Dispatchers.IO) {
+                credStore.isSyncEnabled(webDavState.username)
+            }
+        }
     }
 
     LaunchedEffect(qqAccountRevision) {
@@ -422,7 +444,7 @@ private fun MovWelcomeOnboardingScreen(
 
             Spacer(Modifier.height(14.dp))
 
-            // 3-segment thin progress indicator
+            // 2-segment thin progress indicator
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -470,6 +492,42 @@ private fun MovWelcomeOnboardingScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         when (step) {
+                            MovWelcomeStep.Account -> MovWelcomeAccountStep(
+                                webDavState = webDavState,
+                                platformCredSyncEnabled = platformCredSyncEnabled,
+                                openStatsEnabled = openStatsEnabled,
+                                onRegisterMovCloud = {
+                                    webDavVm.clearMessages()
+                                    movCloudInitialRegister = true
+                                    showMovCloudDialog = true
+                                },
+                                onLoginMovCloud = {
+                                    webDavVm.clearMessages()
+                                    movCloudInitialRegister = false
+                                    showMovCloudDialog = true
+                                },
+                                onToggleAutoSync = { enabled ->
+                                    webDavVm.toggleAutoSync(context, enabled)
+                                },
+                                onTogglePlatformCredSync = { enabled ->
+                                    val account = webDavState.username
+                                    if (account.isNotBlank()) {
+                                        platformCredSyncEnabled = enabled
+                                        scope.launch(Dispatchers.IO) {
+                                            credStore.setSyncEnabled(account, enabled)
+                                            credStore.setAutoRestoreEnabled(account, enabled)
+                                            if (enabled && webDavState.hasRecovery && !webDavState.requiresRecovery) {
+                                                moe.ouom.neriplayer.data.sync.webdav.MovAccountBindingClient
+                                                    .autoSyncWithMasterKey(appContext, enableIfNoCloudVault = true)
+                                            }
+                                        }
+                                    }
+                                },
+                                onOpenStatsChange = { enabled ->
+                                    openStatsEnabled = enabled
+                                }
+                            )
+
                             MovWelcomeStep.Platforms -> MovWelcomePlatformsStep(
                                 inlineMessage = inlineMessage,
                                 onDismissInline = { inlineMessage = null },
@@ -516,32 +574,9 @@ private fun MovWelcomeOnboardingScreen(
                                         youTubeSheetTab = 0
                                         showYouTubeSheet = true
                                     }
-                                }
+                                },
+                                onJumpToAccount = { stepIndex = 1 }
                             )
-
-                            MovWelcomeStep.CloudAndStats -> MovWelcomeCloudAndStatsStep(
-                                webDavState = webDavState,
-                                openStatsEnabled = openStatsEnabled,
-                                onRegisterMovCloud = {
-                                    webDavVm.clearMessages()
-                                    movCloudInitialRegister = true
-                                    showMovCloudDialog = true
-                                },
-                                onLoginMovCloud = {
-                                    webDavVm.clearMessages()
-                                    movCloudInitialRegister = false
-                                    showMovCloudDialog = true
-                                },
-                                onToggleAutoSync = { enabled ->
-                                    webDavVm.toggleAutoSync(context, enabled)
-                                },
-                                onOpenStatsChange = { enabled ->
-                                    openStatsEnabled = enabled
-                                    openStatsManager.setEnabled(enabled)
-                                }
-                            )
-
-                            MovWelcomeStep.QuickTips -> MovWelcomeQuickTipsStep()
                         }
                         Spacer(Modifier.height(8.dp))
                     }
@@ -573,6 +608,7 @@ private fun MovWelcomeOnboardingScreen(
                         if (stepIndex < steps.lastIndex) {
                             stepIndex += 1
                         } else {
+                            openStatsManager.setEnabled(openStatsEnabled)
                             onFinish()
                         }
                     },
@@ -701,18 +737,11 @@ private fun MovWelcomeOnboardingScreen(
 
 @Composable
 private fun MovStepHeading(
-    kicker: String,
     title: String,
     subtitle: String
 ) {
     val colors = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            text = kicker,
-            style = MaterialTheme.typography.labelLarge,
-            color = colors.primary,
-            fontWeight = FontWeight.SemiBold
-        )
         Text(
             text = title,
             style = MaterialTheme.typography.headlineSmall.copy(
@@ -732,6 +761,184 @@ private fun MovStepHeading(
 }
 
 @Composable
+private fun MovWelcomeAccountStep(
+    webDavState: WebDavSyncUiState,
+    platformCredSyncEnabled: Boolean,
+    openStatsEnabled: Boolean,
+    onRegisterMovCloud: () -> Unit,
+    onLoginMovCloud: () -> Unit,
+    onToggleAutoSync: (Boolean) -> Unit,
+    onTogglePlatformCredSync: (Boolean) -> Unit,
+    onOpenStatsChange: (Boolean) -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    MovStepHeading(
+        title = "Mov. 账号",
+        subtitle = "在手机和电脑间端到端加密同步歌单、听歌记录与平台登录态，两项均可单独开关。"
+    )
+    Spacer(Modifier.height(4.dp))
+
+    // Card 1: Mov. Cloud
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = if (webDavState.isMovCloud) colors.primaryContainer.copy(alpha = 0.42f) else colors.surfaceContainerLow,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (webDavState.isMovCloud) colors.primary.copy(alpha = 0.4f) else colors.outlineVariant.copy(alpha = 0.55f)
+        )
+    ) {
+        if (webDavState.isMovCloud) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        modifier = Modifier.size(40.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        color = colors.primaryContainer
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Outlined.CloudDone,
+                                contentDescription = null,
+                                tint = colors.onPrimaryContainer
+                            )
+                        }
+                    }
+                    Text(
+                        text = "已登录 · ${webDavState.username}",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "同步歌单、听歌记录与跨设备续听",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Switch(
+                        checked = webDavState.autoSyncEnabled,
+                        onCheckedChange = onToggleAutoSync
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "同步平台登录态（端到端加密）",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (webDavState.hasRecovery) colors.onSurface else colors.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Switch(
+                        checked = platformCredSyncEnabled && webDavState.hasRecovery,
+                        enabled = webDavState.hasRecovery,
+                        onCheckedChange = onTogglePlatformCredSync
+                    )
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                HapticButton(
+                    onClick = onRegisterMovCloud,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("注册账号")
+                }
+                HapticOutlinedButton(
+                    onClick = onLoginMovCloud,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("登录已有账号")
+                }
+            }
+        }
+    }
+
+    Text(
+        text = "云同步走海外节点，直连失败请开代理，也可稍后在设置改用坚果云 WebDAV。",
+        style = MaterialTheme.typography.bodySmall,
+        color = colors.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 4.dp)
+    )
+
+    // Card 2: Compact Single-Row Open Stats Toggle
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = colors.surfaceContainerLow,
+        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                modifier = Modifier.size(40.dp),
+                shape = RoundedCornerShape(12.dp),
+                color = colors.surfaceContainerHigh
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Outlined.BarChart,
+                        contentDescription = null,
+                        tint = colors.primary
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "匿名开放统计（可随时关闭）",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onSurface
+                )
+                Text(
+                    text = "上传独立随机编号、日期、来源、曲库标准 ID 与实听时长次数；不传账号、歌单、原标题或本地路径。完成引导后生效。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant
+                )
+            }
+            Switch(
+                checked = openStatsEnabled,
+                onCheckedChange = onOpenStatsChange
+            )
+        }
+    }
+}
+
+@Composable
 private fun MovWelcomePlatformsStep(
     inlineMessage: String?,
     onDismissInline: () -> Unit,
@@ -746,12 +953,12 @@ private fun MovWelcomePlatformsStep(
     onBiliClick: () -> Unit,
     onNeteaseClick: () -> Unit,
     onQqClick: () -> Unit,
-    onYouTubeClick: () -> Unit
+    onYouTubeClick: () -> Unit,
+    onJumpToAccount: () -> Unit
 ) {
     MovStepHeading(
-        kicker = "第 1 步 · 音源平台",
-        title = "关联你常用的音乐平台",
-        subtitle = "不登录也能直接搜索录音或播放本地音频；连上常用平台后，可直接导入歌单、收藏夹并获得更高音质。"
+        title = "连接音乐平台",
+        subtitle = "跳过也能听本地和公开录音。"
     )
     Spacer(Modifier.height(4.dp))
 
@@ -759,54 +966,62 @@ private fun MovWelcomePlatformsStep(
         InlineMessage(text = it, onClose = onDismissInline)
     }
 
+    val biliConnected = biliState == SavedCookieAuthState.Valid
     MovPlatformOnboardingRow(
         source = MovRecordingSource.BILIBILI,
         title = stringResource(R.string.platform_bilibili),
-        benefit = "追更关注 UP 主、导入收藏夹与高清音质",
-        connected = biliState == SavedCookieAuthState.Valid,
-        statusText = if (biliState == SavedCookieAuthState.Valid) "已连接" else "未连接",
+        connected = biliConnected,
+        expired = false,
+        statusText = when (biliState) {
+            SavedCookieAuthState.Valid -> "已连接"
+            SavedCookieAuthState.Checking -> "检查中…"
+            SavedCookieAuthState.Missing -> null
+        },
         actionText = if (hasSavedBili) "管理" else "连接",
         onClick = onBiliClick
     )
+
+    val neteaseConnected = neteaseState == SavedCookieAuthState.Valid
     MovPlatformOnboardingRow(
         source = MovRecordingSource.NETEASE,
         title = stringResource(R.string.platform_netease),
-        benefit = "导入个人歌单、专辑检索与会员音质",
-        connected = neteaseState == SavedCookieAuthState.Valid,
-        statusText = if (neteaseState == SavedCookieAuthState.Valid) "已连接" else "未连接",
+        connected = neteaseConnected,
+        expired = false,
+        statusText = when (neteaseState) {
+            SavedCookieAuthState.Valid -> "已连接"
+            SavedCookieAuthState.Checking -> "检查中…"
+            SavedCookieAuthState.Missing -> null
+        },
         actionText = if (hasSavedNetease) "管理" else "连接",
         onClick = onNeteaseClick
     )
+
     val qqConnected = qqAccountId.isNotEmpty() && qqAccountId != "expired"
+    val qqExpired = qqAccountId == "expired"
     MovPlatformOnboardingRow(
         source = MovRecordingSource.QQ,
         title = stringResource(R.string.qq_source),
-        benefit = "古典唱片专辑检索、个人歌单与高品质播放",
         connected = qqConnected,
+        expired = qqExpired,
         statusText = when {
             qqChecking -> "检查中…"
-            qqAccountId == "expired" -> "已过期"
+            qqExpired -> "已过期"
             qqConnected -> "已连接"
-            else -> "未连接"
+            else -> null
         },
         actionText = if (qqAccountId.isNotEmpty()) "管理" else "连接",
         onClick = onQqClick
     )
-    MovPlatformOnboardingRow(
-        source = MovRecordingSource.YOUTUBE,
-        title = stringResource(R.string.common_youtube),
-        benefit = "海外古典曲库与个人播放列表",
-        connected = youTubeState == YouTubeAuthState.Valid,
-        statusText = if (youTubeState == YouTubeAuthState.Valid) "已连接" else "未连接",
-        actionText = if (hasSavedYouTube) "管理" else "连接",
-        onClick = onYouTubeClick
-    )
 
     Spacer(Modifier.height(2.dp))
     Text(
-        text = "可现在连接，也可以直接点「下一步」跳过，稍后随时在「设置 → 账号与音源」里配置。",
+        text = "已有 Mov. 账号？直接登录 →",
         style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onJumpToAccount)
+            .padding(horizontal = 4.dp, vertical = 6.dp)
     )
 }
 
@@ -814,9 +1029,9 @@ private fun MovWelcomePlatformsStep(
 private fun MovPlatformOnboardingRow(
     source: MovRecordingSource,
     title: String,
-    benefit: String,
     connected: Boolean,
-    statusText: String,
+    expired: Boolean,
+    statusText: String?,
     actionText: String,
     onClick: () -> Unit
 ) {
@@ -836,12 +1051,12 @@ private fun MovPlatformOnboardingRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 14.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
-                modifier = Modifier.size(42.dp),
+                modifier = Modifier.size(40.dp),
                 shape = RoundedCornerShape(12.dp),
                 color = colors.surfaceContainerHigh
             ) {
@@ -853,35 +1068,31 @@ private fun MovPlatformOnboardingRow(
                     )
                 }
             }
-            Column(
+            Row(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (statusText != null) {
                     Text(
                         text = statusText,
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (connected) colors.primary else colors.onSurfaceVariant
+                        color = when {
+                            expired -> colors.error
+                            connected -> colors.primary
+                            else -> colors.onSurfaceVariant
+                        },
+                        maxLines = 1
                     )
                 }
-                Text(
-                    text = benefit,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
             HapticOutlinedButton(
                 onClick = onClick,
@@ -893,280 +1104,6 @@ private fun MovPlatformOnboardingRow(
                     text = actionText,
                     style = MaterialTheme.typography.labelMedium,
                     maxLines = 1
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun MovWelcomeCloudAndStatsStep(
-    webDavState: WebDavSyncUiState,
-    openStatsEnabled: Boolean,
-    onRegisterMovCloud: () -> Unit,
-    onLoginMovCloud: () -> Unit,
-    onToggleAutoSync: (Boolean) -> Unit,
-    onOpenStatsChange: (Boolean) -> Unit
-) {
-    val colors = MaterialTheme.colorScheme
-    MovStepHeading(
-        kicker = "第 2 步 · 同步与统计",
-        title = "直接注册账号开启云同步",
-        subtitle = "不用配置服务器或 WebDAV。在这里注册一个 Mov. 账号，手机、电脑和网页端就能自动同步歌单与收听进度。"
-    )
-    Spacer(Modifier.height(4.dp))
-
-    // Card 1: Mov. Cloud Sync
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = if (webDavState.isMovCloud) colors.primaryContainer.copy(alpha = 0.42f) else colors.surfaceContainerLow,
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (webDavState.isMovCloud) colors.primary.copy(alpha = 0.4f) else colors.outlineVariant.copy(alpha = 0.55f)
-        )
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    modifier = Modifier.size(42.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    color = colors.primaryContainer
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = if (webDavState.isMovCloud) Icons.Outlined.CloudDone else Icons.Outlined.CloudSync,
-                            contentDescription = null,
-                            tint = colors.onPrimaryContainer
-                        )
-                    }
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Mov. 跨端云同步",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.onSurface
-                    )
-                    Text(
-                        text = if (webDavState.isMovCloud) {
-                            "已登录 · ${webDavState.username}"
-                        } else {
-                            "只需用户名和密码，支持端到端加密与跨设备续听"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (webDavState.isMovCloud) colors.primary else colors.onSurfaceVariant
-                    )
-                }
-            }
-
-            if (webDavState.isMovCloud) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "自动同步歌单、收藏与统计",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.onSurface
-                        )
-                        Text(
-                            text = "换设备登录同一账号即可接续收听",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = webDavState.autoSyncEnabled,
-                        onCheckedChange = onToggleAutoSync
-                    )
-                }
-            } else {
-                Text(
-                    text = "同步内容包括歌单、我喜欢的音乐、最近播放、收听统计与跨设备续听；也可以稍后在设置里改用 GitHub 或自定义 WebDAV。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                    lineHeight = 19.sp
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    HapticButton(
-                        onClick = onRegisterMovCloud,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("注册新账号")
-                    }
-                    HapticOutlinedButton(
-                        onClick = onLoginMovCloud,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("登录已有账号")
-                    }
-                }
-            }
-        }
-    }
-
-    // Card 2: Open Stats opt-in
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = colors.surfaceContainerLow,
-        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f))
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    modifier = Modifier.size(42.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    color = colors.surfaceContainerHigh
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Outlined.BarChart,
-                            contentDescription = null,
-                            tint = colors.primary
-                        )
-                    }
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "开放统计（可选）",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.onSurface
-                    )
-                    Text(
-                        text = if (openStatsEnabled) "已开启 · 匿名贡献古典收听趋势" else "默认关闭 · 匿名参与社区收听榜单",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (openStatsEnabled) colors.primary else colors.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = openStatsEnabled,
-                    onCheckedChange = onOpenStatsChange
-                )
-            }
-            Text(
-                text = "仅上传去标识化的曲库标准 ID、来源与每日收听时长，不上传标题、本地路径、歌单或账号信息，与私人云同步完全独立。随时可在「设置 → 关于」查看内容或一键撤回。",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-                lineHeight = 19.sp
-            )
-        }
-    }
-}
-
-@Composable
-private fun MovWelcomeQuickTipsStep() {
-    MovStepHeading(
-        kicker = "第 3 步 · 快速上手",
-        title = "几个容易错过的好用细节",
-        subtitle = "花十秒扫一眼，日常听古典会顺手很多。"
-    )
-    Spacer(Modifier.height(4.dp))
-
-    MovQuickTipCard(
-        icon = Icons.AutoMirrored.Outlined.QueueMusic,
-        title = "只收藏想要的乐章",
-        body = "在 B 站播放页长按封面，打开分 P 列表点「多选」，勾选需要的乐章就能按顺序一起加入歌单。"
-    )
-    MovQuickTipCard(
-        icon = Icons.Outlined.Explore,
-        title = "聚合搜索与跨平台混排",
-        body = "在「探索」搜作品名即可横向对比各平台录音；本地文件、B 站、网易云和 QQ 音乐可以放进同一张歌单连播。"
-    )
-    MovQuickTipCard(
-        icon = Icons.Outlined.AutoAwesome,
-        title = "智能歌单 & 实听统计",
-        body = "忘了原视频标题也没关系，「智能歌单」自动按作曲家、作品与演奏者归档听过的录音；统计按真实收听时长累计。"
-    )
-    MovQuickTipCard(
-        icon = Icons.Outlined.Swipe,
-        title = "播放页手势",
-        body = "封面左滑看队列、右滑看简介与评论（支持点击评论时间戳跳转）、长按红心选歌单。首次进播放页也有气泡提示。"
-    )
-
-    Spacer(Modifier.height(2.dp))
-    Text(
-        text = "之后随时可以在「设置 → 关于」重看新手引导或打开完整使用指南。",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-}
-
-@Composable
-private fun MovQuickTipCard(
-    icon: ImageVector,
-    title: String,
-    body: String
-) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = colors.surfaceContainerLow,
-        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f))
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.Top
-        ) {
-            Surface(
-                modifier = Modifier.size(38.dp),
-                shape = RoundedCornerShape(10.dp),
-                color = colors.primaryContainer.copy(alpha = 0.7f)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = colors.onPrimaryContainer,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.onSurface
-                )
-                Text(
-                    text = body,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                    lineHeight = 19.sp
                 )
             }
         }

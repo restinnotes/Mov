@@ -64,13 +64,14 @@ private fun resolveClassicalShelfCardWidth(maxWidth: Dp): Dp {
 internal fun ClassicalRecentShelf(
     recordings: List<ClassicalRecentPlayback>,
     offlineMode: Boolean,
+    maxItems: Int = 4,
     onPlay: (SongItem) -> Unit
 ) {
     val resumeLabel = stringResource(R.string.mov_play_last_recording)
     val metadataLanguage by AppContainer.settingsRepo.classicalMetadataLanguageFlow
         .collectAsStateWithLifecycle(initialValue = ClassicalMetadataLanguage.ENGLISH)
     Column(Modifier.fillMaxWidth()) {
-        recordings.take(4).forEach { recording ->
+        recordings.take(maxItems).forEach { recording ->
             val rowText = rememberRecentRecordingRowText(recording, metadataLanguage)
             val colors = MaterialTheme.colorScheme
             Row(

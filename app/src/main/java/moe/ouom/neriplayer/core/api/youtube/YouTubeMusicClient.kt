@@ -62,8 +62,12 @@ private const val YOUTUBE_MUSIC_CLIENT_NAME_NUM_WEB_REMIX = "67"
 private const val YOUTUBE_MUSIC_CLIENT_NAME_WEB_REMIX = "WEB_REMIX"
 private const val YOUTUBE_WEB_CLIENT_NAME = "WEB"
 private const val YOUTUBE_WEB_CLIENT_NAME_NUM = "1"
-private const val YOUTUBE_WEB_CLIENT_VERSION = "2.20250101.00.00"
+private const val YOUTUBE_WEB_CLIENT_VERSION = "2.20260401.00.00"
+private const val YOUTUBE_MUSIC_FALLBACK_WEB_REMIX_CLIENT_VERSION = "1.20260403.09.00"
 private const val YOUTUBE_WEB_SEARCH_VIDEO_PARAMS = "EgIQAQ%3D%3D"
+private const val YOUTUBE_WEB_SEARCH_CHANNEL_PARAMS = "EgIQAg%3D%3D"
+internal const val YOUTUBE_WEB_CHANNEL_VIDEOS_PARAMS = "EgZ2aWRlb3PyBgQKAjoA"
+internal const val YOUTUBE_WEB_CONTINUATION_PREFIX = "web_cont:"
 private const val YOUTUBE_WEB_SEARCH_PAGE_LIMIT = 3
 private const val YOUTUBE_MUSIC_CONTINUATION_PAGE_LIMIT = 80
 private const val YOUTUBE_MUSIC_MAX_REQUEST_ATTEMPTS = 2
@@ -155,7 +159,8 @@ data class YouTubeMusicSearchResult(
     val coverUrl: String,
     val durationText: String,
     val durationMs: Long,
-    val type: YouTubeMusicSearchResultType
+    val type: YouTubeMusicSearchResultType,
+    val channelId: String = ""
 )
 
 data class YouTubeMusicCreatorSummary(
@@ -380,6 +385,26 @@ internal data class YouTubeMusicHomeSongMetadata(
     val album: String
 )
 
+internal fun isYouTubeMusicAreaUnavailableHtml(html: String): Boolean {
+    if (html.isBlank()) {
+        return true
+    }
+    if (html.contains("YouTube Music is not available in your area", ignoreCase = true)) {
+        return true
+    }
+    return !html.contains("INNERTUBE_API_KEY") && !html.contains("innertubeApiKey")
+}
+
+internal fun isYouTubeMusicNotFoundError(error: Throwable): Boolean {
+    val message = error.message.orEmpty()
+    return message.contains("request failed: 404", ignoreCase = true) ||
+        (message.contains("\"code\": 404") && message.contains("Requested entity was not found", ignoreCase = true))
+}
+
+internal fun isYouTubeWebChannelVideosEndpoint(endpoint: YouTubeMusicCreatorBrowseEndpoint?): Boolean {
+    return endpoint?.params == YOUTUBE_WEB_CHANNEL_VIDEOS_PARAMS
+}
+
 internal object YouTubeMusicParser {
     fun parseBootstrapConfig(
         html: String,
@@ -392,18 +417,24 @@ internal object YouTubeMusicParser {
         val (_, derivedUserSessionId) = parseDataSyncId(dataSyncId)
         val loggedIn = bootstrapSource.optionalBoolean("LOGGED_IN")
             .equals("true", ignoreCase = true)
+        val parsedClientVersion = bootstrapSource.requireString(
+            "YouTube Music bootstrap parse failed",
+            "INNERTUBE_CLIENT_VERSION",
+            "INNERTUBE_CONTEXT_CLIENT_VERSION",
+            "innertubeContextClientVersion"
+        ).trim()
+        val normalizedWebRemixVersion = if (parsedClientVersion.startsWith("1.")) {
+            parsedClientVersion
+        } else {
+            YOUTUBE_MUSIC_FALLBACK_WEB_REMIX_CLIENT_VERSION
+        }
         return YouTubeMusicBootstrapConfig(
             apiKey = bootstrapSource.requireString(
                 "YouTube Music bootstrap parse failed",
                 "INNERTUBE_API_KEY",
                 "innertubeApiKey"
             ),
-            webRemixClientVersion = bootstrapSource.requireString(
-                "YouTube Music bootstrap parse failed",
-                "INNERTUBE_CLIENT_VERSION",
-                "INNERTUBE_CONTEXT_CLIENT_VERSION",
-                "innertubeContextClientVersion"
-            ),
+            webRemixClientVersion = normalizedWebRemixVersion,
             visitorData = bootstrapSource.requireString(
                 "YouTube Music bootstrap parse failed",
                 "VISITOR_DATA",
@@ -1061,6 +1092,11 @@ internal object YouTubeMusicParser {
             extractText(renderer.optJSONObject("longBylineText")),
             extractText(renderer.optJSONObject("shortBylineText"))
         )
+        val channelId = firstNonBlank(
+            extractBrowseIdFromTextRuns(renderer.optJSONObject("ownerText")),
+            extractBrowseIdFromTextRuns(renderer.optJSONObject("longBylineText")),
+            extractBrowseIdFromTextRuns(renderer.optJSONObject("shortBylineText"))
+        )
         val durationText = extractText(renderer.optJSONObject("lengthText"))
         return YouTubeMusicSearchResult(
             videoId = videoId,
@@ -1071,8 +1107,393 @@ internal object YouTubeMusicParser {
             coverUrl = extractMusicThumbnailUrl(renderer.optJSONObject("thumbnail")),
             durationText = durationText,
             durationMs = parseDurationTextToMs(durationText),
-            type = YouTubeMusicSearchResultType.Video
+            type = YouTubeMusicSearchResultType.Video,
+            channelId = channelId
         )
+    }
+
+    private fun extractBrowseIdFromTextRuns(textObj: JSONObject?): String {
+        val runs = textObj?.optJSONArray("runs") ?: return ""
+        for (index in 0 until runs.length()) {
+            val browseId = runs.optJSONObject(index)
+                ?.optJSONObject("navigationEndpoint")
+                ?.optJSONObject("browseEndpoint")
+                ?.optString("browseId")
+                .orEmpty()
+                .trim()
+            if (browseId.isNotBlank()) {
+                return browseId
+            }
+        }
+        return ""
+    }
+
+    fun parseWebChannelSearchResults(
+        root: JSONObject,
+        limit: Int = YOUTUBE_MUSIC_SEARCH_ITEM_LIMIT
+    ): List<YouTubeMusicCreatorSummary> {
+        val sectionItems = findWebSearchSectionItems(root)
+        return buildList {
+            for (section in sectionItems) {
+                val contents = section.optJSONObject("itemSectionRenderer")
+                    ?.optJSONArray("contents")
+                    ?: continue
+                for (index in 0 until contents.length()) {
+                    val renderer = contents.optJSONObject(index)
+                        ?.optJSONObject("channelRenderer")
+                        ?: continue
+                    val channelId = renderer.optString("channelId").trim()
+                    val title = extractText(renderer.optJSONObject("title"))
+                    if (channelId.isBlank() || title.isBlank()) {
+                        continue
+                    }
+                    val subtitle = listOf(
+                        extractText(renderer.optJSONObject("subscriberCountText")),
+                        extractText(renderer.optJSONObject("videoCountText"))
+                    ).filter(String::isNotBlank).distinct().joinToString(" · ")
+                    add(
+                        YouTubeMusicCreatorSummary(
+                            browseId = channelId,
+                            title = title,
+                            subtitle = subtitle,
+                            coverUrl = extractWebThumbnailUrl(renderer.optJSONObject("thumbnail")),
+                            channelId = channelId
+                        )
+                    )
+                }
+            }
+        }
+            .distinctBy { it.browseId }
+            .take(limit.coerceAtLeast(1))
+    }
+
+    fun parseWebChannelDetail(
+        root: JSONObject,
+        fallback: YouTubeMusicCreatorSummary
+    ): YouTubeMusicCreatorDetail {
+        val metadataRenderer = root.optJSONObject("metadata")
+            ?.optJSONObject("channelMetadataRenderer")
+        val c4Header = root.optJSONObject("header")
+            ?.optJSONObject("c4TabbedHeaderRenderer")
+        val pageHeader = root.optJSONObject("header")
+            ?.optJSONObject("pageHeaderRenderer")
+            ?.optJSONObject("content")
+            ?.optJSONObject("pageHeaderViewModel")
+
+        val title = firstNonBlank(
+            metadataRenderer?.optString("title"),
+            pageHeader?.optJSONObject("title")
+                ?.optJSONObject("dynamicTextViewModel")
+                ?.optJSONObject("text")
+                ?.optString("content"),
+            c4Header?.optString("title"),
+            fallback.title
+        )
+        val description = firstNonBlank(
+            metadataRenderer?.optString("description"),
+            pageHeader?.optJSONObject("description")
+                ?.optJSONObject("descriptionPreviewViewModel")
+                ?.optJSONObject("description")
+                ?.optString("content")
+        )
+        val coverUrl = firstNonBlank(
+            extractWebThumbnailUrl(metadataRenderer?.optJSONObject("avatar")),
+            extractWebThumbnailUrl(c4Header?.optJSONObject("avatar")),
+            extractViewModelThumbnailUrl(
+                pageHeader?.optJSONObject("image")
+                    ?.optJSONObject("decoratedAvatarViewModel")
+                    ?.optJSONObject("avatar")
+                    ?.optJSONObject("avatarViewModel")
+                    ?.optJSONObject("image")
+            ),
+            fallback.coverUrl
+        )
+        val metadataParts = extractWebContentMetadataParts(
+            pageHeader?.optJSONObject("metadata")?.optJSONObject("contentMetadataViewModel")
+        )
+        val subscriberCountText = firstNonBlank(
+            metadataParts.firstOrNull {
+                it.contains("subscriber", ignoreCase = true) ||
+                    it.contains("订阅") ||
+                    it.contains("訂閱")
+            },
+            extractText(c4Header?.optJSONObject("subscriberCountText"))
+        )
+        val videoCountText = firstNonBlank(
+            metadataParts.firstOrNull {
+                it.contains("video", ignoreCase = true) ||
+                    it.contains("视频") ||
+                    it.contains("影片")
+            },
+            extractText(c4Header?.optJSONObject("videosCountText"))
+        )
+        val handleText = metadataParts.firstOrNull { it.startsWith("@") }.orEmpty()
+        val subtitle = listOf(handleText, videoCountText)
+            .filter(String::isNotBlank)
+            .distinct()
+            .joinToString(" · ")
+            .ifBlank { fallback.subtitle }
+
+        val header = YouTubeMusicCreatorHeader(
+            browseId = fallback.browseId,
+            title = title,
+            subtitle = subtitle,
+            coverUrl = coverUrl,
+            description = description,
+            subscriberCountText = subscriberCountText,
+            monthlyListenerCountText = videoCountText
+        )
+
+        val videosPage = parseWebChannelVideosPage(
+            root = root,
+            fallbackTitle = "Videos",
+            creatorTitle = title
+        )
+        val sections = if (videosPage.items.isNotEmpty()) {
+            listOf(
+                YouTubeMusicCreatorSection(
+                    title = videosPage.title.ifBlank { "Videos" },
+                    items = videosPage.items,
+                    moreEndpoint = YouTubeMusicCreatorBrowseEndpoint(
+                        browseId = fallback.browseId,
+                        params = YOUTUBE_WEB_CHANNEL_VIDEOS_PARAMS
+                    )
+                )
+            )
+        } else {
+            emptyList()
+        }
+        return YouTubeMusicCreatorDetail(
+            header = header,
+            sections = sections
+        )
+    }
+
+    fun parseWebChannelVideosPage(
+        root: JSONObject,
+        fallbackTitle: String,
+        creatorTitle: String = ""
+    ): YouTubeMusicCreatorItemsPage {
+        val rawItems = mutableListOf<JSONObject>()
+        var sectionTitle = fallbackTitle
+
+        val tabs = root.optJSONObject("contents")
+            ?.optJSONObject("twoColumnBrowseResultsRenderer")
+            ?.optJSONArray("tabs")
+        if (tabs != null) {
+            var chosenTab: JSONObject? = null
+            for (index in 0 until tabs.length()) {
+                val tab = tabs.optJSONObject(index)?.optJSONObject("tabRenderer") ?: continue
+                if (tab.optBoolean("selected", false) && tab.has("content")) {
+                    chosenTab = tab
+                    break
+                }
+            }
+            if (chosenTab == null) {
+                for (index in 0 until tabs.length()) {
+                    val tab = tabs.optJSONObject(index)?.optJSONObject("tabRenderer") ?: continue
+                    if (tab.optJSONObject("content")?.has("richGridRenderer") == true) {
+                        chosenTab = tab
+                        break
+                    }
+                }
+            }
+            chosenTab?.optString("title")?.trim()?.takeIf(String::isNotBlank)?.let {
+                sectionTitle = it
+            }
+            val gridContents = chosenTab?.optJSONObject("content")
+                ?.optJSONObject("richGridRenderer")
+                ?.optJSONArray("contents")
+            if (gridContents != null) {
+                for (index in 0 until gridContents.length()) {
+                    gridContents.optJSONObject(index)?.let(rawItems::add)
+                }
+            }
+        }
+
+        val actions = root.optJSONArray("onResponseReceivedActions")
+        if (actions != null) {
+            for (index in 0 until actions.length()) {
+                val continuationItems = actions.optJSONObject(index)
+                    ?.optJSONObject("appendContinuationItemsAction")
+                    ?.optJSONArray("continuationItems")
+                    ?: continue
+                for (itemIndex in 0 until continuationItems.length()) {
+                    continuationItems.optJSONObject(itemIndex)?.let(rawItems::add)
+                }
+            }
+        }
+
+        val parsedItems = mutableListOf<YouTubeMusicCreatorItem>()
+        val seenIds = linkedSetOf<String>()
+        var continuation: String? = null
+        val fallbackArtist = firstNonBlank(
+            creatorTitle,
+            root.optJSONObject("metadata")
+                ?.optJSONObject("channelMetadataRenderer")
+                ?.optString("title")
+        )
+
+        for (entry in rawItems) {
+            val contToken = entry.optJSONObject("continuationItemRenderer")
+                ?.optJSONObject("continuationEndpoint")
+                ?.optJSONObject("continuationCommand")
+                ?.optString("token")
+                .orEmpty()
+                .trim()
+            if (contToken.isNotBlank() && continuation == null) {
+                continuation = YOUTUBE_WEB_CONTINUATION_PREFIX + contToken
+                continue
+            }
+
+            val richContent = entry.optJSONObject("richItemRenderer")
+                ?.optJSONObject("content")
+                ?: entry
+            val parsed = richContent.optJSONObject("lockupViewModel")
+                ?.let { parseWebChannelLockupVideo(it, fallbackArtist) }
+                ?: richContent.optJSONObject("videoRenderer")
+                    ?.let { parseWebChannelVideoRenderer(it, fallbackArtist) }
+            if (parsed != null && parsed.videoId.isNotBlank() && seenIds.add(parsed.videoId)) {
+                parsedItems += parsed
+            }
+        }
+
+        return YouTubeMusicCreatorItemsPage(
+            title = sectionTitle,
+            items = parsedItems,
+            continuation = continuation
+        )
+    }
+
+    private fun parseWebChannelLockupVideo(
+        lockup: JSONObject,
+        creatorTitle: String
+    ): YouTubeMusicCreatorItem? {
+        val videoId = lockup.optString("contentId").trim()
+        val metadataModel = lockup.optJSONObject("metadata")
+            ?.optJSONObject("lockupMetadataViewModel")
+        val title = metadataModel?.optJSONObject("title")
+            ?.optString("content")
+            .orEmpty()
+            .trim()
+        if (videoId.isBlank() || title.isBlank()) {
+            return null
+        }
+        val thumbModel = lockup.optJSONObject("contentImage")
+            ?.optJSONObject("thumbnailViewModel")
+        val coverUrl = extractViewModelThumbnailUrl(thumbModel?.optJSONObject("image"))
+        val durationText = extractLockupDurationText(thumbModel?.optJSONArray("overlays"))
+        val metaParts = extractWebContentMetadataParts(
+            metadataModel?.optJSONObject("metadata")?.optJSONObject("contentMetadataViewModel")
+        )
+        val subtitle = metaParts.joinToString(" · ")
+        return YouTubeMusicCreatorItem(
+            type = YouTubeMusicCreatorItemType.Video,
+            title = title,
+            subtitle = subtitle,
+            coverUrl = coverUrl,
+            videoId = videoId,
+            artist = creatorTitle,
+            album = "YouTube",
+            durationMs = parseDurationTextToMs(durationText)
+        )
+    }
+
+    private fun parseWebChannelVideoRenderer(
+        renderer: JSONObject,
+        creatorTitle: String
+    ): YouTubeMusicCreatorItem? {
+        if (isLiveOrUpcomingWebVideo(renderer)) {
+            return null
+        }
+        val videoId = renderer.optString("videoId").trim()
+        val title = extractText(renderer.optJSONObject("title"))
+        if (videoId.isBlank() || title.isBlank()) {
+            return null
+        }
+        val durationText = extractText(renderer.optJSONObject("lengthText"))
+        val subtitle = listOf(
+            extractText(renderer.optJSONObject("shortViewCountText")),
+            extractText(renderer.optJSONObject("publishedTimeText"))
+        ).filter(String::isNotBlank).joinToString(" · ")
+        val artist = firstNonBlank(
+            creatorTitle,
+            extractText(renderer.optJSONObject("ownerText")),
+            extractText(renderer.optJSONObject("shortBylineText"))
+        )
+        return YouTubeMusicCreatorItem(
+            type = YouTubeMusicCreatorItemType.Video,
+            title = title,
+            subtitle = subtitle,
+            coverUrl = extractWebThumbnailUrl(renderer.optJSONObject("thumbnail")),
+            videoId = videoId,
+            artist = artist,
+            album = "YouTube",
+            durationMs = parseDurationTextToMs(durationText)
+        )
+    }
+
+    private fun extractWebContentMetadataParts(model: JSONObject?): List<String> {
+        val rows = model?.optJSONArray("metadataRows") ?: return emptyList()
+        return buildList {
+            for (rowIdx in 0 until rows.length()) {
+                val parts = rows.optJSONObject(rowIdx)?.optJSONArray("metadataParts") ?: continue
+                for (partIdx in 0 until parts.length()) {
+                    val content = parts.optJSONObject(partIdx)
+                        ?.optJSONObject("text")
+                        ?.optString("content")
+                        .orEmpty()
+                        .trim()
+                    if (content.isNotBlank()) {
+                        add(content)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun extractLockupDurationText(overlays: JSONArray?): String {
+        if (overlays == null) return ""
+        for (i in 0 until overlays.length()) {
+            val badges = overlays.optJSONObject(i)
+                ?.optJSONObject("thumbnailBottomOverlayViewModel")
+                ?.optJSONArray("badges")
+                ?: continue
+            for (j in 0 until badges.length()) {
+                val text = badges.optJSONObject(j)
+                    ?.optJSONObject("thumbnailBadgeViewModel")
+                    ?.optString("text")
+                    .orEmpty()
+                    .trim()
+                if (text.contains(":")) {
+                    return text
+                }
+            }
+        }
+        return ""
+    }
+
+    private fun extractViewModelThumbnailUrl(imageObj: JSONObject?): String {
+        val sources = imageObj?.optJSONArray("sources") ?: return ""
+        var bestUrl = ""
+        var bestWidth = -1
+        for (index in 0 until sources.length()) {
+            val item = sources.optJSONObject(index) ?: continue
+            val rawUrl = item.optString("url").trim()
+            if (rawUrl.isBlank()) continue
+            val url = if (rawUrl.startsWith("//")) "https:$rawUrl" else rawUrl
+            val width = item.optInt("width", 0)
+            if (width >= bestWidth) {
+                bestWidth = width
+                bestUrl = url
+            }
+        }
+        return bestUrl
+    }
+
+    private fun extractWebThumbnailUrl(thumbnailObj: JSONObject?): String {
+        val url = extractMusicThumbnailUrl(thumbnailObj)
+        return if (url.startsWith("//")) "https:$url" else url
     }
 
     private fun isLiveOrUpcomingWebVideo(renderer: JSONObject): Boolean {
@@ -2558,6 +2979,49 @@ class YouTubeMusicClient(
 ) {
     @Volatile
     private var bootstrapCache: YouTubeMusicBootstrapConfig? = null
+    @Volatile
+    private var musicAreaUnavailableUntilMs: Long = 0L
+
+    internal fun isMusicAreaUnavailable(nowMs: Long = System.currentTimeMillis()): Boolean {
+        return nowMs < musicAreaUnavailableUntilMs
+    }
+
+    private fun markMusicAreaUnavailable() {
+        musicAreaUnavailableUntilMs = System.currentTimeMillis() + YOUTUBE_MUSIC_BOOTSTRAP_TTL_MS
+    }
+
+    suspend fun resolveVideoChannel(videoId: String): YouTubeMusicCreatorSummary? =
+        withContext(Dispatchers.IO) {
+            val normalizedVideoId = videoId.trim()
+            if (normalizedVideoId.isBlank()) {
+                return@withContext null
+            }
+            val requestLocale = YouTubeMusicLocaleResolver.preferred()
+            val auth = authRepo.getAuthOnce().normalized()
+            val userAgent = auth.resolveRequestUserAgent()
+            runCatching {
+                val root = postWebPlayer(
+                    videoId = normalizedVideoId,
+                    requestLocale = requestLocale,
+                    userAgent = userAgent
+                )
+                val details = root.optJSONObject("videoDetails") ?: return@runCatching null
+                val channelId = details.optString("channelId").trim()
+                val author = details.optString("author").trim()
+                if (channelId.isBlank() || author.isBlank()) {
+                    return@runCatching null
+                }
+                YouTubeMusicCreatorSummary(
+                    browseId = channelId,
+                    title = author,
+                    subtitle = "",
+                    coverUrl = "",
+                    channelId = channelId
+                )
+            }.onFailure { error ->
+                NPLogger.w(TAG, "resolveVideoChannel failed: videoId=$normalizedVideoId, error=${error.message}")
+            }.getOrNull()
+        }
 
     suspend fun getVideoMetadata(videoId: String): YouTubeMusicVideoMetadata? =
         withContext(Dispatchers.IO) {
@@ -2853,7 +3317,8 @@ class YouTubeMusicClient(
     suspend fun search(
         query: String,
         limit: Int = YOUTUBE_MUSIC_SEARCH_ITEM_LIMIT,
-        filter: YouTubeMusicSearchFilter = YouTubeMusicSearchFilter.Song
+        filter: YouTubeMusicSearchFilter = YouTubeMusicSearchFilter.Song,
+        maxWebPages: Int = YOUTUBE_WEB_SEARCH_PAGE_LIMIT
     ): List<YouTubeMusicSearchResult> {
         require(filter != YouTubeMusicSearchFilter.Creator) {
             "Use searchCreators for YouTube Music creator results"
@@ -2863,36 +3328,68 @@ class YouTubeMusicClient(
             YouTubeMusicSearchFilter.Video -> YouTubeMusicSearchResultType.Video
             YouTubeMusicSearchFilter.Creator -> error("Creator results require searchCreators")
         }
-        return collectSearchResults(
-            query = query,
-            limit = limit,
-            filter = filter,
-            keyOf = YouTubeMusicSearchResult::videoId,
-            parse = { root, resultLimit ->
-                when (resultType) {
-                    YouTubeMusicSearchResultType.Song -> {
-                        YouTubeMusicParser.parseSongSearchResults(root, resultLimit)
-                    }
-                    YouTubeMusicSearchResultType.Video -> {
-                        YouTubeMusicParser.parseVideoSearchResults(root, resultLimit)
+        if (isMusicAreaUnavailable()) {
+            return searchWebVideos(query = query, limit = limit, maxPages = maxWebPages)
+        }
+        return try {
+            collectSearchResults(
+                query = query,
+                limit = limit,
+                filter = filter,
+                keyOf = YouTubeMusicSearchResult::videoId,
+                parse = { root, resultLimit ->
+                    when (resultType) {
+                        YouTubeMusicSearchResultType.Song -> {
+                            YouTubeMusicParser.parseSongSearchResults(root, resultLimit)
+                        }
+                        YouTubeMusicSearchResultType.Video -> {
+                            YouTubeMusicParser.parseVideoSearchResults(root, resultLimit)
+                        }
                     }
                 }
+            )
+        } catch (error: IOException) {
+            if (isYouTubeMusicNotFoundError(error)) {
+                markMusicAreaUnavailable()
+                NPLogger.w(TAG, "YouTube Music search returned 404; falling back to YouTube Web search")
+                searchWebVideos(query = query, limit = limit, maxPages = maxWebPages)
+            } else {
+                throw error
             }
-        )
+        }
     }
 
     suspend fun searchAll(
         query: String,
-        limit: Int = YOUTUBE_MUSIC_SEARCH_ITEM_LIMIT
+        limit: Int = YOUTUBE_MUSIC_SEARCH_ITEM_LIMIT,
+        maxWebPages: Int = YOUTUBE_WEB_SEARCH_PAGE_LIMIT
     ): List<YouTubeMusicSearchResult> {
         if (query.isBlank()) {
             return emptyList()
         }
         val requestedLimit = limit.coerceAtLeast(1)
+        if (isMusicAreaUnavailable()) {
+            return searchWebVideos(query = query, limit = requestedLimit, maxPages = maxWebPages)
+        }
         return collectMergedYouTubeSearchResults(
-            fetchMusic = { search(query = query, limit = requestedLimit, filter = YouTubeMusicSearchFilter.Song) },
-            fetchWeb = { searchWebVideos(query = query, limit = requestedLimit) },
+            fetchMusic = {
+                collectSearchResults(
+                    query = query,
+                    limit = requestedLimit,
+                    filter = YouTubeMusicSearchFilter.Song,
+                    keyOf = YouTubeMusicSearchResult::videoId,
+                    parse = { root, resultLimit ->
+                        YouTubeMusicParser.parseSongSearchResults(root, resultLimit)
+                    }
+                )
+            },
+            fetchWeb = {
+                searchWebVideos(query = query, limit = requestedLimit, maxPages = maxWebPages)
+            },
             onBranchError = { branch, error ->
+                if (branch == "YouTube Music" && isYouTubeMusicNotFoundError(error)) {
+                    markMusicAreaUnavailable()
+                }
                 NPLogger.w(TAG, "$branch search branch failed: ${error.message}")
             }
         )
@@ -2900,13 +3397,15 @@ class YouTubeMusicClient(
 
     suspend fun searchWebVideos(
         query: String,
-        limit: Int = YOUTUBE_MUSIC_SEARCH_ITEM_LIMIT
+        limit: Int = YOUTUBE_MUSIC_SEARCH_ITEM_LIMIT,
+        maxPages: Int = YOUTUBE_WEB_SEARCH_PAGE_LIMIT
     ): List<YouTubeMusicSearchResult> = withContext(Dispatchers.IO) {
         if (query.isBlank()) {
             return@withContext emptyList()
         }
-        NPLogger.d(TAG, "web search start: query=$query, limit=$limit")
+        NPLogger.d(TAG, "web search start: query=$query, limit=$limit, maxPages=$maxPages")
         val requestedLimit = limit.coerceAtLeast(1)
+        val effectivePageLimit = maxPages.coerceIn(1, YOUTUBE_WEB_SEARCH_PAGE_LIMIT)
         val requestLocale = YouTubeMusicLocaleResolver.preferred()
         val auth = authRepo.getAuthOnce().normalized()
         val userAgent = auth.resolveRequestUserAgent()
@@ -2915,7 +3414,7 @@ class YouTubeMusicClient(
         var continuation: String? = null
         var page = 0
 
-        while (page < YOUTUBE_WEB_SEARCH_PAGE_LIMIT && items.size < requestedLimit) {
+        while (page < effectivePageLimit && items.size < requestedLimit) {
             val payload = JSONObject()
             if (!continuation.isNullOrBlank()) {
                 payload.put("continuation", continuation)
@@ -2960,17 +3459,81 @@ class YouTubeMusicClient(
         results
     }
 
+    suspend fun searchWebChannels(
+        query: String,
+        limit: Int = YOUTUBE_MUSIC_SEARCH_ITEM_LIMIT
+    ): List<YouTubeMusicCreatorSummary> = withContext(Dispatchers.IO) {
+        if (query.isBlank()) {
+            return@withContext emptyList()
+        }
+        val requestedLimit = limit.coerceAtLeast(1)
+        val requestLocale = YouTubeMusicLocaleResolver.preferred()
+        val auth = authRepo.getAuthOnce().normalized()
+        val userAgent = auth.resolveRequestUserAgent()
+        val payload = JSONObject()
+            .put("query", query)
+            .put("params", YOUTUBE_WEB_SEARCH_CHANNEL_PARAMS)
+        val root = postWebSearch(
+            payload = payload,
+            requestLocale = requestLocale,
+            userAgent = userAgent
+        )
+        YouTubeMusicParser.parseWebChannelSearchResults(root, requestedLimit)
+    }
+
     suspend fun searchCreators(
         query: String,
         limit: Int = YOUTUBE_MUSIC_SEARCH_ITEM_LIMIT
     ): List<YouTubeMusicCreatorSummary> {
-        return collectSearchResults(
-            query = query,
-            limit = limit,
-            filter = YouTubeMusicSearchFilter.Creator,
-            keyOf = YouTubeMusicCreatorSummary::browseId,
-            parse = YouTubeMusicParser::parseCreatorSearchResults
-        )
+        if (query.isBlank()) {
+            return emptyList()
+        }
+        val requestedLimit = limit.coerceAtLeast(1)
+        if (isMusicAreaUnavailable()) {
+            return searchWebChannels(query = query, limit = requestedLimit)
+        }
+        return supervisorScope {
+            val musicDeferred = async {
+                runCatching {
+                    collectSearchResults(
+                        query = query,
+                        limit = requestedLimit,
+                        filter = YouTubeMusicSearchFilter.Creator,
+                        keyOf = YouTubeMusicCreatorSummary::browseId,
+                        parse = YouTubeMusicParser::parseCreatorSearchResults
+                    )
+                }.onFailure { error ->
+                    if (isYouTubeMusicNotFoundError(error)) {
+                        markMusicAreaUnavailable()
+                    }
+                    NPLogger.w(TAG, "YouTube Music creator search branch failed: ${error.message}")
+                }
+            }
+            val webDeferred = async {
+                runCatching {
+                    searchWebChannels(query = query, limit = requestedLimit)
+                }.onFailure { error ->
+                    NPLogger.w(TAG, "YouTube web channel search branch failed: ${error.message}")
+                }
+            }
+            val musicResult = musicDeferred.await()
+            val webResult = webDeferred.await()
+            if (musicResult.isFailure && webResult.isFailure) {
+                throw musicResult.exceptionOrNull() ?: webResult.exceptionOrNull()!!
+            }
+            val merged = linkedMapOf<String, YouTubeMusicCreatorSummary>()
+            musicResult.getOrDefault(emptyList()).forEach { creator ->
+                if (creator.browseId.isNotBlank()) {
+                    merged.putIfAbsent(creator.browseId, creator)
+                }
+            }
+            webResult.getOrDefault(emptyList()).forEach { creator ->
+                if (creator.browseId.isNotBlank()) {
+                    merged.putIfAbsent(creator.browseId, creator)
+                }
+            }
+            merged.values.take(requestedLimit)
+        }
     }
 
     private suspend fun <T> collectSearchResults(
@@ -3040,24 +3603,62 @@ class YouTubeMusicClient(
         results
     }
 
+    private suspend fun getWebChannelDetail(
+        creator: YouTubeMusicCreatorSummary
+    ): YouTubeMusicCreatorDetail = withContext(Dispatchers.IO) {
+        val requestLocale = YouTubeMusicLocaleResolver.preferred()
+        val auth = authRepo.getAuthOnce().normalized()
+        val userAgent = auth.resolveRequestUserAgent()
+        val payload = JSONObject()
+            .put("browseId", creator.browseId)
+            .put("params", YOUTUBE_WEB_CHANNEL_VIDEOS_PARAMS)
+        val root = postWebBrowse(
+            payload = payload,
+            requestLocale = requestLocale,
+            userAgent = userAgent
+        )
+        YouTubeMusicParser.parseWebChannelDetail(root, creator)
+    }
+
     suspend fun getCreatorDetail(
         creator: YouTubeMusicCreatorSummary
     ): YouTubeMusicCreatorDetail = withContext(Dispatchers.IO) {
         require(creator.browseId.isNotBlank()) { "YouTube Music creator browseId is required" }
-        authAutoRefreshManager?.refreshIfNeeded(reason = "creator_detail", force = false)
-        val bootstrap = if (authRepo.getAuthOnce().hasLoginCookies()) {
-            authenticatedBootstrap(reason = "creator_detail")
-        } else {
-            bootstrap()
+        if (isMusicAreaUnavailable()) {
+            return@withContext getWebChannelDetail(creator)
         }
-        val requestLocale = YouTubeMusicLocaleResolver.preferred()
-        val payload = JSONObject().put("browseId", creator.browseId)
-        val response = postMusicBrowseWithRetry(
-            bootstrap = bootstrap,
-            payload = payload,
-            preferredLocale = requestLocale
-        )
-        YouTubeMusicParser.parseCreatorDetail(response.root, creator)
+        val musicDetail = runCatching {
+            authAutoRefreshManager?.refreshIfNeeded(reason = "creator_detail", force = false)
+            val bootstrap = if (authRepo.getAuthOnce().hasLoginCookies()) {
+                authenticatedBootstrap(reason = "creator_detail")
+            } else {
+                bootstrap()
+            }
+            val requestLocale = YouTubeMusicLocaleResolver.preferred()
+            val payload = JSONObject().put("browseId", creator.browseId)
+            val response = postMusicBrowseWithRetry(
+                bootstrap = bootstrap,
+                payload = payload,
+                preferredLocale = requestLocale
+            )
+            YouTubeMusicParser.parseCreatorDetail(response.root, creator)
+        }.onFailure { error ->
+            if (isYouTubeMusicNotFoundError(error)) {
+                markMusicAreaUnavailable()
+            }
+            NPLogger.w(TAG, "YouTube Music creator detail failed; trying web channel fallback: browseId=${creator.browseId}, error=${error.message}")
+        }.getOrNull()
+
+        if (musicDetail != null && musicDetail.sections.isNotEmpty()) {
+            return@withContext musicDetail
+        }
+        val webDetail = runCatching { getWebChannelDetail(creator) }.getOrNull()
+        when {
+            webDetail != null && webDetail.sections.isNotEmpty() -> webDetail
+            musicDetail != null -> musicDetail
+            webDetail != null -> webDetail
+            else -> getWebChannelDetail(creator)
+        }
     }
 
     suspend fun getCreatorItems(
@@ -3066,6 +3667,24 @@ class YouTubeMusicClient(
     ): YouTubeMusicCreatorItemsPage = withContext(Dispatchers.IO) {
         require(endpoint.browseId.isNotBlank()) {
             "YouTube Music creator items browseId is required"
+        }
+        if (isYouTubeWebChannelVideosEndpoint(endpoint) || isMusicAreaUnavailable()) {
+            val requestLocale = YouTubeMusicLocaleResolver.preferred()
+            val auth = authRepo.getAuthOnce().normalized()
+            val userAgent = auth.resolveRequestUserAgent()
+            val payload = JSONObject().put("browseId", endpoint.browseId)
+            if (endpoint.params.isNotBlank()) {
+                payload.put("params", endpoint.params)
+            }
+            val root = postWebBrowse(
+                payload = payload,
+                requestLocale = requestLocale,
+                userAgent = userAgent
+            )
+            return@withContext YouTubeMusicParser.parseWebChannelVideosPage(
+                root = root,
+                fallbackTitle = fallbackTitle
+            )
         }
         authAutoRefreshManager?.refreshIfNeeded(reason = "creator_items", force = false)
         val bootstrap = if (authRepo.getAuthOnce().hasLoginCookies()) {
@@ -3093,6 +3712,21 @@ class YouTubeMusicClient(
     ): YouTubeMusicCreatorItemsPage = withContext(Dispatchers.IO) {
         require(continuation.isNotBlank()) {
             "YouTube Music creator items continuation is required"
+        }
+        if (continuation.startsWith(YOUTUBE_WEB_CONTINUATION_PREFIX)) {
+            val rawToken = continuation.removePrefix(YOUTUBE_WEB_CONTINUATION_PREFIX)
+            val requestLocale = YouTubeMusicLocaleResolver.preferred()
+            val auth = authRepo.getAuthOnce().normalized()
+            val userAgent = auth.resolveRequestUserAgent()
+            val root = postWebBrowse(
+                payload = JSONObject().put("continuation", rawToken),
+                requestLocale = requestLocale,
+                userAgent = userAgent
+            )
+            return@withContext YouTubeMusicParser.parseWebChannelVideosPage(
+                root = root,
+                fallbackTitle = ""
+            )
         }
         authAutoRefreshManager?.refreshIfNeeded(
             reason = "creator_items_continuation",
@@ -3495,6 +4129,7 @@ class YouTubeMusicClient(
 
     fun clearBootstrapCache() {
         bootstrapCache = null
+        musicAreaUnavailableUntilMs = 0L
     }
 
     private fun normalizePlaylistBrowseId(browseId: String): String {
@@ -3691,8 +4326,13 @@ class YouTubeMusicClient(
                 includeAuthUser = true
             )
             val requestCookieHeader = requestHeaders["Cookie"].orEmpty()
+            val origins = if (isMusicAreaUnavailable()) {
+                listOf(YOUTUBE_WEB_ORIGIN, YOUTUBE_MUSIC_MUSIC_ORIGIN)
+            } else {
+                YOUTUBE_MUSIC_BOOTSTRAP_PAGE_ORIGINS
+            }
             var lastError: IOException? = null
-            for (origin in YOUTUBE_MUSIC_BOOTSTRAP_PAGE_ORIGINS) {
+            for (origin in origins) {
                 val html = try {
                     executeText(
                         Request.Builder()
@@ -3706,6 +4346,12 @@ class YouTubeMusicClient(
                     )
                 } catch (error: IOException) {
                     lastError = error
+                    continue
+                }
+                if (origin == YOUTUBE_MUSIC_MUSIC_ORIGIN && isYouTubeMusicAreaUnavailableHtml(html)) {
+                    markMusicAreaUnavailable()
+                    NPLogger.w(TAG, "bootstrap detected YouTube Music unavailable in current region; falling back to web origin")
+                    lastError = IOException("YouTube Music is not available in your area")
                     continue
                 }
                 try {
@@ -3821,31 +4467,36 @@ class YouTubeMusicClient(
         )
     }
 
-    private fun postWebSearch(
+    private fun buildWebContext(
+        requestLocale: YouTubeMusicRequestLocale,
+        userAgent: String
+    ): JSONObject {
+        return JSONObject()
+            .put(
+                "client",
+                JSONObject()
+                    .put("clientName", YOUTUBE_WEB_CLIENT_NAME)
+                    .put("clientVersion", YOUTUBE_WEB_CLIENT_VERSION)
+                    .put("hl", requestLocale.hl)
+                    .put("gl", requestLocale.gl)
+                    .put("utcOffsetMinutes", utcOffsetMinutes())
+                    .put("userAgent", userAgent)
+                    .put("platform", "DESKTOP")
+            )
+            .put("user", JSONObject().put("lockedSafetyMode", false))
+    }
+
+    private fun postWebInnertube(
+        endpoint: String,
         payload: JSONObject,
         requestLocale: YouTubeMusicRequestLocale,
         userAgent: String
     ): JSONObject {
-        val body = JSONObject().put(
-            "context",
-            JSONObject()
-                .put(
-                    "client",
-                    JSONObject()
-                        .put("clientName", YOUTUBE_WEB_CLIENT_NAME)
-                        .put("clientVersion", YOUTUBE_WEB_CLIENT_VERSION)
-                        .put("hl", requestLocale.hl)
-                        .put("gl", requestLocale.gl)
-                        .put("utcOffsetMinutes", utcOffsetMinutes())
-                        .put("userAgent", userAgent)
-                        .put("platform", "DESKTOP")
-                )
-                .put("user", JSONObject().put("lockedSafetyMode", false))
-        )
+        val body = JSONObject().put("context", buildWebContext(requestLocale, userAgent))
         copyJsonFields(from = payload, to = body)
         return executeJson(
             Request.Builder()
-                .url("$YOUTUBE_WEB_ORIGIN/youtubei/v1/search?prettyPrint=false")
+                .url("$YOUTUBE_WEB_ORIGIN/youtubei/v1/$endpoint?prettyPrint=false")
                 .header("User-Agent", userAgent)
                 .header("Accept-Language", requestLocale.acceptLanguage)
                 .header("Content-Type", "application/json")
@@ -3855,6 +4506,45 @@ class YouTubeMusicClient(
                 .header("X-YouTube-Client-Version", YOUTUBE_WEB_CLIENT_VERSION)
                 .post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
                 .build()
+        )
+    }
+
+    private fun postWebSearch(
+        payload: JSONObject,
+        requestLocale: YouTubeMusicRequestLocale,
+        userAgent: String
+    ): JSONObject {
+        return postWebInnertube(
+            endpoint = "search",
+            payload = payload,
+            requestLocale = requestLocale,
+            userAgent = userAgent
+        )
+    }
+
+    private fun postWebBrowse(
+        payload: JSONObject,
+        requestLocale: YouTubeMusicRequestLocale,
+        userAgent: String
+    ): JSONObject {
+        return postWebInnertube(
+            endpoint = "browse",
+            payload = payload,
+            requestLocale = requestLocale,
+            userAgent = userAgent
+        )
+    }
+
+    private fun postWebPlayer(
+        videoId: String,
+        requestLocale: YouTubeMusicRequestLocale,
+        userAgent: String
+    ): JSONObject {
+        return postWebInnertube(
+            endpoint = "player",
+            payload = JSONObject().put("videoId", videoId),
+            requestLocale = requestLocale,
+            userAgent = userAgent
         )
     }
 
@@ -4003,6 +4693,9 @@ class YouTubeMusicClient(
                         TAG,
                         "browse attempt failed: locale=${requestLocale.hl}/${requestLocale.gl}, attempt=${attempt + 1}/$YOUTUBE_MUSIC_MAX_REQUEST_ATTEMPTS, message=${error.message}"
                     )
+                    if (isYouTubeMusicNotFoundError(error)) {
+                        throw error
+                    }
                     if (attempt == YOUTUBE_MUSIC_MAX_REQUEST_ATTEMPTS - 1) {
                         break
                     }
@@ -4067,6 +4760,10 @@ class YouTubeMusicClient(
                         TAG,
                         "search attempt failed: locale=${requestLocale.hl}/${requestLocale.gl}, attempt=${attempt + 1}/$YOUTUBE_MUSIC_MAX_REQUEST_ATTEMPTS, message=${error.message}"
                     )
+                    if (isYouTubeMusicNotFoundError(error)) {
+                        markMusicAreaUnavailable()
+                        throw error
+                    }
                     if (attempt == YOUTUBE_MUSIC_MAX_REQUEST_ATTEMPTS - 1) {
                         break
                     }

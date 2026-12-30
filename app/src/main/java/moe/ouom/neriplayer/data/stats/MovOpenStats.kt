@@ -240,6 +240,8 @@ internal class OpenStatsManager(private val context: Context) {
 
     fun isEnabled(): Boolean = prefs.getBoolean(KEY_ENABLED, false)
 
+    fun hasExplicitChoice(): Boolean = prefs.contains(KEY_ENABLED)
+
     fun lastUploadedAt(): Long = prefs.getLong(KEY_LAST_UPLOAD, 0L)
 
     fun hasToken(): Boolean = runCatching {

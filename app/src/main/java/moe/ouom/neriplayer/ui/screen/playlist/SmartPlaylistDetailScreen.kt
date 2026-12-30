@@ -1,5 +1,6 @@
 package moe.ouom.neriplayer.ui.screen.playlist
 
+import moe.ouom.neriplayer.core.player.PlayerManager
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
@@ -44,6 +45,7 @@ import moe.ouom.neriplayer.core.classical.listening.listeningMeasure
 import moe.ouom.neriplayer.core.classical.listening.listeningSources
 import moe.ouom.neriplayer.core.classical.listening.withListeningOrigin
 import moe.ouom.neriplayer.core.classical.playlists.*
+import moe.ouom.neriplayer.core.demo.MovDemoStub
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.data.local.playlist.LocalPlaylistRepository
 import moe.ouom.neriplayer.data.model.SongItem
@@ -124,15 +126,18 @@ internal fun SmartPlaylistDetailScreen(
     // Playback updates stats. Hold the opening snapshot to keep the queue order stable.
     // Retry and offline changes deliberately read a fresh snapshot.
     val evidenceGen by ClassicalCatalog.evidenceGenerationFlow.collectAsStateWithLifecycle()
-    val loadInputs = remember(topicKey, offlineMode, retry, evidenceGen, stats.isEmpty(), dailyStats.isEmpty()) {
-        stats to dailyStats
+    val demoBundle = remember(app) {
+        if (MovDemoStub.enabled) MovDemoStub.statsBundle(app) else null
+    }
+    val loadInputs = remember(topicKey, offlineMode, retry, evidenceGen, stats.isEmpty(), dailyStats.isEmpty(), demoBundle) {
+        if (demoBundle != null) demoBundle.tracks to demoBundle.daily else stats to dailyStats
     }
     val resolver = remember { LocalListeningEvidence() }
     val detail by produceState(SmartPlaylistSnapshot(), topicKey, offlineMode, loadInputs, retry) {
         value = SmartPlaylistSnapshot()
         try {
             val (inputStats, inputDaily) = loadInputs
-            val evidence = resolver.resolve(app, listeningSources(inputStats, inputDaily))
+            val evidence = demoBundle?.evidence ?: resolver.resolve(app, listeningSources(inputStats, inputDaily))
             val (topic, tracks) = withContext(Dispatchers.Default) {
                 val measured = playbackStatsPanel(
                     inputStats, inputDaily, PlaybackStatsPeriod.ALL, System.currentTimeMillis()
@@ -439,10 +444,9 @@ internal fun SmartPlaylistDetailScreen(
                 val startsSubmission = entry != null && !repeatSubmission && smartSameSubmissionGroup(
                     entry.groupLabel, submission, next?.groupLabel, next.smartDisplaySubmission(),
                 )
-                val startsComposer = entry != null && hasNamedGroup &&
+                val startsGroup = entry != null && hasNamedGroup &&
+                    !entry.groupLabel.isNullOrBlank() &&
                     (index == 0 || entry.groupLabel != previous?.groupLabel)
-                val hasHeader = startsSubmission ||
-                    (startsComposer && entry?.groupLabel != null && entry.groupLabel == next?.groupLabel)
                 val trackDisplay = trackDisplays[index]
                 val versionRow = versionRows[index]
                 val rawDisplay = rememberClassicalDisplay(song)
@@ -456,25 +460,46 @@ internal fun SmartPlaylistDetailScreen(
                     trackDisplay.title,
                 )
                 val omitComposerInRow = topic?.dimension == ListeningDimension.COMPOSER ||
-                    hasHeader || startsComposer || !entry?.groupLabel.isNullOrBlank()
-                if (hasHeader) {
-                    val parent = song.biliVideoTitleOrNull()
-                    val composer = when (topic?.dimension) {
-                        ListeningDimension.PERFORMER -> entry?.groupLabel ?: display.composer
-                        ListeningDimension.COMPOSER -> null
-                        else -> display.composer
-                    }
-                    val headerText = composer ?: entry?.groupLabel ?: parent
-                        ?: display.composer
-                        ?: stringResource(R.string.smart_pl_other_group)
+                    topic?.dimension == ListeningDimension.WORK ||
+                    startsSubmission || startsGroup || !entry?.groupLabel.isNullOrBlank()
+                // Level 1: Section divider (Performer page -> Composer; Composer page -> Work; Work page -> none)
+                if (startsGroup) {
+                    Text(
+                        text = entry?.groupLabel.orEmpty(),
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp)
+                            .semantics { heading() },
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = FontFamily.Serif,
+                            fontSize = 17.sp,
+                        ),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                // Level 2: Multi-P submission card (always titled by the actual submission / album, never a redundant composer)
+                if (startsSubmission) {
+                    val parent = song.biliVideoTitleOrNull()?.takeIf { it.isNotBlank() }
                     val bvid = song.biliBvidOrNull()
                     val uploader = bvid?.let { submissionParts.uploaders[it] } ?:
                         if (submission != null && song.biliCidOrNull() == null) {
                             classicalRecordingCredit(song).uploader
-                        } else null
-                    val partCount = bvid?.let { submissionParts.sizes[it] }
-                    val partsLabel = partCount?.let { pluralStringResource(R.plurals.classical_queue_part_count, it, it) }
-                    val subtitle = listOfNotNull(parent, uploader, partsLabel)
+                        } else {
+                            classicalRecordingCredit(song).uploader
+                        }
+                    var matchedCount = 1
+                    while (index + matchedCount < headerEntries.size && smartSameSubmissionGroup(
+                            entry?.groupLabel,
+                            submission,
+                            headerEntries[index + matchedCount].groupLabel,
+                            headerEntries[index + matchedCount].smartDisplaySubmission(),
+                        )
+                    ) {
+                        matchedCount++
+                    }
+                    val headerText = parent
+                        ?: uploader?.takeIf { it.isNotBlank() }
+                        ?: stringResource(R.string.smart_pl_other_group)
+                    val partsLabel = pluralStringResource(R.plurals.classical_queue_part_count, matchedCount, matchedCount)
+                    val subtitle = listOfNotNull(uploader, partsLabel)
                         .filterNot { it.isBlank() || it.equals(headerText, ignoreCase = true) }
                         .distinct().joinToString(" · ")
                     Surface(
@@ -488,14 +513,17 @@ internal fun SmartPlaylistDetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             SmartPlaylistDetailArtwork(song, offlineMode)
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(
                                     text = headerText,
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontFamily = FontFamily.Serif,
-                                        fontSize = 17.sp,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontSize = 15.sp,
+                                        lineHeight = 20.sp,
                                     ),
-                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.semantics { heading() },
                                 )
                                 if (subtitle.isNotEmpty()) Text(
@@ -506,17 +534,6 @@ internal fun SmartPlaylistDetailScreen(
                             }
                         }
                     }
-                }
-                if (startsComposer && !hasHeader && !entry?.groupLabel.isNullOrBlank() &&
-                    entry?.groupLabel == next?.groupLabel
-                ) {
-                    Text(
-                        text = entry?.groupLabel.orEmpty(),
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                            .semantics { heading() },
-                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Serif, fontSize = 17.sp),
-                        color = MaterialTheme.colorScheme.primary,
-                    )
                 }
                 if (versionRow == SmartVersionRow.FIRST) {
                     Text(
@@ -533,7 +550,7 @@ internal fun SmartPlaylistDetailScreen(
                     display = display,
                     displayTitle = displayTitle,
                     omitComposer = omitComposerInRow,
-                    submissionHeaderShown = hasHeader,
+                    submissionHeaderShown = startsSubmission,
                     versionRow = versionRow,
                     partCatalogue = entry?.partCatalogue,
                     repeatSubmission = repeatSubmission,
@@ -541,11 +558,11 @@ internal fun SmartPlaylistDetailScreen(
                     offlineMode = offlineMode,
                     playlistLabel = title,
                     playlistName = topic?.name,
-                    onClick = { onSongClick(queue, index) },
+                    onClick = { PlayerManager.playListRow(queue, index, onSongClick) },
                 )
                 HorizontalDivider(
                     modifier = Modifier.padding(
-                        start = if (hasHeader || repeatSubmission || versionRow != SmartVersionRow.NORMAL) 16.dp else 66.dp,
+                        start = if (startsSubmission || repeatSubmission || versionRow != SmartVersionRow.NORMAL) 16.dp else 66.dp,
                         end = 16.dp,
                     ),
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),

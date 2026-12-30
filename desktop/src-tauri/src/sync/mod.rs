@@ -6,3 +6,4 @@ pub mod webdav_api;
 pub mod merge;
 pub mod manager;
 pub mod mov;
+pub mod account_binding;

@@ -2,6 +2,7 @@
 import { useTrackDownload } from '@/stores/trackDownload'
 import { useMovWorkspaceStore } from '@/stores/movWorkspace'
 import MovRowMenu from '@/components/mov/MovRowMenu.vue'
+import MovSyncStatusPill from '@/components/mov/MovSyncStatusPill.vue'
 import { useBiliPartsActivation } from '@/composables/useBiliPartsActivation'
 import { trackRowBindings } from '@/modules/playback/trackRow'
 import { ref, computed } from 'vue'
@@ -189,17 +190,18 @@ async function playEntry(index: number) {
   const bvid = extractTrackBvid(target)
   const cid = extractTrackCid(target)
   if (bvid && !cid) {
+    const intent = player.claimManualPlaybackIntent()
     const pages = await resolveParts(bvid)
-    if (!pages) return
+    if (!pages || !player.isManualPlaybackIntentCurrent(intent)) return
     if (pages.length > 1) {
       dialogVideo.value = target
       showBiliPartsDialog.value = true
       return
     }
   }
-  // 对齐手机端 Mov. RecentScreen：双击最近播放保留当前队列并追加/跳转播放，不覆盖当前队列
+  // 对齐手机端 Mov. RecentScreen：双击最近播放插播单曲，不覆盖当前队列
   if (ClassicalLowPower.enabled) {
-    player.playPreservingQueue(target)
+    player.playPreservingQueue(target, undefined, true)
     return
   }
   const tracks = filteredEntries.value.map(e => e.track)
@@ -211,7 +213,7 @@ function handleDialogPlayPart(page: BiliVideoPageItem) {
   const track = dialogVideo.value
   const bvid = extractTrackBvid(track)
   if (!bvid) return
-  player.play({
+  player.playSearchResult({
     id: `bilibili:${bvid}`,
     title: page.part.trim() || track.title,
     artist: track.artist,
@@ -377,12 +379,10 @@ function handleTrackMenuClick(item: ContextMenuActionItem) {
 </script>
 
 <template>
-  <div ref="viewRef" class="detail-view">
-    <header class="detail-header">
-      <button class="back-btn" @click="router.back()">
-        <span class="material-symbols-rounded">arrow_back</span>
-      </button>
-      <h2 class="header-title">{{ t('home.recent_play') }}</h2>
+  <div ref="viewRef" class="detail-view music-page">
+    <header class="mov-page-head">
+      <h1 class="mov-page-title">{{ t('home.recent_play') }}</h1>
+      <MovSyncStatusPill />
       <div class="header-search" v-if="history.entries.length > 0">
         <span class="material-symbols-rounded search-icon">search</span>
         <input v-model="searchQuery" :placeholder="t('player.search_tracks')" class="search-input" />
@@ -423,6 +423,7 @@ function handleTrackMenuClick(item: ContextMenuActionItem) {
         @select-all="toggleSelectAllVisible"
         @invert-selection="invertSelectionVisible"
         @play="playSelected"
+        @queue-next="player.addTracksToQueueNext(selectedTracks); leaveSelectionMode()"
         @queue="queueSelected"
         @playlist="openBatchAddToPlaylist"
         @download="downloadSelected"
@@ -507,14 +508,17 @@ function handleTrackMenuClick(item: ContextMenuActionItem) {
 <style scoped lang="scss">
 @use '@/styles/detail-view.scss' as *;
 
-.detail-view {
-  padding: 16px var(--mov-side-pad) 24px;
-}
+.header-search {
+  flex: 1 1 200px;
+  min-width: 0;
+  margin-left: auto;
+  border-radius: 8px;
+  border: 1px solid var(--mov-line);
+  height: 36px;
 
-.header-title {
-  font-size: 18px;
-  font-weight: 600;
-  flex-shrink: 0;
+  &:focus-within { border-color: var(--mov-gold); }
+  .search-icon, .search-input::placeholder { opacity: 1; }
+  .search-input { min-width: 0; font: inherit; font-size: var(--mov-sub-size); }
 }
 
 .recent-actions {
@@ -552,9 +556,8 @@ function handleTrackMenuClick(item: ContextMenuActionItem) {
 }
 
 .track-time-ago {
-  font-size: 11px;
-  color: var(--md-on-surface-variant);
-  opacity: 0.5;
+  font-size: var(--mov-row-meta-size);
+  color: var(--mov-sub);
   flex-shrink: 0;
   min-width: 60px;
   text-align: right;

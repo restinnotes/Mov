@@ -55,7 +55,7 @@ function platformLabel(value: string): string {
   const key = value.toLowerCase()
   if (key.includes('netease')) return t('player.source_netease')
   if (key.includes('bili')) return t('player.source_bilibili')
-  if (key.includes('youtube')) return 'YouTube Music'
+  if (key.includes('youtube')) return 'YouTube'
   if (key.includes('qq')) return t('player.source_qq')
   return value
 }
@@ -87,15 +87,15 @@ async function load() {
 }
 
 function playAll() {
-  if (tracks.value.length) player.playAll(tracks.value)
+  if (tracks.value.length) player.playSourceList(tracks.value, route.path)
 }
 
 function shufflePlay() {
-  if (tracks.value.length) player.shufflePlay(tracks.value)
+  if (tracks.value.length) player.shufflePlay(tracks.value, route.path)
 }
 
 function playTrack(index: number) {
-  player.playAll(tracks.value, tracks.value[index]?.id)
+  if (tracks.value[index]) player.playListRow(tracks.value, tracks.value[index], route.path)
 }
 
 // 行上右键：光标处弹出（对齐其它列表页）

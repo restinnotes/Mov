@@ -8,9 +8,10 @@ const origin = 'https://mov-cloud-sync.restinnotes.workers.dev'
 const stubs = {
   './toast': 'export const useToastStore = () => ({success(){},error: () => fixture.errors++, show(){}})',
   './history': 'export const useHistoryStore = () => ({ getSyncSnapshot: () => ({}) })',
+  './accountBinding': 'export const useAccountBindingStore = () => ({async autoSyncWithMasterKey(){}})',
   './settings': 'export const useSettingsStore = () => ({})',
   './auth': 'export const useAuthStore = () => ({})',
-  '@/i18n': 'export default {global:{ t: v => v }}; export const setLocale = () => {}',
+  '@/i18n': 'export default {global:{ t: v => v }}',
   '@/utils/logger': 'export const createLogger = () => ({ error(){} })',
   '@tauri-apps/api/core': 'export const invoke = (...args) => fixture.invoke(...args)',
   '@tauri-apps/plugin-opener': 'export const openUrl = url => fixture.links.push(url)',

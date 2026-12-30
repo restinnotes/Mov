@@ -325,6 +325,8 @@ object AudioDownloadManager {
 
     internal class QqDownloadUnavailableException(message: String) : IOException(message)
 
+    internal class NeteaseDownloadUnavailableException(message: String) : IOException(message)
+
     private data class ResolvedDownloadSource(
         val url: String,
         val mimeType: String? = null,
@@ -2201,7 +2203,11 @@ object AudioDownloadManager {
     }
 
     internal fun shouldRetryTransientDownloadFailure(error: Throwable): Boolean {
-        if (error is java.util.concurrent.CancellationException || error is QqDownloadUnavailableException) {
+        if (
+            error is java.util.concurrent.CancellationException ||
+            error is QqDownloadUnavailableException ||
+            error is NeteaseDownloadUnavailableException
+        ) {
             return false
         }
         if (error is ChunkRequestIOException) {
@@ -2916,22 +2922,37 @@ object AudioDownloadManager {
     private suspend fun resolveNetease(songId: Long): ResolvedDownloadSource? {
         val quality = try { AppContainer.settingsRepo.audioQualityFlow.first() } catch (_: Exception) { "exhigh" }
         val raw = AppContainer.neteaseClient.getSongDownloadUrl(songId, level = quality)
-        return try {
+        var sawPreview = false
+        try {
             val root = JSONObject(raw)
-            if (root.optInt("code") != 200) return tryWeapiFallback(songId, quality)
-            val data = NeteasePlaybackResponseParser.parseDownloadInfo(raw)
-                ?: return tryWeapiFallback(songId, quality)
-            val url = data.url
-            val type = data.type.orEmpty() // e.g., mp3/flac
-            val mime = guessMimeFromUrl(url)
-            ResolvedDownloadSource(
-                url = ensureHttps(url),
-                mimeType = mime,
-                fileExtensionHint = type.lowercase().ifBlank { extFromUrl(url) }
-            )
+            if (root.optInt("code") == 200) {
+                val data = NeteasePlaybackResponseParser.parseDownloadInfo(raw)
+                if (data != null) {
+                    if (!data.isPreview) {
+                        val url = data.url
+                        val type = data.type.orEmpty() // e.g., mp3/flac
+                        val mime = guessMimeFromUrl(url)
+                        return ResolvedDownloadSource(
+                            url = ensureHttps(url),
+                            mimeType = mime,
+                            fileExtensionHint = type.lowercase().ifBlank { extFromUrl(url) }
+                        )
+                    }
+                    sawPreview = true
+                }
+            }
         } catch (_: Exception) {
-            tryWeapiFallback(songId, quality)
         }
+        val fallback = tryWeapiFallback(songId, quality)
+        if (fallback != null) {
+            return fallback
+        }
+        if (sawPreview) {
+            throw NeteaseDownloadUnavailableException(
+                AppContainer.applicationContext.getString(R.string.player_netease_preview_only)
+            )
+        }
+        return null
     }
 
     private fun bitrateForQuality(level: String): Int = when (level.lowercase()) {
@@ -2946,11 +2967,18 @@ object AudioDownloadManager {
             val br = bitrateForQuality(level)
             val raw = AppContainer.neteaseClient.getSongUrl(songId, bitrate = br)
             val data = NeteasePlaybackResponseParser.parseDownloadInfo(raw) ?: return null
+            if (data.isPreview) {
+                throw NeteaseDownloadUnavailableException(
+                    AppContainer.applicationContext.getString(R.string.player_netease_preview_only)
+                )
+            }
             val url = data.url
             val finalUrl = ensureHttps(url)
             val mime = guessMimeFromUrl(finalUrl)
             val ext = extFromUrl(finalUrl)
             ResolvedDownloadSource(url = finalUrl, mimeType = mime, fileExtensionHint = ext)
+        } catch (preview: NeteaseDownloadUnavailableException) {
+            throw preview
         } catch (_: Exception) { null }
     }
 

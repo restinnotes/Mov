@@ -28,6 +28,7 @@ import moe.ouom.neriplayer.core.download.GlobalDownloadManager
 import moe.ouom.neriplayer.core.player.PlayerManager
 import moe.ouom.neriplayer.core.player.download.AudioDownloadManager
 import moe.ouom.neriplayer.core.player.lifecycle.updateAudioOffloadPreferences
+import moe.ouom.neriplayer.core.player.playback.isDeviceLikelyOnline
 import moe.ouom.neriplayer.core.player.model.PlaybackAudioInfo
 import moe.ouom.neriplayer.core.player.model.PlaybackAudioSource
 import moe.ouom.neriplayer.core.player.model.PlayerEvent
@@ -326,7 +327,14 @@ internal suspend fun PlayerManager.resolveSongUrl(
     } else {
         sideEffects
     }
-    val result = retrySongUrlResolution { retryAttempt ->
+    var abortRetries = false
+    val result = retrySongUrlResolution(
+        shouldRetry = { attemptResult ->
+            attemptResult is SongUrlResult.Failure &&
+                !abortRetries &&
+                isDeviceLikelyOnline()
+        }
+    ) { retryAttempt ->
         val isFinalAttempt = retryAttempt == SONG_URL_RESOLUTION_RETRY_COUNT
         if (retryAttempt > 0) {
             NPLogger.w(
@@ -361,11 +369,18 @@ internal suspend fun PlayerManager.resolveSongUrl(
                     null
                 }
                 playback?.url?.let {
-                    SongUrlResult.Success(it, mimeType = playback.audio?.mimeType, audioInfo = playback.audio,
-                        cacheKeyOverride = "$cacheKey-${playback.audio?.qualityKey}")
+                    // 读写必须使用统一的 computeCacheKey(song)，不能在解析后追加 qualityKey 导致离线查询永久 miss
+                    SongUrlResult.Success(it, mimeType = playback.audio?.mimeType, audioInfo = playback.audio)
                 } ?: run {
-                    if (!suppressError) resolverSideEffects.emitError {
-                        postPlayerEvent(PlayerEvent.ShowError(getLocalizedString(playback?.message ?: R.string.qq_error)))
+                    // 明确返回业务不可播原因（如 VIP/无版权）时立即停止重试
+                    val deterministicFailure = playback?.message != null
+                    if (deterministicFailure) {
+                        abortRetries = true
+                    }
+                    if (!suppressError || (deterministicFailure && !hasCachedData && initialListenTogetherFallback == null && !suppressListenTogetherResolverErrors)) {
+                        resolverSideEffects.emitError {
+                            postPlayerEvent(PlayerEvent.ShowError(getLocalizedString(playback?.message ?: R.string.qq_error)))
+                        }
                     }
                     SongUrlResult.Failure
                 }
@@ -373,9 +388,13 @@ internal suspend fun PlayerManager.resolveSongUrl(
             else -> getNeteaseSongUrl(
                 song = song,
                 suppressError = suppressError,
+                allowTerminalErrorEmit = !hasCachedData &&
+                    initialListenTogetherFallback == null &&
+                    !suppressListenTogetherResolverErrors,
                 sideEffects = resolverSideEffects,
                 allowLocalFallback = !shouldDeferNeteaseAlternateSources,
-                allowAutoBiliFallback = !shouldDeferNeteaseAlternateSources
+                allowAutoBiliFallback = !shouldDeferNeteaseAlternateSources,
+                onTerminalFailure = { abortRetries = true }
             )
         }
     }
@@ -1546,10 +1565,12 @@ private suspend fun PlayerManager.invalidateCachedResourceBeforeResolve(
 private suspend fun PlayerManager.getNeteaseSongUrl(
     song: SongItem,
     suppressError: Boolean = false,
+    allowTerminalErrorEmit: Boolean = !suppressError,
     sideEffects: RefreshResolverSideEffects = RefreshResolverSideEffects(),
     allowLocalFallback: Boolean = true,
     allowPreviewFallback: Boolean = true,
-    allowAutoBiliFallback: Boolean = true
+    allowAutoBiliFallback: Boolean = true,
+    onTerminalFailure: (() -> Unit)? = null
 ): SongUrlResult = withContext(Dispatchers.IO) {
     try {
         val effectiveQuality = effectiveNeteaseQuality()
@@ -1705,7 +1726,14 @@ private suspend fun PlayerManager.getNeteaseSongUrl(
             return@withContext SongUrlResult.RequiresLogin
         }
 
-        if (!suppressError) {
+        val isTerminalNoPermission =
+            lastFailureReason == NeteasePlaybackResponseParser.FailureReason.NO_PERMISSION
+        if (isTerminalNoPermission) {
+            // 全音质与兜底均确认无版权/无权限，通知外层立刻停止重复 5 轮重试
+            onTerminalFailure?.invoke()
+        }
+
+        if (!suppressError || (isTerminalNoPermission && allowTerminalErrorEmit)) {
             val messageRes = when (lastFailureReason) {
                 NeteasePlaybackResponseParser.FailureReason.NO_PERMISSION ->
                     R.string.player_netease_no_permission_switch_platform

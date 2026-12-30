@@ -194,11 +194,14 @@ function localTrackDisplay(track: TrackInfo) {
 const trackSort = ref<'original' | 'title' | 'artist' | 'duration'>('original')
 const filteredTracks = computed(() => {
   const q = searchQuery.value.trim()
-  const result = tracks.value.filter(t => {
+  return sortedTracks.value.filter(t => {
     if (!q) return true
     const d = localTrackDisplay(t)
     return classical.matchesQuery(q, t, [d.title, d.meta, displayAlbum(t.album || '')])
   })
+})
+const sortedTracks = computed(() => {
+  const result = tracks.value.slice()
   const key = trackSort.value
   if (key === 'original') return result
   return result.sort((a, b) => {
@@ -296,26 +299,22 @@ async function loadDetail(options: { silent?: boolean } = {}) {
   error.value = null
 
   try {
-    const listStarted = performance.now()
-    const playlists = await invoke<{ id: number; name: string }[]>('list_playlists')
-    log.info('playlist list returned:', {
+    const detailStarted = performance.now()
+    const detail = await invoke<{
+      id: number
+      name: string
+      custom_cover_url?: string | null
+      tracks: any[]
+    }>('get_playlist_detail', { id })
+    log.info('playlist detail returned:', {
       playlistId: id,
-      count: playlists.length,
-      elapsedMs: Math.round(performance.now() - listStarted),
+      count: detail.tracks.length,
+      elapsedMs: Math.round(performance.now() - detailStarted),
       loadingAudio: player.isLoadingAudio,
     })
-    const pl = playlists.find(p => p.id === id)
-    playlistName.value = pl?.name || ''
-
-    const tracksStarted = performance.now()
-    const trackList = await invoke<any[]>('get_playlist_tracks', { id })
-    log.info('playlist tracks returned:', {
-      playlistId: id,
-      count: trackList.length,
-      elapsedMs: Math.round(performance.now() - tracksStarted),
-      loadingAudio: player.isLoadingAudio,
-    })
-    tracks.value = trackList.map(normalizeTrack)
+    playlistName.value = detail.name || ''
+    currentCustomCover.value = detail.custom_cover_url || ''
+    tracks.value = detail.tracks.map(normalizeTrack)
     // 静默刷新不重复预取，减少 IO
     if (!silent) {
       player.prefetchPlaybackTracks(tracks.value)
@@ -545,7 +544,6 @@ function toggleSelectAllVisible() {
     const next = new Set(selectedIds.value)
     for (const track of filteredTracks.value) next.delete(trackSelectionKey(track))
     selectedIds.value = next
-    if (next.size === 0) selectionMode.value = false
     return
   }
   const next = new Set(selectedIds.value)
@@ -837,8 +835,8 @@ function playSelected() {
 }
 
 function addSelectedToQueueEnd() {
-  player.addTracksToQueueEnd(selectedTracks.value)
-  toast.success(`已添加 ${selectedTracks.value.length} 首到队列`)
+  const count = player.addTracksToQueueEnd(selectedTracks.value)
+  toast.show(count ? `已添加 ${count} 首到队列` : '曲目已在队列中')
 }
 
 function downloadSelected() {
@@ -847,12 +845,12 @@ function downloadSelected() {
 
 function playAll() {
   if (tracks.value.length === 0) return
-  player.playAll(filteredTracks.value)
+  player.playSourceList(filteredTracks.value, searchQuery.value.trim() ? '' : route.path)
 }
 
 function shufflePlay() {
   if (tracks.value.length === 0) return
-  player.shufflePlay(filteredTracks.value)
+  player.shufflePlay(filteredTracks.value, searchQuery.value.trim() ? '' : route.path)
 }
 
 const showBiliPartsDialog = ref(false)
@@ -871,39 +869,28 @@ async function playTrack(track: TrackInfo) {
   cancelActivation()
   const bvid = extractTrackBvid(track)
   if (bvid && !extractTrackCid(track)) {
+    const intent = player.claimManualPlaybackIntent()
     const pages = await resolveParts(bvid)
-    if (!pages) return
+    if (!pages || !player.isManualPlaybackIntentCurrent(intent)) return
     if (pages.length > 1) {
       dialogVideo.value = track
       showBiliPartsDialog.value = true
       return
     }
   }
-  player.playAll(filteredTracks.value, track.id, trackSelectionKey(track), extractTrackCid(track))
+  player.playListRow(sortedTracks.value, track, route.path)
 }
 
-function handleDialogPlayPart(page: BiliVideoPageItem) {
-  if (!dialogVideo.value) return
+function handleDialogPlayPart(page: BiliVideoPageItem, allPages: BiliVideoPageItem[]) {
   const track = dialogVideo.value
+  if (!track) return
   const bvid = extractTrackBvid(track)
   if (!bvid) return
-  const submissionTitle = extractVideoTitle(track) || track.title
-  player.playPreservingQueue({
-    id: `bilibili:${bvid}`,
-    title: page.part.trim() || submissionTitle,
-    artist: track.artist,
-    album: `Bilibili|${page.cid}|${bvid}|${submissionTitle}`,
-    durationMs: (page.duration || 0) * 1000,
-    coverUrl: track.coverUrl,
-    audioUrl: '',
-    source: 'bilibili',
-    syncPayload: {
-      bvid,
-      page: page.page,
-      submissionTitle,
-      subAudioId: String(page.cid),
-    },
-  })
+  const parts = buildBiliPartTracks(bvid, track, allPages)
+  const part = parts.find(item => extractTrackCid(item) === page.cid)
+  if (!part) return
+  const rows = sortedTracks.value.flatMap(row => row === track ? parts : [row])
+  player.playListRow(rows, part, route.path)
 }
 
 function handleDialogPlayAll(allPages: BiliVideoPageItem[]) {
@@ -949,8 +936,60 @@ function prefetchTrack(track: TrackInfo) {
   player.prefetchPlaybackTracks([track])
 }
 
-// 歌单封面：取第一首有 cover 的曲目
+// 歌单封面：优先使用跨端同步的自定义封面（持久化于 playlists.json），否则取第一首有 cover 的曲目
+const coverFileInputRef = ref<HTMLInputElement | null>(null)
+const currentCustomCover = ref('')
+function pickCustomCover() {
+  coverFileInputRef.value?.click()
+}
+async function resetCustomCover() {
+  const id = Number(route.params.id)
+  if (!id) return
+  try {
+    await invoke<boolean>('update_playlist_cover', { id, customCoverUrl: null })
+    currentCustomCover.value = ''
+    toast.success('已恢复默认封面')
+  } catch (err) {
+    toast.error(`恢复默认封面失败：${String(err)}`)
+  }
+}
+function handleCustomCoverFile(ev: Event) {
+  const input = ev.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  const id = Number(route.params.id)
+  if (!id) return
+  const reader = new FileReader()
+  reader.onload = () => {
+    const img = new Image()
+    img.onload = async () => {
+      const maxDim = 320
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height))
+      const w = Math.max(1, Math.round(img.width * scale))
+      const h = Math.max(1, Math.round(img.height * scale))
+      const canvas = document.createElement('canvas')
+      canvas.width = w
+      canvas.height = h
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return
+      ctx.drawImage(img, 0, 0, w, h)
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.78)
+      try {
+        await invoke<boolean>('update_playlist_cover', { id, customCoverUrl: dataUrl })
+        currentCustomCover.value = dataUrl
+        toast.success('歌单封面已更新并将在同步时上传')
+      } catch (err) {
+        toast.error(`更新封面失败：${String(err)}`)
+      }
+    }
+    img.src = String(reader.result || '')
+  }
+  reader.readAsDataURL(file)
+}
+
 const playlistCover = computed(() => {
+  if (currentCustomCover.value) return currentCustomCover.value
   for (const t of tracks.value) {
     if (t.coverUrl) return t.coverUrl
   }
@@ -1045,17 +1084,24 @@ onUnmounted(() => {
           <p class="hero-meta">
             {{ t('player.track_count', { count: tracks.length }) }} · {{ totalDuration }}
           </p>
-          <div class="hero-actions" v-if="tracks.length > 0">
-            <button class="play-all-btn" @click="playAll">
+          <div class="hero-actions">
+            <button v-if="tracks.length > 0" class="play-all-btn" @click="playAll">
               <span class="material-symbols-rounded filled">play_arrow</span>
               {{ t('player.play_all') }}
             </button>
-            <button class="hero-icon-btn" :title="t('player.shuffle_play')" @click="shufflePlay">
+            <button v-if="tracks.length > 0" class="hero-icon-btn" :title="t('player.shuffle_play')" @click="shufflePlay">
               <span class="material-symbols-rounded">shuffle</span>
             </button>
-            <button class="hero-icon-btn" :title="t('common.multi_select')" @click="cancelActivation(); enterSelectionMode()">
+            <button v-if="tracks.length > 0" class="hero-icon-btn" :title="t('common.multi_select')" @click="cancelActivation(); enterSelectionMode()">
               <span class="material-symbols-rounded">checklist</span>
             </button>
+            <button class="hero-icon-btn" title="更换歌单封面" @click="pickCustomCover">
+              <span class="material-symbols-rounded">image</span>
+            </button>
+            <button v-if="currentCustomCover" class="hero-icon-btn" title="恢复默认封面" @click="resetCustomCover">
+              <span class="material-symbols-rounded">restart_alt</span>
+            </button>
+            <input ref="coverFileInputRef" type="file" accept="image/*" hidden @change="handleCustomCoverFile" />
           </div>
         </div>
       </div>
@@ -1077,6 +1123,10 @@ onUnmounted(() => {
           <button class="selection-btn" :disabled="selectedCount === 0" @click="playSelected">
             <span class="material-symbols-rounded filled">play_arrow</span>
             播放
+          </button>
+          <button class="selection-btn" :disabled="selectedCount === 0" @click="player.addTracksToQueueNext(selectedTracks)">
+            <span class="material-symbols-rounded">queue_play_next</span>
+            下一首播放
           </button>
           <button class="selection-btn" :disabled="selectedCount === 0" @click="addSelectedToQueueEnd">
             <span class="material-symbols-rounded">add_to_queue</span>

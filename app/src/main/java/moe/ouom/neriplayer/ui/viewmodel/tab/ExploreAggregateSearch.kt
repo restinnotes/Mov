@@ -27,7 +27,12 @@ data class AggregateProviderState(
 data class AggregateSearchState(
     val providers: Map<ClassicalAggregateSource, AggregateProviderState> = emptyMap(),
     val keyword: String = "",
-    val matchQuery: String = ""
+    val matchQuery: String = "",
+    val unifiedMode: Boolean = true,
+    val plan: ClassicalSearchPlan? = null,
+    val entitlements: SearchEntitlements = SearchEntitlements(),
+    val cooldownSources: Set<ClassicalAggregateSource> = emptySet(),
+    val localPartHits: List<LocalPartHit> = emptyList(),
 )
 
 internal fun AggregateProviderState.acceptPage(
@@ -126,7 +131,11 @@ internal fun mergeClassicalVariantResults(
             val rankScore = (baseBonus - rank * 3).coerceAtLeast(1) + relAdj
             val existing = merged[item.stableKey]
             if (existing != null) {
-                existing.score += rankScore.coerceAtLeast(10) + 45
+                if (relAdj >= 0) {
+                    existing.score += rankScore.coerceAtLeast(10) + 45
+                } else {
+                    existing.score = maxOf(existing.score, rankScore)
+                }
                 if (rank < existing.bestRank) existing.bestRank = rank
             } else {
                 merged[item.stableKey] = Entry(item = item, score = rankScore, bestRank = rank)
@@ -145,18 +154,28 @@ internal fun mergeClassicalVariantResults(
 internal fun resolveInitialSearchMode(
     classical: Boolean,
     defaultMode: ClassicalDefaultSearchMode,
-    youtubeAvailable: Boolean
+    youtubeAvailable: Boolean,
+    enabledSources: moe.ouom.neriplayer.data.settings.EnabledSources = moe.ouom.neriplayer.data.settings.EnabledSourcesGate.get()
 ): ExploreSearchMode {
-    if (!classical) return ExploreSearchMode.Provider(SearchSource.NETEASE)
+    if (!classical) {
+        val source = if (enabledSources.netease) SearchSource.NETEASE else enabledSources.firstEnabledSearchSource()
+        return ExploreSearchMode.Provider(source)
+    }
+    if (defaultMode == ClassicalDefaultSearchMode.AGGREGATE) return ExploreSearchMode.Aggregate
+    val allowed = when (defaultMode) {
+        ClassicalDefaultSearchMode.BILIBILI -> enabledSources.bilibili
+        ClassicalDefaultSearchMode.NETEASE -> enabledSources.netease
+        ClassicalDefaultSearchMode.QQ -> enabledSources.qq
+        ClassicalDefaultSearchMode.YOUTUBE -> youtubeAvailable && enabledSources.youtube
+        ClassicalDefaultSearchMode.AGGREGATE -> true
+    }
+    if (!allowed) {
+        return ExploreSearchMode.Provider(enabledSources.firstEnabledSearchSource())
+    }
     return when (defaultMode) {
         ClassicalDefaultSearchMode.BILIBILI -> ExploreSearchMode.Provider(SearchSource.BILIBILI)
         ClassicalDefaultSearchMode.AGGREGATE -> ExploreSearchMode.Aggregate
-        ClassicalDefaultSearchMode.YOUTUBE ->
-            if (youtubeAvailable) {
-                ExploreSearchMode.Provider(SearchSource.YOUTUBE_MUSIC)
-            } else {
-                ExploreSearchMode.Provider(SearchSource.BILIBILI)
-            }
+        ClassicalDefaultSearchMode.YOUTUBE -> ExploreSearchMode.Provider(SearchSource.YOUTUBE_MUSIC)
         ClassicalDefaultSearchMode.QQ -> ExploreSearchMode.Provider(SearchSource.QQ)
         ClassicalDefaultSearchMode.NETEASE -> ExploreSearchMode.Provider(SearchSource.NETEASE)
     }

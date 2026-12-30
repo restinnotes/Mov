@@ -1405,7 +1405,16 @@ pub(crate) fn playback_referer(url: &str) -> &'static str {
         "https://www.bilibili.com"
     } else if lower.contains("youtube.com") || lower.contains("googlevideo.com") {
         "https://music.youtube.com"
-    } else if lower.contains("qqmusic.qq.com") || lower.contains("y.qq.com") {
+    } else if url::Url::parse(&lower)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_owned))
+        .is_some_and(|h| {
+            h == "qq.com"
+                || h.ends_with(".qq.com")
+                || h == "qqmusic.com"
+                || h.ends_with(".qqmusic.com")
+        })
+    {
         "https://y.qq.com"
     } else {
         "https://music.163.com"
@@ -2030,6 +2039,18 @@ mod tests {
         assert_eq!(
             playback_referer("https://rr1---sn-abcd.googlevideo.com/videoplayback"),
             "https://music.youtube.com",
+        );
+        assert_eq!(
+            playback_referer("https://aqqmusic.tc.qq.com/M500abc.mp3?vkey=1"),
+            "https://y.qq.com",
+        );
+        assert_eq!(
+            playback_referer("https://dl.stream.qqmusic.qq.com/M800abc.mp3?vkey=1"),
+            "https://y.qq.com",
+        );
+        assert_eq!(
+            playback_referer("https://evil.example/?x=aqqmusic.tc.qq.com"),
+            "https://music.163.com",
         );
         assert_eq!(
             playback_referer("https://dl.stream.qqmusic.qq.com/M800.mp3"),

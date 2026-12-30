@@ -28,4 +28,13 @@
     <string name="mov_playlist_organize_classical">按古典解析排序（作曲家 · 作品 · 乐章）</string>
     <string name="mov_playlist_organize_done">已整理歌单顺序</string>
     <string name="mov_playlist_organize_unchanged">当前顺序无需调整</string>
+    <string name="mov_offline_source_other">其他</string>
+    <string name="mov_offline_delete_download_action">删除下载</string>
+    <string name="mov_offline_remove_import_action">移出列表</string>
+    <string name="mov_offline_remove_import_title">移出本地文件</string>
+    <string name="mov_offline_remove_import_confirm">将“%1$s”从本地文件列表中移出？设备上的原文件不会被删除。</string>
+    <string name="mov_offline_remove_imports_confirm">从本地文件列表中移出 %1$d 首曲目？设备上的原文件不会被删除。</string>
+    <string name="mov_offline_remove_mixed_confirm">将删除 %1$d 首下载副本，并从列表中移出 %2$d 首导入的本地文件（设备原文件保留）。</string>
+    <string name="mov_offline_removed_imports">已移出 %1$d 首本地文件</string>
+    <string name="mov_offline_cancel_all_downloads">取消全部</string>
 </resources>

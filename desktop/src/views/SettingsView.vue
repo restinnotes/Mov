@@ -2,11 +2,11 @@
 import { useReleasesStore } from '@/stores/releases'
 import ClassicalReview from '@/components/ClassicalReview.vue'
 import OpenStatsCard from '@/components/mov/OpenStatsCard.vue'
+import MovAccountBindingSection from '@/components/mov/MovAccountBindingSection.vue'
 import { ref, computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
-import { SUPPORTED_LOCALES, setLocaleWithTransition } from '@/i18n'
+import { useRoute, useRouter } from 'vue-router'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { open as dialogOpen } from '@tauri-apps/plugin-dialog'
 import { invoke } from '@tauri-apps/api/core'
@@ -38,11 +38,14 @@ import {
 import { switchThemeWithRipple, type ThemeMode } from '@/utils/theme'
 import { THEME_COLORS, getSwatchColor, applyThemeColor, getSavedThemeColor, switchThemeColorWithRipple } from '@/utils/themeColor'
 import { shortcutDescriptors } from '@/modules/shortcuts/globalShortcuts'
+import { resetDesktopCoachHints } from '@/composables/useMovCoachHint'
+import { formatExactSyncTime, formatRelativeSyncTime } from '@/utils/relativeSyncTime'
 import { createLogger } from '@/utils/logger'
 
 const log = createLogger('settings-view')
 
-const { t, locale } = useI18n()
+const { t } = useI18n()
+const route = useRoute()
 const router = useRouter()
 const settings = useSettingsStore()
 const movWorkspace = useMovWorkspaceStore()
@@ -59,18 +62,18 @@ const {
   crossfade, normalizeVolume,
   fadeIn, fadeInDuration, fadeOutDuration,
   crossfadeNext, crossfadeInDuration, crossfadeOutDuration,
-  keepProgress, keepPlaybackMode,
+  keepProgress, keepPlaybackMode, trackClickMode,
   showTranslation, lyricBlur, lyricBlurAmount,
   cloudMusicOffset, qqMusicOffset,
   advancedLyrics, dynamicBackground, dynamicColor, audioReactive,
   coverBlurBg, coverBlurAmount, coverBlurDarken,
   neteaseQuality, qqMusicQuality, youtubeQuality, biliQuality,
   bypassProxy, internationalizationEnabled,
+  bilibiliEnabled, neteaseEnabled, qqEnabled, youtubeEnabled,
   backgroundImageUri, backgroundImageBlur, backgroundImageAlpha,
   devModeEnabled, logToFile, logLevel,
   maxCacheSize, downloadNameTemplate, downloadDir,
   ltServerUrl, ltNickname, ltAllowMemberControl, ltAutoPauseOnMemberChange, ltShareAudioLinks,
-  locale: settingLocale,
   classicalMetadataLanguage,
 } = storeToRefs(settings)
 
@@ -225,14 +228,6 @@ function handleDarkModeSwitch(mode: ThemeMode, event: MouseEvent) {
   void switchThemeWithRipple(mode, x, y, false)
 }
 
-function handleLocaleSwitch(code: string, event: MouseEvent) {
-  settingLocale.value = code
-  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
-  const x = rect.left + rect.width / 2
-  const y = rect.top + rect.height / 2
-  setLocaleWithTransition(code, x, y, false)
-}
-
 const defaultScreenOptions = computed(() => [
   { value: 'home', label: t('nav.home') },
   { value: 'explore', label: t('nav.explore') },
@@ -312,6 +307,7 @@ async function handleQualityChange(source: OnlineQualitySource, value: string) {
 
 type SettingsSectionId =
   | 'sync_accounts'
+  | 'sources_accounts'
   | 'appearance'
   | 'playback'
   | 'storage'
@@ -320,7 +316,7 @@ type SettingsSectionId =
 
 const SETTINGS_UI_STATE_KEY = 'mov:settings-ui-state'
 const SETTINGS_SECTION_IDS: SettingsSectionId[] = [
-  'sync_accounts', 'appearance', 'playback', 'storage', 'listen_together', 'about',
+  'sync_accounts', 'sources_accounts', 'appearance', 'playback', 'storage', 'listen_together', 'about',
 ]
 
 function normalizeSettingsSectionId(raw?: string): SettingsSectionId | undefined {
@@ -368,19 +364,22 @@ const expandedSections = ref<Set<string>>(
 const visitedSettingsSections = ref<Set<string>>(
   new Set(savedSettingsUiState.visitedSections || ['sync_accounts']),
 )
+const initialQuerySection = normalizeSettingsSectionId(
+  typeof route.query.section === 'string' ? route.query.section : undefined,
+)
 const activeSettingsSection = ref<SettingsSectionId>(
-  savedSettingsUiState.activeSection || 'sync_accounts',
+  initialQuerySection || savedSettingsUiState.activeSection || 'sync_accounts',
+)
+
+watch(
+  () => route.query.section,
+  (raw) => {
+    const target = normalizeSettingsSectionId(typeof raw === 'string' ? raw : undefined)
+    if (target) selectSettingsSection(target)
+  },
 )
 const sectionScrollPositions = ref<Record<string, number>>(savedSettingsUiState.scrollPositions || {})
-const settingsRootRef = ref<HTMLElement | null>(null)
 const settingsContentRef = ref<HTMLElement | null>(null)
-
-function settingsScrollContainer() {
-  const settingsContent = settingsContentRef.value
-  if (!settingsContent) return null
-  if (settingsContent.scrollHeight > settingsContent.clientHeight + 1) return settingsContent
-  return settingsContent.closest('.content') as HTMLElement | null
-}
 
 function persistSettingsUiState() {
   try {
@@ -396,7 +395,7 @@ function persistSettingsUiState() {
 }
 
 function rememberSettingsScrollPosition() {
-  const container = settingsScrollContainer()
+  const container = settingsContentRef.value
   if (!container) return
   sectionScrollPositions.value = {
     ...sectionScrollPositions.value,
@@ -406,7 +405,7 @@ function rememberSettingsScrollPosition() {
 
 async function restoreSettingsScrollPosition(section: SettingsSectionId) {
   await nextTick()
-  const container = settingsScrollContainer()
+  const container = settingsContentRef.value
   if (!container) return
   container.scrollTo({
     top: Math.max(0, sectionScrollPositions.value[section] || 0),
@@ -418,62 +417,15 @@ const hasActiveAltSync = computed(
   () => syncStore.github.configured || (syncStore.webdav.configured && !syncStore.isMovCloudConnected),
 )
 
-const settingsNavGroups = computed(() => [
-  {
-    items: [
-      {
-        id: 'sync_accounts' as SettingsSectionId,
-        label: '账号与云同步',
-        description: syncStore.isMovCloudConnected
-          ? `Mov. 云同步已连接 · 平台账号与备份`
-          : 'Mov. 跨端云同步 · 平台账号与备份',
-        icon: 'cloud_done',
-      },
-    ],
-  },
-  {
-    items: [
-      {
-        id: 'appearance' as SettingsSectionId,
-        label: '显示与语言',
-        description: '曲目中英文 · 界面语言 · 主题外观',
-        icon: 'palette',
-      },
-      {
-        id: 'playback' as SettingsSectionId,
-        label: '播放与音质',
-        description: '续播记忆 · 各平台默认音质 · 音效',
-        icon: 'headphones',
-      },
-      {
-        id: 'storage' as SettingsSectionId,
-        label: '存储、下载与网络',
-        description: '代理开关 · 下载目录 · 缓存与日志',
-        icon: 'storage',
-      },
-    ],
-  },
-  {
-    items: [
-      {
-        id: 'listen_together' as SettingsSectionId,
-        label: t('listen_together.title'),
-        description: t('settings.nav_listen_together_desc'),
-        icon: 'group',
-      },
-      {
-        id: 'about' as SettingsSectionId,
-        label: t('settings.about'),
-        description: t('settings.about_desc'),
-        icon: 'info',
-      },
-    ],
-  },
-])
-
-const activeSettingsItem = computed(() => settingsNavGroups.value
-  .flatMap(group => group.items)
-  .find(item => item.id === activeSettingsSection.value))
+const settingsSections: { id: SettingsSectionId; label: string; icon: string }[] = [
+  { id: 'sync_accounts', label: '账号与同步', icon: 'cloud_done' },
+  { id: 'sources_accounts', label: '音源与登录', icon: 'tune' },
+  { id: 'appearance', label: '外观与显示', icon: 'palette' },
+  { id: 'playback', label: '播放与音质', icon: 'headphones' },
+  { id: 'storage', label: '存储与网络', icon: 'storage' },
+  { id: 'listen_together', label: '一起听', icon: 'group' },
+  { id: 'about', label: '关于', icon: 'info' },
+]
 
 function selectSettingsSection(id: SettingsSectionId) {
   if (id === activeSettingsSection.value) return
@@ -482,6 +434,7 @@ function selectSettingsSection(id: SettingsSectionId) {
   if (!visitedSettingsSections.value.has(id)) {
     const defaults: Record<SettingsSectionId, string[]> = {
       sync_accounts: hasActiveAltSync.value ? ['alt_sync'] : [],
+      sources_accounts: [],
       appearance: [],
       playback: [],
       storage: [],
@@ -783,6 +736,11 @@ const keyboardShortcuts = computed(() =>
   })),
 )
 
+const trackClickModeOptions = computed(() => [
+  { value: 'double' as const, label: t('settings.track_click_double') },
+  { value: 'single' as const, label: t('settings.track_click_single') },
+])
+
 // 封面样式选项
 const coverStyleOptions = computed(() => [
   { value: 'disc', label: t('settings.cover_style_disc') },
@@ -935,9 +893,22 @@ function makeCode() {
 const newCode = ref('')
 const savedCode = ref(false)
 const registerEncrypted = ref(true)
-const loginHandoff = ref(false)
 const keyMode = ref<'create' | 'restore' | null>(null)
 const recovery = ref('')
+async function copyRecoveryCode(code: string) {
+  if (!code) return
+  try {
+    await writeText(code)
+    toast.success('已复制恢复码')
+  } catch {
+    try {
+      await navigator.clipboard.writeText(code)
+      toast.success('已复制恢复码')
+    } catch {
+      toast.error('复制失败，请手动选中复制')
+    }
+  }
+}
 function showKey(create: boolean) {
   keyMode.value = create ? 'create' : 'restore'
   savedCode.value = false
@@ -967,12 +938,21 @@ function openMovCloudDialog(mode: 'login' | 'register' = 'login') {
   movCloudUsername.value = ''
   movCloudPassword.value = ''
   movCloudPasswordConfirm.value = ''
-  loginHandoff.value = false
   registerEncrypted.value = true
+  movCloudSyncLibrary.value = true
+  movCloudSyncPlatforms.value = true
   newCode.value = makeCode()
   savedCode.value = false
   showMovCloudDialog.value = true
 }
+
+const movCloudSyncLibrary = ref(true)
+const movCloudSyncPlatforms = ref(true)
+watch(registerEncrypted, (enabled) => {
+  if (movCloudMode.value === 'register' && !enabled) {
+    movCloudSyncPlatforms.value = false
+  }
+})
 
 async function submitMovCloudAuth() {
   const u = movCloudUsername.value.trim()
@@ -985,7 +965,17 @@ async function submitMovCloudAuth() {
   const encrypt = movCloudMode.value === 'register' && registerEncrypted.value
   if (movCloudSubmitting.value || (encrypt && !savedCode.value)) return
   movCloudSubmitting.value = true
-  const ok = await syncStore.movCloudAuth(movCloudMode.value, u, p, loginHandoff.value, encrypt ? newCode.value : undefined)
+  const ok = await syncStore.movCloudAuth(
+    movCloudMode.value,
+    u,
+    p,
+    movCloudSyncLibrary.value,
+    encrypt ? newCode.value : undefined,
+    {
+      autoSync: movCloudSyncLibrary.value,
+      syncPlatformCreds: movCloudSyncPlatforms.value && (movCloudMode.value !== 'register' || encrypt),
+    },
+  )
   movCloudSubmitting.value = false
   if (ok) {
     showMovCloudDialog.value = false
@@ -1081,8 +1071,7 @@ async function configureWebDav() {
 }
 
 function formatSyncTime(ms: number): string {
-  if (!ms) return ''
-  return new Date(ms).toLocaleString()
+  return formatRelativeSyncTime(ms)
 }
 
 const qqId = ref('')
@@ -1108,12 +1097,29 @@ async function qqAccount(action: 'login' | 'logout' | 'import' | 'status') {
 }
 onMounted(() => void qqAccount('status'))
 
-// 平台账号配置
+// 启用的音源
+const sourceToggleItems = computed(() => [
+  { key: 'bilibili' as const, label: 'B 站', checked: bilibiliEnabled.value },
+  { key: 'netease' as const, label: '网易云音乐', checked: neteaseEnabled.value },
+  { key: 'qq' as const, label: t('qq.source'), checked: qqEnabled.value },
+  { key: 'youtube' as const, label: 'YouTube', checked: youtubeEnabled.value },
+])
+
+function toggleAudioSource(key: 'bilibili' | 'netease' | 'qq' | 'youtube', next: boolean) {
+  if (!settings.setSourceEnabled(key, next)) {
+    toast.show('至少保留一个音源', 'info')
+  }
+}
+
+// 平台账号配置（YouTube 移入下方高级选项，公开搜索与播放无需登录）
 const platformAccounts = computed(() => [
   { key: 'netease', label: t('settings.netease_account'), iconSvg: '/icons/ic_netease.svg', auth: auth.netease, login: auth.loginNetease },
   { key: 'bilibili', label: t('settings.bilibili_account'), iconSvg: '/icons/ic_bilibili.svg', auth: auth.bilibili, login: auth.loginBilibili },
-  { key: 'youtube', label: t('settings.youtube_account'), iconSvg: '/icons/ic_youtube.svg', auth: auth.youtube, login: auth.loginYoutube },
-])
+].filter(item => settings.isSourceEnabled(item.key)))
+const showAdvancedYouTubeAccount = ref(false)
+watch(() => auth.youtube.loggedIn, (loggedIn) => {
+  if (loggedIn) showAdvancedYouTubeAccount.value = true
+}, { immediate: true })
 
 // 退出登录确认对话框
 const showLogoutConfirm = ref(false)
@@ -1163,44 +1169,31 @@ function confirmDataSaverChange() {
 </script>
 
 <template>
-  <div ref="settingsRootRef" class="settings-view">
+  <div class="settings-view">
     <MovManual v-if="manualPage" :start="manualPage" @close="manualPage = null" @external="openExternalUrl" />
-    <div class="settings-layout">
-      <aside class="settings-sidebar">
-        <h1 class="page-title">{{ t('settings.title') }}</h1>
-        <nav class="settings-nav" :aria-label="t('settings.title')">
-          <div v-for="(group, groupIndex) in settingsNavGroups" :key="groupIndex" class="settings-nav-group">
-            <button
-              v-for="item in group.items"
-              :key="item.id"
-              class="settings-nav-item"
-              :class="{ active: activeSettingsSection === item.id }"
-              type="button"
-              :aria-current="activeSettingsSection === item.id ? 'page' : undefined"
-              @click="selectSettingsSection(item.id)"
-            >
-              <span class="settings-nav-icon material-symbols-rounded">{{ item.icon }}</span>
-              <span class="settings-nav-copy">
-                <strong>{{ item.label }}</strong>
-                <small>{{ item.description }}</small>
-              </span>
-              <span class="material-symbols-rounded settings-nav-arrow">chevron_right</span>
-            </button>
-          </div>
-        </nav>
-      </aside>
+    <header class="mov-page-head">
+      <h1 class="mov-page-title">{{ t('settings.title') }}</h1>
+      <button class="settings-guide" type="button" @click="manualPage = 'guide'">
+        <span class="material-symbols-rounded" aria-hidden="true">book</span>
+        使用指南
+      </button>
+    </header>
+    <nav class="settings-nav mov-scroll" :aria-label="t('settings.title')">
+      <button
+        v-for="item in settingsSections"
+        :key="item.id"
+        class="settings-nav-item"
+        type="button"
+        :aria-current="activeSettingsSection === item.id ? 'page' : undefined"
+        @click="selectSettingsSection(item.id)"
+      >
+        <span class="material-symbols-rounded" aria-hidden="true">{{ item.icon }}</span>
+        {{ item.label }}
+      </button>
+    </nav>
 
-      <main class="settings-content">
-        <header class="settings-content-header">
-          <div>
-            <h2>{{ activeSettingsItem?.label }}</h2>
-            <p>{{ activeSettingsItem?.description }}</p>
-          </div>
-        </header>
-
-        <!-- 头部固定不滚动，仅面板区滚动；切换分组时以分组 id 为 key 做 out-in 交叉淡入 -->
-        <div ref="settingsContentRef" class="settings-content-scroll">
-        <Transition name="fade" mode="out-in" @enter="onPanelEnter">
+    <div ref="settingsContentRef" class="settings-content-scroll mov-scroll">
+      <Transition name="fade" mode="out-in" @enter="onPanelEnter">
         <div :key="activeSettingsSection" class="settings-panels">
 
         <!-- 1. 账号与云同步（默认首页：先 Mov. 云同步，再音乐平台账号，最后折叠备选同步与备份） -->
@@ -1224,7 +1217,7 @@ function confirmDataSaverChange() {
               <div class="setting-desc">
                 <template v-if="syncStore.isMovCloudConnected">
                   已登录 {{ syncStore.webdav.username || 'Mov. 账号' }}
-                  <span v-if="syncStore.webdav.lastSyncTime"> · 上次成功同步 {{ formatSyncTime(syncStore.webdav.lastSyncTime) }}</span>
+                  <span v-if="syncStore.webdav.lastSyncTime" :title="formatExactSyncTime(syncStore.webdav.lastSyncTime)"> · 上次同步 {{ formatSyncTime(syncStore.webdav.lastSyncTime) }}</span>
                   <span v-else> · 本机尚未成功同步</span>
                 </template>
                 <template v-else>无需填服务器地址或 Token，登录或注册一个账号即可跨设备互通</template>
@@ -1246,8 +1239,9 @@ function confirmDataSaverChange() {
             <span v-if="syncStore.cloudSyncing && syncStore.isMovCloudConnected" class="material-symbols-rounded spinning" style="font-size: 20px">progress_activity</span>
             <template v-else-if="syncStore.isMovCloudConnected">
               <button class="m3-chip sm" type="button" :disabled="syncStore.isSyncing || syncStore.webdav.vault === 'locked'" @click.stop="syncStore.syncWebDav()">{{ syncStore.cloudFailure ? '重试' : '立即同步' }}</button>
-              <button class="sync-disconnect-btn" title="退出 Mov. 云同步账号" @click.stop="syncStore.movCloudLogout()">
-                <span class="material-symbols-rounded" style="font-size: 18px">logout</span>
+              <button class="account-logout-btn" type="button" @click.stop="syncStore.movCloudLogout()">
+                <span class="material-symbols-rounded" style="font-size: 16px">logout</span>
+                退出登录
               </button>
             </template>
             <template v-else>
@@ -1273,20 +1267,49 @@ function confirmDataSaverChange() {
               </div>
               <label class="m3-switch"><input type="checkbox" :checked="syncStore.webdav.handoff" @change="syncStore.setHandoff(($event.target as HTMLInputElement).checked)" /><span class="track"><span class="thumb"></span></span></label>
             </div>
-            <div class="setting-card sub-card">
-              <div class="setting-icon-wrap"><span class="material-symbols-rounded">lock</span></div>
-              <div class="setting-info">
-                <div class="setting-title">端到端加密</div>
-                <div class="setting-desc">
-                  <template v-if="syncStore.webdav.vault === 'on'">云端音乐库和续听内容已加密。退出账号将删除本机密钥，请保管好恢复码。</template>
-                  <template v-else-if="syncStore.webdav.vault === 'locked'">请输入恢复码后继续同步。</template>
-                  <template v-else-if="syncStore.webdav.vault === 'pending'">等待首次加密同步成功，期间暂停续听。</template>
-                  <template v-else>目前服务器可读取同步内容。开启后其他设备需输入恢复码。</template>
+            <!-- 高级与安全（默认折叠：端到端加密、恢复码、平台授权同步、已登录设备、同步频率） -->
+            <div class="section-label clickable" style="margin-top: 12px" @click="toggleSection('mov_advanced')">
+              <span class="material-symbols-rounded" style="font-size: 18px">shield</span>
+              <span>高级与安全</span>
+              <span class="material-symbols-rounded section-arrow" :class="{ expanded: isExpanded('mov_advanced') }">expand_more</span>
+            </div>
+            <p v-if="!isExpanded('mov_advanced')" class="settings-section-intro">
+              端到端加密与恢复码、平台授权同步、已登录设备管理、清空云端凭据与同步频率。
+            </p>
+            <Transition @enter="onExpandEnter" @after-enter="onExpandAfterEnter" @leave="onExpandLeave" @after-leave="onExpandAfterLeave"><div v-if="isExpanded('mov_advanced')">
+              <div class="setting-card sub-card">
+                <div class="setting-icon-wrap"><span class="material-symbols-rounded">lock</span></div>
+                <div class="setting-info">
+                  <div class="setting-title">端到端加密</div>
+                  <div class="setting-desc">
+                    <template v-if="syncStore.webdav.vault === 'on'">歌单、听歌记录与续听在本机加密后再上传，服务器无法解密。退出登录会删掉本机密钥，换设备或重登需输入 64 位恢复码。</template>
+                    <template v-else-if="syncStore.webdav.vault === 'locked'">云端数据已加密，当前设备还没有密钥。输入 64 位恢复码解锁后才能继续同步和续听。</template>
+                    <template v-else-if="syncStore.webdav.vault === 'pending'">等待首次加密同步完成，期间暂不同步续听进度。</template>
+                    <template v-else>当前未加密：歌单、听歌记录和续听进度在服务器可读（不含平台登录态）。开启后会生成 64 位恢复码，歌单在本机加密上传，且不能退回未加密状态；换设备或重登需输入恢复码。</template>
+                  </div>
+                </div>
+                <button v-if="syncStore.webdav.vault === 'off'" class="m3-chip sm" :disabled="syncStore.isSyncing" @click="showKey(true)">开启加密</button>
+                <button v-if="syncStore.webdav.vault === 'locked'" class="m3-chip sm" :disabled="syncStore.isSyncing" @click="showKey(false)">输入恢复码</button>
+              </div>
+              <MovAccountBindingSection />
+              <div class="setting-card sub-card sync-frequency-card">
+                <div class="setting-icon-wrap"><span class="material-symbols-rounded">timer</span></div>
+                <div class="setting-info">
+                  <div class="setting-title">{{ t('settings.sync_frequency') }}</div>
+                  <div class="setting-desc">{{ t('settings.sync_frequency_desc') }}</div>
+                  <div class="chip-wrap">
+                    <button
+                      v-for="option in syncFrequencyOptions"
+                      :key="option.value"
+                      class="m3-chip sm"
+                      :class="{ active: syncStore.syncFrequency === option.value }"
+                      type="button"
+                      @click="syncStore.syncFrequency = option.value"
+                    >{{ option.label }}</button>
+                  </div>
                 </div>
               </div>
-              <button v-if="syncStore.webdav.vault === 'off'" class="m3-chip sm" :disabled="syncStore.isSyncing" @click="showKey(true)">开启加密</button>
-              <button v-if="syncStore.webdav.vault === 'locked'" class="m3-chip sm" :disabled="syncStore.isSyncing" @click="showKey(false)">输入恢复码</button>
-            </div>
+            </div></Transition>
           </template>
           <div v-for="year in legacyYears" :key="year" class="setting-card sub-card">
             <div class="setting-info">
@@ -1296,7 +1319,7 @@ function confirmDataSaverChange() {
             <button class="m3-chip sm" :disabled="withdrawing" @click="withdrawLegacy(year)">撤回</button>
           </div>
 
-          <div v-if="syncStore.isMovCloudConnected || hasActiveAltSync" class="setting-card sub-card sync-frequency-card">
+          <div v-if="!syncStore.isMovCloudConnected && hasActiveAltSync" class="setting-card sub-card sync-frequency-card">
             <div class="setting-icon-wrap"><span class="material-symbols-rounded">timer</span></div>
             <div class="setting-info">
               <div class="setting-title">{{ t('settings.sync_frequency') }}</div>
@@ -1312,104 +1335,6 @@ function confirmDataSaverChange() {
                 >{{ option.label }}</button>
               </div>
             </div>
-          </div>
-
-          <div class="section-label">
-            <span class="material-symbols-rounded" style="font-size: 18px">account_circle</span>
-            <span>音乐平台账号</span>
-          </div>
-          <p class="settings-section-intro">登录对应音源平台后，可直接导入收藏夹/歌单、获取更高音质并解锁会员曲目。</p>
-
-          <div class="setting-card account-card">
-            <div class="setting-icon-wrap"><MovSourceMark source="qq" :size="22" colored /></div>
-            <div class="setting-info">
-              <div class="setting-title">{{ t('qq.source') }}</div>
-              <div class="setting-desc">{{ t('qq.authHint') }}</div>
-              <div class="account-status" :class="{ connected: qqId && qqId !== 'expired' }">
-                {{ qqId === 'expired' ? t('qq.expired') : qqId ? t('qq.check') + ' ' + qqId : t('qq.guest') }}
-              </div>
-              <div v-if="qqFailed" role="alert">{{ t('qq.invalid') }}</div>
-              <form v-if="qqImporting" @submit.prevent="qqAccount('import')">
-                <input v-model="qqInput" type="password" autocomplete="off" :placeholder="t('qq.credential')" :aria-label="t('qq.credential')" />
-                <button class="m3-chip sm" :disabled="qqBusy || !qqInput">{{ t('qq.import') }}</button>
-                <button type="button" class="m3-chip sm" @click="qqImporting = false; qqInput = ''">{{ t('qq.cancel') }}</button>
-              </form>
-            </div>
-            <button v-if="qqId" class="account-logout-btn" :disabled="qqBusy" @click="qqAccount('logout')">{{ t('qq.logout') }}</button>
-            <button v-if="!qqImporting" class="m3-chip sm" :disabled="qqBusy" @click="qqImporting = true">{{ t('qq.import') }}</button>
-            <button class="account-login-btn" :disabled="qqBusy" @click="qqAccount('login')">{{ t('qq.login') }}</button>
-          </div>
-          <div
-            v-for="account in platformAccounts"
-            :key="account.key"
-            class="setting-card account-card"
-          >
-            <div class="setting-icon-wrap">
-              <MovSourceMark :source="account.key" :size="22" colored />
-            </div>
-            <div class="setting-info">
-              <div class="setting-title">{{ account.label }}</div>
-              <div class="setting-desc" v-if="account.auth.loggedIn">
-                {{ t('settings.signed_in_as', { name: account.auth.nickname || '—' }) }}
-              </div>
-              <div class="setting-desc" v-else-if="auth.loggingIn === account.key">
-                {{ t('settings.signing_in') }}
-              </div>
-              <div class="account-status" :class="{ connected: account.auth.loggedIn }">
-                <span class="account-status-dot"></span>
-                {{ account.auth.loggedIn ? t('settings.account_connected') : t('settings.account_not_connected') }}
-              </div>
-            </div>
-            <template v-if="account.auth.loggedIn">
-              <BilibiliCoverImage
-                v-if="account.key === 'bilibili' && account.auth.avatarUrl"
-                :src="account.auth.avatarUrl"
-                class="account-avatar"
-              >
-                <span class="material-symbols-rounded account-avatar account-avatar-fallback">account_circle</span>
-              </BilibiliCoverImage>
-              <img
-                v-else-if="account.auth.avatarUrl && !isAvatarLoadFailed(account.key, account.auth.avatarUrl)"
-                :src="account.auth.avatarUrl"
-                class="account-avatar"
-                referrerpolicy="no-referrer"
-                @error="handleAvatarError(account.key, account.auth.avatarUrl)"
-              />
-              <span v-else class="material-symbols-rounded account-avatar account-avatar-fallback">account_circle</span>
-              <button class="account-logout-btn" @click="requestLogout(account.key, account.label)">
-                <span class="material-symbols-rounded" style="font-size: 16px">logout</span>
-                {{ t('settings.sign_out') }}
-              </button>
-            </template>
-            <template v-else>
-              <button
-                class="account-login-btn"
-                :disabled="auth.loggingIn === account.key"
-                @click="account.login()"
-              >
-                <span v-if="auth.loggingIn === account.key" class="material-symbols-rounded spin" style="font-size: 18px">progress_activity</span>
-                <span v-else>{{ t('settings.sign_in') }}</span>
-              </button>
-            </template>
-          </div>
-
-          <!-- YouTube 国际化开关紧跟平台账号区，语义更清晰（古典版不采用 YTM 推荐流，隐藏） -->
-          <div v-if="!ClassicalLowPower.enabled" class="setting-card sub-card">
-            <div class="setting-icon-wrap"><MovSourceMark source="youtube" :size="20" colored /></div>
-            <div class="setting-info">
-              <div class="setting-title">{{ t('settings.internationalization') }}</div>
-              <div class="setting-desc">
-                <template v-if="intlChecking">{{ t('settings.intl_checking') }}</template>
-                <template v-else>{{ t('settings.internationalization_desc') }}</template>
-              </div>
-            </div>
-            <label class="m3-switch">
-              <input type="checkbox" :checked="internationalizationEnabled" @change="handleIntlToggle(($event.target as HTMLInputElement).checked)" />
-              <span class="track"><span class="thumb">
-                <span v-if="intlChecking" class="material-symbols-rounded spinning" style="font-size: 14px">progress_activity</span>
-                <span v-else-if="internationalizationEnabled" class="material-symbols-rounded" style="font-size: 14px">check</span>
-              </span></span>
-            </label>
           </div>
 
           <!-- 备选同步方式与本地备份（高级，默认折叠，GitHub/WebDAV 降级置于此） -->
@@ -1568,18 +1493,199 @@ function confirmDataSaverChange() {
           </div></Transition>
         </div>
 
-        <!-- 2. 显示与语言（最常用的语言切换、主题外观提前，细枝末节折叠） -->
-        <div v-show="activeSettingsSection === 'appearance'" class="settings-section-panel">
+        <!-- 1b. 音源与平台登录（外部音乐平台与本机账号） -->
+        <div v-show="activeSettingsSection === 'sources_accounts'" class="settings-section-panel">
           <div class="section-label">
-            <span class="material-symbols-rounded" style="font-size: 18px">translate</span>
-            <span>语言与曲目显示</span>
+            <span class="material-symbols-rounded" style="font-size: 18px">tune</span>
+            <span>启用的音源</span>
+          </div>
+          <p class="settings-section-intro">关闭不使用的平台后，搜索、聚合、媒体库、首页更新与账号登录等处将隐藏该音源（至少保留 1 个）。</p>
+          <div class="setting-card">
+            <div class="setting-info" style="display: flex; flex-direction: column; gap: 10px; width: 100%;">
+              <div
+                v-for="src in sourceToggleItems"
+                :key="src.key"
+                style="display: flex; align-items: center; justify-content: space-between; gap: 12px;"
+              >
+                <div style="display: flex; align-items: center; gap: 10px;">
+                  <MovSourceMark :source="src.key" :size="20" colored />
+                  <span class="setting-title" style="margin: 0;">{{ src.label }}</span>
+                </div>
+                <label class="m3-switch">
+                  <input
+                    type="checkbox"
+                    :checked="src.checked"
+                    :disabled="src.checked && settings.enabledSourceCount() <= 1"
+                    @change="toggleAudioSource(src.key, ($event.target as HTMLInputElement).checked)"
+                  />
+                  <span class="track"><span class="thumb"><span v-if="src.checked" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div class="section-label">
+            <span class="material-symbols-rounded" style="font-size: 18px">account_circle</span>
+            <span>音乐平台账号</span>
+          </div>
+          <p class="settings-section-intro">登录对应音源平台后，可直接导入收藏夹/歌单、获取更高音质并解锁会员曲目。</p>
+
+          <div v-if="qqEnabled" class="setting-card account-card qq-account">
+            <div class="setting-icon-wrap"><MovSourceMark source="qq" :size="22" colored /></div>
+            <div class="setting-info">
+              <div class="setting-title">{{ t('qq.source') }}</div>
+              <div class="setting-desc">{{ t('qq.authHint') }}</div>
+              <div class="account-status" :class="{ connected: qqId && qqId !== 'expired' }">
+                {{ qqId === 'expired' ? t('qq.expired') : qqId ? t('qq.check') + ' ' + qqId : t('qq.guest') }}
+              </div>
+              <div v-if="qqFailed" role="alert">{{ t('qq.invalid') }}</div>
+              <form v-if="qqImporting" @submit.prevent="qqAccount('import')">
+                <input v-model="qqInput" type="password" autocomplete="off" :placeholder="t('qq.credential')" :aria-label="t('qq.credential')" />
+                <button class="m3-chip sm" :disabled="qqBusy || !qqInput">{{ t('qq.import') }}</button>
+                <button type="button" class="m3-chip sm" @click="qqImporting = false; qqInput = ''">{{ t('qq.cancel') }}</button>
+              </form>
+            </div>
+            <div class="qq-actions">
+              <button v-if="qqId" class="account-logout-btn" :disabled="qqBusy" @click="qqAccount('logout')">{{ t('qq.logout') }}</button>
+              <button v-if="!qqImporting" class="m3-chip sm" :disabled="qqBusy" @click="qqImporting = true">{{ t('qq.import') }}</button>
+              <button class="account-login-btn" :disabled="qqBusy" @click="qqAccount('login')">{{ t('qq.login') }}</button>
+            </div>
+          </div>
+          <div
+            v-for="account in platformAccounts"
+            :key="account.key"
+            class="setting-card account-card"
+          >
+            <div class="setting-icon-wrap">
+              <MovSourceMark :source="account.key" :size="22" colored />
+            </div>
+            <div class="setting-info">
+              <div class="setting-title">{{ account.label }}</div>
+              <div class="setting-desc" v-if="account.auth.loggedIn">
+                {{ t('settings.signed_in_as', { name: account.auth.nickname || '—' }) }}
+              </div>
+              <div class="setting-desc" v-else-if="auth.loggingIn === account.key">
+                {{ t('settings.signing_in') }}
+              </div>
+              <div class="account-status" :class="{ connected: account.auth.loggedIn }">
+                <span class="account-status-dot"></span>
+                {{ account.auth.loggedIn ? t('settings.account_connected') : t('settings.account_not_connected') }}
+              </div>
+            </div>
+            <template v-if="account.auth.loggedIn">
+              <BilibiliCoverImage
+                v-if="account.key === 'bilibili' && account.auth.avatarUrl"
+                :src="account.auth.avatarUrl"
+                class="account-avatar"
+              >
+                <span class="material-symbols-rounded account-avatar account-avatar-fallback">account_circle</span>
+              </BilibiliCoverImage>
+              <img
+                v-else-if="account.auth.avatarUrl && !isAvatarLoadFailed(account.key, account.auth.avatarUrl)"
+                :src="account.auth.avatarUrl"
+                class="account-avatar"
+                referrerpolicy="no-referrer"
+                @error="handleAvatarError(account.key, account.auth.avatarUrl)"
+              />
+              <span v-else class="material-symbols-rounded account-avatar account-avatar-fallback">account_circle</span>
+              <button class="account-logout-btn" @click="requestLogout(account.key, account.label)">
+                <span class="material-symbols-rounded" style="font-size: 16px">logout</span>
+                {{ t('settings.sign_out') }}
+              </button>
+            </template>
+            <template v-else>
+              <button
+                class="account-login-btn"
+                :disabled="auth.loggingIn === account.key"
+                @click="account.login()"
+              >
+                <span v-if="auth.loggingIn === account.key" class="material-symbols-rounded spin" style="font-size: 18px">progress_activity</span>
+                <span v-else>{{ t('settings.sign_in') }}</span>
+              </button>
+            </template>
+          </div>
+
+          <div v-if="youtubeEnabled" class="setting-card sub-card" style="cursor: pointer" @click="showAdvancedYouTubeAccount = !showAdvancedYouTubeAccount">
+            <div class="setting-icon-wrap"><MovSourceMark source="youtube" :size="20" colored /></div>
+            <div class="setting-info">
+              <div class="setting-title">高级选项 · YouTube 账号（可选）</div>
+              <div class="setting-desc">公开搜索、播放与公开歌单无需登录；仅私人歌单需要连接账号。</div>
+            </div>
+            <span class="material-symbols-rounded">{{ showAdvancedYouTubeAccount ? 'expand_less' : 'expand_more' }}</span>
+          </div>
+
+          <div v-if="youtubeEnabled && showAdvancedYouTubeAccount" class="setting-card account-card sub-card">
+            <div class="setting-icon-wrap"><MovSourceMark source="youtube" :size="22" colored /></div>
+            <div class="setting-info">
+              <div class="setting-title">{{ t('settings.youtube_account') }}</div>
+              <div class="setting-desc" v-if="auth.youtube.loggedIn">
+                {{ t('settings.signed_in_as', { name: auth.youtube.nickname || '—' }) }}
+              </div>
+              <div class="setting-desc" v-else-if="auth.loggingIn === 'youtube'">
+                {{ t('settings.signing_in') }}
+              </div>
+              <div class="account-status" :class="{ connected: auth.youtube.loggedIn }">
+                <span class="account-status-dot"></span>
+                {{ auth.youtube.loggedIn ? t('settings.account_connected') : t('settings.account_not_connected') }}
+              </div>
+            </div>
+            <template v-if="auth.youtube.loggedIn">
+              <img
+                v-if="auth.youtube.avatarUrl && !isAvatarLoadFailed('youtube', auth.youtube.avatarUrl)"
+                :src="auth.youtube.avatarUrl"
+                class="account-avatar"
+                referrerpolicy="no-referrer"
+                @error="handleAvatarError('youtube', auth.youtube.avatarUrl)"
+              />
+              <span v-else class="material-symbols-rounded account-avatar account-avatar-fallback">account_circle</span>
+              <button class="account-logout-btn" @click="requestLogout('youtube', t('settings.youtube_account'))">
+                <span class="material-symbols-rounded" style="font-size: 16px">logout</span>
+                {{ t('settings.sign_out') }}
+              </button>
+            </template>
+            <template v-else>
+              <button
+                class="account-login-btn"
+                :disabled="auth.loggingIn === 'youtube'"
+                @click="auth.loginYoutube()"
+              >
+                <span v-if="auth.loggingIn === 'youtube'" class="material-symbols-rounded spin" style="font-size: 18px">progress_activity</span>
+                <span v-else>{{ t('settings.sign_in') }}</span>
+              </button>
+            </template>
+          </div>
+
+          <div v-if="!ClassicalLowPower.enabled" class="setting-card sub-card">
+            <div class="setting-icon-wrap"><MovSourceMark source="youtube" :size="20" colored /></div>
+            <div class="setting-info">
+              <div class="setting-title">{{ t('settings.internationalization') }}</div>
+              <div class="setting-desc">
+                <template v-if="intlChecking">{{ t('settings.intl_checking') }}</template>
+                <template v-else>{{ t('settings.internationalization_desc') }}</template>
+              </div>
+            </div>
+            <label class="m3-switch">
+              <input type="checkbox" :checked="internationalizationEnabled" @change="handleIntlToggle(($event.target as HTMLInputElement).checked)" />
+              <span class="track"><span class="thumb">
+                <span v-if="intlChecking" class="material-symbols-rounded spinning" style="font-size: 14px">progress_activity</span>
+                <span v-else-if="internationalizationEnabled" class="material-symbols-rounded" style="font-size: 14px">check</span>
+              </span></span>
+            </label>
+          </div>
+        </div>
+
+        <!-- 2. 外观与显示 -->
+        <div v-show="activeSettingsSection === 'appearance'" class="settings-section-panel">
+          <div v-if="ClassicalLowPower.enabled" class="section-label">
+            <span class="material-symbols-rounded" style="font-size: 18px">music_note</span>
+            <span>曲目信息</span>
           </div>
 
           <div v-if="ClassicalLowPower.enabled" class="setting-card">
             <div class="setting-icon-wrap accent"><span class="material-symbols-rounded">music_note</span></div>
             <div class="setting-info">
-              <div class="setting-title">古典曲目显示语言</div>
-              <div class="setting-desc">切换作曲家、作品名与演奏者的中英文显示（不影响中英文混合搜索）</div>
+              <div class="setting-title">古典曲目名称语言</div>
+              <div class="setting-desc">用于作曲家、作品和演奏者名称。搜索仍支持中英文混合输入。</div>
             </div>
             <div class="chip-row">
               <button
@@ -1591,18 +1697,7 @@ function confirmDataSaverChange() {
                 class="m3-chip"
                 :class="{ active: classicalMetadataLanguage === 'en' }"
                 @click="classicalMetadataLanguage = 'en'"
-              >English</button>
-            </div>
-          </div>
-
-          <div class="setting-card">
-            <div class="setting-icon-wrap"><span class="material-symbols-rounded">language</span></div>
-            <div class="setting-info">
-              <div class="setting-title">{{ t('settings.language') }}</div>
-              <div class="setting-desc">{{ t('settings.language_desc') }}</div>
-            </div>
-            <div class="chip-row">
-              <button v-for="loc in SUPPORTED_LOCALES" :key="loc.code" class="m3-chip" :class="{ active: locale === loc.code }" @click="handleLocaleSwitch(loc.code, $event)">{{ loc.label }}</button>
+              >英文</button>
             </div>
           </div>
 
@@ -1937,7 +2032,7 @@ function confirmDataSaverChange() {
                 </div>
                 <input type="range" class="m3-slider" v-model.number="lyricBlurAmount" min="0" max="8" step="0.5" />
               </div>
-              <div class="setting-card">
+              <div v-if="neteaseEnabled" class="setting-card">
                 <div class="setting-icon-wrap"><MovSourceMark source="netease" :size="20" colored /></div>
                 <div class="setting-info">
                   <div class="setting-title">{{ t('settings.netease_offset') }}</div>
@@ -1954,7 +2049,7 @@ function confirmDataSaverChange() {
                 </div>
                 <input type="range" class="m3-slider" v-model.number="cloudMusicOffset" min="-2000" max="2000" step="50" />
               </div>
-              <div class="setting-card">
+              <div v-if="qqEnabled" class="setting-card">
                 <div class="setting-icon-wrap"><MovSourceMark source="qq" :size="20" colored /></div>
                 <div class="setting-info">
                   <div class="setting-title">{{ t('settings.qq_offset') }}</div>
@@ -1983,6 +2078,23 @@ function confirmDataSaverChange() {
           </div>
 
           <div class="setting-card">
+            <div class="setting-icon-wrap"><span class="material-symbols-rounded">mouse</span></div>
+            <div class="setting-info">
+              <div class="setting-title">{{ t('settings.track_click_mode') }}</div>
+              <div class="setting-desc">{{ t('settings.track_click_mode_desc') }}</div>
+            </div>
+            <div class="chip-row">
+              <button
+                v-for="o in trackClickModeOptions"
+                :key="o.value"
+                class="m3-chip"
+                :class="{ active: trackClickMode === o.value }"
+                @click="trackClickMode = o.value"
+              >{{ o.label }}</button>
+            </div>
+          </div>
+
+          <div class="setting-card">
             <div class="setting-icon-wrap"><span class="material-symbols-rounded">history</span></div>
             <div class="setting-info">
               <div class="setting-title">{{ t('settings.keep_progress') }}</div>
@@ -2006,7 +2118,7 @@ function confirmDataSaverChange() {
           </div>
           <p class="settings-section-intro">优先按下方选择的音质播放，当前音源不支持或未登录会员时会自动降级到可用最高音质。</p>
 
-          <div class="setting-card quality-card">
+          <div v-if="bilibiliEnabled" class="setting-card quality-card">
             <div class="setting-icon-wrap"><MovSourceMark source="bilibili" :size="22" colored /></div>
             <div class="setting-info">
               <div class="setting-title">{{ t('settings.bili_quality') }}</div>
@@ -2016,7 +2128,7 @@ function confirmDataSaverChange() {
             </div>
           </div>
 
-          <div class="setting-card quality-card">
+          <div v-if="neteaseEnabled" class="setting-card quality-card">
             <div class="setting-icon-wrap"><MovSourceMark source="netease" :size="22" colored /></div>
             <div class="setting-info">
               <div class="setting-title">{{ t('settings.netease_quality') }}</div>
@@ -2026,7 +2138,7 @@ function confirmDataSaverChange() {
             </div>
           </div>
 
-          <div class="setting-card quality-card">
+          <div v-if="youtubeEnabled" class="setting-card quality-card">
             <div class="setting-icon-wrap"><MovSourceMark source="youtube" :size="22" colored /></div>
             <div class="setting-info">
               <div class="setting-title">{{ t('settings.youtube_quality') }}</div>
@@ -2036,7 +2148,7 @@ function confirmDataSaverChange() {
             </div>
           </div>
 
-          <div v-if="!ClassicalLowPower.enabled" class="setting-card quality-card">
+          <div v-if="qqEnabled" class="setting-card quality-card">
             <div class="setting-icon-wrap"><MovSourceMark source="qq" :size="22" colored /></div>
             <div class="setting-info">
               <div class="setting-title">{{ t('settings.qq_quality') }}</div>
@@ -2442,24 +2554,16 @@ function confirmDataSaverChange() {
             <span>{{ t('settings.about') }}</span>
           </div>
 
-          <button type="button" class="setting-card manual-entry" @click="manualPage = 'guide'">
-            <span class="setting-icon-wrap material-symbols-rounded">menu_book</span>
-            <span class="setting-info">
-              <span class="setting-title">使用指南</span>
-              <span class="setting-desc">实机截图与常见问题</span>
-            </span>
-            <span class="material-symbols-rounded">chevron_right</span>
-          </button>
-          <button type="button" class="setting-card manual-entry" @click="movWorkspace.showOnboardingModal = true">
+          <button type="button" class="setting-card manual-entry" @click="resetDesktopCoachHints(); movWorkspace.showOnboardingModal = true">
             <span class="setting-icon-wrap"><MovIcon name="smart" :size="20" /></span>
             <span class="setting-info">
               <span class="setting-title">新手引导</span>
-              <span class="setting-desc">重新查看平台关联、Mov. 云同步与上手提示</span>
+              <span class="setting-desc">重新查看欢迎设置，并重置各页面操作提示</span>
             </span>
             <span class="material-symbols-rounded">chevron_right</span>
           </button>
           <div class="setting-card">
-            <div class="setting-icon-wrap"><span class="material-symbols-rounded">system_update_alt</span></div>
+            <div class="setting-icon-wrap"><span class="material-symbols-rounded">update</span></div>
             <div class="setting-info">
               <div class="setting-title">自动检查更新</div>
               <div class="setting-desc">{{ releases.status || '启动时从官网下载版本清单，每天最多自动检查一次。' }}</div>
@@ -2531,9 +2635,7 @@ function confirmDataSaverChange() {
         </div>
 
         </div>
-        </Transition>
-        </div>
-      </main>
+      </Transition>
     </div>
 
     <!-- GitHub 两阶段配置对话框 -->
@@ -2634,8 +2736,8 @@ function confirmDataSaverChange() {
             </button>
           </div>
           <p class="field-hint webdav-preset-tip">
-            登录后自动同步歌单、最近播放和统计。设备名统一为 Mov. Desktop。未加密账号的数据可被服务器读取。
-            <button class="m3-chip sm" type="button" @click="manualPage = 'privacy'">隐私与联网说明</button>
+            {{ movCloudMode === 'register' ? '可分别勾选要开启的同步项（开启端到端加密后均受总恢复码保护，后续也可在设置随时开关）。' : '可分别勾选登录后要启用的同步项；已加密账号需输入恢复码解锁。' }}
+            <button class="m3-chip sm" type="button" @click="manualPage = 'privacy'">隐私说明</button>
           </p>
           <div class="dialog-field">
             <label>用户名或邮箱</label>
@@ -2649,15 +2751,30 @@ function confirmDataSaverChange() {
             <label>确认密码</label>
             <input v-model="movCloudPasswordConfirm" type="password" placeholder="再次输入密码" @keyup.enter="submitMovCloudAuth" />
           </div>
-          <label class="cloud-choice"><input type="checkbox" v-model="loginHandoff" />跨设备续听，播放时约每分钟更新曲目和进度</label>
+          <label class="cloud-choice">
+            <input type="checkbox" v-model="movCloudSyncLibrary" />
+            <span>同步歌单、听歌记录与跨设备续听{{ movCloudMode === 'register' && registerEncrypted ? '（端到端加密）' : '' }}</span>
+          </label>
+          <label class="cloud-choice">
+            <input
+              type="checkbox"
+              v-model="movCloudSyncPlatforms"
+              :disabled="movCloudMode === 'register' && !registerEncrypted"
+            />
+            <span>同步平台登录态（端到端加密{{ movCloudMode === 'register' && !registerEncrypted ? '，需先开启端到端加密' : '' }}）</span>
+          </label>
           <template v-if="movCloudMode === 'register'">
-            <label class="cloud-choice"><input type="checkbox" v-model="registerEncrypted" />为新账号开启端到端加密</label>
+            <label class="cloud-choice"><input type="checkbox" v-model="registerEncrypted" />端到端加密（推荐，同时加密歌单、记录与平台登录态）</label>
             <template v-if="registerEncrypted">
-              <p class="field-hint">请单独保存恢复码。新设备需先登录再输入。恢复码无法找回密码，丢失后可能无法恢复数据。</p>
-              <code class="recovery-code">{{ newCode }}</code>
-              <label class="cloud-choice"><input type="checkbox" v-model="savedCode" />我已将恢复码保存在安全的地方</label>
+              <p class="field-hint">开启后不可退回未加密状态。账号密码不能解密，换设备或退出重登需输入恢复码；恢复码和已解锁设备同时丢失时无法找回。</p>
+              <div class="recovery-copy-row">
+                <code class="recovery-code">{{ newCode }}</code>
+                <button type="button" class="m3-chip sm" @click="copyRecoveryCode(newCode)">复制</button>
+              </div>
+              <label class="cloud-choice"><input type="checkbox" v-model="savedCode" />我已保存恢复码</label>
             </template>
           </template>
+          <p class="field-hint" style="margin-top: 6px">云同步走海外节点，直连失败请开代理，也可改用下方坚果云 WebDAV。</p>
           <p v-if="syncStore.dialogError" class="dialog-error">{{ syncStore.dialogError }}</p>
           <div class="dialog-actions">
             <button class="dialog-btn" @click="showMovCloudDialog = false">{{ t('settings.cancel') }}</button>
@@ -2679,9 +2796,12 @@ function confirmDataSaverChange() {
         <div class="dialog-card" style="width:440px">
           <h3 class="dialog-title">{{ keyMode === 'create' ? '保存恢复码' : '解锁云同步' }}</h3>
           <div v-if="keyMode === 'create'">
-            <p class="field-hint">将合并并加密云端音乐库，随后加密续听。旧客户端将无法继续同步。所有其他设备都需要此码，请妥善保管。丢失后可能无法恢复，开启后不能切回明文。</p>
-            <code class="recovery-code">{{ recovery }}</code>
-            <label class="cloud-choice"><input type="checkbox" v-model="savedCode" />已在安全位置保存此码</label>
+            <p class="field-hint">开启后不可退回未加密状态。账号密码不能解密，换设备或退出重登都需输入此恢复码；恢复码和所有已解锁设备同时丢失时，云端数据无法找回。</p>
+            <div class="recovery-copy-row">
+              <code class="recovery-code">{{ recovery }}</code>
+              <button type="button" class="m3-chip sm" @click="copyRecoveryCode(recovery)">复制</button>
+            </div>
+            <label class="cloud-choice"><input type="checkbox" v-model="savedCode" />我已保存恢复码</label>
           </div>
           <div v-else class="dialog-field">
             <label>输入 {{ syncStore.webdav.username }} 的恢复码</label>
@@ -2860,248 +2980,95 @@ function confirmDataSaverChange() {
 </template>
 
 <style scoped lang="scss">
+@use '@/styles/settings-controls';
+
 .settings-view {
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  box-sizing: border-box;
-  overflow: hidden;
-  /* 顶部总留白（标题栏 + 本内边距）恒定 64px：
-     原 28px 是按 36px 标题栏调的，macOS 标题栏加高到 52px 后
-     继续写死会叠加出双重留白，这里随 --titlebar-height 自动收窄 */
-  padding: max(8px, calc(64px - var(--titlebar-height, 36px))) clamp(24px, 4vw, 64px) 0;
-}
-
-.settings-layout {
   display: grid;
-  grid-template-columns: minmax(230px, 280px) minmax(0, 760px);
-  justify-content: center;
-  align-items: stretch;
-  gap: clamp(28px, 5vw, 72px);
+  grid-template-columns: clamp(146px, 18%, 204px) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  column-gap: clamp(14px, 2%, 26px);
   height: 100%;
-  min-height: 0;
-  max-width: 1160px;
-  margin: 0 auto;
+  max-width: 1240px;
+  padding: var(--mov-page-top) var(--mov-side-pad) 0;
 }
 
-/* 左列标题固定不滚动，仅分组列表滚动，与右列头部固定的结构对称，
-   两列顶部基线不再随各自滚动位置错位 */
-.settings-sidebar {
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  padding-top: 18px;
+.mov-page-head {
+  grid-column: 1 / -1;
+  justify-content: space-between;
+  margin-bottom: 20px;
+}
+
+.settings-guide {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: var(--mov-sub-size);
+  color: var(--mov-low);
+
+  .material-symbols-rounded { font-size: 18px; }
+  &:hover { background: var(--mov-hover); color: var(--mov-gold); }
 }
 
 .settings-nav {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  overscroll-behavior: contain;
-  padding-right: 4px;
-
-  scrollbar-width: none;
-  &::-webkit-scrollbar { display: none; }
-}
-
-.settings-nav-group {
-  padding: 4px;
-  border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--md-surface-container) 78%, transparent);
+  gap: 3px;
+  padding: 0 10px 12px 0;
+  border-right: 1px solid var(--mov-line);
+  scrollbar-color: var(--md-outline) transparent;
 }
 
 .settings-nav-item {
-  width: 100%;
-  min-height: 60px;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--md-on-surface);
+  gap: 10px;
+  flex: none;
+  min-height: 40px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  color: var(--mov-low);
+  font-size: var(--mov-row-title-size);
   text-align: left;
-  cursor: pointer;
-  transition: background var(--duration-short) var(--ease-standard),
-              color var(--duration-short) var(--ease-standard);
 
-  &:hover:not(.active) { background: var(--md-surface-container-high); }
-
-  &.active {
-    background: var(--md-primary-container);
-    color: var(--md-on-primary-container);
-  }
-}
-
-.settings-nav-icon {
-  flex-shrink: 0;
-  font-size: 21px;
-  color: var(--md-primary);
-}
-
-.settings-nav-copy {
-  min-width: 0;
-  flex: 1;
-
-  strong,
-  small {
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  strong {
-    font-size: 13px;
+  .material-symbols-rounded { font-size: 18px; }
+  &:hover { background: var(--mov-hover); }
+  &:focus-visible { outline-offset: -2px; }
+  &[aria-current] {
+    background: var(--mov-tint);
+    color: var(--mov-gold);
     font-weight: 600;
-    line-height: 1.25;
   }
-
-  small {
-    margin-top: 3px;
-    color: var(--md-on-surface-variant);
-    font-size: 11px;
-    line-height: 1.35;
-    white-space: nowrap;
-  }
-}
-
-.settings-nav-item.active .settings-nav-icon,
-.settings-nav-item.active .settings-nav-copy small {
-  color: var(--md-on-primary-container);
-}
-
-.settings-nav-arrow {
-  flex-shrink: 0;
-  margin-left: auto;
-  color: var(--md-on-surface-variant);
-  font-size: 18px;
-  opacity: 0.7;
-}
-
-.settings-nav-item.active .settings-nav-arrow {
-  color: var(--md-on-primary-container);
-}
-
-/* 右列头部固定，滚动职责移交给 .settings-content-scroll */
-.settings-content {
-  width: 100%;
-  min-width: 0;
-  min-height: 0;
-  max-width: 760px;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  padding-top: 18px;
 }
 
 .settings-content-scroll {
-  flex: 1;
+  min-width: 0;
   min-height: 0;
-  overflow-y: auto;
   overflow-x: hidden;
-  overscroll-behavior: contain;
-  padding-right: 4px;
-
-  scrollbar-width: none;
-  &::-webkit-scrollbar { display: none; }
-}
-
-.settings-panels {
-  min-width: 0;
-}
-
-:global(.content:has(.settings-view)) {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-  box-sizing: border-box;
-  overflow: hidden;
-  scrollbar-width: none;
-}
-
-:global(.content:has(.settings-view)::-webkit-scrollbar) {
-  display: none;
-}
-
-.settings-content-header {
-  margin: 0 4px 24px;
-
-  h2 {
-    margin: 0;
-    font-size: 28px;
-    font-weight: 650;
-    line-height: 1.2;
-  }
-
-  p {
-    margin: 8px 0 0;
-    color: var(--md-on-surface-variant);
-    font-size: 13px;
-    line-height: 1.5;
-  }
-}
-
-.settings-section-panel {
-  min-width: 0;
+  padding: 0 4px 32px 0;
+  scrollbar-color: var(--md-outline) transparent;
+  container: settings / inline-size;
 }
 
 .settings-section-intro {
-  margin: -2px 4px 14px;
-  color: var(--md-on-surface-variant);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-/* 每个分组面板的首个标签统一顶到面板顶部，
-   任意分组激活时内容顶部基线一致，不再出现有的分组多 24px 空白 */
-.settings-section-panel > .section-label:first-child {
-  margin-top: 0;
-}
-
-.page-title {
-  font-size: 28px;
-  font-weight: 700;
-  letter-spacing: -0.5px;
-  /* 与右侧详情头部等高（h2 28px×1.2 + 8px 间距 + 描述 13px×1.5 ≈ 61px），
-     保证左右两列列表顶部基线对齐 */
-  min-height: 61px;
-  margin: 0 0 24px;
+  margin: 0 0 12px;
+  color: var(--mov-sub);
+  font-size: var(--mov-sub-size);
+  line-height: 1.55;
 }
 
 .section-label {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12px;
+  gap: 8px;
+  font-size: 16px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.8px;
-  color: var(--md-primary);
-  margin: 24px 0 10px;
-  padding: 0 4px;
+  color: var(--mov-text);
+  margin: 26px 0 8px;
 
-  &:first-of-type { margin-top: 0; }
-}
-
-.setting-card {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 14px 16px;
-  border-radius: var(--radius-lg);
-  background: var(--md-surface-container);
-  margin-bottom: 8px;
-  transition: background var(--duration-short);
-
-  &:hover { background: var(--md-surface-container-high); }
+  > .material-symbols-rounded:first-child { color: var(--mov-gold); }
+  &:first-child { margin-top: 0; }
 }
 
 .about-card { cursor: pointer; }
@@ -3205,6 +3172,15 @@ function confirmDataSaverChange() {
   background: currentColor;
 }
 
+.qq-actions, .qq-account form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.qq-account form input { min-width: 0; max-width: 100%; }
+
 .account-login-btn {
   padding: 6px 16px;
   border-radius: var(--radius-full);
@@ -3241,27 +3217,6 @@ function confirmDataSaverChange() {
 
 @keyframes spin { to { transform: rotate(360deg); } }
 .spin { animation: spin 1s linear infinite; }
-
-.setting-icon-wrap {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-md);
-  background: var(--md-surface-container-high);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  color: var(--md-on-surface-variant);
-
-  &.accent {
-    background: var(--md-primary-container);
-    color: var(--md-on-primary-container);
-  }
-}
-
-.setting-info { flex: 1; min-width: 0; }
-.setting-title { font-size: 14px; font-weight: 500; }
-.setting-desc { font-size: 12px; color: var(--md-on-surface-variant); margin-top: 2px; }
 
 .download-summary-card {
   border-color: color-mix(in srgb, var(--md-primary) 24%, var(--md-outline-variant));
@@ -3384,6 +3339,7 @@ function confirmDataSaverChange() {
 /* 主题色选择 */
 .color-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 8px;
 }
@@ -3403,60 +3359,6 @@ function confirmDataSaverChange() {
   &.selected { border-color: rgba(255,255,255,0.8); }
 }
 
-/* M3 Switch：严格对齐 M3 规范 */
-.m3-switch {
-  position: relative;
-  flex-shrink: 0;
-  cursor: pointer;
-
-  input { display: none; }
-
-  .track {
-    display: flex;
-    align-items: center;
-    width: 52px;
-    height: 32px;
-    border-radius: 16px;
-    background: var(--md-surface-container-highest);
-    border: 2px solid var(--md-outline);
-    position: relative;
-    transition: background var(--duration-medium) var(--ease-standard),
-                border-color var(--duration-medium) var(--ease-standard);
-  }
-
-  .thumb {
-    position: absolute;
-    width: 16px;
-    height: 16px;
-    border-radius: 50%;
-    background: var(--md-outline);
-    top: 50%;
-    left: 6px;
-    transform: translateY(-50%);
-    transition: left var(--duration-medium) var(--ease-standard),
-                width var(--duration-medium) var(--ease-standard),
-                height var(--duration-medium) var(--ease-standard),
-                background var(--duration-medium) var(--ease-standard);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--md-on-primary);
-    font-size: 0;
-  }
-
-  input:checked + .track {
-    background: var(--md-primary);
-    border-color: var(--md-primary);
-
-    .thumb {
-      left: 22px;
-      width: 24px;
-      height: 24px;
-      background: var(--md-on-primary);
-      font-size: 14px;
-    }
-  }
-}
 /* 折叠区段箭头 */
 .section-label.clickable {
   cursor: pointer;
@@ -3493,41 +3395,6 @@ function confirmDataSaverChange() {
 
 .chip-row { flex-shrink: 0; }
 .chip-wrap { margin-top: 8px; }
-
-.m3-chip {
-  padding: 6px 14px;
-  border-radius: var(--radius-full);
-  font-size: 13px;
-  font-weight: 500;
-  font-family: inherit;
-  background: var(--md-surface-container-highest);
-  color: var(--md-on-surface-variant);
-  border: 1px solid var(--md-outline-variant);
-  cursor: pointer;
-  transition: all var(--duration-short) var(--ease-standard);
-  white-space: nowrap;
-
-  &:hover { background: var(--md-surface-variant); }
-
-  &.active {
-    background: var(--md-primary);
-    color: var(--md-on-primary);
-    border-color: var(--md-primary);
-  }
-
-  &.sm {
-    padding: 4px 10px;
-    font-size: 12px;
-  }
-
-  /* 危险语义变体：error 色 outlined，用于重置身份等破坏性操作 */
-  &.danger {
-    color: var(--md-error);
-    border-color: color-mix(in srgb, var(--md-error) 40%, transparent);
-
-    &:hover { background: color-mix(in srgb, var(--md-error) 10%, transparent); }
-  }
-}
 
 .quality-card {
   flex-wrap: wrap;
@@ -3652,6 +3519,8 @@ function confirmDataSaverChange() {
 }
 
 .cloud-choice { display:flex; align-items:center; gap:8px; margin:12px 0; font-size:13px; }
+.recovery-copy-row { display:flex; align-items:center; gap:8px; margin:8px 0; }
+.recovery-copy-row .recovery-code { flex:1; margin:0; }
 .recovery-code { display:block; user-select:text; overflow-wrap:anywhere; padding:12px; border-radius:10px; margin:10px 0; background:var(--md-surface); }
 .dialog-card {
   background: var(--md-surface-container-high);
@@ -3943,112 +3812,13 @@ function confirmDataSaverChange() {
   }
 }
 
-@media (max-width: 960px) {
-  .settings-view { padding-inline: 24px; }
-
-  .settings-layout {
-    grid-template-columns: minmax(210px, 240px) minmax(0, 1fr);
-    gap: 24px;
+@container settings (max-width: 540px) {
+  .sub-card { margin-left: 16px; }
+  .setting-card:has(> .chip-row), .qq-account {
+    flex-wrap: wrap;
+    > .chip-row, > .qq-actions { flex: 1 0 100%; padding-left: 46px; }
   }
-
-  .settings-content { padding-top: 10px; }
-}
-
-@media (max-width: 760px) {
-  :global(.content:has(.settings-view)) {
-    height: auto;
-    overflow-y: auto;
-  }
-
-  .settings-view {
-    height: auto;
-    min-height: 100%;
-    overflow: visible;
-    padding: 20px 18px 32px;
-  }
-
-  .settings-layout {
-    display: block;
-    height: auto;
-    min-height: 0;
-    max-width: none;
-  }
-
-  .settings-sidebar {
-    position: static;
-    min-height: 0;
-    overflow: visible;
-    padding: 0;
-  }
-
-  .page-title {
-    margin-bottom: 14px;
-    font-size: 24px;
-    /* 窄屏为单列布局，无需与右侧头部等高 */
-    min-height: auto;
-  }
-
-  .settings-nav {
-    flex-direction: row;
-    gap: 8px;
-    overflow-x: auto;
-    padding: 0 2px 8px;
-    scrollbar-width: none;
-
-    &::-webkit-scrollbar { display: none; }
-  }
-
-  .settings-nav-group {
-    display: contents;
-  }
-
-  .settings-nav-item {
-    flex: 0 0 210px;
-    min-height: 56px;
-  }
-
-  .settings-nav-copy small { display: none; }
-
-  .settings-content {
-    max-width: none;
-    min-height: 0;
-    display: block;
-    overflow: visible;
-    padding-top: 12px;
-  }
-
-  /* 窄屏下整页滚动，内部滚动容器退化为普通块 */
-  .settings-content-scroll {
-    overflow: visible;
-    padding-right: 0;
-  }
-
-  .settings-content-header {
-    margin-bottom: 18px;
-
-    h2 { font-size: 24px; }
-  }
-}
-
-@media (max-width: 480px) {
-  .settings-view { padding-inline: 14px; }
-
-  .settings-nav-item {
-    flex-basis: 184px;
-    padding-inline: 10px;
-  }
-
-  .setting-card {
-    gap: 10px;
-    padding: 12px;
-  }
-
-  .setting-icon-wrap {
-    width: 36px;
-    height: 36px;
-  }
-
-  .sub-card { margin-left: 20px; }
+  .lt-url-input { width: 135px; }
 }
 
 /* 快捷键说明 */
@@ -4146,9 +3916,5 @@ function confirmDataSaverChange() {
   border-radius: 8px;
   background: var(--md-surface-container-high);
   border: 1px solid var(--md-outline-variant);
-}
-
-:global(#mov-shell) .settings-view {
-  padding-top: 24px;
 }
 </style>

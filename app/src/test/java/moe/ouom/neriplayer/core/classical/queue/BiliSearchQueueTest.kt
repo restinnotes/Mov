@@ -62,7 +62,15 @@ class BiliSearchQueueTest {
         val active = result.queue[result.currentIndex]
 
         assertEquals(1, result.currentIndex)
-        assertEquals("Adagio", active.name)
+        val classical = moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled
+        assertEquals(if (classical) laterPage.part else "Adagio", active.name)
+        // Older saved entries can still have the same cleaned name as page 1.
+        val legacy = result.queue.toMutableList()
+        legacy[result.currentIndex] = active.copy(name = "Adagio")
+        val replay = mergeBiliSearchWorks(legacy, result.currentIndex, active.stableKey(), listOf(work))
+        val replayIndex = replay?.currentIndex ?: result.currentIndex
+        assertEquals(1, replayIndex)
+        assertEquals(laterPage.cid, (replay?.queue ?: legacy)[replayIndex].biliPlaybackCidOrNull())
         assertEquals(laterPage.cid, active.biliPlaybackCidOrNull())
         assertNull(active.biliCidOrNull())
         assertEquals(selected.stableKey(), active.stableKey())

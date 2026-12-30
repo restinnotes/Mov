@@ -380,23 +380,34 @@ pub async fn get_netease_artist_songs(
 /// 单次歌单详情最多展开的 continuation 页数
 const YOUTUBE_PLAYLIST_MAX_PAGES: usize = 20;
 
-/// 获取 YouTube Music 歌单详情(自动展开 continuation 分页 + 会话刷新)
+/// 获取 YouTube / YouTube Music 歌单详情(已登录走账号会话 + 刷新；未登录匿名读取公开歌单)
 #[tauri::command]
 pub async fn get_youtube_playlist_detail(
     app: tauri::AppHandle,
     browse_id: String,
     state: State<'_, AppState>,
 ) -> AppResult<Value> {
+    let browse_id = crate::api::youtube::playlist::ensure_browse_id(&browse_id)?;
+    let maybe_auth = {
+        let auth = state.auth.lock();
+        auth.youtube.as_ref().filter(|a| a.has_login()).cloned()
+    };
+    let client = state.youtube();
+    let Some(yt_auth) = maybe_auth else {
+        return crate::api::youtube::playlist::fetch_playlist_detail_pages_public(
+            &client,
+            &browse_id,
+            YOUTUBE_PLAYLIST_MAX_PAGES,
+        )
+        .await;
+    };
+
     // 加载前机会式保鲜 YouTube 会话(冷却/熔断内会自动跳过)
     crate::commands::auth_cmd::maybe_refresh_youtube_session(&app, state.inner(), false).await;
     let yt_auth = {
         let auth = state.auth.lock();
-        auth.youtube.as_ref()
-            .ok_or_else(|| AppError::Api("YouTube not logged in".into()))?
-            .clone()
+        auth.youtube.as_ref().filter(|a| a.has_login()).cloned().unwrap_or(yt_auth)
     };
-    let browse_id = crate::api::youtube::playlist::ensure_browse_id(&browse_id)?;
-    let client = state.youtube();
     let (detail, refreshed_auth) = crate::api::youtube::playlist::fetch_playlist_detail_pages(
         &client,
         &browse_id,
@@ -442,13 +453,18 @@ pub async fn get_bili_classical_radar(
         return Err(AppError::Other("BILI_RADAR_LOGIN_REQUIRED".into()));
     }
     let client = state.bilibili();
+    const RADAR_STEP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(12);
     if let Some(mid) = cached_mid {
         if verify_account.unwrap_or(false) {
-            client.verify_radar_account(mid).await?;
+            tokio::time::timeout(RADAR_STEP_TIMEOUT, client.verify_radar_account(mid))
+                .await
+                .map_err(|_| AppError::Api("Bilibili session verification timed out".into()))??;
         }
     } else {
         // 兼容仅含 SESSDATA、缺失 DedeUserID 的登录态：从 nav API 补全 mid 并验证会话
-        let nav = client.get_user_info().await?;
+        let nav = tokio::time::timeout(RADAR_STEP_TIMEOUT, client.get_user_info())
+            .await
+            .map_err(|_| AppError::Api("Bilibili session verification timed out".into()))??;
         let is_login = nav["code"].as_i64() == Some(0) && nav["data"]["isLogin"] == true;
         let resolved_mid = nav["data"]["mid"].as_u64().filter(|&m| m > 0);
         if !is_login || resolved_mid.is_none() {
@@ -460,32 +476,55 @@ pub async fn get_bili_classical_radar(
             }
         }
     }
-    let home_result = client.classical_radar_page(page.max(1)).await;
+
+    let seeds: Vec<String> = seed_bvids
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|s| s.starts_with("BV"))
+        .take(2)
+        .collect();
+
+    // 首页推荐与最多 2 个种子视频的相关推荐并发拉取，并加上单步超时防止一直卡在「筛选中…」
+    let home_fut = tokio::time::timeout(
+        RADAR_STEP_TIMEOUT,
+        client.classical_radar_page(page.max(1)),
+    );
+    let related_fut = futures_util::future::join_all(seeds.iter().map(|seed| async {
+        let seed_bvid = seed.clone();
+        let res = tokio::time::timeout(
+            RADAR_STEP_TIMEOUT,
+            client.classical_radar_related(&seed_bvid),
+        )
+        .await;
+        (seed_bvid, res)
+    }));
+
+    let (home_res, related_results) = tokio::join!(home_fut, related_fut);
     let mut merged = Vec::new();
     let mut seen = std::collections::HashSet::new();
     let mut home_err = None;
 
-    match home_result {
-        Ok(items) => {
+    match home_res {
+        Ok(Ok(items)) => {
             for item in items {
                 if seen.insert(item.bvid.clone()) {
                     merged.push(item);
                 }
             }
         }
-        Err(err) => {
+        Ok(Err(err)) => {
             home_err = Some(err);
+        }
+        Err(_) => {
+            home_err = Some(AppError::Api("Bilibili home feed timed out".into()));
         }
     }
 
-    // Supplement with Bilibili archive/related recommendations seeded from Mov. listening history
-    if let Some(seeds) = seed_bvids {
-        for seed in seeds.into_iter().filter(|s| s.starts_with("BV")).take(2) {
-            if let Ok(related) = client.classical_radar_related(&seed).await {
-                for item in related {
-                    if item.bvid != seed && seen.insert(item.bvid.clone()) {
-                        merged.push(item);
-                    }
+    for (seed, res) in related_results {
+        if let Ok(Ok(related)) = res {
+            for item in related {
+                if item.bvid != seed && seen.insert(item.bvid.clone()) {
+                    merged.push(item);
                 }
             }
         }

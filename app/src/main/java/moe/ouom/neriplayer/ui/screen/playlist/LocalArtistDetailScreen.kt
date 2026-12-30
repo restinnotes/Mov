@@ -276,7 +276,7 @@ fun LocalArtistDetailScreen(
     LaunchedEffect(displayedSongs) {
         val validKeys = displayedSongs.map { it.stableKey() }.toSet()
         selectedKeys = selectedKeys.intersect(validKeys)
-        if (selectionMode && selectedKeys.isEmpty()) {
+        if (validKeys.isEmpty() && selectionMode) {
             selectionMode = false
         }
     }
@@ -560,7 +560,10 @@ fun LocalArtistDetailScreen(
                                 if (selectionMode) {
                                     toggleSelect(song)
                                 } else {
-                                    onSongClick(displayedSongs, index)
+                                    val pos = baseSongs.indexOfFirst { it.stableKey() == song.stableKey() }
+                                    if (pos >= 0) moe.ouom.neriplayer.core.player.PlayerManager.playListRow(
+                                        baseSongs, pos, onSongClick
+                                    )
                                 }
                             },
                             onLongClick = {

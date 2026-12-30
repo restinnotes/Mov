@@ -341,6 +341,9 @@ fun DetailScreen(
     val favoriteSongs = remember(allPlaylists, context) {
         FavoritesPlaylist.firstOrNull(allPlaylists, context)?.songs.orEmpty()
     }
+    val favoriteKeys = remember(favoriteSongs) {
+        favoriteSongs.mapTo(HashSet(favoriteSongs.size)) { it.stableKey() }
+    }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     fun toggleSelect(id: Long) {
@@ -864,9 +867,7 @@ fun DetailScreen(
                                             coverUrl = displayCoverUrl,
                                             offlineMode = offlineMode
                                         ) {
-                                            val isFavoriteSong = favoriteSongs.any {
-                                                it.sameIdentityAs(item)
-                                            }
+                                            val isFavoriteSong = favoriteKeys.contains(item.stableKey())
                                             SongRow(
                                                 index = index + 1,
                                                 song = item,
@@ -892,7 +893,7 @@ fun DetailScreen(
                                                     val full = ui.tracks
                                                     val itemKey = item.stableKey()
                                                     val pos = full.indexOfFirst { it.stableKey() == itemKey }
-                                                    if (pos >= 0) onSongClick(full, pos)
+                                                    if (pos >= 0) PlayerManager.playListRow(full, pos, onSongClick)
                                                 },
                                                 snackbarHostState = snackbarHostState,
                                                 offlineMode = offlineMode

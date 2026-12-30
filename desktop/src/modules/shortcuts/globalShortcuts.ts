@@ -1,13 +1,14 @@
 // 全局键盘快捷键
 //
 // 设计约束：
-// - 输入框获得焦点时一律让位，避免打字被当成命令
+// - 只保留高频且不易误触的按键，避免打字或听长乐章时误切
+// - 中文输入法候选态（isComposing）与输入框聚焦时一律让位
 // - 有原生对话框/弹层时只保留 Escape，其余交给弹层自己处理
 // - macOS 用 ⌘，Windows / Linux 用 Ctrl（见 platform.ts）
-// - 所有处理过的按键都 preventDefault，避免页面被空格滚动
 
 import {
   hasNoModifier,
+  hasOnlyAltModifier,
   hasOnlyPrimaryModifier,
   isEditableTarget,
   primaryModifierLabel,
@@ -17,21 +18,13 @@ export interface ShortcutActions {
   togglePlay: () => void
   next: () => void
   previous: () => void
-  seekBy: (deltaMs: number) => void
-  adjustVolume: (delta: number) => void
-  toggleMute: () => void
-  toggleNowPlaying: () => void
-  /** ↑：详情页关闭时展开，否则按旧行为调音量 */
-  expandDetail: () => void
-  /** ↓：详情页打开时收起，否则按旧行为调音量 */
-  collapseDetail: () => void
-  /** Q：在简介与评论 / 播放队列两个右栏面板之间切换 */
-  toggleInspectorTab: () => void
+  openNowPlaying: () => boolean
+  closeNowPlaying: () => boolean
+  navigateBack: () => boolean
+  navigateForward: () => boolean
   closeOverlay: () => boolean
   focusLocal: () => boolean
   focusSearch: () => void
-  toggleShuffle: () => void
-  cycleRepeat: () => void
   isOverlayOpen: () => boolean
 }
 
@@ -40,36 +33,26 @@ export interface ShortcutDescriptor {
   keys: string[]
 }
 
-const SEEK_STEP_MS = 5_000
-const SEEK_STEP_LARGE_MS = 30_000
-const VOLUME_STEP = 0.05
-
 /// 快捷键清单，供设置页展示；标签在 i18n 的 shortcuts.* 下
 export function shortcutDescriptors(): ShortcutDescriptor[] {
   const mod = primaryModifierLabel
   return [
     { id: 'toggle_play', keys: ['Space'] },
-    { id: 'next', keys: [`${mod}`, '→'] },
+    { id: 'open_now_playing', keys: ['↑'] },
+    { id: 'close_now_playing', keys: ['↓'] },
     { id: 'previous', keys: [`${mod}`, '←'] },
-    { id: 'seek_forward', keys: ['→'] },
-    { id: 'seek_back', keys: ['←'] },
-    { id: 'seek_forward_large', keys: ['Shift', '→'] },
-    { id: 'seek_back_large', keys: ['Shift', '←'] },
-    { id: 'expand_detail', keys: ['↑'] },
-    { id: 'collapse_detail', keys: ['↓'] },
-    { id: 'toggle_queue_tab', keys: ['Q'] },
-    { id: 'mute', keys: ['M'] },
-    { id: 'now_playing', keys: [`${mod}`, 'P'] },
-    { id: 'search', keys: [`${mod}`, 'F'] },
-    { id: 'shuffle', keys: ['S'] },
-    { id: 'repeat', keys: ['R'] },
+    { id: 'next', keys: [`${mod}`, '→'] },
+    { id: 'nav_back', keys: ['Alt', '←'] },
+    { id: 'nav_forward', keys: ['Alt', '→'] },
+    { id: 'search_local', keys: [`${mod}`, 'F'] },
+    { id: 'search', keys: [`${mod}`, 'K'] },
     { id: 'close', keys: ['Esc'] },
   ]
 }
 
 export function installGlobalShortcuts(actions: ShortcutActions): () => void {
   function handle(event: KeyboardEvent) {
-    if (event.defaultPrevented || event.repeat) return
+    if (event.defaultPrevented || event.repeat || event.isComposing || event.keyCode === 229) return
 
     // Escape 是唯一在输入态也要响应的键：先让输入框失焦，再关弹层
     if (event.key === 'Escape') {
@@ -82,13 +65,12 @@ export function installGlobalShortcuts(actions: ShortcutActions): () => void {
       return
     }
 
-    // Global navigation should also work from the playlist filter/sort controls.
-    // Never take ordinary typing or text-cursor navigation away from editors.
+    // 输入框聚焦时仅允许 Ctrl+F / Ctrl+K 跳搜索，不劫持普通按键
     if (isEditableTarget(event.target) && !(hasOnlyPrimaryModifier(event)
-      && ['p', 'k', 'f'].includes(event.key.toLowerCase()))) return
+      && ['k', 'f'].includes(event.key.toLowerCase()))) return
 
-    // 弹层打开时不劫持全局播放键，交给弹层内部交互
-    if (actions.isOverlayOpen() && event.key !== ' ') return
+    // 弹层打开时不劫持全局播放键（含空格），交给弹层内部交互
+    if (actions.isOverlayOpen()) return
 
     if (hasOnlyPrimaryModifier(event)) {
       switch (event.key.toLowerCase()) {
@@ -104,9 +86,6 @@ export function installGlobalShortcuts(actions: ShortcutActions): () => void {
         case 'k':
           actions.focusSearch()
           break
-        case 'p':
-          actions.toggleNowPlaying()
-          break
         default:
           return
       }
@@ -114,46 +93,32 @@ export function installGlobalShortcuts(actions: ShortcutActions): () => void {
       return
     }
 
-    if (event.altKey || event.metaKey || event.ctrlKey) return
+    if (hasOnlyAltModifier(event)) {
+      if (event.key === 'ArrowLeft' && actions.navigateBack()) {
+        event.preventDefault()
+      } else if (event.key === 'ArrowRight' && actions.navigateForward()) {
+        event.preventDefault()
+      }
+      return
+    }
+
+    if (!hasNoModifier(event)) return
 
     switch (event.key) {
       case ' ':
       case 'Spacebar':
         actions.togglePlay()
-        break
-      case 'ArrowRight':
-        actions.seekBy(event.shiftKey ? SEEK_STEP_LARGE_MS : SEEK_STEP_MS)
-        break
-      case 'ArrowLeft':
-        actions.seekBy(event.shiftKey ? -SEEK_STEP_LARGE_MS : -SEEK_STEP_MS)
-        break
+        event.preventDefault()
+        return
       case 'ArrowUp':
-        actions.expandDetail()
-        break
+        if (actions.openNowPlaying()) event.preventDefault()
+        return
       case 'ArrowDown':
-        actions.collapseDetail()
-        break
-      default: {
-        if (!hasNoModifier(event) && !event.shiftKey) return
-        switch (event.key.toLowerCase()) {
-          case 'm':
-            actions.toggleMute()
-            break
-          case 'q':
-            actions.toggleInspectorTab()
-            break
-          case 's':
-            actions.toggleShuffle()
-            break
-          case 'r':
-            actions.cycleRepeat()
-            break
-          default:
-            return
-        }
-      }
+        if (actions.closeNowPlaying()) event.preventDefault()
+        return
+      default:
+        return
     }
-    event.preventDefault()
   }
 
   window.addEventListener('keydown', handle)

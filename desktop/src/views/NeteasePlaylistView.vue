@@ -224,12 +224,12 @@ async function loadDetail() {
 
 function playAll() {
   if (tracks.value.length === 0) return
-  player.playAll(tracks.value)
+  player.playSourceList(tracks.value, route.path)
 }
 
 function shufflePlay() {
   if (tracks.value.length === 0) return
-  player.shufflePlay(tracks.value)
+  player.shufflePlay(tracks.value, route.path)
 }
 
 function playTrack(track: TrackInfo, index: number) {
@@ -237,7 +237,7 @@ function playTrack(track: TrackInfo, index: number) {
     toggleSelected(track.id)
     return
   }
-  player.playAll(filteredTracks.value, track.id)
+  player.playListRow(tracks.value, track, route.path)
 }
 
 function playSelected() {
@@ -480,6 +480,7 @@ onMounted(() => {
           @select-all="toggleSelectAllVisible"
           @invert-selection="invertSelectionVisible"
           @play="playSelected"
+          @queue-next="player.addTracksToQueueNext(selectedTracks); leaveSelectionMode()"
           @queue="queueSelected"
           @playlist="openBatchAddToPlaylist"
           @download="downloadSelected"

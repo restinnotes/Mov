@@ -41,8 +41,8 @@
     <string name="cover_preview_reset_zoom">重置缩放</string>
     <string name="music_view_album">查看专辑 %s</string>
     <string name="music_view_album_generic">查看专辑</string>
-    <string name="music_view_artist">查看歌手 %s</string>
-    <string name="music_view_artist_generic">查看歌手</string>
+    <string name="music_view_artist">查看音乐家 %s</string>
+    <string name="music_view_artist_generic">查看音乐家</string>
     <string name="netease_vip_badge">VIP</string>
     <string name="netease_paid_badge">付费</string>
     <string name="netease_vip_song_label">网易云 VIP 歌曲</string>

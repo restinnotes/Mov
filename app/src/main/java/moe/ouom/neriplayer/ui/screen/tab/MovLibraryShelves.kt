@@ -1,6 +1,7 @@
 package moe.ouom.neriplayer.ui.screen.tab
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,18 +24,23 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
+import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
@@ -66,20 +72,21 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.api.qq.QqCollection
 import moe.ouom.neriplayer.core.classical.catalog.ClassicalBiliFolderFilter
-import moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog
-import moe.ouom.neriplayer.core.classical.catalog.RecordingRecognition
 import moe.ouom.neriplayer.core.classical.local.LocalTrackOrganizer
-import moe.ouom.neriplayer.core.classical.local.LocalTrackSortHint
 import moe.ouom.neriplayer.core.di.AppContainer
+import moe.ouom.neriplayer.core.download.DownloadedSong
 import moe.ouom.neriplayer.core.download.GlobalDownloadManager
 import moe.ouom.neriplayer.core.download.toPlaybackSongItem
+import moe.ouom.neriplayer.core.player.download.AudioDownloadManager
 import moe.ouom.neriplayer.data.library.LibraryDownloadEvidence
 import moe.ouom.neriplayer.data.local.media.LocalMediaSupport
-import moe.ouom.neriplayer.data.local.media.LocalSongSupport
+import moe.ouom.neriplayer.data.local.media.isLocalSong
 import moe.ouom.neriplayer.data.local.playlist.LocalPlaylistRepository
 import moe.ouom.neriplayer.data.local.playlist.launchLocalPlaylistMutation
 import moe.ouom.neriplayer.data.local.playlist.model.LocalPlaylist
@@ -91,8 +98,11 @@ import moe.ouom.neriplayer.data.model.displayName
 import moe.ouom.neriplayer.data.model.stableKey
 import moe.ouom.neriplayer.data.playlist.favorite.FavoritePlaylistRepository
 import moe.ouom.neriplayer.ui.LocalMiniPlayerHeight
+import moe.ouom.neriplayer.ui.component.download.ActiveDownloadTaskList
+import moe.ouom.neriplayer.ui.component.overlay.DensityScaledAlertDialog as AlertDialog
 import moe.ouom.neriplayer.ui.component.playlist.PlaylistExportSheet
 import moe.ouom.neriplayer.ui.haptic.HapticIconButton
+import moe.ouom.neriplayer.ui.haptic.HapticTextButton
 import moe.ouom.neriplayer.ui.screen.playlist.rememberOfflinePlaybackCopies
 import moe.ouom.neriplayer.ui.viewmodel.tab.AlbumSummary
 import moe.ouom.neriplayer.ui.viewmodel.tab.BiliPlaylist
@@ -100,6 +110,7 @@ import moe.ouom.neriplayer.ui.viewmodel.tab.LibraryUiState
 import moe.ouom.neriplayer.ui.viewmodel.tab.PlaylistSummary
 import moe.ouom.neriplayer.ui.viewmodel.tab.YouTubeMusicPlaylist
 import moe.ouom.neriplayer.ui.viewmodel.tab.toBiliPlaylist
+import moe.ouom.neriplayer.util.format.formatFileSize
 import moe.ouom.neriplayer.util.media.fastScrollableImageRequest
 
 private val ShelfCardShape = RoundedCornerShape(12.dp)
@@ -366,10 +377,58 @@ internal fun MovAllCollections(
     }
 }
 
-private enum class OfflineShelfViewMode {
+internal enum class OfflineSourceFilter {
     ALL,
-    CLASSICAL,
-    ALBUM
+    BILIBILI,
+    NETEASE,
+    QQ,
+    YOUTUBE,
+    LOCAL,
+    OTHER
+}
+
+internal data class OfflineShelfEntry(
+    val key: String,
+    val song: SongItem,
+    val source: OfflineSourceFilter,
+    val downloadedSong: DownloadedSong?,
+    val isImported: Boolean,
+    val fileSize: Long,
+    val timestamp: Long
+)
+
+internal fun resolveOfflineSourceFilter(
+    song: SongItem,
+    isImported: Boolean,
+    downloadedSong: DownloadedSong? = null
+): OfflineSourceFilter {
+    if (isImported && downloadedSong == null) return OfflineSourceFilter.LOCAL
+    val rawChannel = downloadedSong?.sourceChannelId?.trim()?.takeIf { it.isNotEmpty() }
+        ?: song.channelId?.trim()?.takeIf { it.isNotEmpty() }
+    return when (rawChannel?.lowercase()) {
+        "bilibili" -> OfflineSourceFilter.BILIBILI
+        "netease" -> OfflineSourceFilter.NETEASE
+        "qq" -> OfflineSourceFilter.QQ
+        "youtube", "youtubemusic" -> OfflineSourceFilter.YOUTUBE
+        "local" -> OfflineSourceFilter.LOCAL
+        else -> when {
+            downloadedSong?.album?.startsWith("Bilibili", ignoreCase = true) == true ||
+                song.album.startsWith("Bilibili", ignoreCase = true) -> OfflineSourceFilter.BILIBILI
+            isImported -> OfflineSourceFilter.LOCAL
+            else -> OfflineSourceFilter.OTHER
+        }
+    }
+}
+
+@Composable
+private fun offlineSourceLabel(source: OfflineSourceFilter): String = when (source) {
+    OfflineSourceFilter.ALL -> stringResource(R.string.mov_library_all)
+    OfflineSourceFilter.BILIBILI -> stringResource(R.string.mov_bili)
+    OfflineSourceFilter.NETEASE -> stringResource(R.string.library_tab_netease)
+    OfflineSourceFilter.QQ -> stringResource(R.string.qq_source)
+    OfflineSourceFilter.YOUTUBE -> "YouTube"
+    OfflineSourceFilter.LOCAL -> stringResource(R.string.local_files)
+    OfflineSourceFilter.OTHER -> stringResource(R.string.mov_offline_source_other)
 }
 
 private data class PendingOfflinePlaylistExport(
@@ -380,15 +439,23 @@ private data class PendingOfflinePlaylistExport(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun OfflineSongRow(
-    song: SongItem,
+    entry: OfflineShelfEntry,
     subtitle: String,
     selectionMode: Boolean,
     selected: Boolean,
     onClick: () -> Unit,
-    onLongClick: () -> Unit
+    onLongClick: () -> Unit,
+    onPlayNext: () -> Unit,
+    onAddToQueueEnd: () -> Unit,
+    onExportSingle: () -> Unit,
+    onShare: (() -> Unit)?,
+    onDelete: () -> Unit
 ) {
     val context = LocalContext.current
+    val song = entry.song
     val cover = song.customCoverUrl ?: song.coverUrl
+    var rowMenuExpanded by remember(entry.key) { mutableStateOf(false) }
+
     Card(
         shape = ShelfCardShape,
         colors = CardDefaults.cardColors(
@@ -461,6 +528,94 @@ private fun OfflineSongRow(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            },
+            trailingContent = if (!selectionMode) {
+                {
+                    Box {
+                        HapticIconButton(onClick = { rowMenuExpanded = true }) {
+                            Icon(
+                                imageVector = Icons.Outlined.MoreVert,
+                                contentDescription = stringResource(R.string.cd_more_actions),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = rowMenuExpanded,
+                            onDismissRequest = { rowMenuExpanded = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.local_playlist_play_next)) },
+                                leadingIcon = {
+                                    Icon(Icons.AutoMirrored.Outlined.PlaylistPlay, contentDescription = null)
+                                },
+                                onClick = {
+                                    rowMenuExpanded = false
+                                    onPlayNext()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.playlist_add_to_end)) },
+                                leadingIcon = {
+                                    Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, contentDescription = null)
+                                },
+                                onClick = {
+                                    rowMenuExpanded = false
+                                    onAddToQueueEnd()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.mov_offline_save_playlist)) },
+                                leadingIcon = {
+                                    Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null)
+                                },
+                                onClick = {
+                                    rowMenuExpanded = false
+                                    onExportSingle()
+                                }
+                            )
+                            if (onShare != null) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.action_share)) },
+                                    leadingIcon = {
+                                        Icon(Icons.Outlined.Share, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        rowMenuExpanded = false
+                                        onShare()
+                                    }
+                                )
+                            }
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = stringResource(
+                                            if (entry.downloadedSong != null) {
+                                                R.string.mov_offline_delete_download_action
+                                            } else {
+                                                R.string.mov_offline_remove_import_action
+                                            }
+                                        ),
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Filled.Delete,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                },
+                                onClick = {
+                                    rowMenuExpanded = false
+                                    onDelete()
+                                }
+                            )
+                        }
+                    }
+                }
+            } else {
+                null
             }
         )
     }
@@ -471,123 +626,144 @@ internal fun MovOfflineShelf(
     playlists: List<LocalPlaylist>,
     query: String,
     onPlay: (List<SongItem>, Int) -> Unit,
+    onPlayNext: (SongItem) -> Unit,
+    onAddToQueueEnd: (SongItem) -> Unit,
     onImport: () -> Unit,
-    onManageDownloads: () -> Unit
+    onBrowseLegacyDownloads: (() -> Unit)? = null
 ) {
     val uiContext = LocalContext.current
     val context = uiContext.applicationContext
     val scope = rememberCoroutineScope()
     val repo = remember(context) { LocalPlaylistRepository.getInstance(context) }
     val catalog by GlobalDownloadManager.downloadedSongs.collectAsStateWithLifecycle()
-    val downloads by produceState<List<moe.ouom.neriplayer.core.download.DownloadedSong>?>(null, catalog) {
+    val isRefreshing by GlobalDownloadManager.isRefreshing.collectAsStateWithLifecycle()
+    val downloadTasks by GlobalDownloadManager.downloadTasks.collectAsStateWithLifecycle()
+    val taskSummary by GlobalDownloadManager.downloadTaskSummary.collectAsStateWithLifecycle()
+    val activeDownloadOperations by GlobalDownloadManager.activeDownloadOperationsFlow.collectAsStateWithLifecycle()
+    val batchDownloadProgress by AudioDownloadManager.batchProgressFlow.collectAsStateWithLifecycle()
+
+    val downloads by produceState<List<DownloadedSong>?>(null, catalog) {
         value = withContext(Dispatchers.IO) { catalog.filter(LibraryDownloadEvidence(context)::confirmed) }
     }
     LaunchedEffect(context) { GlobalDownloadManager.refreshDownloadedSongsForManager(context) }
+
     val imports = remember(context, playlists) { LocalFilesPlaylist.firstOrNull(playlists, context)?.songs.orEmpty() }
-    val sourceRows = remember(imports, downloads) { imports + downloads.orEmpty().map { it.toPlaybackSongItem() } }
+    val importIds = remember(imports) { imports.mapTo(mutableSetOf(), SongItem::stableKey) }
+    val orderedDownloadPairs = remember(downloads) {
+        downloads.orEmpty()
+            .sortedByDescending { it.downloadTime }
+            .map { dl -> dl to dl.toPlaybackSongItem() }
+    }
+    val sourceRows = remember(imports, orderedDownloadPairs) {
+        orderedDownloadPairs.map { it.second } + imports
+    }
     val verified = rememberOfflinePlaybackCopies(sourceRows, imports, downloads.orEmpty(), true)
-    val rawSongs = remember(verified, sourceRows) { sourceRows.mapNotNull { verified?.get(it) }.distinctBy(SongItem::stableKey) }
 
-    var viewMode by rememberSaveable { mutableStateOf(OfflineShelfViewMode.ALL) }
-    var selectionMode by remember { mutableStateOf(false) }
-    var selectedKeys by remember { mutableStateOf(setOf<String>()) }
-    var pendingExport by remember { mutableStateOf<PendingOfflinePlaylistExport?>(null) }
-
-    val sortHints by produceState<Map<String, LocalTrackSortHint>>(emptyMap(), rawSongs) {
-        if (rawSongs.isEmpty() || rawSongs.size > 250) {
-            value = emptyMap()
-            return@produceState
-        }
-        value = withContext(Dispatchers.IO) {
-            val map = HashMap<String, LocalTrackSortHint>()
-            for (song in rawSongs) {
-                if (!LocalSongSupport.isLocalSong(song, context)) continue
-                val details = runCatching { LocalMediaSupport.inspectMetadataOnly(context, song) }.getOrNull() ?: continue
-                if (details.discNumber != null || details.trackNumber != null) {
-                    map[song.stableKey()] = LocalTrackSortHint(
-                        discNumber = details.discNumber,
-                        trackNumber = details.trackNumber
+    val allEntries = remember(verified, orderedDownloadPairs, imports, importIds) {
+        if (verified == null) {
+            emptyList()
+        } else {
+            val seenStableKeys = HashSet<String>()
+            buildList {
+                for ((dl, rawSong) in orderedDownloadPairs) {
+                    val playable = verified[rawSong] ?: continue
+                    val stable = playable.stableKey()
+                    if (!seenStableKeys.add(stable)) continue
+                    val isImp = stable in importIds
+                    add(
+                        OfflineShelfEntry(
+                            key = "dl:${dl.deletionIdentity()}",
+                            song = playable,
+                            source = resolveOfflineSourceFilter(playable, isImp, dl),
+                            downloadedSong = dl,
+                            isImported = isImp,
+                            fileSize = dl.fileSize,
+                            timestamp = dl.downloadTime
+                        )
+                    )
+                }
+                for (imp in imports) {
+                    val playable = verified[imp] ?: continue
+                    val stable = playable.stableKey()
+                    if (!seenStableKeys.add(stable)) continue
+                    add(
+                        OfflineShelfEntry(
+                            key = "imp:$stable",
+                            song = playable,
+                            source = resolveOfflineSourceFilter(playable, isImported = true, downloadedSong = null),
+                            downloadedSong = null,
+                            isImported = true,
+                            fileSize = 0L,
+                            timestamp = 0L
+                        )
                     )
                 }
             }
-            map
         }
     }
 
-    val recognitions by produceState<Map<String, RecordingRecognition>>(emptyMap(), rawSongs, viewMode) {
-        if (viewMode != OfflineShelfViewMode.CLASSICAL || rawSongs.isEmpty()) {
-            return@produceState
+    var sourceFilter by rememberSaveable { mutableStateOf(OfflineSourceFilter.ALL) }
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedKeys by remember { mutableStateOf(setOf<String>()) }
+    var pendingExport by remember { mutableStateOf<PendingOfflinePlaylistExport?>(null) }
+    var pendingDeleteEntries by remember { mutableStateOf<List<OfflineShelfEntry>>(emptyList()) }
+
+    val sourceCounts = remember(allEntries) {
+        val counts = LinkedHashMap<OfflineSourceFilter, Int>()
+        for (entry in allEntries) {
+            counts[entry.source] = (counts[entry.source] ?: 0) + 1
         }
-        value = withContext(Dispatchers.IO) {
-            val map = HashMap<String, RecordingRecognition>(rawSongs.size)
-            for (song in rawSongs) {
-                map[song.stableKey()] = ClassicalCatalog.recognize(
-                    context = context,
-                    song = song,
-                    allowNetwork = false
-                )
-            }
-            map
+        counts
+    }
+    val availableSources = remember(sourceCounts) {
+        listOf(
+            OfflineSourceFilter.BILIBILI,
+            OfflineSourceFilter.NETEASE,
+            OfflineSourceFilter.QQ,
+            OfflineSourceFilter.YOUTUBE,
+            OfflineSourceFilter.LOCAL,
+            OfflineSourceFilter.OTHER
+        ).filter { (sourceCounts[it] ?: 0) > 0 }
+    }
+
+    LaunchedEffect(availableSources, sourceFilter) {
+        if (sourceFilter != OfflineSourceFilter.ALL && sourceFilter !in availableSources) {
+            sourceFilter = OfflineSourceFilter.ALL
         }
     }
 
-    val orderedSongs = remember(rawSongs, sortHints, recognitions, viewMode) {
-        when (viewMode) {
-            OfflineShelfViewMode.CLASSICAL ->
-                LocalTrackOrganizer.sortByClassical(rawSongs, recognitions, sortHints)
-            OfflineShelfViewMode.ALL,
-            OfflineShelfViewMode.ALBUM ->
-                LocalTrackOrganizer.sortByAlbumAndTrack(rawSongs, sortHints)
-        }
-    }
-
-    val filteredSongs = remember(orderedSongs, query, recognitions) {
+    val filteredEntries = remember(allEntries, sourceFilter, query) {
         val trimmed = query.trim()
-        if (trimmed.isBlank()) {
-            orderedSongs
-        } else {
-            orderedSongs.filter { song ->
-                val rec = recognitions[song.stableKey()]
-                song.displayName().contains(trimmed, true) ||
-                    song.displayArtist().contains(trimmed, true) ||
-                    LocalTrackOrganizer.albumOrFolderGroupLabel(song)?.contains(trimmed, true) == true ||
-                    rec?.composer?.name?.contains(trimmed, true) == true ||
-                    rec?.works?.any { it.name.contains(trimmed, true) } == true ||
-                    rec?.performers?.any { it.name.contains(trimmed, true) } == true
-            }
+        allEntries.filter { entry ->
+            (sourceFilter == OfflineSourceFilter.ALL || entry.source == sourceFilter) &&
+                (trimmed.isBlank() ||
+                    entry.song.displayName().contains(trimmed, ignoreCase = true) ||
+                    entry.song.displayArtist().contains(trimmed, ignoreCase = true) ||
+                    LocalTrackOrganizer.albumOrFolderGroupLabel(entry.song)?.contains(trimmed, ignoreCase = true) == true)
         }
     }
 
-    val ungroupedTitle = stringResource(R.string.mov_offline_ungrouped)
-    val groupedSections = remember(filteredSongs, viewMode, recognitions, sortHints, ungroupedTitle) {
-        when (viewMode) {
-            OfflineShelfViewMode.ALL -> emptyList()
-            OfflineShelfViewMode.ALBUM ->
-                LocalTrackOrganizer.groupByAlbumOrFolder(filteredSongs, ungroupedTitle, sortHints)
-            OfflineShelfViewMode.CLASSICAL ->
-                LocalTrackOrganizer.groupByClassical(filteredSongs, recognitions, ungroupedTitle, sortHints)
+    LaunchedEffect(allEntries, selectionMode) {
+        if (!selectionMode) return@LaunchedEffect
+        val validKeys = allEntries.mapTo(mutableSetOf()) { it.key }
+        val next = selectedKeys.intersect(validKeys)
+        if (validKeys.isEmpty()) {
+            selectionMode = false
+            selectedKeys = emptySet()
+        } else if (next != selectedKeys) {
+            selectedKeys = next
         }
-    }
-    val playQueue = remember(viewMode, filteredSongs, groupedSections) {
-        if (viewMode == OfflineShelfViewMode.ALL) {
-            filteredSongs
-        } else {
-            groupedSections.flatMap { it.songs }
-        }
-    }
-    val playIndexByKey = remember(playQueue) {
-        playQueue.withIndex().associate { it.value.stableKey() to it.index }
     }
 
-    val importIds = remember(imports) { imports.mapTo(mutableSetOf(), SongItem::stableKey) }
+    val playQueue = remember(filteredEntries) { filteredEntries.map { it.song } }
+    val totalBytes = remember(filteredEntries) { filteredEntries.sumOf { it.fileSize } }
     val exportablePlaylists = remember(playlists, context) {
         playlists.filterNot { LocalFilesPlaylist.isSystemPlaylist(it, context) }
     }
-    var menu by remember { mutableStateOf(false) }
+    val hasActiveDownloads = taskSummary.hasPendingTasks || activeDownloadOperations
 
-    fun toggleSelect(song: SongItem) {
-        val key = song.stableKey()
-        selectedKeys = if (key in selectedKeys) selectedKeys - key else selectedKeys + key
+    fun toggleSelect(entry: OfflineShelfEntry) {
+        selectedKeys = if (entry.key in selectedKeys) selectedKeys - entry.key else selectedKeys + entry.key
     }
 
     fun exitSelectionMode() {
@@ -595,9 +771,62 @@ internal fun MovOfflineShelf(
         selectedKeys = emptySet()
     }
 
+    fun performDelete(targets: List<OfflineShelfEntry>) {
+        if (targets.isEmpty()) return
+        val downloadsToDelete = targets.mapNotNull { it.downloadedSong }.distinctBy { it.deletionIdentity() }
+        val importsToRemove = targets.filter { it.isImported }.map { it.song }
+        scope.launch {
+            var deletedDownloadsCount = 0
+            var failedDownloadsCount = 0
+            var removedImportsCount = 0
+            withContext(NonCancellable + Dispatchers.IO) {
+                if (downloadsToDelete.isNotEmpty()) {
+                    val result = GlobalDownloadManager.deleteDownloadedSongsWithResult(context, downloadsToDelete)
+                    deletedDownloadsCount = result.deletedSongs.size
+                    failedDownloadsCount = result.failedSongs.size
+                }
+                if (importsToRemove.isNotEmpty()) {
+                    val removed = repo.removeSongsFromPlaylistByIdentityWithResult(
+                        LocalFilesPlaylist.SYSTEM_ID,
+                        importsToRemove
+                    )
+                    removedImportsCount = removed.size
+                }
+            }
+            val message = when {
+                downloadsToDelete.isNotEmpty() && failedDownloadsCount > 0 -> {
+                    if (deletedDownloadsCount == 0) {
+                        uiContext.getString(R.string.local_files_delete_downloaded_failed)
+                    } else {
+                        uiContext.getString(
+                            R.string.local_files_delete_downloaded_partial,
+                            deletedDownloadsCount,
+                            failedDownloadsCount
+                        )
+                    }
+                }
+                deletedDownloadsCount > 0 -> {
+                    uiContext.resources.getQuantityString(
+                        R.plurals.local_files_delete_downloaded_success,
+                        deletedDownloadsCount,
+                        deletedDownloadsCount
+                    )
+                }
+                removedImportsCount > 0 -> {
+                    uiContext.getString(R.string.mov_offline_removed_imports, removedImportsCount)
+                }
+                else -> uiContext.getString(R.string.local_files_delete_downloaded_failed)
+            }
+            Toast.makeText(uiContext, message, Toast.LENGTH_SHORT).show()
+            if (selectionMode) exitSelectionMode()
+        }
+    }
+
+    BackHandler(enabled = selectionMode) { exitSelectionMode() }
+
     Column(Modifier.fillMaxSize()) {
         if (selectionMode) {
-            val visibleKeys = remember(playQueue) { playQueue.map(SongItem::stableKey).toSet() }
+            val visibleKeys = remember(filteredEntries) { filteredEntries.map { it.key }.toSet() }
             val allSelected = visibleKeys.isNotEmpty() && visibleKeys.all { it in selectedKeys }
             Row(
                 modifier = Modifier
@@ -631,7 +860,7 @@ internal fun MovOfflineShelf(
                     HapticIconButton(
                         enabled = selectedKeys.isNotEmpty(),
                         onClick = {
-                            val chosen = playQueue.filter { it.stableKey() in selectedKeys }
+                            val chosen = filteredEntries.filter { it.key in selectedKeys }.map { it.song }
                             if (chosen.isNotEmpty()) {
                                 pendingExport = PendingOfflinePlaylistExport(songs = chosen)
                             }
@@ -642,42 +871,88 @@ internal fun MovOfflineShelf(
                             contentDescription = stringResource(R.string.mov_offline_save_playlist)
                         )
                     }
+                    HapticIconButton(
+                        enabled = selectedKeys.isNotEmpty(),
+                        onClick = {
+                            val chosen = filteredEntries.filter { it.key in selectedKeys }
+                            if (chosen.isNotEmpty()) {
+                                pendingDeleteEntries = chosen
+                            }
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Delete,
+                            contentDescription = stringResource(R.string.download_delete_selected),
+                            tint = if (selectedKeys.isNotEmpty()) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                            }
+                        )
+                    }
                     HapticIconButton(onClick = { exitSelectionMode() }) {
                         Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.cd_exit_select))
                     }
                 }
             }
         } else {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            if (availableSources.isNotEmpty()) {
                 Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .horizontalScroll(rememberScrollState()),
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     FilterChip(
-                        selected = viewMode == OfflineShelfViewMode.ALL,
-                        onClick = { viewMode = OfflineShelfViewMode.ALL },
-                        label = { Text(stringResource(R.string.mov_offline_view_all)) }
+                        selected = sourceFilter == OfflineSourceFilter.ALL,
+                        onClick = { sourceFilter = OfflineSourceFilter.ALL },
+                        label = { Text("${stringResource(R.string.mov_library_all)} (${allEntries.size})") }
                     )
-                    FilterChip(
-                        selected = viewMode == OfflineShelfViewMode.CLASSICAL,
-                        onClick = { viewMode = OfflineShelfViewMode.CLASSICAL },
-                        label = { Text(stringResource(R.string.mov_offline_view_classical)) }
-                    )
-                    FilterChip(
-                        selected = viewMode == OfflineShelfViewMode.ALBUM,
-                        onClick = { viewMode = OfflineShelfViewMode.ALBUM },
-                        label = { Text(stringResource(R.string.mov_offline_view_album)) }
+                    availableSources.forEach { source ->
+                        val count = sourceCounts[source] ?: 0
+                        FilterChip(
+                            selected = sourceFilter == source,
+                            onClick = { sourceFilter = source },
+                            label = { Text("${offlineSourceLabel(source)} ($count)") }
+                        )
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val countLabel = pluralStringResource(
+                    R.plurals.library_song_count,
+                    filteredEntries.size,
+                    filteredEntries.size
+                )
+                val summary = if (totalBytes > 0L) {
+                    "$countLabel · ${formatFileSize(totalBytes)}"
+                } else {
+                    countLabel
+                }
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                HapticIconButton(
+                    onClick = { GlobalDownloadManager.refreshDownloadedSongsForManager(context) }
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Refresh,
+                        contentDescription = stringResource(R.string.action_refresh)
                     )
                 }
-                if (playQueue.isNotEmpty()) {
+                if (filteredEntries.isNotEmpty()) {
                     HapticIconButton(
                         onClick = {
                             pendingExport = PendingOfflinePlaylistExport(songs = playQueue)
@@ -698,144 +973,225 @@ internal fun MovOfflineShelf(
                 HapticIconButton(onClick = onImport) {
                     Icon(Icons.Outlined.Add, stringResource(R.string.mov_import_audio))
                 }
-                Box {
-                    HapticIconButton(onClick = { menu = true }) {
-                        Icon(Icons.Outlined.MoreVert, stringResource(R.string.mov_manage_copy))
-                    }
-                    DropdownMenu(menu, { menu = false }) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.mov_manage_copy)) },
-                            onClick = { menu = false; onManageDownloads() }
-                        )
-                    }
-                }
             }
+        }
+
+        if (isRefreshing) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
         }
 
         LazyColumn(
             contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 4.dp, bottom = LocalMiniPlayerHeight.current + 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            if (downloads == null || verified == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-            else if (playQueue.isEmpty()) item {
-                Text(
-                    text = stringResource(R.string.mov_empty_library),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(16.dp)
-                )
-            } else if (viewMode == OfflineShelfViewMode.ALL) {
-                items(playQueue.size, key = { playQueue[it].stableKey() }) { index ->
-                    val song = playQueue[index]
-                    val origin = if (song.stableKey() in importIds) stringResource(R.string.mov_file) else when (song.channelId?.lowercase()) {
-                        "bilibili" -> stringResource(R.string.mov_bili)
-                        "netease" -> stringResource(R.string.library_tab_netease)
-                        "youtubemusic", "youtube" -> "YouTube"
-                        else -> null
+            if (hasActiveDownloads) {
+                item(key = "active-downloads") {
+                    Card(
+                        shape = ShelfCardShape,
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.download_progress),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    val progressSubtitle = batchDownloadProgress?.let { progress ->
+                                        stringResource(
+                                            R.string.download_progress_format,
+                                            progress.completedSongs,
+                                            progress.totalSongs
+                                        )
+                                    } ?: pluralStringResource(
+                                        R.plurals.download_tasks_count,
+                                        taskSummary.pendingTaskCount,
+                                        taskSummary.pendingTaskCount
+                                    )
+                                    Text(
+                                        text = progressSubtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (taskSummary.pendingTaskCount > 0) {
+                                    HapticTextButton(
+                                        onClick = { GlobalDownloadManager.cancelAllDownloadTasks() }
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.mov_offline_cancel_all_downloads),
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                }
+                            }
+                            ActiveDownloadTaskList(
+                                tasks = downloadTasks,
+                                maxHeight = 200.dp
+                            )
+                            if (taskSummary.queuedTaskCount > 0) {
+                                Text(
+                                    text = "${stringResource(R.string.download_queued_status)} · ${
+                                        pluralStringResource(
+                                            R.plurals.download_tasks_count,
+                                            taskSummary.queuedTaskCount,
+                                            taskSummary.queuedTaskCount
+                                        )
+                                    }",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
+                }
+            }
+
+            if (downloads != null && onBrowseLegacyDownloads != null && downloads!!.size < catalog.size) {
+                item(key = "legacy-downloads-hint") {
+                    HapticTextButton(
+                        onClick = onBrowseLegacyDownloads,
+                        modifier = Modifier.padding(horizontal = 8.dp)
+                    ) {
+                        Text(stringResource(R.string.library_legacy_files_hint))
+                    }
+                }
+            }
+
+            if (downloads == null || verified == null) {
+                item(key = "loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            } else if (filteredEntries.isEmpty()) {
+                item(key = "empty") {
+                    Text(
+                        text = stringResource(R.string.mov_empty_library),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            } else {
+                items(filteredEntries.size, key = { filteredEntries[it].key }) { index ->
+                    val entry = filteredEntries[index]
+                    val song = entry.song
+                    val originLabel = offlineSourceLabel(entry.source)
+                    val sizeLabel = entry.fileSize.takeIf { it > 0L }?.let { formatFileSize(it) }
                     val albumLabel = LocalTrackOrganizer.albumOrFolderGroupLabel(song)
+                    val artistLabel = song.displayArtist().takeIf { it.isNotBlank() && it != albumLabel }
                     val subtitle = listOfNotNull(
-                        origin,
-                        albumLabel,
-                        song.displayArtist().takeIf { it.isNotBlank() && it != albumLabel }
+                        originLabel,
+                        sizeLabel,
+                        artistLabel ?: albumLabel
                     ).joinToString(" · ")
                     OfflineSongRow(
-                        song = song,
+                        entry = entry,
                         subtitle = subtitle,
                         selectionMode = selectionMode,
-                        selected = song.stableKey() in selectedKeys,
+                        selected = entry.key in selectedKeys,
                         onClick = {
-                            if (selectionMode) toggleSelect(song) else onPlay(playQueue, index)
+                            if (selectionMode) toggleSelect(entry) else onPlay(playQueue, index)
                         },
                         onLongClick = {
                             if (!selectionMode) {
                                 selectionMode = true
-                                selectedKeys = setOf(song.stableKey())
+                                selectedKeys = setOf(entry.key)
                             } else {
-                                toggleSelect(song)
+                                toggleSelect(entry)
                             }
-                        }
+                        },
+                        onPlayNext = { onPlayNext(song) },
+                        onAddToQueueEnd = { onAddToQueueEnd(song) },
+                        onExportSingle = {
+                            pendingExport = PendingOfflinePlaylistExport(songs = listOf(song))
+                        },
+                        onShare = if (song.isLocalSong()) {
+                            {
+                                scope.launch {
+                                    val shared = runCatching {
+                                        LocalMediaSupport.shareSongFile(uiContext, song)
+                                    }.getOrElse { false }
+                                    if (!shared) {
+                                        Toast.makeText(
+                                            uiContext,
+                                            uiContext.getString(R.string.local_song_share_failed),
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                }
+                            }
+                        } else {
+                            null
+                        },
+                        onDelete = { pendingDeleteEntries = listOf(entry) }
                     )
-                }
-            } else {
-                groupedSections.forEach { group ->
-                    item(key = "header:${group.id}") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = group.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                val countLabel = pluralStringResource(
-                                    R.plurals.library_song_count,
-                                    group.songs.size,
-                                    group.songs.size
-                                )
-                                val groupSubtitle = listOfNotNull(group.subtitle, countLabel).joinToString(" · ")
-                                Text(
-                                    text = groupSubtitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            HapticIconButton(
-                                onClick = {
-                                    pendingExport = PendingOfflinePlaylistExport(
-                                        songs = group.songs,
-                                        initialName = group.title.take(LocalPlaylistRepository.MAX_PLAYLIST_NAME_LENGTH)
-                                    )
-                                }
-                            ) {
-                                Icon(
-                                    Icons.AutoMirrored.Outlined.PlaylistAdd,
-                                    contentDescription = stringResource(R.string.mov_offline_save_group_playlist)
-                                )
-                            }
-                        }
-                    }
-                    items(group.songs, key = { "${group.id}:${it.stableKey()}" }) { song ->
-                        val origin = if (song.stableKey() in importIds) stringResource(R.string.mov_file) else when (song.channelId?.lowercase()) {
-                            "bilibili" -> stringResource(R.string.mov_bili)
-                            "netease" -> stringResource(R.string.library_tab_netease)
-                            "youtubemusic", "youtube" -> "YouTube"
-                            else -> null
-                        }
-                        val subtitle = listOfNotNull(
-                            origin,
-                            song.displayArtist().takeIf { it.isNotBlank() }
-                        ).joinToString(" · ")
-                        val queueIdx = playIndexByKey[song.stableKey()] ?: 0
-                        OfflineSongRow(
-                            song = song,
-                            subtitle = subtitle,
-                            selectionMode = selectionMode,
-                            selected = song.stableKey() in selectedKeys,
-                            onClick = {
-                                if (selectionMode) toggleSelect(song) else onPlay(playQueue, queueIdx)
-                            },
-                            onLongClick = {
-                                if (!selectionMode) {
-                                    selectionMode = true
-                                    selectedKeys = setOf(song.stableKey())
-                                } else {
-                                    toggleSelect(song)
-                                }
-                            }
-                        )
-                    }
                 }
             }
         }
+    }
+
+    if (pendingDeleteEntries.isNotEmpty()) {
+        val targets = pendingDeleteEntries
+        val downloadTargets = targets.filter { it.downloadedSong != null }
+        val importOnlyTargets = targets.filter { it.downloadedSong == null && it.isImported }
+        val titleText = when {
+            downloadTargets.isNotEmpty() -> stringResource(R.string.local_files_delete_downloaded_title)
+            else -> stringResource(R.string.mov_offline_remove_import_title)
+        }
+        val bodyText = when {
+            targets.size == 1 && downloadTargets.size == 1 ->
+                stringResource(R.string.download_delete_confirm, targets.first().song.displayName())
+            targets.size == 1 && importOnlyTargets.size == 1 ->
+                stringResource(R.string.mov_offline_remove_import_confirm, targets.first().song.displayName())
+            downloadTargets.isNotEmpty() && importOnlyTargets.isNotEmpty() ->
+                stringResource(
+                    R.string.mov_offline_remove_mixed_confirm,
+                    downloadTargets.size,
+                    importOnlyTargets.size
+                )
+            downloadTargets.isNotEmpty() ->
+                stringResource(R.string.local_files_delete_downloaded_confirm, downloadTargets.size)
+            else ->
+                stringResource(R.string.mov_offline_remove_imports_confirm, importOnlyTargets.size)
+        }
+        AlertDialog(
+            onDismissRequest = { pendingDeleteEntries = emptyList() },
+            title = { Text(titleText) },
+            text = { Text(bodyText) },
+            confirmButton = {
+                HapticTextButton(
+                    onClick = {
+                        pendingDeleteEntries = emptyList()
+                        performDelete(targets)
+                    }
+                ) {
+                    Text(
+                        text = if (targets.size > 1) {
+                            stringResource(R.string.local_playlist_delete_count, targets.size)
+                        } else {
+                            stringResource(R.string.action_delete)
+                        },
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            },
+            dismissButton = {
+                HapticTextButton(onClick = { pendingDeleteEntries = emptyList() }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
     }
 
     pendingExport?.let { request ->

@@ -385,6 +385,7 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
     private var ytMusicPlaylistsPending = false
     private var searchRequestVersion = 0L
     private var youtubeEnabled = YouTubeFeatureGate.isEnabled()
+    private var enabledSources = moe.ouom.neriplayer.data.settings.EnabledSourcesGate.get()
 
     private var classicalModeChosen = false
     private var classicalPreferencesLoaded = false
@@ -425,6 +426,45 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
             }
         }
         viewModelScope.launch {
+            AppContainer.settingsRepo.enabledSourcesFlow.collect { sources ->
+                val prevSources = enabledSources
+                enabledSources = sources
+                if (!prevSources.bilibili && sources.bilibili) SourceAvailabilityTracker.reset(ClassicalAggregateSource.BILIBILI)
+                if (!prevSources.netease && sources.netease) SourceAvailabilityTracker.reset(ClassicalAggregateSource.NETEASE)
+                if (!prevSources.qq && sources.qq) SourceAvailabilityTracker.reset(ClassicalAggregateSource.QQ)
+                if (!prevSources.youtube && sources.youtube) SourceAvailabilityTracker.reset(ClassicalAggregateSource.YOUTUBE)
+                moe.ouom.neriplayer.data.settings.EnabledSourcesGate.update(sources)
+                val current = _uiState.value
+                val normalizedMode = normalizeDefaultSearchMode(current.defaultSearchMode.name, youtubeEnabled, sources)
+                val currentSourceDisabled = !sources.isEnabled(current.selectedSearchSource)
+                if (currentSourceDisabled && !current.aggregateEnabled) {
+                    val fallback = sources.firstEnabledSearchSource()
+                    dismissNeteasePodcast()
+                    searchJob?.cancel()
+                    searchMoreJob?.cancel()
+                    invalidateSearchRequest()
+                    _uiState.value = updateAggregateAvailability(
+                        current.copy(
+                            defaultSearchMode = normalizedMode,
+                            selectedSearchSource = fallback,
+                            searching = false,
+                            searchResults = emptyList(),
+                            searchItems = emptyList(),
+                            searchHasMore = false,
+                            searchLoadingMore = false,
+                            searchLoadMoreError = null,
+                            searchPage = 0,
+                            searchKeyword = "",
+                            searchDisplayQuery = "",
+                            searchError = null
+                        )
+                    )
+                } else {
+                    _uiState.value = updateAggregateAvailability(current.copy(defaultSearchMode = normalizedMode))
+                }
+            }
+        }
+        viewModelScope.launch {
             AppContainer.settingsRepo.youtubeEnabledFlow.collect { enabled ->
                 youtubeEnabled = enabled
                 if (!enabled) {
@@ -457,7 +497,7 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
     private fun aggregateSourcesFor(state: ExploreUiState): Set<ClassicalAggregateSource> =
         resolveClassicalAggregateSources(
             preferred = state.aggregatePreferredSources,
-            available = classicalAggregateAvailableSources(youtubeEnabled)
+            available = classicalAggregateAvailableSources(youtubeEnabled, enabledSources)
         )
 
     private fun updateAggregateAvailability(state: ExploreUiState): ExploreUiState {
@@ -474,9 +514,9 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun applyClassicalScope(stored: ClassicalSearchSettings, neteaseType: NeteaseExploreSearchType) {
-        val mode = normalizeDefaultSearchMode(stored.mode.name, youtubeEnabled)
-        val initial = resolveInitialSearchMode(true, mode, youtubeEnabled)
-        val source = (initial as? ExploreSearchMode.Provider)?.source ?: SearchSource.BILIBILI
+        val mode = normalizeDefaultSearchMode(stored.mode.name, youtubeEnabled, enabledSources)
+        val initial = resolveInitialSearchMode(true, mode, youtubeEnabled, enabledSources)
+        val source = (initial as? ExploreSearchMode.Provider)?.source ?: enabledSources.firstEnabledSearchSource()
         val aggregate = initial == ExploreSearchMode.Aggregate
         val previous = _uiState.value
         val selectedType = neteaseType.forClassical()
@@ -531,7 +571,7 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
         if (!ClassicalLowPower.enabled) return
         classicalModeChosen = true
         val stored = ClassicalSearchSettings(
-            mode = normalizeDefaultSearchMode(mode.name, youtubeEnabled),
+            mode = normalizeDefaultSearchMode(mode.name, youtubeEnabled, enabledSources),
             aggregateSources = aggregateSources.ifEmpty { defaultClassicalAggregateSources }
         )
         val before = _uiState.value
@@ -561,6 +601,15 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
     /** 设置当前搜索源 */
     fun setSearchSource(source: SearchSource) {
         if (source == SearchSource.YOUTUBE_MUSIC && !youtubeEnabled) return
+        if (!enabledSources.isEnabled(source)) return
+        // Explicitly tapping a platform tab resets its network cooldown immediately.
+        when (source) {
+            SearchSource.BILIBILI -> SourceAvailabilityTracker.reset(ClassicalAggregateSource.BILIBILI)
+            SearchSource.NETEASE -> SourceAvailabilityTracker.reset(ClassicalAggregateSource.NETEASE)
+            SearchSource.QQ -> SourceAvailabilityTracker.reset(ClassicalAggregateSource.QQ)
+            SearchSource.YOUTUBE_MUSIC -> SourceAvailabilityTracker.reset(ClassicalAggregateSource.YOUTUBE)
+            else -> Unit
+        }
         if (source == _uiState.value.selectedSearchSource) return
         dismissNeteasePodcast()
         NPLogger.d(TAG, "setSearchSource: ${_uiState.value.selectedSearchSource} -> $source")
@@ -875,24 +924,82 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
 
     private fun searchAggregate(keyword: String, matchQuery: String, requestVersion: Long) {
         val sources = _uiState.value.aggregateSources
+        val skippedCooldown = sources.filterTo(linkedSetOf()) { SourceAvailabilityTracker.isInCooldown(it) }
+        val toFetch = sources.filterNot { it in skippedCooldown }
+        val prevUnified = _uiState.value.aggregate.unifiedMode
         _uiState.value = _uiState.value.copy(
             aggregate = AggregateSearchState(
                 keyword = keyword,
                 matchQuery = matchQuery,
-                providers = sources.associateWith { AggregateProviderState(loading = true) }
+                unifiedMode = prevUnified,
+                cooldownSources = skippedCooldown,
+                providers = toFetch.associateWith { AggregateProviderState(loading = true) }
             )
         )
         searchJob = viewModelScope.launch {
             val plan = if (ClassicalLowPower.enabled) {
                 ClassicalCatalog.buildSearchPlan(app, keyword)
             } else null
+            if (requestVersion == searchRequestVersion && _uiState.value.aggregateEnabled) {
+                _uiState.value = _uiState.value.copy(
+                    aggregate = _uiState.value.aggregate.copy(plan = plan)
+                )
+            }
             supervisorScope {
+                // Load entitlements & cached multi-part hits in parallel without blocking remote search.
+                launch {
+                    val entitlements = fetchSearchEntitlements(toFetch)
+                    if (requestVersion == searchRequestVersion && _uiState.value.aggregateEnabled) {
+                        _uiState.value = _uiState.value.copy(
+                            aggregate = _uiState.value.aggregate.copy(entitlements = entitlements)
+                        )
+                    }
+                }
+                if (ClassicalAggregateSource.BILIBILI in sources) launch {
+                    val localHits = ClassicalCatalog.searchObservedBiliParts(app, keyword)
+                    if (localHits.isNotEmpty() && requestVersion == searchRequestVersion && _uiState.value.aggregateEnabled) {
+                        _uiState.value = _uiState.value.copy(
+                            aggregate = _uiState.value.aggregate.copy(localPartHits = localHits)
+                        )
+                    }
+                }
                 // Publish each result as it arrives, even if a different source is slow or fails.
-                sources.forEach { source ->
+                toFetch.forEach { source ->
                     launch { searchAggregatePage(source, keyword, matchQuery, page = 1, requestVersion, plan) }
                 }
             }
         }
+    }
+
+    internal fun toggleAggregateUnifiedMode(unified: Boolean) {
+        val state = _uiState.value
+        if (!state.aggregateEnabled || state.aggregate.unifiedMode == unified) return
+        _uiState.value = state.copy(aggregate = state.aggregate.copy(unifiedMode = unified))
+    }
+
+    internal fun retryCooldownAggregateSource(source: ClassicalAggregateSource) {
+        val state = _uiState.value
+        val agg = state.aggregate
+        if (!state.aggregateEnabled || agg.keyword.isBlank()) return
+        SourceAvailabilityTracker.reset(source)
+        val updatedCooldown = agg.cooldownSources - source
+        val updatedProviders = agg.providers + (source to AggregateProviderState(loading = true))
+        _uiState.value = state.copy(
+            aggregate = agg.copy(cooldownSources = updatedCooldown, providers = updatedProviders)
+        )
+        val version = searchRequestVersion
+        aggregatePageJobs[source] = viewModelScope.launch {
+            searchAggregatePage(source, agg.keyword, agg.matchQuery, page = 1, version, agg.plan)
+        }
+    }
+
+    private suspend fun fetchSearchEntitlements(sources: Collection<ClassicalAggregateSource>): SearchEntitlements = withContext(Dispatchers.IO) {
+        val qqStatus = if (ClassicalAggregateSource.QQ in sources) QqMusic.vipEntitlement() else QqEntitlementStatus.UNKNOWN
+        val neteaseStatus = if (ClassicalAggregateSource.NETEASE in sources) runCatching {
+            val raw = neteaseClient.getCurrentUserAccount()
+            parseNeteaseEntitlementJson(org.json.JSONObject(raw))
+        }.getOrDefault(NeteaseEntitlementStatus.UNKNOWN) else NeteaseEntitlementStatus.UNKNOWN
+        SearchEntitlements(qq = qqStatus, netease = neteaseStatus)
     }
 
     internal fun requestNextAggregatePage(source: ClassicalAggregateSource) {
@@ -930,12 +1037,10 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
                     )
                 },
                 // Same anonymous-capable search and real provider errors as the single-source tab.
-                fetchQq = {
-                    val result = QqMusic.browse(QqKind.SONG, keyword, it)
-                    ExploreSearchFetchResult(result.tracks.map { track -> ExploreSearchResult.Song(track.song) }, it, result.more)
-                },
+                fetchQq = { fetchQqSearchPage(keyword, it, precomputedPlan) },
                 fetchNetease = { fetchNeteaseSearchPage(keyword, matchQuery, it, NeteaseExploreSearchType.SONG, precomputedPlan) }
             )
+            SourceAvailabilityTracker.recordSearchSuccess(source)
             updateAggregateProvider(requestVersion, source) {
                 it.acceptPage(page, result.items, result.hasMore, result.expandedQueries)
             }
@@ -943,14 +1048,26 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
             throw e
         } catch (e: Exception) {
             NPLogger.e(TAG, "Aggregate search failed: source=$source, page=$page", e)
+            val availability = SourceAvailabilityTracker.recordSearchFailure(source, e)
+            val inCooldown = availability.cooldownUntilMs > System.currentTimeMillis()
             val searchSource = when (source) {
                 ClassicalAggregateSource.BILIBILI -> SearchSource.BILIBILI
                 ClassicalAggregateSource.YOUTUBE -> SearchSource.YOUTUBE_MUSIC
                 ClassicalAggregateSource.QQ -> SearchSource.QQ
                 ClassicalAggregateSource.NETEASE -> SearchSource.NETEASE
             }
-            updateAggregateProvider(requestVersion, source) {
-                it.copy(loading = false, error = searchErrorMessage(searchSource, e))
+            if (inCooldown && _uiState.value.aggregateEnabled && requestVersion == searchRequestVersion) {
+                val agg = _uiState.value.aggregate
+                _uiState.value = _uiState.value.copy(
+                    aggregate = agg.copy(
+                        cooldownSources = agg.cooldownSources + source,
+                        providers = agg.providers - source,
+                    )
+                )
+            } else {
+                updateAggregateProvider(requestVersion, source) {
+                    it.copy(loading = false, error = searchErrorMessage(searchSource, e))
+                }
             }
         }
     }
@@ -1718,17 +1835,75 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
         return buildBiliPartSong(page, basicInfo, coverUrl)
     }
 
+    private suspend fun fetchQqSearchPageSingle(
+        keyword: String,
+        page: Int
+    ): ExploreSearchFetchResult {
+        val result = QqMusic.browse(QqKind.SONG, keyword, page)
+        return ExploreSearchFetchResult(
+            items = result.tracks.map { track -> ExploreSearchResult.Song(track.song) },
+            page = page,
+            hasMore = result.more
+        )
+    }
+
+    private suspend fun fetchQqSearchPage(
+        keyword: String,
+        page: Int,
+        precomputedPlan: ClassicalSearchPlan? = null
+    ): ExploreSearchFetchResult {
+        if (!ClassicalLowPower.enabled || page != 1) {
+            return fetchQqSearchPageSingle(keyword, page)
+        }
+        val plan = precomputedPlan ?: ClassicalCatalog.buildSearchPlan(app, keyword)
+        val queries = plan.queriesFor(ClassicalSearchPlatform.QQ)
+        if (!plan.isClassical || queries.size <= 1) {
+            return fetchQqSearchPageSingle(keyword, page)
+        }
+        val outcomes = supervisorScope {
+            queries.map { q ->
+                async {
+                    try {
+                        Result.success(fetchQqSearchPageSingle(q, page = 1))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Result.failure(e)
+                    }
+                }
+            }.awaitAll()
+        }
+        val succeeded = outcomes.mapNotNull { it.getOrNull() }
+        if (succeeded.isEmpty()) {
+            throw outcomes.firstNotNullOfOrNull { it.exceptionOrNull() }
+                ?: IllegalStateException("QQ Music search failed")
+        }
+        val merged = if (succeeded.size == 1) {
+            succeeded.first().items
+        } else {
+            mergeClassicalVariantResults(succeeded.map { it.items }, plan)
+        }
+        return ExploreSearchFetchResult(
+            items = merged,
+            page = 1,
+            hasMore = succeeded.first().hasMore,
+            expandedQueries = queries.filterIndexed { i, _ -> outcomes[i].isSuccess }
+        )
+    }
+
     private suspend fun fetchYouTubeSearchItemsSingle(
         keyword: String,
         matchQuery: String,
-        searchType: YouTubeExploreSearchType
+        searchType: YouTubeExploreSearchType,
+        maxWebPages: Int = 2
     ): List<ExploreSearchResult> {
         return when (searchType) {
             YouTubeExploreSearchType.ALL -> {
                 val songs = withContext(Dispatchers.IO) {
                     AppContainer.youtubeMusicClient.searchAll(
                         query = keyword,
-                        limit = YOUTUBE_MUSIC_SEARCH_LIMIT
+                        limit = YOUTUBE_MUSIC_SEARCH_LIMIT,
+                        maxWebPages = maxWebPages
                     ).map { it.toSongItem(app) }
                 }.let { rankExploreSongSearchResults(matchQuery, it) }
                 songs.map(ExploreSearchResult::Song)
@@ -1739,7 +1914,8 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
                     AppContainer.youtubeMusicClient.search(
                         query = keyword,
                         limit = YOUTUBE_MUSIC_SEARCH_LIMIT,
-                        filter = requireNotNull(searchType.filter)
+                        filter = requireNotNull(searchType.filter),
+                        maxWebPages = maxWebPages
                     ).map { it.toSongItem(app) }
                 }.let { rankExploreSongSearchResults(matchQuery, it) }
                 songs.map(ExploreSearchResult::Song)
@@ -1762,7 +1938,7 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
         precomputedPlan: ClassicalSearchPlan? = null,
     ): ExploreSearchFetchResult {
         suspend fun single() = ExploreSearchFetchResult(
-            fetchYouTubeSearchItemsSingle(keyword, matchQuery, searchType), page = 1, hasMore = false
+            fetchYouTubeSearchItemsSingle(keyword, matchQuery, searchType, maxWebPages = 2), page = 1, hasMore = false
         )
         if (!ClassicalLowPower.enabled || searchType == YouTubeExploreSearchType.CREATOR) {
             return single()
@@ -1776,7 +1952,7 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
             queries.map { q ->
                 async {
                     try {
-                        Result.success(fetchYouTubeSearchItemsSingle(q, q, searchType))
+                        Result.success(fetchYouTubeSearchItemsSingle(q, q, searchType, maxWebPages = 1))
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {

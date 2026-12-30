@@ -1,4 +1,4 @@
-use super::client::{qq_filename_candidates, QqMusicClient, QqSearchResult, QqSongUrl};
+use super::client::{qq_filename_candidates, QqMusicClient, QqSearchResult, QqSingerRef, QqSongUrl};
 use super::protocol::{self, field};
 use crate::{
     error::{AppError, AppResult},
@@ -25,10 +25,23 @@ fn song(v: &Value) -> Option<QqSearchResult> {
     }
     let singers = v["singer"].as_array()?;
     let pay = &v["pay"];
+    let singer_refs: Vec<QqSingerRef> = singers
+        .iter()
+        .filter_map(|s| {
+            let mid = field(s, "mid");
+            let name = clean(s, "name");
+            if mid.is_empty() || name.is_empty() {
+                None
+            } else {
+                Some(QqSingerRef { mid, name })
+            }
+        })
+        .collect();
     Some(QqSearchResult {
         song_mid: mid,
         song_name: clean(v, "name"),
         artists: singers.iter().map(|s| clean(s, "name")).collect(),
+        singers: singer_refs,
         album_name: clean(&v["album"], "name"),
         album_mid: v["album"]["mid"].as_str().map(String::from),
         singer_mid: singers
@@ -50,6 +63,7 @@ fn row(v: &Value) -> Option<Value> {
     let mid = s.album_mid.unwrap_or_default();
     Some(
         json!({"id":format!("qq:{}",s.song_mid),"title":s.song_name,"artist":s.artists.join(" / "),
+        "qq_singers":s.singers,
         "album":s.album_name,"album_id":v["album"]["id"],"duration_ms":s.duration_ms,"source":"qq",
         "cover_url":format!("https://y.gtimg.cn/music/photo_new/T002R500x500M000{mid}.jpg"),
         "disc":v["index_cd"].as_i64().unwrap_or_default()+1,"number":v["index_album"],
@@ -76,6 +90,36 @@ fn collection(v: &Value, kind: &str) -> Option<Value> {
     } else {
         v
     };
+    if kind == "singer" {
+        let key = field(v, "singerMID");
+        if key.is_empty() {
+            return None;
+        }
+        let pic = field(v, "singerPic").replacen("http://", "https://", 1);
+        let cover_url = if pic.is_empty() {
+            format!("https://y.gtimg.cn/music/photo_new/T001R300x300M000{key}.jpg")
+        } else {
+            pic
+        };
+        let songs = v["songNum"].as_u64().unwrap_or(0);
+        let albums = v["albumNum"].as_u64().unwrap_or(0);
+        let meta = match (songs > 0, albums > 0) {
+            (true, true) => format!("{songs} 首 · {albums} 专辑"),
+            (true, false) => format!("{songs} 首"),
+            (false, true) => format!("{albums} 专辑"),
+            _ => clean(v, "subtitle"),
+        };
+        return Some(json!({
+            "key": key,
+            "numeric": field(v, "singerID"),
+            "title": clean(v, "singerName"),
+            "artist": meta,
+            "cover_url": cover_url,
+            "count": albums,
+            "year": "",
+            "kind": "singer",
+        }));
+    }
     let (id, title, artist, cover, count, date) = match kind {
         "album" => (
             "albummid",
@@ -116,6 +160,7 @@ impl QqMusicClient {
         limit: u32,
     ) -> AppResult<(Vec<Value>, bool)> {
         let (t, k) = match kind {
+            "singer" => (1, "singer"),
             "album" => (2, "item_album"),
             "playlist" => (3, "item_songlist"),
             _ => (0, "item_song"),
@@ -197,6 +242,71 @@ impl QqMusicClient {
         }
         Ok(rows)
     }
+    pub async fn singer_songs(
+        &self,
+        singer_mid: &str,
+        page: u32,
+        limit: u32,
+    ) -> AppResult<(Vec<Value>, bool)> {
+        let begin = page.saturating_sub(1) * limit;
+        let d = self
+            .rpc(
+                "music.musichallSong.SongListInter",
+                "GetSingerSongList",
+                json!({"singerMid": singer_mid, "begin": begin, "num": limit, "order": 1}),
+                &Value::Null,
+            )
+            .await?;
+        let batch = list(&d, "songList")?;
+        let total = d["totalNum"].as_u64().unwrap_or(0);
+        let items: Vec<Value> = batch
+            .iter()
+            .filter_map(|i| row(&i["songInfo"]))
+            .collect();
+        let more = !batch.is_empty() && u64::from(begin + batch.len() as u32) < total;
+        Ok((items, more))
+    }
+
+    pub async fn singer_albums(
+        &self,
+        singer_mid: &str,
+        page: u32,
+        limit: u32,
+    ) -> AppResult<(Vec<Value>, bool)> {
+        let begin = page.saturating_sub(1) * limit;
+        let d = self
+            .rpc(
+                "music.musichallAlbum.AlbumListServer",
+                "GetAlbumList",
+                json!({"singerMid": singer_mid, "begin": begin, "num": limit, "order": 0}),
+                &Value::Null,
+            )
+            .await?;
+        let batch = list(&d, "albumList")?;
+        let total = d["total"].as_u64().unwrap_or(0);
+        let items: Vec<Value> = batch
+            .iter()
+            .filter_map(|v| {
+                let mid = field(v, "albumMid");
+                if mid.is_empty() {
+                    return None;
+                }
+                Some(json!({
+                    "key": mid,
+                    "numeric": field(v, "albumID"),
+                    "title": clean(v, "albumName"),
+                    "artist": clean(v, "singerName"),
+                    "cover_url": format!("https://y.gtimg.cn/music/photo_new/T002R500x500M000{mid}.jpg"),
+                    "count": v["totalNum"].as_u64().unwrap_or(0),
+                    "year": field(v, "publishDate").chars().take(4).collect::<String>(),
+                    "kind": "album",
+                }))
+            })
+            .collect();
+        let more = !batch.is_empty() && u64::from(begin + batch.len() as u32) < total;
+        Ok((items, more))
+    }
+
     pub async fn get_song_url(&self, mid: &str, quality: &str) -> AppResult<QqSongUrl> {
         let d = self
             .rpc(
@@ -309,6 +419,8 @@ pub async fn qq_browse(
         "albumTracks" | "playlistTracks" => {
             (client.tracks(&query, kind == "albumTracks").await?, false)
         }
+        "singerSongs" => client.singer_songs(&query, page, 40).await?,
+        "singerAlbums" => client.singer_albums(&query, page, 30).await?,
         "mine" => {
             let auth = client.checked_session().await?;
             if auth.is_null() || auth["expired"] == true {
@@ -372,6 +484,95 @@ pub async fn qq_browse(
     };
     Ok(json!({"items":items,"more":more}))
 }
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum QqEntitlement {
+    Anonymous,
+    Expired,
+    None,
+    Vip,
+    Svip,
+    Unknown,
+}
+
+pub(crate) fn parse_qq_vip_login_base(data: &Value) -> QqEntitlement {
+    let svip = data["svip"].as_i64().unwrap_or(0) == 1 || data["svip"].as_bool() == Some(true);
+    if svip {
+        return QqEntitlement::Svip;
+    }
+    let Some(identity) = data.get("identity").and_then(Value::as_object) else {
+        return QqEntitlement::Unknown;
+    };
+    let is_vip = ["vip", "HugeVip", "ExpVip", "GroupVipFlag"].iter().any(|k| {
+        identity
+            .get(*k)
+            .is_some_and(|v| v.as_i64() == Some(1) || v.as_bool() == Some(true))
+    });
+    if is_vip {
+        QqEntitlement::Vip
+    } else if identity.get("vip").is_some_and(|v| v == 0 || v == false) {
+        QqEntitlement::None
+    } else {
+        QqEntitlement::Unknown
+    }
+}
+
+static QQ_ENTITLEMENT_CACHE: std::sync::OnceLock<
+    parking_lot::Mutex<Option<(String, QqEntitlement, std::time::Instant)>>,
+> = std::sync::OnceLock::new();
+const ENTITLEMENT_TTL: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+pub fn invalidate_qq_entitlement_cache() {
+    if let Some(cell) = QQ_ENTITLEMENT_CACHE.get() {
+        *cell.lock() = None;
+    }
+}
+
+impl QqMusicClient {
+    pub async fn vip_entitlement(&self, force: bool) -> QqEntitlement {
+        let auth = match self.session(None).await {
+            Ok(a) => a,
+            Err(_) => return QqEntitlement::Unknown,
+        };
+        if auth.is_null() {
+            invalidate_qq_entitlement_cache();
+            return QqEntitlement::Anonymous;
+        }
+        if auth["expired"] == true {
+            invalidate_qq_entitlement_cache();
+            return QqEntitlement::Expired;
+        }
+        let uin = field(&auth, "str_musicid");
+        let cell = QQ_ENTITLEMENT_CACHE.get_or_init(|| parking_lot::Mutex::new(None));
+        if !force {
+            let guard = cell.lock();
+            if let Some((cached_uin, status, at)) = guard.as_ref() {
+                if *cached_uin == uin && at.elapsed() < ENTITLEMENT_TTL {
+                    return status.clone();
+                }
+            }
+        }
+        let status = match self
+            .rpc(
+                "VipLogin.VipLoginInter",
+                "vip_login_base",
+                json!({}),
+                &auth,
+            )
+            .await
+        {
+            Ok(data) => parse_qq_vip_login_base(&data),
+            Err(AppError::Api(msg)) if msg == "qq_expired" => QqEntitlement::Expired,
+            Err(err) => {
+                log::warn!(target: "qq", "vip_login_base check failed: {err}");
+                return QqEntitlement::Unknown;
+            }
+        };
+        *cell.lock() = Some((uin, status.clone(), std::time::Instant::now()));
+        status
+    }
+}
+
 #[tauri::command]
 pub async fn qq_account(
     state: State<'_, AppState>,
@@ -380,10 +581,14 @@ pub async fn qq_account(
 ) -> AppResult<String> {
     match action.as_str() {
         "logout" => {
+            invalidate_qq_entitlement_cache();
             protocol::logout().await?;
             Ok(String::new())
         }
-        "import" => protocol::import(&state.qq(), &input.unwrap_or_default()).await,
+        "import" => {
+            invalidate_qq_entitlement_cache();
+            protocol::import(&state.qq(), &input.unwrap_or_default()).await
+        }
         _ => {
             let auth = state.qq().checked_session().await?;
             Ok(if auth["expired"] == true {
@@ -392,6 +597,87 @@ pub async fn qq_account(
                 field(&auth, "str_musicid")
             })
         }
+    }
+}
+
+#[tauri::command]
+pub async fn get_search_entitlements(
+    force: Option<bool>,
+    sources: Option<Vec<String>>,
+    state: State<'_, AppState>,
+) -> AppResult<Value> {
+    let force = force.unwrap_or(false);
+    let qq_client = state.qq();
+    let netease_logged_in = state
+        .auth
+        .lock()
+        .netease
+        .as_ref()
+        .is_some_and(|n| !n.cookies.is_empty());
+    let selected = |key: &str| sources.as_ref().is_none_or(|list| list.iter().any(|s| s == key));
+    let qq_status = if selected("qq") {
+        qq_client.vip_entitlement(force).await
+    } else {
+        QqEntitlement::Unknown
+    };
+    let netease_status = if !selected("netease") {
+        "unknown".to_string()
+    } else if !netease_logged_in {
+        "anonymous".to_string()
+    } else {
+        netease_entitlement(&state.netease(), force).await
+    };
+    Ok(json!({
+        "qq": qq_status,
+        "netease": netease_status,
+    }))
+}
+
+static NETEASE_ENTITLEMENT_CACHE: std::sync::OnceLock<
+    parking_lot::Mutex<Option<(String, String, std::time::Instant)>>,
+> = std::sync::OnceLock::new();
+
+pub fn invalidate_netease_entitlement_cache() {
+    if let Some(cell) = NETEASE_ENTITLEMENT_CACHE.get() {
+        *cell.lock() = None;
+    }
+}
+
+pub(crate) fn parse_netease_vip_status(data: &Value) -> &'static str {
+    let account = data.get("account").filter(|v| v.is_object());
+    let profile = data.get("profile").filter(|v| v.is_object());
+    if data.get("account").is_some_and(Value::is_null) && profile.is_none() {
+        return "anonymous";
+    }
+    match [account, profile].into_iter().flatten()
+        .filter_map(|obj| obj.get("vipType")?.as_u64()).max() {
+        Some(0) => "none",
+        Some(_) => "vip",
+        None => "unknown",
+    }
+}
+
+async fn netease_entitlement(client: &crate::api::netease::client::NeteaseClient, force: bool) -> String {
+    let cell = NETEASE_ENTITLEMENT_CACHE.get_or_init(|| parking_lot::Mutex::new(None));
+    if !force {
+        let guard = cell.lock();
+        if let Some((_, status, at)) = guard.as_ref() {
+            if at.elapsed() < ENTITLEMENT_TTL {
+                return status.clone();
+            }
+        }
+    }
+    match client.get_user_account().await {
+        Ok(data) if data["code"].as_i64() == Some(200) => {
+            let status = parse_netease_vip_status(&data).to_string();
+            let uid = data["account"]["id"]
+                .as_i64()
+                .map(|v| v.to_string())
+                .unwrap_or_default();
+            *cell.lock() = Some((uid, status.clone(), std::time::Instant::now()));
+            status
+        }
+        _ => "unknown".to_string(),
     }
 }
 #[cfg(test)]
@@ -426,6 +712,26 @@ mod tests {
             "1963"
         );
     }
+    #[test]
+    fn parses_qq_and_netease_entitlements() {
+        assert_eq!(parse_qq_vip_login_base(&json!({"svip": 1})), QqEntitlement::Svip);
+        assert_eq!(parse_qq_vip_login_base(&json!({"identity": {"HugeVip": 1}})), QqEntitlement::Vip);
+        assert_eq!(parse_qq_vip_login_base(&json!({"identity": {"vip": 1}})), QqEntitlement::Vip);
+        assert_eq!(parse_qq_vip_login_base(&json!({"identity": {"ExpVip": 1}})), QqEntitlement::Vip);
+        assert_eq!(parse_qq_vip_login_base(&json!({"identity": {"GroupVipFlag": 1}})), QqEntitlement::Vip);
+        assert_eq!(parse_qq_vip_login_base(&json!({"identity": {"vip": 0}})), QqEntitlement::None);
+        assert_eq!(parse_qq_vip_login_base(&json!({})), QqEntitlement::Unknown);
+        assert_eq!(parse_qq_vip_login_base(&json!({"svip":0})), QqEntitlement::Unknown);
+        assert_eq!(parse_qq_vip_login_base(&json!({"identity":{}})), QqEntitlement::Unknown);
+        assert_eq!(parse_netease_vip_status(&json!({"code":200,"profile":{}})), "unknown");
+        assert_eq!(parse_netease_vip_status(&json!({"code":200})), "unknown");
+
+        assert_eq!(parse_netease_vip_status(&json!({"code": 200, "account": null, "profile": null})), "anonymous");
+        assert_eq!(parse_netease_vip_status(&json!({"code": 200, "account": {"vipType": 0}, "profile": {"vipType": 0}})), "none");
+        assert_eq!(parse_netease_vip_status(&json!({"code": 200, "account": {"vipType": 11}, "profile": {"vipType": 11}})), "vip");
+        assert_eq!(parse_netease_vip_status(&json!({"code": 200, "profile": {"vipType": 100}})), "vip");
+    }
+
     #[test]
     fn rejects_samples() {
         let sip = json!(["https://dl.stream.qqmusic.qq.com/"]);

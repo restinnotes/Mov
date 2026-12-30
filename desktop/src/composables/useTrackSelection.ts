@@ -40,7 +40,6 @@ export function useTrackSelection<T extends { id: string }>(
     }
     selectedIds.value = next
     if (next.size > 0) selectionMode.value = true
-    else if (!keepModeWhenEmpty) selectionMode.value = false
   }
 
   function invertSelectionVisible() {

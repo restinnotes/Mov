@@ -32,7 +32,7 @@ describe('movOnboarding', () => {
     )
   })
 
-  it('does not interrupt existing active users on upgrade', () => {
+  it('replays onboarding once for existing active users upgrading to v2', () => {
     assert.equal(
       shouldShowDesktopOnboarding({
         completed: false,
@@ -40,7 +40,7 @@ describe('movOnboarding', () => {
         hasAnyPlatformAuth: false,
         hasPlayHistory: false,
       }),
-      false,
+      true,
     )
     assert.equal(
       shouldShowDesktopOnboarding({
@@ -49,7 +49,7 @@ describe('movOnboarding', () => {
         hasAnyPlatformAuth: true,
         hasPlayHistory: false,
       }),
-      false,
+      true,
     )
     assert.equal(
       shouldShowDesktopOnboarding({
@@ -58,7 +58,7 @@ describe('movOnboarding', () => {
         hasAnyPlatformAuth: false,
         hasPlayHistory: true,
       }),
-      false,
+      true,
     )
   })
 

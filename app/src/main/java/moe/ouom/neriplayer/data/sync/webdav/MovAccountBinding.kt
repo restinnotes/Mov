@@ -169,7 +169,8 @@ class MovCredentialVaultStore(private val context: Context) {
 
     fun isProviderEnabled(account: String, provider: MovBoundProvider): Boolean {
         if (account.isBlank()) return false
-        return prefs.getBoolean(providerKey(account, provider), true)
+        val defaultEnabled = provider != MovBoundProvider.YOUTUBE
+        return prefs.getBoolean(providerKey(account, provider), defaultEnabled)
     }
 
     fun setProviderEnabled(account: String, provider: MovBoundProvider, enabled: Boolean) {
@@ -272,14 +273,43 @@ object MovAccountBindingClient {
         }
     }
 
+    fun masterRecoveryCode(context: Context): String? {
+        return WebDavStorage(context.applicationContext).recoveryCode()?.takeIf { it.isNotBlank() }
+    }
+
+    fun resolveEffectiveRecoveryCode(
+        context: Context,
+        account: String,
+        cloudKeyId: String? = null
+    ): String? {
+        val master = masterRecoveryCode(context)
+        val legacy = MovCredentialVaultStore(context.applicationContext).recoveryCode(account)
+        return if (cloudKeyId != null) {
+            when {
+                master != null && runCatching { MovEnvelope.keyId(master) == cloudKeyId }.getOrDefault(false) -> master
+                legacy != null && runCatching { MovEnvelope.keyId(legacy) == cloudKeyId }.getOrDefault(false) -> legacy
+                else -> null
+            }
+        } else {
+            master ?: legacy
+        }
+    }
+
     suspend fun unlockWithRecoveryCode(
         context: Context,
-        recoveryCodeInput: String,
-        requireDeviceApproval: Boolean = true
+        recoveryCodeInput: String = "",
+        requireDeviceApproval: Boolean = false
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val (account, token) = authCredentials(context) ?: throw IOException("请先登录 Mov. 云账号")
-            val normalized = MovEnvelope.normalize(recoveryCodeInput)
+            val trimmed = recoveryCodeInput.trim()
+            val isCustom = trimmed.isNotEmpty()
+            val normalized = if (isCustom) {
+                MovEnvelope.normalize(trimmed)
+            } else {
+                masterRecoveryCode(context)?.let(MovEnvelope::normalize)
+                    ?: throw IOException("请先在「云同步 → 加密与恢复」开启端到端加密并保存总恢复码")
+            }
             val keyId = MovEnvelope.keyId(normalized)
             executeJson(
                 token,
@@ -290,10 +320,57 @@ object MovAccountBindingClient {
                     .put("requireDeviceApproval", requireDeviceApproval)
             )
             val store = MovCredentialVaultStore(context.applicationContext)
-            store.saveRecoveryCode(account, normalized)
+            if (isCustom) {
+                store.saveRecoveryCode(account, normalized)
+            }
             store.setSyncEnabled(account, true)
             pendingApprovalKeyPair = null
             keyId
+        }
+    }
+
+    suspend fun autoSyncWithMasterKey(
+        context: Context,
+        enableIfNoCloudVault: Boolean
+    ): Result<Pair<List<MovBoundProvider>, List<MovBoundProvider>>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (account, token) = authCredentials(context) ?: return@runCatching (emptyList<MovBoundProvider>() to emptyList())
+            val store = MovCredentialVaultStore(context.applicationContext)
+            if (!store.isAutoRestoreEnabled(account)) {
+                return@runCatching (emptyList<MovBoundProvider>() to emptyList())
+            }
+            val master = masterRecoveryCode(context) ?: return@runCatching (emptyList<MovBoundProvider>() to emptyList())
+            val masterKeyId = MovEnvelope.keyId(master)
+            val snapshot = fetchVaultSnapshot(context).getOrThrow()
+            if (snapshot.keyId != null && snapshot.keyId != masterKeyId) {
+                throw IOException("云端检测到旧版独立凭据库，请在「账号与音源」中输入旧凭据恢复码或清空后改用总恢复码")
+            }
+            val hasAnyLocal = MovBoundProvider.entries.any { exportLocalCredentialPayload(it) != null }
+            if (snapshot.keyId == null && (!enableIfNoCloudVault || !hasAnyLocal)) {
+                return@runCatching (emptyList<MovBoundProvider>() to emptyList())
+            }
+            if (snapshot.keyId == null || !snapshot.currentDeviceTrusted) {
+                executeJson(
+                    token,
+                    "POST",
+                    "/v1/credentials/unlock",
+                    JSONObject()
+                        .put("keyId", masterKeyId)
+                        .put("requireDeviceApproval", false)
+                )
+            }
+            store.setSyncEnabled(account, true)
+            val restored = if (snapshot.providers.isNotEmpty()) {
+                restoreFromCloud(context, overwriteExisting = false).getOrNull()?.restored.orEmpty()
+            } else {
+                emptyList()
+            }
+            val uploaded = if (hasAnyLocal) {
+                uploadEnabledProviders(context).getOrNull().orEmpty()
+            } else {
+                emptyList()
+            }
+            uploaded to restored
         }
     }
 
@@ -580,8 +657,19 @@ object MovAccountBindingClient {
         withContext(Dispatchers.IO) {
             runCatching {
                 val (account, token) = authCredentials(context) ?: throw IOException("请先登录 Mov. 云账号")
-                val store = MovCredentialVaultStore(context.applicationContext)
-                val code = store.recoveryCode(account) ?: throw MovKeyException()
+                val snapshot = fetchVaultSnapshot(context).getOrThrow()
+                val code = resolveEffectiveRecoveryCode(context, account, snapshot.keyId)
+                    ?: throw IOException("请先在「云同步 → 加密与恢复」开启端到端加密并保存总恢复码")
+                if (snapshot.keyId == null || !snapshot.currentDeviceTrusted) {
+                    executeJson(
+                        token,
+                        "POST",
+                        "/v1/credentials/unlock",
+                        JSONObject()
+                            .put("keyId", MovEnvelope.keyId(code))
+                            .put("requireDeviceApproval", false)
+                    )
+                }
                 val envelopeJson = exportLocalCredentialPayload(provider)
                     ?: throw IOException("${provider.label}当前未登录或没有可同步的凭据")
                 val sealedBytes = MovEnvelope.sealWithPurpose(
@@ -628,12 +716,24 @@ object MovAccountBindingClient {
         overwriteExisting: Boolean = false
     ): Result<MovCredentialRestoreSummary> = withContext(Dispatchers.IO) {
         runCatching {
-            val (account, _) = authCredentials(context) ?: throw IOException("请先登录 Mov. 云账号")
+            val (account, token) = authCredentials(context) ?: throw IOException("请先登录 Mov. 云账号")
             val store = MovCredentialVaultStore(context.applicationContext)
-            val code = store.recoveryCode(account) ?: throw MovKeyException()
-            val snapshot = fetchVaultSnapshot(context).getOrThrow()
+            var snapshot = fetchVaultSnapshot(context).getOrThrow()
+            val code = resolveEffectiveRecoveryCode(context, account, snapshot.keyId)
+                ?: throw IOException("请先在「云同步 → 加密与恢复」中输入总恢复码")
             if (!snapshot.canReadSecrets) {
-                throw IOException("当前设备尚未确认授权，无法读取云端平台凭据")
+                executeJson(
+                    token,
+                    "POST",
+                    "/v1/credentials/unlock",
+                    JSONObject()
+                        .put("keyId", MovEnvelope.keyId(code))
+                        .put("requireDeviceApproval", false)
+                )
+                snapshot = fetchVaultSnapshot(context).getOrThrow()
+            }
+            if (!snapshot.canReadSecrets) {
+                throw IOException("当前设备尚未解锁凭据库，请检查总恢复码是否匹配")
             }
             val restored = mutableListOf<MovBoundProvider>()
             val skipped = mutableListOf<MovBoundProvider>()

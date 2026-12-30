@@ -867,9 +867,9 @@ async function clearCrashes() {
 }
 
 .page-title {
-  font-size: 28px;
-  font-weight: 700;
-  letter-spacing: -0.5px;
+  margin: 0;
+  font: 600 var(--mov-page-title-size)/1.2 var(--mov-serif);
+  letter-spacing: 0;
 }
 
 .section-label {

@@ -1,5 +1,6 @@
 // YouTube Music 歌单 browse / continuation
 use serde_json::{json, Value};
+use std::collections::HashSet;
 
 use crate::error::{AppError, AppResult};
 
@@ -20,6 +21,33 @@ pub fn extract_continuation_token(root: &Value) -> Option<String> {
         .and_then(|v| v.as_str())
     {
         return Some(token.to_string());
+    }
+
+    // Newer playlists put the cursor in the last row. Ignore unrelated
+    // "more" buttons outside a playlist shelf (e.g. recommendations).
+    let item_token = |items: &Value| {
+        items.as_array()?.iter().rev().find_map(|item| {
+            item.pointer("/continuationItemRenderer/continuationEndpoint/continuationCommand/token")
+                .and_then(Value::as_str)
+                .filter(|t| !t.trim().is_empty())
+                .map(str::to_owned)
+        })
+    };
+    if let Some(token) = continuation_items(root).and_then(item_token) {
+        return Some(token);
+    }
+    for path in SECTION_PATHS {
+        if let Some(sections) = root.pointer(path).and_then(Value::as_array) {
+            for section in sections {
+                if let Some(token) = section
+                    .pointer("/musicPlaylistShelfRenderer/contents")
+                    .or_else(|| section.pointer("/musicShelfRenderer/contents"))
+                    .and_then(item_token)
+                {
+                    return Some(token);
+                }
+            }
+        }
     }
 
     // section 内 shelf continuations
@@ -52,6 +80,26 @@ pub fn extract_continuation_token(root: &Value) -> Option<String> {
     None
 }
 
+/// 拉取公开歌单详情（匿名，无需登录），并尽量展开 continuation 分页
+pub async fn fetch_playlist_detail_pages_public(
+    client: &YouTubeClient,
+    browse_id: &str,
+    max_pages: usize,
+) -> AppResult<Value> {
+    let mut root = client.get_playlist_detail_public(browse_id).await?;
+    let mut cursor = extract_continuation_token(&root);
+    let mut seen = HashSet::new();
+    for _ in 1..max_pages {
+        let Some(token) = cursor.filter(|t| !t.trim().is_empty() && seen.insert(t.clone())) else {
+            break;
+        };
+        let next = client.continue_playlist_public(&token).await?;
+        cursor = extract_continuation_token(&next);
+        merge_continuation_items(&mut root, &next);
+    }
+    Ok(root)
+}
+
 /// 拉取歌单详情，并尽量展开 continuation 分页
 pub async fn fetch_playlist_detail_pages(
     client: &YouTubeClient,
@@ -63,9 +111,10 @@ pub async fn fetch_playlist_detail_pages(
         .get_playlist_detail_with_session(browse_id, auth)
         .await?;
 
-    let mut page = 1usize;
-    while page < max_pages {
-        let Some(token) = extract_continuation_token(&root) else {
+    let mut cursor = extract_continuation_token(&root);
+    let mut seen = HashSet::new();
+    for _ in 1..max_pages {
+        let Some(token) = cursor.filter(|t| !t.trim().is_empty() && seen.insert(t.clone())) else {
             break;
         };
         let (next, next_auth) = client
@@ -74,36 +123,38 @@ pub async fn fetch_playlist_detail_pages(
         if let Some(updated) = next_auth {
             auth_opt = Some(updated);
         }
+        cursor = extract_continuation_token(&next);
         merge_continuation_items(&mut root, &next);
-        page += 1;
     }
 
     Ok((root, auth_opt))
 }
 
-fn merge_continuation_items(root: &mut Value, next: &Value) {
-    let next_items = next
-        .pointer("/continuationContents/musicPlaylistShelfContinuation/contents")
+const SECTION_PATHS: [&str; 3] = [
+    "/contents/twoColumnBrowseResultsRenderer/secondaryContents/sectionListRenderer/contents",
+    "/contents/singleColumnBrowseResultsRenderer/tabs/0/tabRenderer/content/sectionListRenderer/contents",
+    "/contents/twoColumnBrowseResultsRenderer/tabs/0/tabRenderer/content/sectionListRenderer/contents",
+];
+
+fn continuation_items(next: &Value) -> Option<&Value> {
+    next.pointer("/continuationContents/musicPlaylistShelfContinuation/contents")
         .or_else(|| next.pointer("/continuationContents/musicShelfContinuation/contents"))
         .or_else(|| {
-            next.pointer("/onResponseReceivedActions/0/appendContinuationItemsAction/continuationItems")
+            next.get("onResponseReceivedActions")?
+                .as_array()?
+                .iter()
+                .find_map(|action| {
+                    action.pointer("/appendContinuationItemsAction/continuationItems")
+                })
         })
-        .and_then(|v| v.as_array())
-        .cloned()
-        .unwrap_or_default();
+}
 
-    if next_items.is_empty() {
+fn merge_continuation_items(root: &mut Value, next: &Value) {
+    let Some(next_items) = continuation_items(next).and_then(Value::as_array) else {
         return;
-    }
+    };
 
-    // 尝试追加到现有 shelf
-    let section_paths = [
-        "/contents/twoColumnBrowseResultsRenderer/secondaryContents/sectionListRenderer/contents",
-        "/contents/singleColumnBrowseResultsRenderer/tabs/0/tabRenderer/content/sectionListRenderer/contents",
-        "/contents/twoColumnBrowseResultsRenderer/tabs/0/tabRenderer/content/sectionListRenderer/contents",
-    ];
-
-    for path in section_paths {
+    for path in SECTION_PATHS {
         if let Some(contents) = root.pointer_mut(path).and_then(|v| v.as_array_mut()) {
             for section in contents.iter_mut() {
                 for shelf_key in ["musicPlaylistShelfRenderer", "musicShelfRenderer"] {
@@ -111,7 +162,8 @@ fn merge_continuation_items(root: &mut Value, next: &Value) {
                         .pointer_mut(&format!("/{shelf_key}/contents"))
                         .and_then(|v| v.as_array_mut())
                     {
-                        items.extend(next_items.clone());
+                        items.retain(|item| item.get("continuationItemRenderer").is_none());
+                        items.extend(next_items.iter().cloned());
                         // 更新 continuation token
                         if let Some(conts) = next
                             .pointer("/continuationContents/musicPlaylistShelfContinuation/continuations")
@@ -144,13 +196,10 @@ fn merge_continuation_items(root: &mut Value, next: &Value) {
     if let Some(obj) = root.as_object_mut() {
         match obj.get_mut("_movMergedContinuationItems") {
             Some(Value::Array(existing)) => {
-                existing.extend(next_items);
+                existing.extend(next_items.iter().cloned());
             }
             _ => {
-                obj.insert(
-                    "_movMergedContinuationItems".into(),
-                    json!(next_items),
-                );
+                obj.insert("_movMergedContinuationItems".into(), json!(next_items));
             }
         }
     }
@@ -198,6 +247,67 @@ mod tests {
             extract_continuation_token(&root).as_deref(),
             Some("TOKEN123")
         );
+    }
+
+    #[test]
+    fn advances_inline_cursor_and_ignores_unrelated_actions() {
+        let cursor = |token: &str| {
+            json!({"continuationItemRenderer":{
+                "continuationEndpoint":{"continuationCommand":{"token":token}}
+            }})
+        };
+        let mut root = json!({"contents":{"twoColumnBrowseResultsRenderer":{
+            "secondaryContents":{"sectionListRenderer":{"contents":[
+                {"musicPlaylistShelfRenderer":{"contents":[{"id":1},cursor("a")]}}
+            ]}}
+        }}});
+        assert_eq!(extract_continuation_token(&root).as_deref(), Some("a"));
+        let page = |items| {
+            json!({"onResponseReceivedActions":[{}, {
+                "appendContinuationItemsAction":{"continuationItems":items}
+            }]})
+        };
+        let second = page(json!([{"id":2},cursor("b")]));
+        assert_eq!(extract_continuation_token(&second).as_deref(), Some("b"));
+        super::merge_continuation_items(&mut root, &second);
+        assert_eq!(extract_continuation_token(&root).as_deref(), Some("b"));
+        super::merge_continuation_items(&mut root, &page(json!([{"id":3}])));
+        assert_eq!(extract_continuation_token(&root), None);
+        let shelf =
+            &root.pointer(super::SECTION_PATHS[0]).unwrap()[0]["musicPlaylistShelfRenderer"];
+        assert_eq!(shelf["contents"], json!([{"id":1},{"id":2},{"id":3}]));
+    }
+
+    #[tokio::test]
+    #[ignore = "Requires a public YouTube Music playlist ID and network access"]
+    async fn anonymous_playlist_metadata() {
+        let id = std::env::var("MOV_TEST_PUBLIC_YT_PLAYLIST").expect("public playlist ID");
+        let http = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(15))
+            .build()
+            .unwrap();
+        let client = super::YouTubeClient::new(&http);
+        let result = super::fetch_playlist_detail_pages_public(
+            &client,
+            &super::ensure_browse_id(&id).unwrap(),
+            2,
+        )
+        .await
+        .unwrap();
+        let count = super::SECTION_PATHS
+            .iter()
+            .filter_map(|path| result.pointer(path)?.as_array())
+            .flatten()
+            .filter_map(|section| {
+                section
+                    .pointer("/musicPlaylistShelfRenderer/contents")?
+                    .as_array()
+            })
+            .flatten()
+            .filter(|item| item.get("musicResponsiveListItemRenderer").is_some())
+            .count();
+        assert!(count > 0, "expected public track metadata");
+        println!("Retrieved {count} public track entries without login");
     }
 
     #[test]

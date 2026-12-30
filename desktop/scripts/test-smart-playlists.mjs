@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import { gunzipSync } from 'node:zlib'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
@@ -101,5 +102,21 @@ assert.ok(performerNames.includes('Artur Schnabel'), `expected Artur Schnabel in
 assert.equal(inferNaturalPartOrder('07 Beethoven Piano Sonata 23 - 2nd Mvt.'), 2)
 assert.equal(inferNaturalPartOrder('II. Adagio'), 2)
 assert.equal(inferNaturalPartOrder('P3 - Scherzo'), 3)
+
+// Fetch transparently decodes Vite's Content-Encoding, whereas Tauri can serve
+// the original compressed asset. Exercise both paths with separate module caches.
+const compressed = fs.readFileSync(path.resolve(__dirname, '../public/classical/catalog-full.json.gz'))
+const originalFetch = globalThis.fetch
+try {
+  for (const decoded of [false, true]) {
+    const { loadClassicalFullCatalog } = await import(
+      '../src/modules/classical/smartPlaylists.ts?decoded=' + decoded
+    )
+    globalThis.fetch = async () => new Response(decoded ? gunzipSync(compressed) : compressed)
+    assert.equal((await loadClassicalFullCatalog())?.isFull, true)
+  }
+} finally {
+  globalThis.fetch = originalFetch
+}
 
 console.log('test-smart-playlists: OK')

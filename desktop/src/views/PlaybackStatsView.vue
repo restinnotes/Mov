@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import ClassicalReview from '@/components/ClassicalReview.vue'
+import MovCoachHint from '@/components/mov/MovCoachHint.vue'
 import { trackRowBindings } from '@/modules/playback/trackRow'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { usePlayerStore, type TrackInfo } from '@/stores/player'
 import {
@@ -28,7 +29,6 @@ import {
 import { localizeEntityName } from '@/modules/classical/metadataLanguage'
 import type { RecordingRecognition } from '@/modules/classical/types'
 
-const router = useRouter()
 const player = usePlayerStore()
 const stats = usePlaybackStatsStore()
 const classical = useClassicalCatalogStore()
@@ -156,7 +156,7 @@ function statToTrack(item: TrackStat): TrackInfo | null {
 function playStat(item: TrackStat) {
   const track = statToTrack(item)
   if (!track) return
-  void player.play(track)
+  player.playPreservingQueue(track)
 }
 
 async function confirmClear() {
@@ -175,13 +175,10 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="detail-view">
-    <div class="detail-header">
-      <button class="back-btn" @click="router.back()">
-        <span class="material-symbols-rounded">arrow_back</span>
-      </button>
-      <div class="header-title">{{ t('stats.title') }}</div>
-      <div class="header-spacer" />
+  <div class="detail-view music-page">
+    <header class="mov-page-head">
+      <h1 class="mov-page-title">{{ t('stats.title') }}</h1>
+      <ClassicalReview />
       <button
         class="action-btn danger"
         :title="t('stats.clear')"
@@ -189,8 +186,10 @@ onUnmounted(() => {
       >
         <span class="material-symbols-rounded">delete_sweep</span>
       </button>
-    </div>
+    </header>
 
+    <MovCoachHint hint-key="stats_listening_v1" :active="summary.trackCount > 0"
+      text="时长只算实际听过的部分。合演时，每位演奏者都计入这段时间。" />
     <div class="period-bar">
       <button
         v-for="period in STATS_PERIODS"
@@ -349,13 +348,7 @@ onUnmounted(() => {
 <style scoped lang="scss">
 @use '@/styles/detail-view.scss' as *;
 
-.header-title {
-  font-size: 18px;
-  font-weight: 600;
-  flex-shrink: 0;
-}
-
-.header-spacer { flex: 1; }
+.mov-page-title { margin-right: auto; }
 
 .action-btn {
   width: 40px;
@@ -384,22 +377,22 @@ onUnmounted(() => {
 
 .sort-toggle {
   display: inline-flex;
-  padding: 2px;
-  border-radius: var(--radius-full);
+  padding: 3px;
+  border-radius: 9px;
   background: var(--md-surface-container);
   border: 1px solid var(--md-outline-variant);
 }
 
 .sort-chip {
   padding: 5px 12px;
-  border-radius: var(--radius-full);
-  font-size: 12px;
+  border-radius: 6px;
+  font-size: var(--mov-sub-size);
   font-weight: 500;
   color: var(--md-on-surface-variant);
   transition: background var(--duration-short), color var(--duration-short);
   &.active {
-    background: var(--md-secondary-container);
-    color: var(--md-on-secondary-container);
+    background: var(--mov-tint);
+    color: var(--mov-gold);
   }
 }
 
@@ -451,8 +444,8 @@ onUnmounted(() => {
 }
 
 .period-chip {
-  padding: 7px 18px;
-  border-radius: var(--radius-full);
+  padding: 7px 14px;
+  border-radius: 8px;
   font-size: 13px;
   font-weight: 500;
   color: var(--md-on-surface-variant);
@@ -465,9 +458,9 @@ onUnmounted(() => {
   &:hover { background: var(--md-surface-container-high); }
 
   &.active {
-    background: var(--md-secondary-container);
-    color: var(--md-on-secondary-container);
-    border-color: transparent;
+    background: var(--mov-tint);
+    color: var(--mov-gold);
+    border-color: color-mix(in srgb, var(--mov-gold) 40%, transparent);
   }
 }
 
@@ -477,7 +470,7 @@ onUnmounted(() => {
   gap: 8px;
   padding: 20px 12px;
   margin-bottom: 24px;
-  border-radius: var(--radius-xl, 28px);
+  border-radius: 10px;
   background: var(--md-surface-container);
 }
 
@@ -508,8 +501,7 @@ onUnmounted(() => {
 }
 
 .section-title {
-  font-size: 15px;
-  font-weight: 600;
+  font: 600 var(--mov-section-title-size)/1.25 var(--mov-serif);
   margin-bottom: 12px;
 }
 
@@ -531,9 +523,8 @@ onUnmounted(() => {
 }
 
 .stat-secondary {
-  font-size: 11px;
-  opacity: 0.6;
-  color: var(--md-on-surface-variant);
+  font-size: var(--mov-row-meta-size);
+  color: var(--mov-sub);
 }
 
 .empty-state {

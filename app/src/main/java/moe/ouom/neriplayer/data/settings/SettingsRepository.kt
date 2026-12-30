@@ -30,8 +30,10 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import moe.ouom.neriplayer.core.api.netease.NeteaseRealIpMode
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
@@ -69,10 +71,21 @@ private val NETEASE_CUSTOM_REAL_IP =
     stringPreferencesKey("netease_custom_real_ip")
 
 private val CLASSICAL_METADATA_LANGUAGE = stringPreferencesKey("classical_metadata_language")
+private val SOURCE_BILIBILI_ENABLED = booleanPreferencesKey("source_bilibili_enabled")
+private val SOURCE_NETEASE_ENABLED = booleanPreferencesKey("source_netease_enabled")
+private val SOURCE_QQ_ENABLED = booleanPreferencesKey("source_qq_enabled")
+private val COVER_FULL_ASPECT_KEYS = stringSetPreferencesKey("cover_full_aspect_keys_v1")
 
 class SettingsRepository(private val context: Context) {
     val classicalMetadataLanguageFlow: Flow<ClassicalMetadataLanguage> =
-        dataStoreSettingFlow { ClassicalMetadataLanguage.fromStorage(it[CLASSICAL_METADATA_LANGUAGE]) }
+        dataStoreSettingFlow {
+            it[CLASSICAL_METADATA_LANGUAGE]?.let(ClassicalMetadataLanguage::fromStorage)
+                ?: if (moe.ouom.neriplayer.BuildConfig.MOV_DEMO_STUB) {
+                    ClassicalMetadataLanguage.CHINESE
+                } else {
+                    ClassicalMetadataLanguage.ENGLISH
+                }
+        }
 
     suspend fun setClassicalMetadataLanguage(value: ClassicalMetadataLanguage) {
         context.dataStore.edit { it[CLASSICAL_METADATA_LANGUAGE] = value.storageValue }
@@ -101,10 +114,10 @@ class SettingsRepository(private val context: Context) {
         dataStoreSettingFlow { it[SettingsKeys.DYNAMIC_COLOR] ?: true }
 
     val forceDarkFlow: Flow<Boolean> =
-        dataStoreSettingFlow { it[SettingsKeys.FORCE_DARK] ?: false }
+        dataStoreSettingFlow { it[SettingsKeys.FORCE_DARK] ?: moe.ouom.neriplayer.BuildConfig.MOV_DEMO_STUB }
 
     val followSystemDarkFlow: Flow<Boolean> =
-        dataStoreSettingFlow { it[SettingsKeys.FOLLOW_SYSTEM_DARK] ?: true }
+        dataStoreSettingFlow { it[SettingsKeys.FOLLOW_SYSTEM_DARK] ?: !moe.ouom.neriplayer.BuildConfig.MOV_DEMO_STUB }
 
     val showCoverSourceBadgeFlow: Flow<Boolean> =
         autoSettingsRepository.showCoverSourceBadgeFlow
@@ -614,6 +627,53 @@ class SettingsRepository(private val context: Context) {
 
     val youtubeEnabledFlow: Flow<Boolean> =
         settingFlow(AutoSettingsSchema.general.youtubeEnabled)
+
+    val enabledSourcesFlow: Flow<EnabledSources> =
+        kotlinx.coroutines.flow.combine(
+            dataStoreSettingFlow { prefs ->
+                Triple(
+                    prefs[SOURCE_BILIBILI_ENABLED] ?: true,
+                    prefs[SOURCE_NETEASE_ENABLED] ?: true,
+                    prefs[SOURCE_QQ_ENABLED] ?: true
+                )
+            },
+            youtubeEnabledFlow
+        ) { (bilibili, netease, qq), youtube ->
+            val raw = EnabledSources(
+                bilibili = bilibili,
+                netease = netease,
+                qq = qq,
+                youtube = youtube
+            )
+            if (raw.enabledCount == 0) EnabledSources(bilibili = true, netease = false, qq = false, youtube = false) else raw
+        }
+
+    suspend fun setSourceEnabled(platform: AudioPlatform, enabled: Boolean) {
+        val current = enabledSourcesFlow.first()
+        val next = current.withEnabled(platform, enabled)
+        if (next == current) return
+        if (platform == AudioPlatform.YOUTUBE) {
+            setYouTubeEnabled(next.youtube)
+        } else {
+            context.dataStore.edit { prefs ->
+                prefs[SOURCE_BILIBILI_ENABLED] = next.bilibili
+                prefs[SOURCE_NETEASE_ENABLED] = next.netease
+                prefs[SOURCE_QQ_ENABLED] = next.qq
+            }
+        }
+        EnabledSourcesGate.update(next)
+    }
+
+    val coverFullAspectKeysFlow: Flow<Set<String>> =
+        dataStoreSettingFlow { prefs -> prefs[COVER_FULL_ASPECT_KEYS].orEmpty() }
+
+    suspend fun setCoverFullAspect(key: String, full: Boolean) {
+        if (key.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val current = prefs[COVER_FULL_ASPECT_KEYS].orEmpty()
+            prefs[COVER_FULL_ASPECT_KEYS] = if (full) current + key else current - key
+        }
+    }
 
     suspend fun setDynamicColor(value: Boolean) {
         context.dataStore.edit { it[SettingsKeys.DYNAMIC_COLOR] = value }
