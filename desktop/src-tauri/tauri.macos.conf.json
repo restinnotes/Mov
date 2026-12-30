@@ -1,0 +1,20 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "bundle": {
+    "targets": ["dmg"],
+    "macOS": {
+      "minimumSystemVersion": "13.3",
+      "hardenedRuntime": true,
+      "signingIdentity": "-",
+      "infoPlist": "Info.macos.plist"
+    },
+    "fileAssociations": [
+      {
+        "ext": ["mp3", "flac", "wav", "ogg", "m4a"],
+        "name": "Audio recording",
+        "role": "Viewer",
+        "rank": "Alternate"
+      }
+    ]
+  }
+}

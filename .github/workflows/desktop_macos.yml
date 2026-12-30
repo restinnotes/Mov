@@ -1,0 +1,121 @@
+name: Desktop macOS
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/desktop_macos.yml"
+      - ".gitmodules"
+      - "desktop/**"
+      - "!desktop/**/*.md"
+      - "!desktop/.github/**"
+      - "website/help/**"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/desktop_macos.yml"
+      - ".gitmodules"
+      - "desktop/**"
+      - "!desktop/**/*.md"
+      - "!desktop/.github/**"
+      - "website/help/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-macos-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: macOS 15 / ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+            target: aarch64-apple-darwin
+          - arch: x86_64
+            runner: macos-15-intel
+            target: x86_64-apple-darwin
+    defaults:
+      run:
+        working-directory: desktop
+        shell: bash
+    env:
+      MAC_TARGET: ${{ matrix.target }}
+      EXPECTED_ARCH: ${{ matrix.arch }}
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+
+      - name: Check out the pinned desktop lyrics engine
+        working-directory: .
+        run: git submodule update --init --depth 1 -- desktop/vendor/applemusic-like-lyrics
+
+      - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
+        with:
+          package_json_file: desktop/package.json
+
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: desktop/pnpm-lock.yaml
+
+      - name: Install locked frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check macOS desktop interactions
+        run: node --test scripts/test-macos-desktop.mjs
+
+      - name: Verify native toolchain and load the deployment target
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$EXPECTED_ARCH"
+          # Invoking rustup in desktop/ selects the checked-in rust-toolchain.toml.
+          rustup show active-toolchain
+          rustup target add "$MAC_TARGET"
+          test "$(rustc -vV | sed -n 's/^host: //p')" = "$MAC_TARGET"
+          xcrun --sdk macosx --show-sdk-path
+          minimum="$(node -p "require('./src-tauri/tauri.macos.conf.json').bundle.macOS.minimumSystemVersion")"
+          echo "MACOSX_DEPLOYMENT_TARGET=$minimum" >> "$GITHUB_ENV"
+
+      - name: Check and test the native backend
+        working-directory: desktop/src-tauri
+        run: |
+          cargo check --locked --all-targets --target "$MAC_TARGET"
+          cargo test --locked --all-targets --target "$MAC_TARGET"
+
+      - name: Build the ad-hoc DMG (includes the production frontend build)
+        run: pnpm tauri build --ci --target "$MAC_TARGET" --bundles dmg -- --locked
+
+      - name: Verify the delivered app and stage the DMG
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          dmgs=(src-tauri/target/"$MAC_TARGET"/release/bundle/dmg/*.dmg)
+          (( ${#dmgs[@]} == 1 )) || { echo "Expected one DMG, found ${#dmgs[@]}" >&2; exit 1; }
+          python3 scripts/verify-macos-dmg.py "${dmgs[0]}" "$EXPECTED_ARCH"
+          mkdir -p artifacts
+          name="Mov-macOS-$EXPECTED_ARCH-adhoc.dmg"
+          cp "${dmgs[0]}" "artifacts/$name"
+          (cd artifacts && shasum -a 256 "$name" > SHA256SUMS.txt)
+
+      - name: Upload test installer (not a release)
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: Mov-macOS-${{ matrix.arch }}-adhoc
+          path: desktop/artifacts/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
