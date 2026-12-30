@@ -37,10 +37,12 @@ impl OpenInbox {
 }
 
 // argv[0] is the binary. Resolve relative file arguments against the *launching*
-// process, not the first instance's cwd. Don't interpret flags or fetch remote URLs.
+// process, not the first instance's cwd. Ignore LaunchServices flag values and URLs;
+// Finder/drop/picker selections, by contrast, report unsupported files to the UI.
 pub(crate) fn argument_paths<A: Into<OsString>>(
     args: impl IntoIterator<Item = A>,
     cwd: &Path,
+    audio_extensions: &[&str],
 ) -> Vec<PathBuf> {
     args.into_iter()
         .skip(1)
@@ -50,7 +52,17 @@ pub(crate) fn argument_paths<A: Into<OsString>>(
                 .is_none_or(|s| !s.is_empty() && !s.starts_with('-') && !s.contains("://"))
         })
         .map(|arg| cwd.join(arg))
-        .filter(|path| path.is_absolute())
+        .filter(|path| {
+            path.is_absolute()
+                && path
+                    .extension()
+                    .and_then(|ext| ext.to_str())
+                    .is_some_and(|ext| {
+                        audio_extensions
+                            .iter()
+                            .any(|name| ext.eq_ignore_ascii_case(name))
+                    })
+        })
         .collect()
 }
 
@@ -63,12 +75,14 @@ mod tests {
         let args = [
             "Mov.",
             "-psn_0_1",
+            "-NSDocumentRevisionsDebugMode",
+            "YES",
             "第一首.WAV",
             "https://example.test/a.mp3",
             "/Volumes/唱片/b.m4a",
         ];
         let dir = std::env::temp_dir().join("mov-launch");
-        let paths = argument_paths(args.map(String::from), &dir);
+        let paths = argument_paths(args.map(String::from), &dir, &["wav", "m4a"]);
         assert!(paths.contains(&dir.join("第一首.WAV")));
         assert!(!paths
             .iter()
