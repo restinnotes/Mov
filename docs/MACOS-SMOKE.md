@@ -1,5 +1,7 @@
 # Mov. 桌面端：macOS 真机验收
 
+> **说明：** 开发者没有 Mac 设备，当前 macOS 预览包**完全未经真机测试**。如果你刚好有 Mac 愿意帮忙试跑以下任意几项，欢迎提交 [Issue](https://github.com/restinnotes/Mov/issues) 或直接提 PR 一起修复。
+
 用将要分发的 **DMG** 测，不要用 `pnpm dev` 代替。在 Apple 芯片 Mac 上选 arm64，在 Intel Mac 上选 x64。若只有一种架构，另一栏记作“未测”，不要把 Rosetta 当成 Intel 真机。最低支持的系统和当前系统各留一份结果；CI 的编译、签名检查和无头 WebKit 都不能替代下面的试听和操作。
 
 **记录：** 提交 / DMG 文件名及 SHA-256、机型与架构、`sw_vers -productVersion`、Safari 版本、使用的音频设备。每项记 `通过`、`失败（步骤 + 现象）` 或 `未测（原因）`。用测试账户和自己有权使用的音频；截图、日志不要包含账户凭据或恢复码。
