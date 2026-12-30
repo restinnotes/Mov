@@ -60,7 +60,8 @@ export function shortcutDescriptors(): ShortcutDescriptor[] {
     { id: 'toggle_queue_tab', keys: ['Q'] },
     { id: 'mute', keys: ['M'] },
     { id: 'now_playing', keys: [`${mod}`, 'P'] },
-    { id: 'search', keys: [`${mod}`, 'F'] },
+    { id: 'search', keys: [mod, 'F'] },
+    { id: 'global_search', keys: [mod, 'K'] },
     { id: 'shuffle', keys: ['S'] },
     { id: 'repeat', keys: ['R'] },
     { id: 'close', keys: ['Esc'] },
@@ -69,7 +70,7 @@ export function shortcutDescriptors(): ShortcutDescriptor[] {
 
 export function installGlobalShortcuts(actions: ShortcutActions): () => void {
   function handle(event: KeyboardEvent) {
-    if (event.defaultPrevented || event.repeat) return
+    if (event.defaultPrevented || event.repeat || event.isComposing || event.keyCode === 229) return
 
     // Escape 是唯一在输入态也要响应的键：先让输入框失焦，再关弹层
     if (event.key === 'Escape') {
@@ -88,7 +89,11 @@ export function installGlobalShortcuts(actions: ShortcutActions): () => void {
       && ['p', 'k', 'f'].includes(event.key.toLowerCase()))) return
 
     // 弹层打开时不劫持全局播放键，交给弹层内部交互
-    if (actions.isOverlayOpen() && event.key !== ' ') return
+    if (actions.isOverlayOpen()) return
+
+    // Space activates the focused native control; never toggle the player as well.
+    if ((event.key === ' ' || event.key === 'Spacebar') && event.target instanceof Element
+      && event.target.closest('button, a[href], input, summary, [role=button], [role=menuitem]')) return
 
     if (hasOnlyPrimaryModifier(event)) {
       switch (event.key.toLowerCase()) {

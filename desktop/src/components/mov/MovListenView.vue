@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isMacPlatform as isMac } from '@/modules/shortcuts/platform'
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -35,9 +36,6 @@ const classical = useClassicalCatalogStore()
 const inspector = useSourceInspectorStore()
 const toast = useToastStore()
 
-const isMac = /Mac|iPhone|iPad/.test(
-  (navigator as any).userAgentData?.platform || navigator.platform || navigator.userAgent,
-)
 const appWindow = getCurrentWindow()
 
 const draggingSeek = ref<number | null>(null)
@@ -210,25 +208,24 @@ function closeWin() { appWindow.close().catch(() => {}) }
 
     <!-- 顶栏 -->
     <header class="listen-top" data-tauri-drag-region>
-      <button class="back-btn" title="返回主窗口 (Esc)" data-tauri-drag-region="false" @click="emit('close')">
+      <button class="back-btn" title="返回主窗口 (Esc)" @click="emit('close')">
         <MovIcon name="down" :size="20" />
         <span>收起播放页</span>
       </button>
 
       <div class="origin mov-trunc" data-tauri-drag-region>
-        <span>正在播放</span>
+        <span data-tauri-drag-region>正在播放</span>
         <button
           v-if="isNeteaseCurrent"
           type="button"
           class="origin-link"
           title="查看网易云专辑"
-          data-tauri-drag-region="false"
           @click="openCurrentNeteaseAlbum"
         >{{ originText }}</button>
         <template v-else>{{ originText }}</template>
       </div>
 
-      <div class="top-right" data-tauri-drag-region="false">
+      <div class="top-right" data-tauri-drag-region>
         <div v-if="!isMac" class="win-controls">
           <button class="win-btn" type="button" title="最小化" @click="minimize">
             <svg width="11" height="11" viewBox="0 0 12 12"><rect x="1.5" y="5.5" width="9" height="1" fill="currentColor" /></svg>
@@ -477,6 +474,10 @@ function closeWin() { appWindow.close().catch(() => {}) }
   padding: 0 0 0 24px;
   color: #e4d8ca;
   user-select: none;
+}
+
+html.platform-mac .listen-top {
+  padding-inline: max(24px, var(--mov-traffic-inset));
 }
 
 .back-btn {

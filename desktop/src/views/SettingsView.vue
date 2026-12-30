@@ -5,7 +5,7 @@ import OpenStatsCard from '@/components/mov/OpenStatsCard.vue'
 import { ref, computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { SUPPORTED_LOCALES, setLocaleWithTransition } from '@/i18n'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { open as dialogOpen } from '@tauri-apps/plugin-dialog'
@@ -955,6 +955,13 @@ watch(() => syncStore.webdav.username, closeKey)
 const showMovCloudDialog = ref(false)
 const MovManual = defineAsyncComponent(() => import('@/components/mov/MovManual.vue'))
 const manualPage = ref<'guide' | 'privacy' | null>(null)
+const route = useRoute()
+watch(() => route.hash, hash => {
+  if (hash !== '#guide' || route.name !== 'settings') return
+  manualPage.value = 'guide'
+  // Consume the intent so Help works again after the reader is closed.
+  void router.replace({ path: route.path, query: route.query })
+}, { immediate: true })
 const movCloudMode = ref<'login' | 'register'>('login')
 const movCloudUsername = ref('')
 const movCloudPassword = ref('')
@@ -3642,6 +3649,7 @@ function confirmDataSaverChange() {
   display: flex;
   align-items: center;
   justify-content: center;
+  -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);
   animation: overlay-fade-in 200ms ease;
 }

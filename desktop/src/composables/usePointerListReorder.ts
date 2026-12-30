@@ -1,3 +1,4 @@
+import { isPrimaryPointer } from '@/modules/shortcuts/platform'
 import { onUnmounted, ref, type Ref } from 'vue'
 
 // 指针拖拽列表排序（抽取自 LocalPlaylistView 的歌曲拖拽实现，交互与动效参数保持一致）
@@ -217,7 +218,7 @@ export function usePointerListReorder(options: PointerListReorderOptions) {
   function autoScrollWhileDragging(e: PointerEvent) {
     const scroller =
       options.getScrollContainer?.()
-      || (options.listRef.value?.closest('.content') as HTMLElement | null)
+      || (options.listRef.value?.closest('#mov-content, .content') as HTMLElement | null)
     if (!scroller) return
 
     const rect = scroller.getBoundingClientRect()
@@ -307,7 +308,7 @@ export function usePointerListReorder(options: PointerListReorderOptions) {
 
   function startDrag(e: PointerEvent, key: string) {
     if (options.canDrag && !options.canDrag()) return
-    if (e.pointerType === 'mouse' && e.button !== 0) return
+    if (e.pointerType === 'mouse' && !isPrimaryPointer(e)) return
     e.preventDefault()
     clearDragLandingState()
     dragKey.value = key

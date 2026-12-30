@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isMacPlatform as isMac } from '@/modules/shortcuts/platform'
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -34,10 +35,6 @@ const isMaximized = ref(false)
 let unlistenResize: UnlistenFn | null = null
 
 // macOS 使用系统原生红绿灯，隐藏自绘控制并在左侧留出安全区。
-// 通过 navigator 判定平台（reqwest 层的 UA spoof 不影响 webview 的 navigator）。
-const isMac = /Mac|iPhone|iPad/.test(
-  (navigator as any).userAgentData?.platform || navigator.platform || navigator.userAgent
-)
 
 const appWindow = getCurrentWindow()
 
@@ -100,7 +97,7 @@ onUnmounted(() => {
         </transition>
         <transition name="tb-arrow-fade">
           <div v-if="nowPlaying" key="np-left" class="tb-np-left">
-            <button class="tb-np-btn tb-np-collapse" type="button" data-tauri-drag-region="false" @click="emit('collapse')">
+            <button class="tb-np-btn tb-np-collapse" type="button" @click="emit('collapse')">
               <span class="material-symbols-rounded">keyboard_arrow_down</span>
             </button>
           </div>
@@ -120,7 +117,6 @@ onUnmounted(() => {
 
     <!-- 拖拽占位 -->
     <div class="tb-drag" data-tauri-drag-region></div>
-    <div v-if="isMac" class="tb-drag" data-tauri-drag-region></div>
 
     <div class="tb-right-slot">
       <!-- 固定宽度槽，避免 more 显隐时右侧跳动 -->
@@ -131,7 +127,6 @@ onUnmounted(() => {
             key="more"
             class="tb-np-btn tb-np-more"
             type="button"
-            data-tauri-drag-region="false"
             @click="emit('toggleMore')"
           >
             <span class="material-symbols-rounded">more_vert</span>
@@ -482,7 +477,7 @@ onUnmounted(() => {
 /* macOS 原生红绿灯安全区：trafficLightPosition x=20，按钮组宽 ~52px，
    右侧再留 ~20px 呼吸空间 -> 92px */
 .tb-traffic-safe-area {
-  width: 92px;
+  width: var(--mov-traffic-inset, 92px);
   height: 100%;
   flex: 0 0 auto;
   pointer-events: auto;

@@ -67,6 +67,12 @@
 /* macOS：更高的标题栏承载垂直居中的红绿灯（trafficLightPosition 20/20） */
 html.platform-mac {
   --titlebar-height: 52px;
+  --mov-traffic-inset: 92px;
+  --font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans',
+    system-ui, sans-serif;
+}
+html.platform-mac.mac-fullscreen {
+  --mov-traffic-inset: 0px;
 }
 
 *, *::before, *::after {
@@ -117,13 +123,13 @@ select,
 }
 
 /* 滚动条 */
-::-webkit-scrollbar { width: 6px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb {
+html:not(.platform-mac) ::-webkit-scrollbar { width: 6px; }
+html:not(.platform-mac) ::-webkit-scrollbar-track { background: transparent; }
+html:not(.platform-mac) ::-webkit-scrollbar-thumb {
   background: var(--md-outline-variant);
   border-radius: var(--radius-full);
 }
-::-webkit-scrollbar-thumb:hover { background: var(--md-outline); }
+html:not(.platform-mac) ::-webkit-scrollbar-thumb:hover { background: var(--md-outline); }
 
 /* 路由页面过渡：M3 Emphasized */
 .fade-enter-active {

@@ -60,6 +60,9 @@ html.mov-dynamic-active {
   overscroll-behavior: contain;
 }
 
+/* Leave the system's overlay / always-visible scrollbar choice intact in WKWebView. */
+html.platform-mac .mov-scroll { scrollbar-color: auto; scrollbar-width: auto; }
+
 .mov-trunc {
   display: block;
   white-space: nowrap;

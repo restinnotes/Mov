@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { usePlayerStore } from '@/stores/player'
+import { normalizeTrack, usePlayerStore } from '@/stores/player'
+import { useToastStore } from '@/stores/toast'
+import { isMacPlatform } from '@/modules/shortcuts/platform'
+import { connectMacDesktop, queueWithOpenFiles, type OpenFileBatch } from '@/modules/macos/desktopBridge'
 import { useDownloadStore } from '@/stores/download'
 import { useTrackDownload } from '@/stores/trackDownload'
 import BiliPartsDialog from '@/components/BiliPartsDialog.vue'
@@ -43,9 +46,6 @@ import { getTrackCoverUrl } from '@/utils/trackCover'
 import { applyDynamicColorFromCover, clearDynamicColor, reapplyDynamicColorForTheme } from '@/utils/colorExtractor'
 import { hasVisiblePlaybackSession } from '@/modules/playback/playbackRequest'
 
-const isMacPlatform = /Mac|iPhone|iPad/.test(
-  (navigator as any).userAgentData?.platform || navigator.platform || navigator.userAgent
-)
 if (isMacPlatform) document.documentElement.classList.add('platform-mac')
 
 const player = usePlayerStore()
@@ -71,6 +71,28 @@ function openNowPlaying() {
 
 function closeNowPlaying() {
   ws.listenOpen = false
+}
+
+let pendingSearchFocus = false
+function focusRequestedSearch() {
+  if (!pendingSearchFocus || route.name !== 'explore') return
+  const input = document.querySelector<HTMLInputElement>('[data-shortcut-search]')
+  if (!input) return
+  pendingSearchFocus = false
+  input.focus()
+  input.select()
+}
+
+function requestGlobalSearch() {
+  pendingSearchFocus = true
+  closeNowPlaying()
+  ws.setSidePanel(false)
+  void router.push({ name: 'explore' }).then(async () => {
+    if (route.name !== 'explore') { pendingSearchFocus = false; return }
+    await nextTick()
+    // For an out-in route transition the input may not exist until @after-enter.
+    focusRequestedSearch()
+  }).catch(() => { pendingSearchFocus = false })
 }
 
 const bgImageStyle = computed(() => {
@@ -103,6 +125,40 @@ function handleBeforeUnload() {
 let stopHandoff: (() => void) | undefined
 let stopOpenStats: (() => void) | undefined
 let closeFlushDone = false
+let macDesktop: ReturnType<typeof connectMacDesktop> | undefined
+
+async function flushForQuit() {
+  player.flushPlayerState()
+  await Promise.allSettled([usePlaybackStatsStore().flushFinal(), useHandoffStore().flush()])
+}
+
+function openNativeView(help = false) {
+  closeNowPlaying()
+  ws.setSidePanel(false)
+  void router.push({ name: 'settings', hash: help ? '#guide' : '' })
+}
+
+function attachMacDesktop() {
+  const toast = useToastStore()
+  return connectMacDesktop({
+    listen: (name, callback) => listen(name, callback, { target: 'main' }),
+    take: () => invoke<OpenFileBatch<Record<string, unknown>>>('macos_take_open_files'),
+    opened: ({ tracks, skipped }) => {
+      const opened = queueWithOpenFiles(player.queue, tracks.map(normalizeTrack))
+      if (opened) player.playAll(opened.queue, opened.firstId)
+      if (skipped.length) {
+        const item = skipped[0]
+        const name = item.path.split('/').pop() || '文件'
+        toast.show(`已跳过 ${skipped.length} 项：${name}（${item.reason}）`, 'info', 6000)
+      }
+    },
+    settings: () => openNativeView(),
+    help: () => openNativeView(true),
+    flush: flushForQuit,
+    completeQuit: () => invoke('macos_complete_quit'),
+    failed: which => toast.error(which === 'open' ? '无法读取待打开的文件，请重试' : '暂时无法连接 macOS 菜单'),
+  })
+}
 
 async function handleCloseRequested(event: { preventDefault: () => void }) {
   if (closeFlushDone) return
@@ -110,8 +166,7 @@ async function handleCloseRequested(event: { preventDefault: () => void }) {
   closeFlushDone = true
   try {
     // 同步保存播放器状态 + 等待统计落盘后再真正关窗
-    player.flushPlayerState()
-    await Promise.all([usePlaybackStatsStore().flushFinal(), useHandoffStore().flush()])
+    await flushForQuit()
   } catch {
     // 落盘失败不阻塞退出
   }
@@ -193,6 +248,7 @@ watch(() => route.fullPath, async () => {
     _scrollPositions.set(_prevRouteName, contentRef.value.scrollTop)
   }
   const entering = route.name as string | undefined
+  if (entering !== 'explore') pendingSearchFocus = false
   _prevRouteName = entering
   await nextTick()
   requestAnimationFrame(() => {
@@ -242,10 +298,15 @@ onMounted(async () => {
   const authStore = useAuthStore()
   window.addEventListener('beforeunload', handleBeforeUnload)
   window.addEventListener('pagehide', handleBeforeUnload)
-  try {
-    unlistenCloseRequested = await getCurrentWindow().onCloseRequested(handleCloseRequested)
-  } catch {
-    // 浏览器开发模式没有原生窗口事件时依赖 pagehide/beforeunload
+  if (isMacPlatform) {
+    // Cmd+W/red closes to the Dock without destroying playback. Rust owns close;
+    // only an actual Quit requests the async persistence handshake.
+    player.initMediaCommands()
+    macDesktop = attachMacDesktop()
+  } else {
+    try {
+      unlistenCloseRequested = await getCurrentWindow().onCloseRequested(handleCloseRequested)
+    } catch { /* Browser previews rely on pagehide/beforeunload. */ }
   }
 
   // Rust 配置是启动后的规范来源，本地影子只负责首屏快速显示
@@ -316,23 +377,13 @@ onMounted(async () => {
       if (!input) return false
       input.focus(); input.select(); return true
     },
-    focusSearch: () => {
-      ws.listenOpen = false
-      ws.setSidePanel(false)
-      void router.push({ name: 'explore' }).then(() => {
-        requestAnimationFrame(() => {
-          const input = document.querySelector<HTMLInputElement>('[data-shortcut-search]')
-          input?.focus()
-          input?.select()
-        })
-      })
-    },
+    focusSearch: requestGlobalSearch,
     toggleShuffle: () => player.toggleShuffle(),
     cycleRepeat: () => player.toggleRepeatMode(),
     // 覆盖所有实际存在的弹层根类；旧选择器 .dialog-overlay/.m3-dialog-scrim 均不存在，
     // 导致弹层打开时全局播放快捷键仍生效（UI-002）
     isOverlayOpen: () => document.querySelector(
-      '.m3-dialog-overlay, .atp-overlay, .bpd-overlay, .lt-overlay, .notif-overlay, .debug-dialog-overlay, .mov-modal-backdrop, .dialog-overlay, .open-stats-overlay',
+      '.m3-dialog-overlay, .atp-overlay, .bpd-overlay, .lt-overlay, .notif-overlay, .debug-dialog-overlay, .mov-modal-backdrop, .dialog-overlay, .open-stats-overlay, .context-menu-overlay, dialog[open]',
     ) !== null,
   })
 
@@ -346,6 +397,7 @@ onMounted(async () => {
   }
   setLocale(settingsStore.locale, false)
   await player.applyPersistedSettings()
+  void macDesktop?.playerReady()
   if (route.name === 'home' && settingsStore.defaultScreen !== 'home') {
     await router.replace({ name: settingsStore.defaultScreen })
   }
@@ -421,6 +473,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   window.removeEventListener('online', useSyncStore().reconnect)
+  macDesktop?.dispose()
   stopHandoff?.()
   stopOpenStats?.()
   player.flushPlayerState()
@@ -451,11 +504,11 @@ onUnmounted(() => {
     <div v-if="bgImageStyle" class="app-bg-image" :style="bgImageStyle" />
 
     <MovRail />
-    <MovTopBar />
+    <MovTopBar @search="requestGlobalSearch" />
 
     <main id="mov-content" ref="contentRef" class="mov-scroll">
       <router-view v-slot="{ Component, route }">
-        <transition name="fade" mode="out-in">
+        <transition name="fade" mode="out-in" @after-enter="focusRequestedSearch">
           <keep-alive :include="['HomeView', 'ExploreView', 'LibraryView']">
             <component :is="Component" :key="route.path" />
           </keep-alive>

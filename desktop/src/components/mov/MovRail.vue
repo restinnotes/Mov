@@ -82,10 +82,12 @@ async function onDrop(e: DragEvent, pl: RailPlaylistItem) {
 
 <template>
   <nav id="mov-rail" :class="{ slim: ws.railSlim, accept: ws.dragTracks.length > 0 }" aria-label="主导航">
-    <button class="brand" title="首页" data-tauri-drag-region="false" @click="navigate('home')">
-      <span class="mov-brand-glyph" aria-hidden="true" />
-      <span class="brand-text">Mov.</span>
-    </button>
+    <div class="rail-heading" data-tauri-drag-region>
+      <button class="brand" title="首页" @click="navigate('home')">
+        <span class="mov-brand-glyph" aria-hidden="true" />
+        <span class="brand-text">Mov.</span>
+      </button>
+    </div>
 
     <div class="mov-rail-scroll mov-scroll">
       <button
@@ -172,13 +174,19 @@ async function onDrop(e: DragEvent, pl: RailPlaylistItem) {
   z-index: 3;
 }
 
+.rail-heading {
+  display: flex;
+  flex: none;
+  height: clamp(62px, 8.5vh, 80px);
+}
 .brand {
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: flex-start;
   gap: 10px;
   font: 700 30px/1 var(--mov-serif);
-  height: clamp(62px, 8.5vh, 80px);
+  min-width: 0;
   padding: 0 10px;
   color: var(--mov-text);
   letter-spacing: -1.2px;
@@ -195,6 +203,8 @@ async function onDrop(e: DragEvent, pl: RailPlaylistItem) {
 .mov-rail-scroll {
   flex: 1;
   min-height: 0;
+}
+html:not(.platform-mac) .mov-rail-scroll {
   scrollbar-width: none;
   &::-webkit-scrollbar { display: none; }
 }
@@ -363,5 +373,16 @@ async function onDrop(e: DragEvent, pl: RailPlaylistItem) {
       height: 1px;
     }
   }
+}
+/* Keep both the glyph and its button hit box out of the native traffic lights.
+   A 72px rail cannot fit both; Home remains the first navigation item below it. */
+html.platform-mac:not(.mac-fullscreen) .rail-heading {
+  padding-inline-start: calc(var(--mov-traffic-inset) - 14px);
+}
+html.platform-mac:not(.mac-fullscreen) #mov-rail.slim .rail-heading { padding-inline-start: 0; }
+html.platform-mac:not(.mac-fullscreen) #mov-rail.slim .brand { visibility: hidden; }
+@media (max-width: 820px) {
+  html.platform-mac:not(.mac-fullscreen) .rail-heading { padding-inline-start: 0; }
+  html.platform-mac:not(.mac-fullscreen) .brand { visibility: hidden; }
 }
 </style>

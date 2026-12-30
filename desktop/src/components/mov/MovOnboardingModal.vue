@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { primaryShortcut } from '@/modules/shortcuts/platform'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { useAuthStore } from '@/stores/auth'
@@ -480,8 +481,8 @@ onUnmounted(() => {
                     <p class="kbd-line">
                       <kbd>Space</kbd> 播放
                       <kbd>Q</kbd> 队列与评论
-                      <kbd>Ctrl+F</kbd> 搜索
-                      <kbd>Ctrl+P</kbd> 播放页
+                      <kbd>{{ primaryShortcut('F') }}</kbd> 搜索
+                      <kbd>{{ primaryShortcut('P') }}</kbd> 播放页
                       <kbd>R</kbd> 循环
                     </p>
                   </div>
@@ -517,6 +518,7 @@ onUnmounted(() => {
   place-items: center;
   padding: 20px;
   background: rgba(14, 12, 10, 0.72);
+  -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
 }
 

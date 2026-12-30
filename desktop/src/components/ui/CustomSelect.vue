@@ -232,6 +232,7 @@ watch(isOpen, async (open) => {
   background: rgba(22, 21, 27, 0.98);
   border-color: rgba(255, 255, 255, 0.1);
   box-shadow: 0 16px 42px rgba(0, 0, 0, 0.46), 0 0 0 1px rgba(255, 255, 255, 0.03) inset;
+  -webkit-backdrop-filter: blur(20px);
   backdrop-filter: blur(20px);
 
   .custom-select-option {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isMacPlatform as isMac, primaryShortcut } from '@/modules/shortcuts/platform'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -7,14 +8,12 @@ import { useMovWorkspaceStore } from '@/stores/movWorkspace'
 import { usePlayerStore } from '@/stores/player'
 import MovIcon from './MovIcon.vue'
 
+const emit = defineEmits<{ search: [] }>()
 const route = useRoute()
 const router = useRouter()
 const ws = useMovWorkspaceStore()
 const player = usePlayerStore()
 
-const isMac = /Mac|iPhone|iPad/.test(
-  (navigator as any).userAgentData?.platform || navigator.platform || navigator.userAgent,
-)
 const isMaximized = ref(false)
 let unlistenResize: UnlistenFn | null = null
 const appWindow = getCurrentWindow()
@@ -55,12 +54,16 @@ const sleepBadgeText = computed(() => {
     : `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
 })
 
-async function refreshMaximized() {
+let disposed = false
+let stateRead = 0
+async function refreshWindowState() {
+  const read = ++stateRead
   try {
-    isMaximized.value = await appWindow.isMaximized()
-  } catch {
-    isMaximized.value = false
-  }
+    const state = isMac ? await appWindow.isFullscreen() : await appWindow.isMaximized()
+    if (disposed || read !== stateRead) return
+    if (isMac) document.documentElement.classList.toggle('mac-fullscreen', state === true)
+    else isMaximized.value = state
+  } catch { /* Stay in the safe windowed layout without a native bridge. */ }
 }
 
 function goBack() {
@@ -71,60 +74,52 @@ function goForward() {
   router.forward()
 }
 
-function openGlobalSearch() {
-  if (ws.listenOpen) ws.listenOpen = false
-  void router.push({ name: 'explore' }).then(() => {
-    requestAnimationFrame(() => {
-      const input = document.querySelector<HTMLInputElement>('[data-shortcut-search]')
-      input?.focus()
-      input?.select()
-    })
-  })
-}
-
 function minimize() { appWindow.minimize().catch(() => {}) }
-function toggleMaximize() { appWindow.toggleMaximize().then(refreshMaximized).catch(() => {}) }
+function toggleMaximize() { appWindow.toggleMaximize().then(refreshWindowState).catch(() => {}) }
 function close() { appWindow.close().catch(() => {}) }
 
 onMounted(async () => {
-  await refreshMaximized()
   try {
-    unlistenResize = await appWindow.onResized(() => refreshMaximized())
-  } catch { /* ignore */ }
+    const stop = await appWindow.onResized(refreshWindowState)
+    if (disposed) { stop(); return }
+    unlistenResize = stop
+  } catch { /* Browser previews have no native resize event. */ }
+  void refreshWindowState()
 })
 
 onUnmounted(() => {
-  if (unlistenResize) unlistenResize()
+  disposed = true
+  unlistenResize?.()
+  if (isMac) document.documentElement.classList.remove('mac-fullscreen')
 })
 </script>
 
 <template>
   <header id="mov-top" data-tauri-drag-region>
-    <button class="top-icon-btn flip" title="折叠或展开导航" data-tauri-drag-region="false" @click="ws.toggleRail()">
+    <button class="top-icon-btn flip" title="折叠或展开导航" @click="ws.toggleRail()">
       <MovIcon name="panel" :size="18" />
     </button>
-    <span class="top-divider" />
-    <button class="top-icon-btn" title="后退" data-tauri-drag-region="false" @click="goBack">
+    <span class="top-divider" data-tauri-drag-region />
+    <button class="top-icon-btn" title="后退" @click="goBack">
       <MovIcon name="left" :size="18" />
     </button>
-    <button class="top-icon-btn" title="前进" data-tauri-drag-region="false" @click="goForward">
+    <button class="top-icon-btn" title="前进" @click="goForward">
       <MovIcon name="right" :size="18" />
     </button>
     <span class="top-crumb" data-tauri-drag-region>{{ crumb }}</span>
 
     <div class="top-spacer" data-tauri-drag-region />
 
-    <button class="global-search-btn" title="全局搜索 (Ctrl+K)" data-tauri-drag-region="false" @click="openGlobalSearch">
+    <button class="global-search-btn" :title="`全局搜索 (${primaryShortcut('K')})`" @click="emit('search')">
       <MovIcon name="search" :size="16" />
       <span class="global-search-label">搜索作品、作曲家、演奏者</span>
-      <kbd>Ctrl K</kbd>
+      <kbd>{{ primaryShortcut('K') }}</kbd>
     </button>
 
     <button
       class="top-icon-btn"
       :class="{ on: hasTimer, 'timer-pill': hasTimer }"
       title="睡眠定时器"
-      data-tauri-drag-region="false"
       @click="ws.showSleepModal = true"
     >
       <MovIcon name="clock" :size="18" />
@@ -136,13 +131,12 @@ onUnmounted(() => {
       class="top-icon-btn"
       :class="{ on: ws.sidePanelOpen }"
       title="播放队列与简介 (Q)"
-      data-tauri-drag-region="false"
       @click="ws.toggleSidePanel()"
     >
       <MovIcon name="queue" :size="18" />
     </button>
 
-    <div v-if="!isMac" class="win-controls" data-tauri-drag-region="false">
+    <div v-if="!isMac" class="win-controls">
       <button class="win-btn" type="button" title="最小化" @click="minimize">
         <svg width="11" height="11" viewBox="0 0 12 12"><rect x="1.5" y="5.5" width="9" height="1" fill="currentColor" /></svg>
       </button>
@@ -177,6 +171,8 @@ onUnmounted(() => {
   z-index: 4;
   min-width: 0;
 }
+
+html.platform-mac #mov-top { padding-inline-end: var(--mov-side-pad); }
 
 .top-icon-btn {
   width: 30px;
@@ -251,7 +247,7 @@ onUnmounted(() => {
   }
 
   kbd {
-    font: 11px "Segoe UI", sans-serif;
+    font: 11px var(--font-family);
     border: 1px solid var(--mov-line);
     padding: 1px 5px;
     border-radius: 4px;

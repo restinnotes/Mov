@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { primaryShortcut } from '@/modules/shortcuts/platform'
 import { computed, ref } from 'vue'
 import { usePlayerStore } from '@/stores/player'
 import { useLikedSongsStore } from '@/stores/likedSongs'
@@ -101,7 +102,7 @@ function toggleMute() {
     <button
       class="now-btn"
       :disabled="!currentTrack"
-      :title="currentTrack ? `${currentTrack.title} · 展开播放页 (Ctrl+P)` : '暂无播放'"
+      :title="currentTrack ? `${currentTrack.title} · 展开播放页 (${primaryShortcut('P')})` : '暂无播放'"
       @click="currentTrack && emit('expand')"
     >
       <span class="now-pic">
@@ -220,7 +221,7 @@ function toggleMute() {
       </button>
       <button
         class="icon-btn"
-        title="打开播放页 (Ctrl+P)"
+        :title="`打开播放页 (${primaryShortcut('P')})`"
         :disabled="!currentTrack"
         @click="currentTrack && emit('expand')"
       >
