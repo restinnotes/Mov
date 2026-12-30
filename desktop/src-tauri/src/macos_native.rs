@@ -142,12 +142,18 @@ fn enqueue(app: &AppHandle, paths: impl IntoIterator<Item = PathBuf>) {
 
 pub(crate) fn initial_arguments(app: &AppHandle) {
     if let Ok(cwd) = std::env::current_dir() {
-        enqueue(app, argument_paths(std::env::args_os(), &cwd));
+        enqueue(
+            app,
+            argument_paths(std::env::args_os(), &cwd, OPEN_AUDIO_EXTENSIONS),
+        );
     }
 }
 
 pub(crate) fn second_instance(app: &AppHandle, args: Vec<String>, cwd: &str) {
-    enqueue(app, argument_paths(args, Path::new(cwd)));
+    enqueue(
+        app,
+        argument_paths(args, Path::new(cwd), OPEN_AUDIO_EXTENSIONS),
+    );
     show_main(app);
 }
 
