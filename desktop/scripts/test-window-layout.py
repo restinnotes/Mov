@@ -1,4 +1,6 @@
-"""Run after pnpm build. Requires Python Playwright and installed Edge or Chromium."""
+"""After pnpm build, run with Python Playwright and Edge (default),
+MOV_BROWSER=chromium, or MOV_BROWSER=webkit. Native OS APIs are mocked.
+"""
 from pathlib import Path
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
@@ -114,8 +116,17 @@ def layout(page):
     print(w,h,page.url,boxes['content'])
 
 with sync_playwright() as pw:
-    browser=pw.chromium.launch(channel=os.environ.get('MOV_BROWSER','msedge'), headless=True)
-    page=browser.new_page(viewport={"width":1440,"height":900})
+    choice = os.environ.get('MOV_BROWSER', 'msedge')
+    if choice == 'webkit':
+        # Headless Linux uses the packaged WPE port, not GTK or macOS WKWebView.
+        browser = pw.webkit.launch(headless=True, executable_path=pw.webkit.executable_path)
+    elif choice == 'chromium':
+        browser = pw.chromium.launch(headless=True)
+    else:
+        browser = pw.chromium.launch(headless=True, channel=choice)
+    # The fixture below uses localized accessible names (e.g. “多选”); don't
+    # depend on the developer machine's or CI runner's locale.
+    page=browser.new_page(locale="zh-CN", viewport={"width":1440,"height":900})
     page.set_default_timeout(4000)
     errors=[]
     page.on('pageerror',lambda e:errors.append(str(e)))
