@@ -30,7 +30,7 @@ pub struct DownloadTaskControl {
 
 /// 全局应用状态，通过 tauri::State 注入
 /// 媒体会话元数据镜像（前端切歌时推送，供 ticker 更新 SMTC/MPRIS，PB-01）
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct MediaMetadataMirror {
     pub id: String,
     pub title: String,

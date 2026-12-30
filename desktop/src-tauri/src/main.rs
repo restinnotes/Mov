@@ -206,6 +206,7 @@ fn main() {
             let (media_action_tx, media_action_rx) = mpsc::channel::<MediaAction>();
 
             // 获取 HWND（Windows 必需）
+            #[cfg(not(target_os = "macos"))]
             let hwnd: Option<*mut std::ffi::c_void> = {
                 #[cfg(target_os = "windows")]
                 {
@@ -226,7 +227,10 @@ fn main() {
                 }
             };
 
+            #[cfg(not(target_os = "macos"))]
             let media_session = MediaSessionController::new(hwnd, media_action_tx);
+            #[cfg(target_os = "macos")]
+            let media_session = MediaSessionController::new(handle.clone(), media_action_tx);
             if media_session.is_none() {
                 log::warn!(target: "media_session", "系统媒体会话不可用（非致命）");
             }
@@ -240,6 +244,8 @@ fn main() {
                 let mut last_position_emit = std::time::Instant::now();
                 // 缓存上次发送给 media session 的元数据 ID，避免重复设置
                 let mut last_media_track_id = String::new();
+                #[cfg(target_os = "macos")]
+                let mut last_mac_metadata = None;
                 let mut last_paused_position = None;
                 let mut last_media_position = None;
                 let mut last_cookie_sync = std::time::Instant::now();
@@ -307,6 +313,8 @@ fn main() {
                                     ms.stop();
                                 }
                                 last_media_track_id.clear();
+                                #[cfg(target_os = "macos")]
+                                { last_mac_metadata = None; }
                             }
                             continue;
                         }
@@ -316,11 +324,15 @@ fn main() {
                             player.duration_ms,
                             player.loaded_generation().unwrap_or(0),
                             player.shared_audio_level.clone(),
+                            #[cfg(target_os = "macos")]
+                            player.speed,
                         )
                     }; // <- 锁在此释放
 
-                    let (snap_playing, snap_pos, snap_dur, snap_generation, shared_level) =
-                        snapshot;
+                    #[cfg(not(target_os = "macos"))]
+                    let (snap_playing, snap_pos, snap_dur, snap_generation, shared_level) = snapshot;
+                    #[cfg(target_os = "macos")]
+                    let (snap_playing, snap_pos, snap_dur, snap_generation, shared_level, snap_speed) = snapshot;
                     ticker_interval = if snap_playing {
                         Duration::from_millis(200)
                     } else {
@@ -387,7 +399,12 @@ fn main() {
                         // SMTC/MPRIS 永远拿不到曲目信息（PB-01）
                         let current_meta = state.media_metadata.lock().clone();
                         if let Some(meta) = current_meta {
-                            if !meta.id.is_empty() && meta.id != last_media_track_id {
+                            // On Bilibili, parts may share an ID but have different titles/artwork.
+                            #[cfg(target_os = "macos")]
+                            let changed = last_mac_metadata.as_ref() != Some(&meta);
+                            #[cfg(not(target_os = "macos"))]
+                            let changed = meta.id != last_media_track_id;
+                            if !meta.id.is_empty() && changed {
                                 last_media_track_id = meta.id.clone();
                                 ms.update_metadata(
                                     &meta.title,
@@ -396,6 +413,8 @@ fn main() {
                                     meta.cover_url.as_deref(),
                                     meta.duration_ms,
                                 );
+                                #[cfg(target_os = "macos")]
+                                { last_mac_metadata = Some(meta); }
                             }
                         }
 
@@ -403,7 +422,10 @@ fn main() {
                             last_media_update = std::time::Instant::now();
                             let position = (snap_generation, snap_playing, snap_pos);
                             if snap_playing || last_media_position != Some(position) {
+                                #[cfg(not(target_os = "macos"))]
                                 ms.update_playback(snap_playing, snap_pos);
+                                #[cfg(target_os = "macos")]
+                                ms.update_playback(snap_playing, snap_pos, snap_speed);
                                 last_media_position = Some(position);
                             }
                         }
