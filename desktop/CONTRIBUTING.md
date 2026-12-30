@@ -50,7 +50,7 @@
 
 ### 开发环境 / Development Environment
 
-- **Node.js**：20+（CI 使用 20）
+- **Node.js**：20+（macOS CI 使用 22）
 - **pnpm**：`9.15.9`（pinned，`corepack enable` 即可）
 - **Rust**：`1.95.0`（`rust-toolchain.toml` 自动固定）
 - **Tauri**：2.x；**Vue**：3.5；**Vite**：6；**TypeScript**：5.8
@@ -111,11 +111,8 @@ cargo clippy         # lint（交付要求零警告）
   `src-tauri/target/release/bundle/`
   （Windows：`msi/` + `nsis/`；macOS：`dmg/`；
   Linux：`deb/` + `rpm/` + `appimage/`）。
-- CI：推送 `v*` 标签触发 `.github/workflows/release.yml`，
-  在 Windows x64 / macOS arm64 / macOS x64 / Linux x64
-  四个矩阵上构建并发布 GitHub Release；
-  macOS 产物为 ad-hoc 签名（文件名带 `-adhoc` 后缀）。
-- main 分支推送会触发 `Artifacts` 工作流产出同矩阵的测试包。
+- macOS：在 `desktop/` 执行 `pnpm install --frozen-lockfile` 和 `pnpm tauri build --bundles dmg -- --locked` 即可构建当前芯片的安装包。可用 `python3 scripts/verify-macos-dmg.py src-tauri/target/release/bundle/dmg/*.dmg "$(uname -m)"` 检查单一产物。
+- [Desktop macOS CI](../.github/workflows/desktop_macos.yml) 在相关 PR、main 代码变更或手动运行时，用 Apple 芯片和 Intel 两台原生 runner 分别测试、构建并上传 DMG。不会打标签或发布 Release。安装及签名说明见[桌面端 README](README.md#macos-测试安装包)。
 
 安全提醒：
 

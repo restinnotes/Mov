@@ -126,6 +126,17 @@ Mov. Desktop 是一个 **Tauri 2** 桌面应用：**Vue 3** 前端与 **Rust**
 
 在 [Mov. 下载页](https://mov-download.pages.dev/) 下载 x64 安装包。Windows 10 和 11 需要 WebView2 运行时。
 
+### macOS 测试安装包
+
+需要 macOS Ventura 13.3 或更新版本。在本仓库 **Actions → Desktop macOS**（或 PR 的对应检查）打开目标提交的成功运行，在 **Artifacts** 下选择：
+
+- Apple 芯片（M 系列）：`Mov-macOS-arm64-adhoc`
+- Intel：`Mov-macOS-x86_64-adhoc`
+
+解压下载的 ZIP，在解压目录运行 `shasum -a 256 -c SHA256SUMS.txt`。校验通过后打开 DMG，把 Mov. 拖到「应用程序」，弹出磁盘映像后再启动。校验和用于检查文件完整性，不能证明开发者身份。
+
+该测试包使用 **ad-hoc 签名**，没有 Developer ID 签名或 Apple 公证，不在下载页发布。若 Gatekeeper 提示无法验证开发者，先确认仓库和提交确实可信，再按 [Apple 的说明](https://support.apple.com/zh-cn/102445)为这一款应用选择「仍要打开」。如提示已损坏、含恶意软件或校验失败，请停止，不要关闭系统安全保护。
+
 ### 本地构建
 
 前置要求：**Node.js 20+**、**pnpm 9.15.9**（`corepack enable` 即可）、
@@ -274,17 +285,13 @@ SAF 目录、安全模式等）不在桌面端范围内；桌面端仍在持续�
 
 - 前端：Vue 3.5 + Pinia + Vue Router + vue-i18n + Vite 6 + TypeScript 5.8
 - 后端：Rust 2021（工具链固定 `1.95.0`）+ Tauri 2
-- 包管理：pnpm `9.15.9`（pinned），CI 使用 Node 20
+- 包管理：pnpm `9.15.9`（pinned），macOS CI 使用 Node 22
 - 版本名格式：`<git短哈希>.<MMddHHmm>`（Asia/Taipei 时区），
   由 `src-tauri/build.rs` 注入 `BUILD_UUID / BUILD_TIMESTAMP / BUILD_VERSION`，
   应用内通过 `get_build_info` 命令展示
-- CI（GitHub Actions）：
-  - `CI`：前端 `vue-tsc + vite build`；后端 `cargo check --locked`
-    覆盖 Windows / macOS(arm64+x64) / Linux 四个 target
-  - `Artifacts`：main 分支推送即构建四平台产物
-  - `Release`：推送 `v*` 标签后构建并发布 GitHub Release
-- 打包目标：Windows MSI + NSIS；macOS DMG（Intel 10.15+ / arm64 11.0+，
-  ad-hoc 签名）；Linux deb + rpm + AppImage
+- 仓库根目录的 [Desktop macOS 工作流](../.github/workflows/desktop_macos.yml)在 macOS 15 的 Apple 芯片和 Intel runner 上分别运行测试和打包，检查 DMG 中实际交付的签名、架构、最低系统版本及文件关联；只上传测试产物，不发布 Release。`desktop/.github/workflows/` 是旧独立桌面仓库的配置，本仓库不会运行它。
+- macOS 两种架构的最低打包版本都是 13.3。界面依赖系统 WKWebView：时间标记和古典搜索中的正则后行断言需要 [Safari 16.4](https://webkit.org/blog/13966/webkit-features-in-safari-16-4/)。这个版本门槛不等同于在每个系统上完成实测，见[真机验收清单](../docs/MACOS-SMOKE.md)。
+- 本地打包目标：Windows MSI + NSIS；macOS DMG；Linux deb + rpm + AppImage。
 
 ### 进程与 IPC
 

@@ -54,7 +54,7 @@ CONTRIBUTING.
 
 ### Development Environment
 
-- **Node.js**: 20+ (CI uses 20)
+- **Node.js**: 20+ (macOS CI uses 22)
 - **pnpm**: `9.15.9` (pinned; `corepack enable`)
 - **Rust**: `1.95.0` (pinned by `rust-toolchain.toml`)
 - **Tauri**: 2.x; **Vue**: 3.5; **Vite**: 6; **TypeScript**: 5.8
@@ -115,12 +115,8 @@ number **7 times** to unlock developer mode and the `Debug` page
 - Local: `pnpm tauri build`; bundles land in
   `src-tauri/target/release/bundle/` (Windows: `msi/` + `nsis/`;
   macOS: `dmg/`; Linux: `deb/` + `rpm/` + `appimage/`).
-- CI: pushing a `v*` tag triggers `.github/workflows/release.yml`,
-  building on Windows x64 / macOS arm64 / macOS x64 / Linux x64 and
-  publishing a GitHub Release; macOS bundles are ad-hoc signed (file
-  names carry an `-adhoc` suffix).
-- Pushes to main trigger the `Artifacts` workflow producing the same
-  matrix for testing.
+- On a Mac, run `pnpm install --frozen-lockfile` and `pnpm tauri build --bundles dmg -- --locked` in `desktop/` to build for the host architecture. With one DMG in the output directory, check it with `python3 scripts/verify-macos-dmg.py src-tauri/target/release/bundle/dmg/*.dmg "$(uname -m)"`.
+- [Desktop macOS CI](../.github/workflows/desktop_macos.yml) tests and builds natively on Apple silicon and Intel for relevant pull requests and main-branch changes, or when manually dispatched. It uploads the DMGs without tagging or publishing a release. See the [desktop README](README_EN.md#macos-test-installer) for installation and signing details.
 
 Security reminders:
 

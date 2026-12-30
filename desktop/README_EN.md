@@ -147,6 +147,17 @@ Current positioning:
 
 Download the x64 installer from the [Mov. download page](https://mov-download.pages.dev/). Windows 10 and 11 require the WebView2 runtime.
 
+### macOS test installer
+
+Requires macOS Ventura 13.3 or later. Under **Actions → Desktop macOS** (or the corresponding PR check), open the successful run for the commit you want. Under **Artifacts**, choose:
+
+- Apple silicon (M series): `Mov-macOS-arm64-adhoc`
+- Intel: `Mov-macOS-x86_64-adhoc`
+
+Unzip the artifact and run `shasum -a 256 -c SHA256SUMS.txt` from the extracted folder. Open the DMG, drag Mov. into Applications, eject the disk image, then launch the app. The checksum checks the download, not the publisher's identity.
+
+These test installers are **ad-hoc signed**, not Developer ID signed or notarized by Apple, and are not published to the download page. If Gatekeeper cannot verify the developer, confirm you trust the repository and commit before using Apple's [per-app Open Anyway instructions](https://support.apple.com/en-us/102445). If the checksum fails or macOS reports damage or malware, stop. Do not disable system security controls.
+
 ### Build locally
 
 Prerequisites: **Node.js 20+**, **pnpm 9.15.9** (`corepack enable`),
@@ -308,17 +319,13 @@ file an issue when the two apps disagree.
 - Frontend: Vue 3.5 + Pinia + Vue Router + vue-i18n + Vite 6 +
   TypeScript 5.8
 - Backend: Rust 2021 (toolchain pinned to `1.95.0`) + Tauri 2
-- Package manager: pnpm `9.15.9` (pinned); CI uses Node 20
+- Package manager: pnpm `9.15.9` (pinned); macOS CI uses Node 22
 - Version name: `<git-short-hash>.<MMddHHmm>` (Asia/Taipei), injected by
   `src-tauri/build.rs` as `BUILD_UUID / BUILD_TIMESTAMP / BUILD_VERSION`
   and surfaced via the `get_build_info` command
-- CI (GitHub Actions):
-  - `CI`: frontend `vue-tsc + vite build`; backend
-    `cargo check --locked` across Windows / macOS (arm64+x64) / Linux
-  - `Artifacts`: four-platform bundles on every push to main
-  - `Release`: pushing a `v*` tag builds and publishes a GitHub Release
-- Bundles: Windows MSI + NSIS; macOS DMG (Intel 10.15+ / arm64 11.0+,
-  ad-hoc signed); Linux deb + rpm + AppImage
+- The repository's [Desktop macOS workflow](../.github/workflows/desktop_macos.yml) tests and builds on separate Apple silicon and Intel macOS 15 runners. It checks the architecture, minimum OS, signature and document associations of the app inside each DMG. It uploads test artifacts, not releases. The workflows under `desktop/.github/workflows/` are from the standalone desktop project and do not run here.
+- Both macOS builds target 13.3 or later. The UI uses system WKWebView: timestamp parsing and classical search use regular-expression lookbehind, introduced in [Safari 16.4](https://webkit.org/blog/13966/webkit-features-in-safari-16-4/). This packaging floor is not a claim that all versions have been tested. See the [Mac smoke checklist](../docs/MACOS-SMOKE.md).
+- Local bundle formats: Windows MSI + NSIS; macOS DMG; Linux deb + rpm + AppImage.
 
 ### Processes and IPC
 
