@@ -194,3 +194,5 @@ footer .mark{margin-right:auto;font-size:26px;color:var(--ink)}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
 .domain-notice{background:rgba(214,146,62,.14);border-bottom:1px solid rgba(214,146,62,.35);padding:10px 16px;text-align:center;font-size:14px;line-height:1.5;color:var(--ink)}
 .domain-notice a{color:var(--accent);font-weight:600;text-decoration:underline;text-underline-offset:2px;margin-left:6px}
+.mirrors{font-size:13px;line-height:1.6;color:var(--muted);margin-top:8px}
+.mirrors a{color:var(--accent);text-decoration:underline;text-underline-offset:2px}

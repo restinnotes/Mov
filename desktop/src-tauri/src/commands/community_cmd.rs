@@ -12,10 +12,33 @@ use tauri::{AppHandle, State};
 const OPEN_STATS_SECRET_KEY: &str = "open-stats-token";
 const OPEN_STATS_MAX_DAYS_PER_BATCH: usize = 31;
 
+const UPDATE_URLS: [&str; 2] = [
+    "https://mov-download.pages.dev/update.json",
+    "https://mov.restinnotes.me/update.json",
+];
+
 #[tauri::command]
 pub async fn mov_check_update(state: State<'_, AppState>) -> AppResult<Value> {
-    let manifest: Value = state.http().get("https://mov-download.pages.dev/update.json")
-        .timeout(std::time::Duration::from_secs(8)).send().await?.error_for_status()?.json().await?;
+    let mut last_err = None;
+    let mut manifest = None;
+    for url in UPDATE_URLS {
+        match state.http().get(url)
+            .timeout(std::time::Duration::from_secs(8)).send().await
+            .and_then(|r| r.error_for_status())
+        {
+            Ok(resp) => match resp.json::<Value>().await {
+                Ok(val) => {
+                    manifest = Some(val);
+                    break;
+                }
+                Err(e) => last_err = Some(AppError::from(e)),
+            },
+            Err(e) => last_err = Some(AppError::from(e)),
+        }
+    }
+    let manifest = manifest.ok_or_else(|| {
+        last_err.unwrap_or_else(|| AppError::Other("update check failed".into()))
+    })?;
     let built = chrono::NaiveDateTime::parse_from_str(env!("BUILD_TIMESTAMP"), "%Y-%m-%d %H:%M:%S UTC")
         .map_err(|_| {
             AppError::Other(

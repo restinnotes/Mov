@@ -22,6 +22,8 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private const val DOWNLOAD = "https://mov-download.pages.dev/"
+private const val DOWNLOAD_FALLBACK = "https://mov.restinnotes.me/"
+private val UPDATE_URLS = listOf("${DOWNLOAD}update.json", "${DOWNLOAD_FALLBACK}update.json")
 private data class Update(val build: Long, val name: String, val notes: String)
 
 internal fun androidBuildNumber(epoch: Long): Long =
@@ -29,16 +31,22 @@ internal fun androidBuildNumber(epoch: Long): Long =
         .format(Instant.ofEpochMilli(epoch)).toLong()
 
 private suspend fun checkUpdate(): Update? = withContext(Dispatchers.IO) {
-    val request = Request.Builder().url("${DOWNLOAD}update.json").build()
-    MovCloudAuthClient.client.newCall(request).execute().use { response ->
-        check(response.isSuccessful)
-        val item = JSONObject(response.peekBody(65536).string()).getJSONObject("android")
-        val build = item.getLong("build")
-        check(build in 202001010000L..299912312359L)
-        if (build > androidBuildNumber(BuildConfig.BUILD_TIMESTAMP)) {
-            Update(build, item.getString("version").take(64), item.optString("notes").take(600))
-        } else null
-    }
+    var lastError: Throwable? = null
+    val body = UPDATE_URLS.firstNotNullOfOrNull { url ->
+        runCatching {
+            val request = Request.Builder().url(url).build()
+            MovCloudAuthClient.client.newCall(request).execute().use { response ->
+                check(response.isSuccessful)
+                response.peekBody(65536).string()
+            }
+        }.onFailure { lastError = it }.getOrNull()
+    } ?: throw (lastError ?: IllegalStateException("update check failed"))
+    val item = JSONObject(body).getJSONObject("android")
+    val build = item.getLong("build")
+    check(build in 202001010000L..299912312359L)
+    if (build > androidBuildNumber(BuildConfig.BUILD_TIMESTAMP)) {
+        Update(build, item.getString("version").take(64), item.optString("notes").take(600))
+    } else null
 }
 
 @Composable
