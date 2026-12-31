@@ -27,7 +27,7 @@ local.properties
 !/tools/power-test.ps1
 !/tools/build_manual.py
 /.kotlin/
-demo
+/demo/
 .idea
 /.gradle-alt-build/
 /build-logic/convention/build/
