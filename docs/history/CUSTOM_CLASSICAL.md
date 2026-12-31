@@ -17,7 +17,7 @@
   （2026-09-02，`git fetch --all --tags @ 2026-09-21` 确认 master 无更新）
 - **本分支**: `classical-clean`（自 `upstream/master` 新建，按需 cherry-pick 最小补丁）
 - **子模块**: 跟 upstream（NeriPlayer-LTW `31d55c6`，lyrics-core `825661a`，lyrics-ui `d844e10`，miuix `48bd198`）
-- 审计细节见 `docs/CLASSICAL_REBASE_AUDIT.md`；减法清单见 `docs/CLASSICAL_REMOVALS.md`。
+- 参见[上游版本核对记录](CLASSICAL_REBASE_AUDIT.md)和[早期功能调整清单](CLASSICAL_REMOVALS.md)。
 
 ---
 
