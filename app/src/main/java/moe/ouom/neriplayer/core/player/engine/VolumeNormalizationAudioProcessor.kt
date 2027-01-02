@@ -14,8 +14,17 @@ import kotlin.math.sqrt
 
 internal data class PlaybackVolumeNormalizationSnapshot(
     val enabled: Boolean,
-    val generation: Long
-)
+    val generation: Long,
+    /** 非空时启用纯静态等比线性增益模式（ITU-R BS.1770-4 / EBU R128），绝不压缩动态范围 */
+    val staticGain: Float? = null,
+    /** 应用独立音量线性增益（0.0f..=1.0f），默认 1.0f 直通不影响系统音量和其他混音应用 */
+    val appVolumeGain: Float = 1.0f,
+    /** 当前曲目的临时等比增强倍数（1.0f..=2.0f），切歌自动清零 */
+    val trackBoostGain: Float = 1.0f
+) {
+    val requiresProcessing: Boolean
+        get() = enabled || trackBoostGain > 1.0001f || appVolumeGain < 0.9999f
+}
 
 internal object PlaybackVolumeNormalizationState {
     private val ref = AtomicReference(
@@ -26,9 +35,35 @@ internal object PlaybackVolumeNormalizationState {
         while (true) {
             val current = ref.get()
             if (current.enabled == enabled) return
-            val next = PlaybackVolumeNormalizationSnapshot(
+            val next = current.copy(
                 enabled = enabled,
                 generation = current.generation + 1L
+            )
+            if (ref.compareAndSet(current, next)) return
+        }
+    }
+
+    fun updateGainControls(
+        staticGain: Float?,
+        trackBoostGain: Float,
+        appVolumeGain: Float = 1.0f
+    ) {
+        val safeStatic = staticGain?.takeIf { it.isFinite() }?.coerceIn(0.25f, 4.0f)
+        val safeAppVol = if (appVolumeGain.isFinite()) appVolumeGain.coerceIn(0.0f, 1.0f) else 1.0f
+        val safeBoost = if (trackBoostGain.isFinite()) trackBoostGain.coerceIn(1.0f, 2.0f) else 1.0f
+        while (true) {
+            val current = ref.get()
+            if (
+                current.staticGain == safeStatic &&
+                current.appVolumeGain == safeAppVol &&
+                current.trackBoostGain == safeBoost
+            ) {
+                return
+            }
+            val next = current.copy(
+                staticGain = safeStatic,
+                appVolumeGain = safeAppVol,
+                trackBoostGain = safeBoost
             )
             if (ref.compareAndSet(current, next)) return
         }
@@ -57,8 +92,9 @@ internal class VolumeNormalizationAudioProcessor(
     private var sampleRate = 0
     private var channelCount = 0
     private var appliedGeneration = Long.MIN_VALUE
+    private var smoothedStaticGain = 1.0f
 
-    internal fun isBypassed(): Boolean = !stateProvider().enabled
+    internal fun isBypassed(): Boolean = !stateProvider().requiresProcessing
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
         if (
@@ -90,8 +126,35 @@ internal class VolumeNormalizationAudioProcessor(
             normalizer.reset()
             appliedGeneration = state.generation
         }
-        if (!state.enabled) {
+        if (!state.requiresProcessing) {
+            smoothedStaticGain = 1.0f
             outputBuffer.put(inputBuffer)
+            outputBuffer.flip()
+            return
+        }
+
+        // 纯静态线性增益模式（已知 LUFS 静态增益，或仅开启应用独立音量 / 临时曲目增强而未开动态归一化）
+        val useStaticLinear = state.staticGain != null || !state.enabled
+        if (useStaticLinear) {
+            val normGain = if (state.enabled) (state.staticGain ?: 1.0f) else 1.0f
+            val targetGain = (normGain * state.appVolumeGain * state.trackBoostGain).coerceIn(0.0f, 4.0f)
+            if (
+                abs(targetGain - 1.0f) < 1e-4f &&
+                abs(smoothedStaticGain - 1.0f) < 1e-4f
+            ) {
+                smoothedStaticGain = 1.0f
+                outputBuffer.put(inputBuffer)
+                outputBuffer.flip()
+                return
+            }
+            smoothedStaticGain = normalizer.processStaticLinear(
+                inputBuffer = inputBuffer,
+                outputBuffer = outputBuffer,
+                sampleRate = sampleRate,
+                channelCount = channelCount,
+                startGain = smoothedStaticGain,
+                targetGain = targetGain
+            )
             outputBuffer.flip()
             return
         }
@@ -110,6 +173,7 @@ internal class VolumeNormalizationAudioProcessor(
         sampleRate = 0
         channelCount = 0
         normalizer.reset()
+        smoothedStaticGain = 1.0f
         appliedGeneration = Long.MIN_VALUE
     }
 }
@@ -148,6 +212,52 @@ internal abstract class VolumeNormalizer {
         accumulatedSumSquares = 0.0
         analyzedSampleCount = 0L
         analyzedPeak = 0f
+    }
+
+    /**
+     * 纯静态等比线性增益：仅做逐帧平滑过渡（~25ms）消除切歌或切换开关瞬间的咔嗒声，
+     * 绝不进行动态范围压缩或实时 AGC。
+     */
+    fun processStaticLinear(
+        inputBuffer: ByteBuffer,
+        outputBuffer: ByteBuffer,
+        sampleRate: Int,
+        channelCount: Int,
+        startGain: Float,
+        targetGain: Float
+    ): Float {
+        if (sampleRate <= 0 || channelCount <= 0) {
+            outputBuffer.put(inputBuffer)
+            return targetGain
+        }
+        val frameBytes = bytesPerSample * channelCount
+        val frameCount = inputBuffer.remaining() / frameBytes
+        if (frameCount == 0) {
+            outputBuffer.put(inputBuffer)
+            return startGain
+        }
+        val maxStepPerFrame = (1f / (sampleRate * STATIC_GAIN_RAMP_SECONDS).coerceAtLeast(1f)) *
+            maxOf(targetGain, 1f)
+        var g = startGain
+        repeat(frameCount) {
+            val diff = targetGain - g
+            g = if (abs(diff) <= maxStepPerFrame) {
+                targetGain
+            } else {
+                g + if (diff > 0f) maxStepPerFrame else -maxStepPerFrame
+            }
+            repeat(channelCount) {
+                writeScaledSample(inputBuffer, outputBuffer, g)
+            }
+        }
+        while (inputBuffer.hasRemaining()) {
+            if (inputBuffer.remaining() >= bytesPerSample) {
+                writeScaledSample(inputBuffer, outputBuffer, g)
+            } else {
+                outputBuffer.put(inputBuffer.get())
+            }
+        }
+        return g
     }
 
     fun process(
@@ -282,6 +392,7 @@ internal abstract class VolumeNormalizer {
         const val GAIN_INCREASE_TIME_SECONDS = 4f
         const val LIMITER_ATTACK_TIME_SECONDS = 0.005f
         const val LIMITER_RELEASE_TIME_SECONDS = 0.1f
+        const val STATIC_GAIN_RAMP_SECONDS = 0.025f
     }
 }
 

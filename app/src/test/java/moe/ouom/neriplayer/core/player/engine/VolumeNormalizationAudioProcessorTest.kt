@@ -370,6 +370,81 @@ class VolumeNormalizationAudioProcessorTest {
         return peak
     }
 
+    @Test
+    fun `static linear gain scales pcm without dynamic compression`() {
+        val snapshot = PlaybackVolumeNormalizationSnapshot(
+            enabled = true,
+            generation = 1L,
+            staticGain = 0.5f,
+            trackBoostGain = 1.0f
+        )
+        val processor = VolumeNormalizationAudioProcessor { snapshot }
+        processor.configure(AudioFormat(1_000, 1, C.ENCODING_PCM_16BIT))
+        processor.flush(StreamMetadata.DEFAULT)
+        // Warm up past 25ms ramp (25 frames at 1000 Hz)
+        processor.queueInput(repeatedDirectPcm16Buffer(sample = 10_000, count = 100))
+        processor.getOutput()
+
+        processor.queueInput(directPcm16Buffer(4_000, 20_000))
+        val out = processor.getOutput().order(ByteOrder.nativeOrder())
+        val quiet = out.short.toInt()
+        val loud = out.short.toInt()
+        assertEquals(2_000, quiet)
+        assertEquals(10_000, loud)
+    }
+
+    @Test
+    fun `manual per-track boost applies even when auto normalization is off`() {
+        val snapshot = PlaybackVolumeNormalizationSnapshot(
+            enabled = false,
+            generation = 1L,
+            staticGain = 0.5f,
+            trackBoostGain = 1.5f
+        )
+        val processor = VolumeNormalizationAudioProcessor { snapshot }
+        assertFalse(processor.isBypassed())
+        processor.configure(AudioFormat(1_000, 1, C.ENCODING_PCM_16BIT))
+        processor.flush(StreamMetadata.DEFAULT)
+        processor.queueInput(repeatedDirectPcm16Buffer(sample = 4_000, count = 100))
+        processor.getOutput()
+
+        processor.queueInput(directPcm16Buffer(4_000, -4_000))
+        val out = processor.getOutput().order(ByteOrder.nativeOrder())
+        assertEquals(6_000, out.short.toInt())
+        assertEquals(-6_000, out.short.toInt())
+    }
+
+    @Test
+    fun `independent app volume scales pcm linearly and bypasses at 100 percent`() {
+        val full = PlaybackVolumeNormalizationSnapshot(
+            enabled = false,
+            generation = 1L,
+            staticGain = 1.0f,
+            appVolumeGain = 1.0f,
+            trackBoostGain = 1.0f
+        )
+        assertTrue(VolumeNormalizationAudioProcessor { full }.isBypassed())
+
+        val attenuated = PlaybackVolumeNormalizationSnapshot(
+            enabled = false,
+            generation = 1L,
+            staticGain = 1.0f,
+            appVolumeGain = 0.25f,
+            trackBoostGain = 1.0f
+        )
+        val processor = VolumeNormalizationAudioProcessor { attenuated }
+        assertFalse(processor.isBypassed())
+        processor.configure(AudioFormat(1_000, 1, C.ENCODING_PCM_16BIT))
+        processor.flush(StreamMetadata.DEFAULT)
+        processor.queueInput(repeatedDirectPcm16Buffer(sample = 8_000, count = 100))
+        processor.getOutput()
+
+        processor.queueInput(directPcm16Buffer(8_000, -4_000))
+        val out = processor.getOutput().order(ByteOrder.nativeOrder())
+        assertEquals(2_000, out.short.toInt())
+        assertEquals(-1_000, out.short.toInt())
+    }
+
     private fun averageAbsoluteSample(buffer: ByteBuffer): Float {
         val samples = buffer.duplicate().order(buffer.order())
         var sum = 0L

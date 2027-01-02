@@ -1,7 +1,9 @@
 package moe.ouom.neriplayer.ui.component.playback
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -47,6 +49,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.classical.ClassicalLowPower
+import moe.ouom.neriplayer.core.player.loudness.ActiveTrackLoudnessState
+import moe.ouom.neriplayer.core.player.loudness.MAX_APP_VOLUME_PCT
+import moe.ouom.neriplayer.core.player.loudness.MAX_TRACK_BOOST_PCT
+import moe.ouom.neriplayer.core.player.loudness.MIN_APP_VOLUME_PCT
+import moe.ouom.neriplayer.core.player.loudness.MIN_TRACK_BOOST_PCT
+import moe.ouom.neriplayer.core.player.loudness.formatSignedDb
+import moe.ouom.neriplayer.core.player.loudness.linearGainToDb
 import moe.ouom.neriplayer.core.player.model.MAX_PLAYBACK_LOUDNESS_GAIN_MB
 import moe.ouom.neriplayer.core.player.model.MAX_PLAYBACK_PITCH
 import moe.ouom.neriplayer.core.player.model.MAX_PLAYBACK_SPEED
@@ -89,7 +98,12 @@ fun PlaybackSoundSheet(
     onPresetSelected: (String) -> Unit,
     onBandLevelChange: (Int, Int, Boolean) -> Unit,
     onReset: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    activeTrackLoudness: ActiveTrackLoudnessState = ActiveTrackLoudnessState(),
+    onVolumeNormalizationChange: ((Boolean) -> Unit)? = null,
+    onAppVolumeChange: ((Int, Boolean) -> Unit)? = null,
+    onTrackBoostChange: ((Int, Boolean) -> Unit)? = null,
+    onResetTrackBoost: (() -> Unit)? = null
 ) {
     val scrollState = rememberScrollState()
     val movMode = ClassicalLowPower.enabled
@@ -124,10 +138,40 @@ fun PlaybackSoundSheet(
             .windowInsetsPadding(WindowInsets.navigationBars),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        Text(
-            text = stringResource(if (movMode) R.string.mov_sound_title else R.string.nowplaying_audio_effects_title),
-            style = MaterialTheme.typography.titleMedium
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stringResource(if (movMode) R.string.mov_sound_title else R.string.nowplaying_audio_effects_title),
+                style = MaterialTheme.typography.titleMedium
+            )
+            if (state.volumeNormalizationEnabled && activeTrackLoudness.loudnessInfo?.integratedLufs != null) {
+                Box(
+                    modifier = Modifier
+                        .clip(MovShapes.Pill)
+                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f))
+                        .padding(horizontal = 10.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = formatSignedDb(activeTrackLoudness.normalizationGainDb),
+                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+            }
+        }
+        if (onVolumeNormalizationChange != null || onAppVolumeChange != null || onTrackBoostChange != null) {
+            MovStaticLoudnessControls(
+                volumeNormalizationEnabled = state.volumeNormalizationEnabled,
+                activeTrackLoudness = activeTrackLoudness,
+                onVolumeNormalizationChange = onVolumeNormalizationChange,
+                onAppVolumeChange = onAppVolumeChange,
+                onTrackBoostChange = onTrackBoostChange,
+                onResetTrackBoost = onResetTrackBoost
+            )
+        }
         if (!movMode) {
             PlaybackTimingAndGainControls(state, movMode, onSpeedChange, onPitchChange, onLoudnessGainChange)
         }
@@ -295,7 +339,14 @@ fun PlaybackSoundSheet(
             }
         }
         if (movMode && advancedExpanded) {
-            PlaybackTimingAndGainControls(state, movMode, onSpeedChange, onPitchChange, onLoudnessGainChange)
+            PlaybackTimingAndGainControls(
+                state = state,
+                movMode = movMode,
+                onSpeedChange = onSpeedChange,
+                onPitchChange = onPitchChange,
+                onLoudnessGainChange = onLoudnessGainChange,
+                showLegacyLoudnessEnhancer = onTrackBoostChange == null
+            )
         }
 
         HapticOutlinedButton(
@@ -316,6 +367,229 @@ fun PlaybackSoundSheet(
     }
 }
 
+@Composable
+private fun MovStaticLoudnessControls(
+    volumeNormalizationEnabled: Boolean,
+    activeTrackLoudness: ActiveTrackLoudnessState,
+    onVolumeNormalizationChange: ((Boolean) -> Unit)?,
+    onAppVolumeChange: ((Int, Boolean) -> Unit)?,
+    onTrackBoostChange: ((Int, Boolean) -> Unit)?,
+    onResetTrackBoost: (() -> Unit)?
+) {
+    if (onAppVolumeChange != null || onTrackBoostChange != null) {
+        var appVolumeSliderPct by remember(activeTrackLoudness.appVolumePct) {
+            mutableIntStateOf(activeTrackLoudness.appVolumePct)
+        }
+        var boostSliderPct by remember(activeTrackLoudness.trackKey, activeTrackLoudness.trackBoostPct) {
+            mutableIntStateOf(activeTrackLoudness.trackBoostPct)
+        }
+        var boostExpanded by remember(activeTrackLoudness.trackKey) {
+            mutableStateOf(activeTrackLoudness.trackBoostPct > MIN_TRACK_BOOST_PCT)
+        }
+        val effectiveGainDb = linearGainToDb(boostSliderPct / 100.0)
+        val canShowBoostTrigger = onTrackBoostChange != null &&
+            (onAppVolumeChange == null || appVolumeSliderPct >= MAX_APP_VOLUME_PCT || boostSliderPct > MIN_TRACK_BOOST_PCT)
+        val showBoostSlider = onTrackBoostChange != null &&
+            (onAppVolumeChange == null || boostExpanded || boostSliderPct > MIN_TRACK_BOOST_PCT)
+
+        Card(
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
+            )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (onAppVolumeChange != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.mov_sound_app_volume_title),
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "${appVolumeSliderPct}%",
+                                style = MaterialTheme.typography.labelLarge.copy(fontFamily = FontFamily.Monospace),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            if (canShowBoostTrigger) {
+                                val boostActive = showBoostSlider || boostSliderPct > MIN_TRACK_BOOST_PCT
+                                Box(
+                                    modifier = Modifier
+                                        .clip(MovShapes.Pill)
+                                        .background(
+                                            if (boostActive) {
+                                                MaterialTheme.colorScheme.primaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceVariant
+                                            }
+                                        )
+                                        .clickable {
+                                            if (boostExpanded && boostSliderPct <= MIN_TRACK_BOOST_PCT) {
+                                                boostExpanded = false
+                                            } else {
+                                                boostExpanded = !boostExpanded
+                                            }
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        text = if (boostSliderPct > MIN_TRACK_BOOST_PCT) "${boostSliderPct}%" else "+",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+                                        color = if (boostActive) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Slider(
+                        value = appVolumeSliderPct.toFloat(),
+                        onValueChange = { raw ->
+                            val next = raw.roundToInt().coerceIn(MIN_APP_VOLUME_PCT, MAX_APP_VOLUME_PCT)
+                            appVolumeSliderPct = next
+                            if (next < MAX_APP_VOLUME_PCT) {
+                                boostExpanded = false
+                                if (boostSliderPct > MIN_TRACK_BOOST_PCT) {
+                                    boostSliderPct = MIN_TRACK_BOOST_PCT
+                                    onResetTrackBoost?.invoke()
+                                }
+                            }
+                            onAppVolumeChange(next, false)
+                        },
+                        onValueChangeFinished = {
+                            onAppVolumeChange(appVolumeSliderPct, true)
+                        },
+                        valueRange = MIN_APP_VOLUME_PCT.toFloat()..MAX_APP_VOLUME_PCT.toFloat()
+                    )
+                }
+
+                if (showBoostSlider) {
+                    if (onAppVolumeChange != null) {
+                        HorizontalDivider()
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.mov_sound_track_boost_title),
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "${boostSliderPct}% · ${formatSignedDb(effectiveGainDb)}",
+                                style = MaterialTheme.typography.labelLarge.copy(fontFamily = FontFamily.Monospace),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            if (boostSliderPct > MIN_TRACK_BOOST_PCT && onResetTrackBoost != null) {
+                                Text(
+                                    text = stringResource(R.string.mov_sound_track_boost_reset),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable {
+                                            boostSliderPct = MIN_TRACK_BOOST_PCT
+                                            onResetTrackBoost()
+                                        }
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                    Slider(
+                        value = boostSliderPct.toFloat(),
+                        onValueChange = { raw ->
+                            val next = raw.roundToInt().coerceIn(MIN_TRACK_BOOST_PCT, MAX_TRACK_BOOST_PCT)
+                            boostSliderPct = next
+                            onTrackBoostChange(next, false)
+                        },
+                        onValueChangeFinished = {
+                            onTrackBoostChange(boostSliderPct, true)
+                        },
+                        valueRange = MIN_TRACK_BOOST_PCT.toFloat()..MAX_TRACK_BOOST_PCT.toFloat()
+                    )
+                }
+            }
+        }
+    }
+
+    if (onVolumeNormalizationChange != null) {
+        Card(
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
+            )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.mov_sound_auto_norm_title),
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            text = stringResource(R.string.mov_sound_auto_norm_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = volumeNormalizationEnabled,
+                        onCheckedChange = onVolumeNormalizationChange
+                    )
+                }
+                if (volumeNormalizationEnabled) {
+                    val statusText = if (activeTrackLoudness.loudnessInfo?.integratedLufs != null) {
+                        stringResource(
+                            R.string.mov_sound_auto_norm_status_active,
+                            formatSignedDb(activeTrackLoudness.normalizationGainDb)
+                        )
+                    } else {
+                        stringResource(R.string.mov_sound_auto_norm_status_no_data)
+                    }
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PlaybackTimingAndGainControls(
@@ -323,7 +597,8 @@ private fun PlaybackTimingAndGainControls(
     movMode: Boolean,
     onSpeedChange: (Float, Boolean) -> Unit,
     onPitchChange: (Float, Boolean) -> Unit,
-    onLoudnessGainChange: (Int, Boolean) -> Unit
+    onLoudnessGainChange: (Int, Boolean) -> Unit,
+    showLegacyLoudnessEnhancer: Boolean = true
 ) {
     Text(
         text = androidx.compose.ui.res.stringResource(R.string.nowplaying_audio_effects_hint),
@@ -352,6 +627,8 @@ private fun PlaybackTimingAndGainControls(
         normalize = ::normalizePlaybackPitch,
         onValueChange = onPitchChange
     )
+
+    if (!showLegacyLoudnessEnhancer) return
 
     Card(
         colors = CardDefaults.cardColors(
@@ -492,6 +769,7 @@ private fun PlaybackControlCard(
             onDismiss = { showInputDialog = false }
         )
     }
+
     Card(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)

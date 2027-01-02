@@ -77,6 +77,8 @@ class PlaybackEffectsController {
         }
         PlaybackVolumeBalanceState.update(config.volumeBalance)
         PlaybackVolumeNormalizationState.updateEnabled(config.volumeNormalizationEnabled)
+        moe.ouom.neriplayer.core.player.loudness.TrackLoudnessStore
+            .setNormalizationEnabled(config.volumeNormalizationEnabled)
         return buildState()
     }
 
@@ -103,6 +105,8 @@ class PlaybackEffectsController {
         releaseLoudnessEnhancer()
         PlaybackVolumeBalanceState.update(0f)
         PlaybackVolumeNormalizationState.updateEnabled(false)
+        moe.ouom.neriplayer.core.player.loudness.TrackLoudnessStore
+            .setNormalizationEnabled(false)
         player = null
         currentAudioSessionId = null
         return buildState()

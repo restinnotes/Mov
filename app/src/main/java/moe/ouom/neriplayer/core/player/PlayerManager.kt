@@ -185,6 +185,7 @@ import moe.ouom.neriplayer.core.player.persistence.rebaseUserLyricOffsetsForSour
 import moe.ouom.neriplayer.core.player.persistence.removeCurrentFromFavoritesImpl
 import moe.ouom.neriplayer.core.player.persistence.clearQueueImpl
 import moe.ouom.neriplayer.core.player.persistence.removeQueueItemImpl
+import moe.ouom.neriplayer.core.player.persistence.removeQueueRangeImpl
 import moe.ouom.neriplayer.core.player.persistence.replaceCurrentInQueueAndPlayImpl
 import moe.ouom.neriplayer.core.player.persistence.replaceMetadataFromSearchImpl
 import moe.ouom.neriplayer.core.player.persistence.resumeRestoredPlaybackIfNeededImpl
@@ -708,6 +709,7 @@ object PlayerManager {
         }
         _currentSongFlow.value = song
         _playbackDurationMs.value = song?.durationMs?.coerceAtLeast(0L) ?: 0L
+        moe.ouom.neriplayer.core.player.loudness.TrackLoudnessStore.activateTrack(song)
         if (previousSong === song) return
         @Suppress("UNUSED_EXPRESSION")
         syncLyricon
@@ -1747,6 +1749,38 @@ object PlayerManager {
         )
     }
 
+    val activeTrackLoudnessFlow
+        get() = moe.ouom.neriplayer.core.player.loudness.TrackLoudnessStore.activeState
+
+    fun setAppVolumePct(pct: Int, persist: Boolean = true) {
+        ensureInitialized()
+        moe.ouom.neriplayer.core.player.loudness.TrackLoudnessStore.setAppVolumePct(
+            pct = pct,
+            persist = persist
+        )
+    }
+
+    fun resetAppVolume() {
+        ensureInitialized()
+        moe.ouom.neriplayer.core.player.loudness.TrackLoudnessStore.resetAppVolume()
+    }
+
+    fun setCurrentTrackBoostPct(pct: Int, persist: Boolean = true) {
+        ensureInitialized()
+        moe.ouom.neriplayer.core.player.loudness.TrackLoudnessStore.setTrackBoostPct(
+            pct = pct,
+            song = _currentSongFlow.value,
+            persist = persist
+        )
+    }
+
+    fun resetCurrentTrackBoost() {
+        ensureInitialized()
+        moe.ouom.neriplayer.core.player.loudness.TrackLoudnessStore.resetTrackBoost(
+            song = _currentSongFlow.value
+        )
+    }
+
     fun setPlaybackHighResolutionOutputEnabled(enabled: Boolean, persist: Boolean = true) {
         ensureInitialized()
         if (playbackHighResolutionOutputEnabled == enabled) return
@@ -2014,7 +2048,8 @@ object PlayerManager {
                 appInForeground = usbExclusiveAppInForeground,
                 commandSource = commandSource,
                 playbackAlreadyAudible = playbackAlreadyAudible,
-                loudnessEstimate = loudnessEstimate
+                loudnessEstimate = loudnessEstimate,
+                bitPerfect = usbExclusivePreferences.bitPerfect
             )
         ) {
             return false
@@ -2736,6 +2771,8 @@ object PlayerManager {
     fun moveQueueItem(fromIndex: Int, toIndex: Int) = moveQueueItemImpl(fromIndex, toIndex)
 
     fun removeQueueItem(index: Int) = removeQueueItemImpl(index)
+
+    fun removeQueueRange(startIndex: Int, count: Int) = removeQueueRangeImpl(startIndex, count)
 
     /** Clear the transient playback queue on the player thread; saved playlists are unaffected. */
     fun clearQueue(): Boolean = clearQueueImpl()

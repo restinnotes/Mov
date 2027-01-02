@@ -447,6 +447,26 @@ class NowPlayingViewModel : ViewModel() {
         PlayerManager.setPlaybackLoudnessGain(levelMb, persist)
     }
 
+    fun setPlaybackVolumeNormalizationEnabled(enabled: Boolean, persist: Boolean = true) {
+        PlayerManager.setPlaybackVolumeNormalizationEnabled(enabled, persist)
+    }
+
+    fun setAppVolumePct(pct: Int, persist: Boolean = true) {
+        PlayerManager.setAppVolumePct(pct, persist)
+    }
+
+    fun resetAppVolume() {
+        PlayerManager.resetAppVolume()
+    }
+
+    fun setCurrentTrackBoostPct(pct: Int, persist: Boolean = true) {
+        PlayerManager.setCurrentTrackBoostPct(pct, persist)
+    }
+
+    fun resetCurrentTrackBoost() {
+        PlayerManager.resetCurrentTrackBoost()
+    }
+
     fun setPlaybackEqualizerEnabled(enabled: Boolean, persist: Boolean = true) {
         PlayerManager.setPlaybackEqualizerEnabled(enabled, persist)
     }

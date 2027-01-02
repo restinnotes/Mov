@@ -379,6 +379,14 @@ internal fun PlayerManager.initializeImpl(
 
             ioScope = newIoScope()
             mainScope = newMainScope()
+            moe.ouom.neriplayer.core.player.loudness.TrackLoudnessStore.initialize(
+                filesDir = app.filesDir,
+                onBoostActiveChanged = {
+                    mainScope.launch {
+                        updateAudioOffloadPreferences("track_gain_changed")
+                    }
+                }
+            )
 
         stateFile = File(app.filesDir, "last_playlist.json")
         playbackStateFile = File(app.filesDir, "last_playback_state.json")
@@ -1498,8 +1506,11 @@ internal fun PlayerManager.ensureInitializedImpl() {
 internal fun PlayerManager.updateAudioOffloadPreferences(reason: String) {
     if (!isPlayerInitialized()) return
     refreshBackgroundSoundMix()
+    val normSnapshot = PlaybackVolumeNormalizationState.current()
+    val trackBoostActive = normSnapshot.trackBoostGain > 1.0001f || normSnapshot.appVolumeGain < 0.9999f
     val customEffectsActive = BackgroundSoundMixState.config.requiresProcessing ||
         playbackSoundConfig.volumeNormalizationEnabled ||
+        trackBoostActive ||
         kotlin.math.abs(playbackSoundConfig.volumeBalance) > 0.001f
     val previousCustomEffectsActive = lastCustomAudioEffectsActive
     lastCustomAudioEffectsActive = customEffectsActive
@@ -1511,7 +1522,7 @@ internal fun PlayerManager.updateAudioOffloadPreferences(reason: String) {
         equalizerEnabled = playbackSoundConfig.equalizerEnabled,
         loudnessGainMb = playbackSoundConfig.loudnessGainMb,
         volumeBalance = playbackSoundConfig.volumeBalance,
-        volumeNormalizationEnabled = playbackSoundConfig.volumeNormalizationEnabled,
+        volumeNormalizationEnabled = playbackSoundConfig.volumeNormalizationEnabled || trackBoostActive,
         highResolutionOutputEnabled = playbackHighResolutionOutputEnabled,
         audioReactiveActive = false,
         audioSource = _currentPlaybackAudioInfo.value?.source,
@@ -2577,37 +2588,22 @@ internal fun PlayerManager.prepareUsbExclusiveRouteForManualPlayback(reason: Str
     ) {
         NPLogger.i(
             "NERI-UsbExclusive",
-            "block manual playback because no USB audio route is available: " +
+            "no USB audio device connected; allow normal system playback for manual play: " +
                 "reason=$reason hasUsbOutput=${diagnostics.hasUsbAudioOutput} " +
                 "hasUsbHostAudioDevice=${diagnostics.hasUsbHostAudioDevice}"
         )
-        markUsbExclusivePlaybackPreparing(false, "manual_play_no_usb:$reason")
-        currentQueueIndexForUsbExclusiveInterruptedPlayback()?.let { queueIndex ->
-            rememberUsbExclusiveInterruptedPlaybackIntent(
-                reason = "manual_play_no_usb:$reason",
-                queueIndex = queueIndex,
-                positionMs = player.currentPosition.coerceAtLeast(0L)
-            )
-        }
+        markUsbExclusivePlaybackPreparing(false, "manual_play_system_no_usb:$reason")
+        clearUsbExclusiveInterruptedPlaybackIntent("manual_play_system_no_usb:$reason")
         usbExclusiveOpenGatePlaybackJob?.cancel()
         usbExclusiveOpenGatePlaybackJob = null
         usbExclusiveToggleTransitionActive = false
         usbExclusiveToggleTransitionReason = ""
-        StartupAudioFocusController.forceRelease("manual_play_no_usb:$reason")
-        player.playWhenReady = false
-        player.pause()
-        _isPlayingFlow.value = false
-        _playWhenReadyFlow.value = false
-        scheduleStatePersist(
-            positionMs = player.currentPosition.coerceAtLeast(0L),
-            shouldResumePlayback = true
+        UsbExclusiveAudioPathTracker.updateConfigured(
+            usingNative = false,
+            fallbackReason = "no_usb_device_connected",
+            inputFormat = "none"
         )
-        postPlayerEvent(
-            PlayerEvent.ShowError(
-                getLocalizedString(R.string.settings_usb_exclusive_issue_device)
-            )
-        )
-        return false
+        return true
     }
 
     val pathState = UsbExclusiveAudioPathTracker.state.value
@@ -2888,6 +2884,10 @@ internal fun PlayerManager.recoverUsbExclusivePlaybackIfUnhealthy(
             "NERI-UsbExclusive",
             "defer USB recovery while native open gate is active: reason=$reason gate=$openGateReason"
         )
+        return false
+    }
+    val diagnostics = UsbExclusiveDiagnostics.snapshot(application)
+    if (!diagnostics.hasUsbAudioOutput && !diagnostics.hasUsbHostAudioDevice) {
         return false
     }
     val pathState = UsbExclusiveAudioPathTracker.state.value

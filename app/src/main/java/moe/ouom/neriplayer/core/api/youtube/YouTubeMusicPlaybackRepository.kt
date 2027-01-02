@@ -378,7 +378,8 @@ data class YouTubePlayableAudio(
     val contentLength: Long? = null,
     val streamType: YouTubePlayableStreamType = YouTubePlayableStreamType.DIRECT,
     val bitrateKbps: Int? = null,
-    val sampleRateHz: Int? = null
+    val sampleRateHz: Int? = null,
+    val loudnessDb: Double? = null
 )
 
 private enum class DirectRangeVerificationStatus {
@@ -646,7 +647,9 @@ private data class YouTubePlayerAudioCandidate(
     val bitrate: Int,
     val audioSampleRate: Int,
     val contentLength: Long?,
-    val durationMs: Long
+    val durationMs: Long,
+    val isDrc: Boolean = false,
+    val loudnessDb: Double? = null
 )
 
 interface YouTubeStreamingCipherResolver {
@@ -835,7 +838,8 @@ internal object YouTubeMusicPlaybackParser {
                 mimeType = candidate.mimeType,
                 contentLength = candidate.contentLength,
                 bitrateKbps = candidate.bitrate.takeIf { it > 0 }?.let { (it + 500) / 1000 },
-                sampleRateHz = candidate.audioSampleRate.takeIf { it > 0 }
+                sampleRateHz = candidate.audioSampleRate.takeIf { it > 0 },
+                loudnessDb = candidate.loudnessDb
             )
         }
         if (discardedCandidates > 0) {
@@ -881,7 +885,8 @@ internal object YouTubeMusicPlaybackParser {
                 mimeType = candidate.mimeType,
                 contentLength = candidate.contentLength,
                 bitrateKbps = candidate.bitrate.takeIf { it > 0 }?.let { (it + 500) / 1000 },
-                sampleRateHz = candidate.audioSampleRate.takeIf { it > 0 }
+                sampleRateHz = candidate.audioSampleRate.takeIf { it > 0 },
+                loudnessDb = candidate.loudnessDb
             )
         }
         if (discardedCandidates > 0) {
@@ -953,10 +958,31 @@ internal object YouTubeMusicPlaybackParser {
         )
     }
 
+    private fun isDrcFormat(format: JSONObject): Boolean {
+        if (format.optBoolean("isDrc", false)) return true
+        val xtags = format.optString("xtags", "")
+        return xtags.contains("drc", ignoreCase = true)
+    }
+
+    private fun parseOptionalLoudnessDb(obj: JSONObject?, key: String): Double? {
+        if (obj == null || !obj.has(key) || obj.isNull(key)) return null
+        val raw = obj.opt(key) ?: return null
+        val parsed = when (raw) {
+            is Number -> raw.toDouble()
+            is String -> raw.trim().toDoubleOrNull()
+            else -> null
+        }
+        return parsed?.takeIf { it.isFinite() }
+    }
+
     private fun collectAudioCandidates(
         root: JSONObject
     ): List<YouTubePlayerAudioCandidate> {
         val streamingData = root.optJSONObject("streamingData") ?: return emptyList()
+        val defaultLoudnessDb = parseOptionalLoudnessDb(
+            root.optJSONObject("playerConfig")?.optJSONObject("audioConfig"),
+            "loudnessDb"
+        )
         val formatArrays = listOfNotNull(
             streamingData.optJSONArray("adaptiveFormats"),
             streamingData.optJSONArray("formats")
@@ -981,7 +1007,10 @@ internal object YouTubeMusicPlaybackParser {
                             audioSampleRate = parseIntLike(format.opt("audioSampleRate")),
                             contentLength = parseLongLike(format.opt("contentLength"))
                                 .takeIf { it > 0L },
-                            durationMs = parseLongLike(format.opt("approxDurationMs"))
+                            durationMs = parseLongLike(format.opt("approxDurationMs")),
+                            isDrc = isDrcFormat(format),
+                            loudnessDb = parseOptionalLoudnessDb(format, "loudnessDb")
+                                ?: defaultLoudnessDb
                         )
                     )
                 }
@@ -1171,8 +1200,9 @@ internal object YouTubeMusicPlaybackParser {
         }
         // preferM4a (尤其下载/requireDirect) 把容器为 m4a/mp4/aac 作为硬性首要键:
         // 先在可打标的 m4a 候选内部按画质挡位排序, 只有完全没有 m4a 时才回退 webm/opus
-        // 避免下载落到无法内嵌标签的 webm (#Y3/#223)
+        // 避免下载落到无法内嵌标签的 webm (#Y3/#223)，同容器下优先非 DRC（未压缩动态）音轨
         val comparator = compareByDescending<YouTubePlayerAudioCandidate> { mimePreferenceScore(it.mimeType) }
+            .thenBy { it.isDrc }
             .thenByDescending { it.bitrate }
             .thenByDescending { it.audioSampleRate }
             .thenByDescending { it.contentLength ?: 0L }
@@ -1221,7 +1251,9 @@ internal object YouTubeMusicPlaybackParser {
     }
 
     private fun audioCandidateComparator(): Comparator<YouTubePlayerAudioCandidate> {
-        return compareByDescending<YouTubePlayerAudioCandidate> { it.bitrate }
+        // 优先非 DRC（未压扁动态）音轨，对古典乐大动态至关重要
+        return compareBy<YouTubePlayerAudioCandidate> { it.isDrc }
+            .thenByDescending { it.bitrate }
             .thenByDescending { it.audioSampleRate }
             .thenByDescending { mimePreferenceScore(it.mimeType) }
             .thenByDescending { it.contentLength ?: 0L }
@@ -2391,6 +2423,10 @@ class YouTubeMusicPlaybackRepository(
                                         Int.MAX_VALUE
                                     }
                                 )
+                            parsedDirectPlayableAudio?.loudnessDb?.let { loudnessDb ->
+                                moe.ouom.neriplayer.core.player.loudness.TrackLoudnessStore
+                                    .recordYouTubeLoudness(videoId, loudnessDb)
+                            }
                             // 放弃直链候选, 顺带省掉一次必然被丢弃的 GVS PoToken 铸造
                             val attachedDirectPlayableAudio = if (avoidDirect) {
                                 null

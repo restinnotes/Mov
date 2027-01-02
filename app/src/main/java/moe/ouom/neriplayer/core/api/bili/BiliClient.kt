@@ -243,6 +243,13 @@ class BiliClient(
         val audio: DashStream?
     )
 
+    /** B 站 `voice_balance=1` 返回的响度元数据（部分投稿存在） */
+    data class BiliLoudnessInfo(
+        val measuredI: Double?,
+        val measuredLra: Double?,
+        val measuredTp: Double?
+    )
+
     /**
      * 统一的播放信息封装
      * MP4 看 durl; DASH 看 dashVideo/dashAudio
@@ -262,7 +269,8 @@ class BiliClient(
         val dashAudio: List<DashStream>,
         val dolby: DolbyAudio?,
         val flac: FlacAudio?,
-        val raw: JSONObject
+        val raw: JSONObject,
+        val loudness: BiliLoudnessInfo? = null
     )
 
     // 视频基础信息 / 搜索 / 收藏夹
@@ -548,7 +556,17 @@ class BiliClient(
             put("cid", cid.toString())
             putCommonParams(opts)
         }
-        requestPlayUrl(params)
+        val info = requestPlayUrl(params)
+        info.loudness?.let { loudness ->
+            moe.ouom.neriplayer.core.player.loudness.TrackLoudnessStore.recordBiliLoudness(
+                bvid = bvid,
+                cid = cid,
+                measuredI = loudness.measuredI,
+                measuredTp = loudness.measuredTp,
+                measuredLra = loudness.measuredLra
+            )
+        }
+        info
     }
 
     /**
@@ -1786,6 +1804,7 @@ class BiliClient(
         put("fourk", opts.fourk.toString())
         put("otype", "json")
         put("platform", opts.platform)
+        put("voice_balance", "1")
         opts.highQuality?.let { put("high_quality", it.toString()) }
         opts.tryLook?.let { put("try_look", it.toString()) }
         opts.session?.let { put("session", it) }
@@ -1837,6 +1856,8 @@ class BiliClient(
             FlacAudio(display, audio)
         } else null
 
+        val loudness = parseBiliLoudness(data, dash)
+
         return PlayInfo(
             code = code,
             message = msg,
@@ -1850,8 +1871,46 @@ class BiliClient(
             dashAudio = dashAudio,
             dolby = dolby,
             flac = flac,
-            raw = root
+            raw = root,
+            loudness = loudness
         )
+    }
+
+    private fun parseOptionalDouble(obj: JSONObject, key: String): Double? {
+        if (!obj.has(key) || obj.isNull(key)) return null
+        val raw = obj.opt(key) ?: return null
+        val value = when (raw) {
+            is Number -> raw.toDouble()
+            is String -> raw.trim().toDoubleOrNull()
+            else -> null
+        }
+        return value?.takeIf { it.isFinite() }
+    }
+
+    private fun isBiliLoudnessPlaceholder(value: Double): Boolean =
+        !value.isFinite() || kotlin.math.abs(value - 0.001) < 1e-6
+
+    private fun parseBiliLoudness(data: JSONObject, dash: JSONObject?): BiliLoudnessInfo? {
+        val vol = data.optJSONObject("volume")
+            ?: dash?.optJSONObject("volume")
+            ?: data.optJSONObject("volume_info")
+            ?: dash?.optJSONObject("volume_info")
+            ?: return null
+        val measuredI = parseOptionalDouble(vol, "measured_i")
+            ?.takeIf { !isBiliLoudnessPlaceholder(it) && it < 0.0 }
+        val measuredLra = parseOptionalDouble(vol, "measured_lra")
+            ?.takeIf { !isBiliLoudnessPlaceholder(it) && it >= 0.0 }
+        val measuredTp = parseOptionalDouble(vol, "measured_tp")
+            ?.takeIf { !isBiliLoudnessPlaceholder(it) }
+        return if (measuredI != null || measuredTp != null || measuredLra != null) {
+            BiliLoudnessInfo(
+                measuredI = measuredI,
+                measuredLra = measuredLra,
+                measuredTp = measuredTp
+            )
+        } else {
+            null
+        }
     }
 
     private fun parseDurl(arr: JSONArray?): List<Durl> {
