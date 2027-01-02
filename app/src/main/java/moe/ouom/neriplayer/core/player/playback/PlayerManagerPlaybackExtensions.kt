@@ -2,7 +2,10 @@
 
 package moe.ouom.neriplayer.core.player.playback
 
+import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.data.sync.webdav.MovPlayback
+import moe.ouom.neriplayer.data.sync.webdav.sanitizeHandoffCoverUrl
+import org.json.JSONObject
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -21,6 +24,7 @@ import moe.ouom.neriplayer.core.api.bili.biliBvidOrNull
 import moe.ouom.neriplayer.core.classical.ClassicalLowPower
 import moe.ouom.neriplayer.core.classical.MovPerfDiagnostics
 import moe.ouom.neriplayer.core.classical.queue.expandBiliVideoPartsAfterCurrent
+import moe.ouom.neriplayer.core.classical.queue.shouldExpandBiliPartsOnPlayback
 import moe.ouom.neriplayer.core.logging.NPLogger
 import moe.ouom.neriplayer.core.player.PlayerManager
 import moe.ouom.neriplayer.core.player.LocalPlaylistPlaybackSource
@@ -587,7 +591,8 @@ internal fun PlayerManager.handleTrackEnded() {
             playAtIndex(
                 index = currentIndex,
                 commandSource = activePlaybackCommandSource,
-                allowRememberedLongFormPosition = false
+                allowRememberedLongFormPosition = false,
+                allowWholeVideoAutoExpand = false
             )
         }
         Player.REPEAT_MODE_ALL -> {
@@ -810,7 +815,8 @@ internal fun PlayerManager.playPlaylistImpl(
 
     playAtIndex(
         currentIndex, resumePositionMs = restore?.position ?: 0L, commandSource = commandSource,
-        allowRememberedLongFormPosition = restore == null && commandSource == PlaybackCommandSource.LOCAL
+        allowRememberedLongFormPosition = restore == null && commandSource == PlaybackCommandSource.LOCAL,
+        allowWholeVideoAutoExpand = restore == null
     )
     emitPlaybackCommand(
         type = "PLAY_PLAYLIST",
@@ -920,7 +926,8 @@ internal fun PlayerManager.playAtIndex(
     startPlanOverride: PlaybackStartPlan? = null,
     allowRememberedLongFormPosition: Boolean =
         commandSource == PlaybackCommandSource.LOCAL,
-    expandParts: Boolean = false
+    expandParts: Boolean = false,
+    allowWholeVideoAutoExpand: Boolean = true
 ) {
     if (currentPlaylist.isEmpty() || index !in currentPlaylist.indices) {
         NPLogger.w("NERI-Player", "playAtIndex called with invalid index: $index")
@@ -1006,9 +1013,15 @@ internal fun PlayerManager.playAtIndex(
         intentElapsedMs = perfIntentElapsedMs
     )
     biliQueueExpansionJob?.cancel()
-    biliQueueExpansionJob = if (expandParts && ClassicalLowPower.enabled && song.biliBvidOrNull() != null &&
-        song.biliBvidOrNull() != currentPlaylist.getOrNull(index - 1)?.biliBvidOrNull() &&
-        commandSource == PlaybackCommandSource.LOCAL && !isListenTogetherActive()
+    biliQueueExpansionJob = if (shouldExpandBiliPartsOnPlayback(
+            song = song,
+            expandParts = expandParts,
+            classicalEnabled = ClassicalLowPower.enabled,
+            isLocalCommand = commandSource == PlaybackCommandSource.LOCAL,
+            isListenTogetherActive = isListenTogetherActive(),
+            previousQueueSong = currentPlaylist.getOrNull(index - 1),
+            allowWholeVideoAutoExpand = allowWholeVideoAutoExpand
+        )
     ) {
         val originalQueue = currentPlaylist
         ioScope.launch {
@@ -1372,21 +1385,10 @@ private fun PlayerManager.maybeHydrateSongForPlayback(
     song: SongItem,
     requestToken: Long
 ) {
-    if (isYouTubeMusicTrack(song) && song.coverUrl.isNullOrBlank() && song.customCoverUrl.isNullOrBlank()) {
-        val videoId = extractYouTubeMusicVideoId(song.mediaUri).orEmpty()
-        if (videoId.isNotBlank()) {
-            val thumbnailUrl = youtubeMusicThumbnailUrl(videoId)
-            hydrateSongMetadata(
-                originalSong = song,
-                updatedSong = song.copy(
-                    coverUrl = thumbnailUrl,
-                    originalCoverUrl = song.originalCoverUrl ?: thumbnailUrl
-                )
-            )
-        }
-        return
-    }
     if (!isLocalSong(song)) {
+        if (song.coverUrl.isNullOrBlank() && song.customCoverUrl.isNullOrBlank()) {
+            maybeHydrateRemoteCoverForPlayback(song, requestToken)
+        }
         return
     }
     val hydrationCacheKey = "${song.stableKey()}|${song.localFilePath.orEmpty()}|${song.mediaUri.orEmpty()}"
@@ -1440,6 +1442,75 @@ private fun PlayerManager.maybeHydrateSongForPlayback(
             }
         }
         scheduleStatePersist()
+    }
+}
+
+private fun PlayerManager.maybeHydrateRemoteCoverForPlayback(
+    song: SongItem,
+    requestToken: Long
+) {
+    if (isYouTubeMusicTrack(song)) {
+        val videoId = extractYouTubeMusicVideoId(song.mediaUri)
+            ?: song.audioId?.takeIf { it.isNotBlank() }
+        if (!videoId.isNullOrBlank()) {
+            val thumbnailUrl = youtubeMusicThumbnailUrl(videoId)
+            hydrateSongMetadata(
+                originalSong = song,
+                updatedSong = song.copy(
+                    coverUrl = thumbnailUrl,
+                    originalCoverUrl = song.originalCoverUrl ?: thumbnailUrl
+                )
+            )
+        }
+        return
+    }
+
+    val cacheKey = "remote_cover|${song.stableKey()}"
+    val alreadyHydrated = synchronized(hydratedLocalSongKeysLock) {
+        hydratedLocalSongKeys[cacheKey] == true
+    }
+    if (alreadyHydrated) return
+
+    ioScope.launch {
+        delay(250L)
+        if (requestToken != playbackRequestToken) return@launch
+        val resolvedCover = runCatching {
+            when {
+                isBiliTrack(song) -> {
+                    val bvid = song.biliBvidOrNull()
+                    val avid = song.audioId?.toLongOrNull()?.takeIf { it > 0L }
+                        ?: song.id.takeIf { it > 0L }
+                    val raw = when {
+                        !bvid.isNullOrBlank() -> AppContainer.biliClient.getVideoBasicInfoByBvid(bvid).coverUrl
+                        avid != null -> AppContainer.biliClient.getVideoBasicInfoByAvid(avid).coverUrl
+                        else -> null
+                    }
+                    sanitizeHandoffCoverUrl(raw)
+                }
+                !song.channelId.equals("qq", ignoreCase = true) && song.id > 0L -> {
+                    val raw = AppContainer.neteaseClient.getSongDetailCancellable(listOf(song.id))
+                    val pic = JSONObject(raw)
+                        .optJSONArray("songs")
+                        ?.optJSONObject(0)
+                        ?.optJSONObject("al")
+                        ?.optString("picUrl")
+                    sanitizeHandoffCoverUrl(pic?.replaceFirst("http://", "https://"))
+                }
+                else -> null
+            }
+        }.getOrNull() ?: return@launch
+
+        synchronized(hydratedLocalSongKeysLock) {
+            hydratedLocalSongKeys[cacheKey] = true
+        }
+        if (requestToken != playbackRequestToken) return@launch
+        hydrateSongMetadata(
+            originalSong = song,
+            updatedSong = song.copy(
+                coverUrl = resolvedCover,
+                originalCoverUrl = song.originalCoverUrl ?: resolvedCover
+            )
+        )
     }
 }
 
@@ -2235,6 +2306,13 @@ internal fun PlayerManager.setShuffleImpl(
     ensureInitialized()
     if (!initialized) return
     if (shouldBlockLocalRoomControl(commandSource)) return
+    if (enabled && commandSource != PlaybackCommandSource.REMOTE_SYNC &&
+        repeatModeSetting == Player.REPEAT_MODE_ONE
+    ) {
+        repeatModeSetting = Player.REPEAT_MODE_OFF
+        syncExoRepeatMode()
+        _repeatModeFlow.value = Player.REPEAT_MODE_OFF
+    }
     if (player.shuffleModeEnabled == enabled) {
         if (!enabled) {
             val hadRestoreSnapshot = shuffleRestorePlaylistReference != null
@@ -2243,6 +2321,14 @@ internal fun PlayerManager.setShuffleImpl(
                 lastPersistedPlaylistReference = null
                 scheduleStatePersist()
             }
+        } else if (commandSource != PlaybackCommandSource.REMOTE_SYNC) {
+            scheduleStatePersist()
+            emitPlaybackCommand(
+                type = "PLAYBACK_MODE",
+                source = commandSource,
+                repeatMode = repeatModeSetting,
+                shuffleEnabled = true
+            )
         }
         return
     }

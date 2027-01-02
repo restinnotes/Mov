@@ -135,9 +135,14 @@ sealed interface BiliQueueRow {
 /**
  * Group consecutive same-bvid runs (2+ items) under collapsible headers.
  * Single items and non-Bili songs render as plain rows. Non-consecutive runs
- * of one bvid form independent groups. Pure function, unit tested.
+ * of one bvid form independent groups. When [isolatedIndices] is non-empty,
+ * items inside [isolatedIndices] never merge with items outside it (used to
+ * keep a dragged group header key stable until drop). Pure function, unit tested.
  */
-fun groupConsecutiveBiliRuns(songs: List<SongItem>): List<BiliQueueRow> {
+fun groupConsecutiveBiliRuns(
+    songs: List<SongItem>,
+    isolatedIndices: Set<Int> = emptySet()
+): List<BiliQueueRow> {
     if (songs.isEmpty()) return emptyList()
     val rows = ArrayList<BiliQueueRow>(songs.size)
     var index = 0
@@ -149,8 +154,13 @@ fun groupConsecutiveBiliRuns(songs: List<SongItem>): List<BiliQueueRow> {
             index += 1
             continue
         }
+        val startIsolated = index in isolatedIndices
         var end = index + 1
-        while (end < songs.size && songs[end].biliBvidOrNull() == bvid) {
+        while (
+            end < songs.size &&
+            songs[end].biliBvidOrNull() == bvid &&
+            (end in isolatedIndices) == startIsolated
+        ) {
             end += 1
         }
         if (end - index < 2) {
@@ -179,6 +189,109 @@ fun groupConsecutiveBiliRuns(songs: List<SongItem>): List<BiliQueueRow> {
         index = end
     }
     return rows
+}
+
+/** True when [bvid] appears in two or more non-contiguous runs in [songs]. */
+fun hasSplitBiliGroupRuns(songs: List<SongItem>, bvid: String): Boolean {
+    if (bvid.isBlank() || songs.size < 2) return false
+    var runs = 0
+    var inRun = false
+    for (song in songs) {
+        if (song.biliBvidOrNull() == bvid) {
+            if (!inRun) {
+                runs += 1
+                if (runs >= 2) return true
+                inRun = true
+            }
+        } else {
+            inRun = false
+        }
+    }
+    return false
+}
+
+/**
+ * Move a contiguous block [fromStart, fromStart + fromCount) to [destStart] in the
+ * resulting list. Pure function, unit tested.
+ */
+fun <T> moveQueueBlock(
+    items: List<T>,
+    fromStart: Int,
+    fromCount: Int,
+    destStart: Int
+): List<T>? {
+    if (fromCount < 1 || fromStart < 0 || fromStart + fromCount > items.size) return null
+    if (destStart < 0 || destStart > items.size - fromCount || destStart == fromStart) return null
+    val moved = items.subList(fromStart, fromStart + fromCount).toList()
+    val remaining = ArrayList<T>(items.size - fromCount)
+    for (i in items.indices) {
+        if (i < fromStart || i >= fromStart + fromCount) remaining += items[i]
+    }
+    val result = ArrayList<T>(items.size)
+    result.addAll(remaining.subList(0, destStart))
+    result.addAll(moved)
+    result.addAll(remaining.subList(destStart, remaining.size))
+    return result
+}
+
+/**
+ * Gather all non-contiguous runs of [bvid] into one contiguous group anchored at
+ * [anchorIndex]. Pure permutation: preserves all items, remaps [currentIndex], and
+ * sorts by [pageOrderByCid] when all gathered parts have distinct identities.
+ */
+fun mergeSplitBiliGroup(
+    songs: List<SongItem>,
+    bvid: String,
+    anchorIndex: Int,
+    currentIndex: Int,
+    pageOrderByCid: Map<Long, Int> = emptyMap()
+): BiliPartsMergeResult? {
+    if (bvid.isBlank() || songs.size < 2) return null
+    if (!hasSplitBiliGroupRuns(songs, bvid)) return null
+
+    val matchIndices = ArrayList<Int>()
+    val nonMatchIndices = ArrayList<Int>()
+    songs.forEachIndexed { idx, song ->
+        if (song.biliBvidOrNull() == bvid) matchIndices += idx else nonMatchIndices += idx
+    }
+    if (matchIndices.size < 2) return null
+
+    val effectiveAnchor = if (anchorIndex in songs.indices && songs[anchorIndex].biliBvidOrNull() == bvid) {
+        anchorIndex
+    } else {
+        matchIndices.first()
+    }
+    val nonMatchBefore = nonMatchIndices.count { it < effectiveAnchor }
+
+    val orderedMatches = matchIndices.toMutableList()
+    if (pageOrderByCid.isNotEmpty()) {
+        val seenKeys = HashSet<String>(matchIndices.size)
+        val distinctParts = matchIndices.all { idx -> seenKeys.add(songs[idx].stableKey()) }
+        if (distinctParts) {
+            val pageByIndex = HashMap<Int, Int>(matchIndices.size)
+            for (idx in matchIndices) {
+                val cid = songs[idx].biliCidOrNull() ?: songs[idx].biliPlaybackCidOrNull()
+                val page = cid?.let { pageOrderByCid[it] }?.takeIf { it > 0 }
+                if (page != null) pageByIndex[idx] = page
+            }
+            if (pageByIndex.size >= 2) {
+                orderedMatches.sortWith(compareBy<Int>({ pageByIndex[it] ?: Int.MAX_VALUE }, { it }))
+            }
+        }
+    }
+
+    val newOrder = ArrayList<Int>(songs.size)
+    newOrder.addAll(nonMatchIndices.subList(0, nonMatchBefore))
+    newOrder.addAll(orderedMatches)
+    newOrder.addAll(nonMatchIndices.subList(nonMatchBefore, nonMatchIndices.size))
+
+    val merged = newOrder.map { songs[it] }
+    val nextCurrent = if (currentIndex in songs.indices) {
+        newOrder.indexOf(currentIndex).takeIf { it >= 0 } ?: currentIndex
+    } else {
+        currentIndex
+    }
+    return BiliPartsMergeResult(queue = merged, currentIndex = nextCurrent)
 }
 
 data class BiliQueueSummary(
@@ -259,6 +372,28 @@ class BiliVideoInfoCache(
     fun clear() {
         map.clear()
     }
+}
+
+/**
+ * Decide whether starting playback on [song] should auto-expand its sibling parts in the queue.
+ *
+ * Whole-video Bilibili items (no CID, e.g. favorites, playlists, search, auto-advance) expand by
+ * default; explicit single-part items (CID present, e.g. a saved part in a local playlist) only
+ * expand when the caller opts in via [expandParts].
+ */
+internal fun shouldExpandBiliPartsOnPlayback(
+    song: SongItem,
+    expandParts: Boolean,
+    classicalEnabled: Boolean,
+    isLocalCommand: Boolean,
+    isListenTogetherActive: Boolean,
+    previousQueueSong: SongItem?,
+    allowWholeVideoAutoExpand: Boolean = true
+): Boolean {
+    val bvid = song.biliBvidOrNull() ?: return false
+    if (!classicalEnabled || !isLocalCommand || isListenTogetherActive) return false
+    if (bvid == previousQueueSong?.biliBvidOrNull()) return false
+    return expandParts || (allowWholeVideoAutoExpand && song.biliCidOrNull() == null)
 }
 
 /** Process-wide page-list cache shared by play-path expansions. */

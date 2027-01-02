@@ -316,4 +316,156 @@ class BiliQueueGroupingTest {
         assertEquals(3, merged.queue.size)
         assertEquals(0, merged.currentIndex)
     }
+
+    @Test
+    fun `shouldExpandBiliPartsOnPlayback expands whole videos by default and respects explicit parts`() {
+        val wholeVideo = biliPart("BV1a", 1L, name = "Whole").copy(
+            album = buildBiliSongAlbum(bvid = "BV1a"),
+            subAudioId = null
+        )
+        val explicitPart = biliPart("BV1a", 2L, name = "Part 2")
+
+        assertTrue(
+            shouldExpandBiliPartsOnPlayback(
+                song = wholeVideo,
+                expandParts = false,
+                classicalEnabled = true,
+                isLocalCommand = true,
+                isListenTogetherActive = false,
+                previousQueueSong = null
+            )
+        )
+        assertTrue(
+            !shouldExpandBiliPartsOnPlayback(
+                song = wholeVideo,
+                expandParts = false,
+                classicalEnabled = true,
+                isLocalCommand = true,
+                isListenTogetherActive = false,
+                previousQueueSong = null,
+                allowWholeVideoAutoExpand = false
+            )
+        )
+        assertTrue(
+            !shouldExpandBiliPartsOnPlayback(
+                song = explicitPart,
+                expandParts = false,
+                classicalEnabled = true,
+                isLocalCommand = true,
+                isListenTogetherActive = false,
+                previousQueueSong = null
+            )
+        )
+        assertTrue(
+            shouldExpandBiliPartsOnPlayback(
+                song = explicitPart,
+                expandParts = true,
+                classicalEnabled = true,
+                isLocalCommand = true,
+                isListenTogetherActive = false,
+                previousQueueSong = null
+            )
+        )
+        assertTrue(
+            !shouldExpandBiliPartsOnPlayback(
+                song = wholeVideo,
+                expandParts = true,
+                classicalEnabled = true,
+                isLocalCommand = true,
+                isListenTogetherActive = false,
+                previousQueueSong = explicitPart
+            )
+        )
+    }
+
+    @Test
+    fun `isolatedIndices keeps dragged same-bvid run separate until drag ends`() {
+        val songs = listOf(
+            biliPart("BV1a", 1L, videoTitle = "A"),
+            biliPart("BV1a", 2L, videoTitle = "A"),
+            biliPart("BV1a", 3L, videoTitle = "A"),
+            biliPart("BV1a", 4L, videoTitle = "A")
+        )
+        val isolatedRows = groupConsecutiveBiliRuns(songs, isolatedIndices = setOf(2, 3))
+        val isolatedHeaders = isolatedRows.filterIsInstance<BiliQueueRow.GroupHeader>()
+        assertEquals(2, isolatedHeaders.size)
+        assertEquals(0, isolatedHeaders[0].firstQueueIndex)
+        assertEquals(2, isolatedHeaders[1].firstQueueIndex)
+
+        val mergedHeaders = groupConsecutiveBiliRuns(songs).filterIsInstance<BiliQueueRow.GroupHeader>()
+        assertEquals(1, mergedHeaders.size)
+        assertEquals(4, mergedHeaders[0].count)
+    }
+
+    @Test
+    fun `moveQueueBlock moves split group back to stitch with first half`() {
+        val queue = listOf("A1", "A2", "B1", "B2", "A3", "A4")
+        assertEquals(
+            listOf("A1", "A2", "A3", "A4", "B1", "B2"),
+            moveQueueBlock(queue, fromStart = 4, fromCount = 2, destStart = 2)
+        )
+        assertEquals(
+            listOf("B1", "B2", "A1", "A2", "A3", "A4"),
+            moveQueueBlock(queue, fromStart = 0, fromCount = 2, destStart = 2)
+        )
+        assertNull(moveQueueBlock(queue, fromStart = 0, fromCount = 2, destStart = 0))
+    }
+
+    @Test
+    fun `mergeSplitBiliGroup gathers split fragments at anchor and orders distinct parts`() {
+        val a1 = biliPart("BV1a", 1L, videoTitle = "A")
+        val a2 = biliPart("BV1a", 2L, videoTitle = "A")
+        val a3 = biliPart("BV1a", 3L, videoTitle = "A")
+        val a4 = biliPart("BV1a", 4L, videoTitle = "A")
+        val b1 = local("B1")
+        val b2 = local("B2")
+        val split = listOf(a1, a2, b1, b2, a3, a4)
+
+        assertTrue(hasSplitBiliGroupRuns(split, "BV1a"))
+        assertTrue(!hasSplitBiliGroupRuns(listOf(a1, a2, b1), "BV1a"))
+
+        val atFirst = mergeSplitBiliGroup(
+            songs = split,
+            bvid = "BV1a",
+            anchorIndex = 0,
+            currentIndex = 5,
+            pageOrderByCid = mapOf(1L to 1, 2L to 2, 3L to 3, 4L to 4)
+        )!!
+        assertEquals(listOf(a1, a2, a3, a4, b1, b2), atFirst.queue)
+        assertEquals(3, atFirst.currentIndex)
+
+        val atSecond = mergeSplitBiliGroup(
+            songs = split,
+            bvid = "BV1a",
+            anchorIndex = 4,
+            currentIndex = 5,
+            pageOrderByCid = mapOf(1L to 1, 2L to 2, 3L to 3, 4L to 4)
+        )!!
+        assertEquals(listOf(b1, b2, a1, a2, a3, a4), atSecond.queue)
+        assertEquals(5, atSecond.currentIndex)
+
+        // Out-of-order fragments sort back into canonical page order
+        val reversed = listOf(a3, a4, b1, a1, a2)
+        val sorted = mergeSplitBiliGroup(
+            songs = reversed,
+            bvid = "BV1a",
+            anchorIndex = 0,
+            currentIndex = 0,
+            pageOrderByCid = mapOf(1L to 1, 2L to 2, 3L to 3, 4L to 4)
+        )!!
+        assertEquals(listOf(a1, a2, a3, a4, b1), sorted.queue)
+        assertEquals(2, sorted.currentIndex)
+
+        // Duplicate replay parts preserve relative order
+        val dup = listOf(a1, a2, b1, a1, a2)
+        val mergedDup = mergeSplitBiliGroup(
+            songs = dup,
+            bvid = "BV1a",
+            anchorIndex = 0,
+            currentIndex = 3,
+            pageOrderByCid = mapOf(1L to 1, 2L to 2)
+        )!!
+        assertEquals(listOf(a1, a2, a1, a2, b1), mergedDup.queue)
+        assertEquals(2, mergedDup.currentIndex)
+    }
 }

@@ -963,16 +963,25 @@ internal fun PlayerManager.playSongAppendingToQueueImpl(
             bypassWarning = bypassLoudVolumeWarning,
             continuePlayback = { playSongAppendingToQueueImpl(song, true, expandParts, resumeMs) }
         )) return
-    val plan = moe.ouom.neriplayer.core.classical.queue.planQueueAppendAndPlay(currentPlaylist, song, currentIndex)
+    val plan = moe.ouom.neriplayer.core.classical.queue.planQueueAppendAndPlay(
+        currentPlaylist, song, currentIndex, preserveMultiPartGroup = true
+    )
     if (plan.targetIndex == currentIndex && plan.queue === currentPlaylist && resumeMs == null &&
         _currentSongFlow.value != null) return
-    if (plan.queue !== currentPlaylist) {
+    val jumpedInPlace = plan.queue === currentPlaylist
+    if (!jumpedInPlace) {
         shuffleRestorePlaylistReference = null
         currentPlaylist = plan.queue
         _currentQueueFlow.value = currentPlaylist
         bumpCurrentQueueDisplayRevision()
     }
-    playFromQueueImpl(plan.targetIndex, source, bypassLoudVolumeWarning = true, expandParts = expandParts, resumeMs = resumeMs)
+    playFromQueueImpl(
+        plan.targetIndex,
+        source,
+        bypassLoudVolumeWarning = true,
+        expandParts = expandParts && !jumpedInPlace,
+        resumeMs = resumeMs
+    )
 }
 
 /** Extend the logical queue while leaving the active media and playback position intact. */
@@ -1201,17 +1210,21 @@ internal fun PlayerManager.removeQueueItemImpl(index: Int) {
     val oldIndex = currentIndex
     val removedSong = currentPlaylist[index]
     val removingCurrent = index == oldIndex
+    val wasLastTrack = removingCurrent && oldIndex == queueSize - 1
     val shouldContinuePlayback = removingCurrent && isTransportActiveWithoutInitialization()
     val newPlaylist = currentPlaylist.toMutableList()
     newPlaylist.removeAt(index)
     shuffleRestorePlaylistReference = null
     currentPlaylist = newPlaylist
     _currentQueueFlow.value = currentPlaylist
-    currentIndex = resolveQueueCurrentIndexAfterRemoval(
-        currentIndex = oldIndex,
-        removedIndex = index,
-        queueSize = queueSize
-    )
+    currentIndex = when {
+        wasLastTrack && repeatModeSetting == Player.REPEAT_MODE_ALL -> 0
+        else -> resolveQueueCurrentIndexAfterRemoval(
+            currentIndex = oldIndex,
+            removedIndex = index,
+            queueSize = queueSize
+        )
+    }
     bumpCurrentQueueDisplayRevision()
 
     NPLogger.d(
@@ -1220,11 +1233,74 @@ internal fun PlayerManager.removeQueueItemImpl(index: Int) {
     )
 
     if (removingCurrent) {
-        if (shouldContinuePlayback && currentIndex in currentPlaylist.indices) {
+        val hasSuccessor = !wasLastTrack || repeatModeSetting == Player.REPEAT_MODE_ALL
+        if (shouldContinuePlayback && hasSuccessor && currentIndex in currentPlaylist.indices) {
             playAtIndex(currentIndex, commandSource = PlaybackCommandSource.LOCAL)
             emitQueueUpdateCommand(shouldPlay = true)
         } else {
             stopPlaybackPreservingQueue(clearMediaUrl = true)
+            setCurrentSongForPlayback(currentPlaylist.getOrNull(currentIndex))
+            emitQueueUpdateCommand(shouldPlay = false)
+        }
+        return
+    }
+
+    setCurrentSongForPlayback(currentPlaylist.getOrNull(currentIndex))
+    emitQueueUpdateCommand()
+    ioScope.launch {
+        persistState()
+    }
+}
+
+internal fun PlayerManager.removeQueueRangeImpl(startIndex: Int, count: Int) {
+    ensureInitialized()
+    if (!initialized) return
+    if (shouldBlockLocalRoomControl(PlaybackCommandSource.LOCAL)) return
+    val queueSize = currentPlaylist.size
+    if (count <= 0 || startIndex < 0 || startIndex + count > queueSize) return
+    if (count == 1) {
+        removeQueueItemImpl(startIndex)
+        return
+    }
+    if (startIndex == 0 && count == queueSize) {
+        emptyPlaybackQueueAndStop()
+        emitQueueUpdateCommand(shouldPlay = false)
+        return
+    }
+
+    val endIndex = startIndex + count
+    val oldIndex = currentIndex
+    val removingCurrent = oldIndex in startIndex until endIndex
+    val wasAtEnd = removingCurrent && endIndex == queueSize
+    val shouldContinuePlayback = removingCurrent && isTransportActiveWithoutInitialization()
+
+    val newPlaylist = ArrayList<SongItem>(queueSize - count)
+    newPlaylist.addAll(currentPlaylist.subList(0, startIndex))
+    newPlaylist.addAll(currentPlaylist.subList(endIndex, queueSize))
+    shuffleRestorePlaylistReference = null
+    currentPlaylist = newPlaylist
+    _currentQueueFlow.value = currentPlaylist
+    currentIndex = when {
+        oldIndex < startIndex -> oldIndex
+        oldIndex >= endIndex -> oldIndex - count
+        wasAtEnd && repeatModeSetting == Player.REPEAT_MODE_ALL -> 0
+        else -> startIndex.coerceAtMost(newPlaylist.lastIndex)
+    }
+    bumpCurrentQueueDisplayRevision()
+
+    NPLogger.d(
+        "NERI-PlayerManager",
+        "removeQueueRange(): start=$startIndex, count=$count, queueSize=${currentPlaylist.size}, oldIndex=$oldIndex, currentIndex=$currentIndex, continue=$shouldContinuePlayback"
+    )
+
+    if (removingCurrent) {
+        val hasSuccessor = !wasAtEnd || repeatModeSetting == Player.REPEAT_MODE_ALL
+        if (shouldContinuePlayback && hasSuccessor && currentIndex in currentPlaylist.indices) {
+            playAtIndex(currentIndex, commandSource = PlaybackCommandSource.LOCAL)
+            emitQueueUpdateCommand(shouldPlay = true)
+        } else {
+            stopPlaybackPreservingQueue(clearMediaUrl = true)
+            setCurrentSongForPlayback(currentPlaylist.getOrNull(currentIndex))
             emitQueueUpdateCommand(shouldPlay = false)
         }
         return
