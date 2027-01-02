@@ -16,7 +16,9 @@ use tauri::{Emitter, Manager};
 mod taskbar_icon;
 #[cfg(target_os = "macos")]
 mod macos_native;
-#[cfg(any(target_os = "macos", test))]
+#[cfg(target_os = "linux")]
+mod linux_native;
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
 mod open_inbox;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,6 +77,8 @@ fn main() {
         .manage(macos_native::NativeState::default())
         .menu(macos_native::menu)
         .on_menu_event(macos_native::on_menu_event);
+    #[cfg(target_os = "linux")]
+    let builder = builder.manage(linux_native::LinuxNativeState::default());
 
     builder
         // 单实例保护必须最先注册：双实例会共享 deviceId 与 causal counter，
@@ -83,7 +87,9 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             #[cfg(target_os = "macos")]
             macos_native::second_instance(app, _args, &_cwd);
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(target_os = "linux")]
+            linux_native::second_instance(app, _args, &_cwd);
+            #[cfg(not(any(target_os = "macos", target_os = "linux")))]
             if let Some(win) = app.get_webview_window("main") {
                 let _ = win.unminimize();
                 let _ = win.show();
@@ -147,9 +153,11 @@ fn main() {
                 settings_cmd::apply_runtime_settings(&loaded.settings);
             }
 
-            // LaunchServices sends Opened events; a direct launch of the binary uses argv.
+            // LaunchServices sends Opened events; direct launches / Linux .desktop %U use argv.
             #[cfg(target_os = "macos")]
             macos_native::initial_arguments(&handle);
+            #[cfg(target_os = "linux")]
+            linux_native::initial_arguments(&handle);
 
             // 恢复持久化的登录 Cookie
             {
@@ -242,10 +250,8 @@ fn main() {
                 let mut last_stalled = false;
                 let mut last_logged_playing: Option<bool> = None;
                 let mut last_position_emit = std::time::Instant::now();
-                // 缓存上次发送给 media session 的元数据 ID，避免重复设置
-                let mut last_media_track_id = String::new();
-                #[cfg(target_os = "macos")]
-                let mut last_mac_metadata = None;
+                // 缓存上次发送给 media session 的完整元数据，避免重复设置，同时捕获同 ID 标题/封面变化
+                let mut last_media_metadata: Option<mov_desktop::state::MediaMetadataMirror> = None;
                 let mut last_paused_position = None;
                 let mut last_media_position = None;
                 let mut last_cookie_sync = std::time::Instant::now();
@@ -272,6 +278,13 @@ fn main() {
                             "media:seek-requested",
                             serde_json::json!({ "positionMs": ms }),
                         );
+                    }
+                    MediaAction::Raise => {
+                        if let Some(win) = handle_ticker.get_webview_window("main") {
+                            let _ = win.unminimize();
+                            let _ = win.show();
+                            let _ = win.set_focus();
+                        }
                     }
                 };
 
@@ -308,13 +321,11 @@ fn main() {
                             last_ended = false;
                             ticker_interval = Duration::from_millis(500);
                             // 空闲时也更新 media session 状态
-                            if !last_media_track_id.is_empty() {
+                            if last_media_metadata.is_some() {
                                 if let Some(ref ms) = media_session {
                                     ms.stop();
                                 }
-                                last_media_track_id.clear();
-                                #[cfg(target_os = "macos")]
-                                { last_mac_metadata = None; }
+                                last_media_metadata = None;
                             }
                             continue;
                         }
@@ -400,12 +411,7 @@ fn main() {
                         let current_meta = state.media_metadata.lock().clone();
                         if let Some(meta) = current_meta {
                             // On Bilibili, parts may share an ID but have different titles/artwork.
-                            #[cfg(target_os = "macos")]
-                            let changed = last_mac_metadata.as_ref() != Some(&meta);
-                            #[cfg(not(target_os = "macos"))]
-                            let changed = meta.id != last_media_track_id;
-                            if !meta.id.is_empty() && changed {
-                                last_media_track_id = meta.id.clone();
+                            if !meta.id.is_empty() && last_media_metadata.as_ref() != Some(&meta) {
                                 ms.update_metadata(
                                     &meta.title,
                                     &meta.artist,
@@ -413,8 +419,7 @@ fn main() {
                                     meta.cover_url.as_deref(),
                                     meta.duration_ms,
                                 );
-                                #[cfg(target_os = "macos")]
-                                { last_mac_metadata = Some(meta); }
+                                last_media_metadata = Some(meta);
                             }
                         }
 
@@ -549,6 +554,8 @@ fn main() {
             macos_native::macos_take_open_files,
             #[cfg(target_os = "macos")]
             macos_native::macos_complete_quit,
+            #[cfg(target_os = "linux")]
+            linux_native::linux_take_open_files,
             library_cmd::scan_music_directory,
             library_cmd::list_playlists,
             library_cmd::create_playlist,
@@ -747,6 +754,8 @@ fn main() {
         .run(|app_handle, event| {
             #[cfg(target_os = "macos")]
             macos_native::on_run_event(app_handle, &event);
+            #[cfg(target_os = "linux")]
+            linux_native::on_run_event(app_handle, &event);
 
             #[cfg(windows)]
             if let tauri::RunEvent::WindowEvent {

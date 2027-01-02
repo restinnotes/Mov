@@ -37,8 +37,24 @@ impl OpenInbox {
 }
 
 // argv[0] is the binary. Resolve relative file arguments against the *launching*
-// process, not the first instance's cwd. Ignore LaunchServices flag values and URLs;
-// Finder/drop/picker selections, by contrast, report unsupported files to the UI.
+// process, not the first instance's cwd. Accept file:// URIs (e.g. Linux .desktop
+// Exec=%U), while ignoring flags and network URLs; file manager/drop/picker
+// selections, by contrast, report unsupported files to the UI.
+fn resolve_argument_path(arg: OsString, cwd: &Path) -> Option<PathBuf> {
+    if let Some(s) = arg.to_str() {
+        if s.is_empty() || s.starts_with('-') {
+            return None;
+        }
+        if s.contains("://") {
+            let parsed = url::Url::parse(s).ok()?;
+            return (parsed.scheme() == "file")
+                .then(|| parsed.to_file_path().ok())
+                .flatten();
+        }
+    }
+    Some(cwd.join(arg))
+}
+
 pub(crate) fn argument_paths<A: Into<OsString>>(
     args: impl IntoIterator<Item = A>,
     cwd: &Path,
@@ -46,12 +62,7 @@ pub(crate) fn argument_paths<A: Into<OsString>>(
 ) -> Vec<PathBuf> {
     args.into_iter()
         .skip(1)
-        .map(Into::into)
-        .filter(|arg| {
-            arg.to_str()
-                .is_none_or(|s| !s.is_empty() && !s.starts_with('-') && !s.contains("://"))
-        })
-        .map(|arg| cwd.join(arg))
+        .filter_map(|arg| resolve_argument_path(arg.into(), cwd))
         .filter(|path| {
             path.is_absolute()
                 && path
@@ -110,5 +121,21 @@ mod tests {
         assert_eq!(paths.len(), MAX_PENDING);
         assert_eq!(extra, 3);
         assert_eq!(queue.take(), (vec![], 0));
+    }
+
+    #[test]
+    fn desktop_file_uris_are_decoded_while_network_urls_stay_rejected() {
+        let dir = std::env::temp_dir().join("mov-linux-launch");
+        let target = dir.join("第三乐章 track 1.flac");
+        let file_uri = url::Url::from_file_path(&target).unwrap().to_string();
+        let args = [
+            "mov-desktop",
+            "--flag",
+            &file_uri,
+            "https://example.test/stream.flac",
+            "http://example.test/a.mp3",
+        ];
+        let paths = argument_paths(args.map(String::from), &dir, &["flac", "mp3"]);
+        assert_eq!(paths, vec![target]);
     }
 }

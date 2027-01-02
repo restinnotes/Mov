@@ -61,6 +61,7 @@ pub enum MediaAction {
     Next,
     Previous,
     SeekTo(u64), // position_ms
+    Raise,
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -99,13 +100,16 @@ impl MediaSessionController {
                 if let Err(e) = controls.attach(move |event: MediaControlEvent| {
                     let action = match event {
                         MediaControlEvent::Play => Some(MediaAction::Play),
-                        MediaControlEvent::Pause => Some(MediaAction::Pause),
+                        MediaControlEvent::Pause | MediaControlEvent::Stop => {
+                            Some(MediaAction::Pause)
+                        }
                         MediaControlEvent::Toggle => Some(MediaAction::Toggle),
                         MediaControlEvent::Next => Some(MediaAction::Next),
                         MediaControlEvent::Previous => Some(MediaAction::Previous),
                         MediaControlEvent::SetPosition(pos) => {
                             Some(MediaAction::SeekTo(pos.0.as_millis() as u64))
                         }
+                        MediaControlEvent::Raise => Some(MediaAction::Raise),
                         _ => None,
                     };
                     if let Some(a) = action {

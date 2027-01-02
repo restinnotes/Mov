@@ -10,9 +10,9 @@ use walkdir::WalkDir;
 const AUDIO_EXTENSIONS: &[&str] = &[
     "mp3", "flac", "ogg", "wav", "m4a", "aac", "opus", "wma", "webm", "eac3",
 ];
-// Conservative Finder associations: the app both reads tags and decodes these formats.
-// Keep this list in sync with the macOS-only bundle fileAssociations.
-#[cfg(any(target_os = "macos", test))]
+// Conservative desktop file associations: the app both reads tags and decodes these formats.
+// Keep this list in sync with tauri.macos.conf.json and tauri.linux.conf.json fileAssociations.
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
 pub const OPEN_AUDIO_EXTENSIONS: &[&str] = &["mp3", "flac", "wav", "ogg", "m4a"];
 
 // 含 gif：下载封面 sidecar 可能按 content-type 落成 .gif（ext_from_image_content_type），
@@ -235,9 +235,9 @@ fn persist_embedded_cover(picture: &lofty::picture::Picture) -> Option<String> {
     Some(dest.to_string_lossy().to_string())
 }
 
-// Finder, the Dock and the menu supply individual files, never a request to replace
-// the local library. Don't traverse siblings or look for sidecar covers in this path.
-#[cfg(any(target_os = "macos", test))]
+// File managers, desktop entries and drop events supply individual files, never a request
+// to replace the local library. Don't traverse siblings or look for sidecar covers in this path.
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
 pub fn read_opened_audio_files(paths: Vec<PathBuf>) -> ScanResult {
     let mut result = ScanResult { tracks: Vec::new(), skipped: Vec::new() };
     let mut seen = HashSet::new();

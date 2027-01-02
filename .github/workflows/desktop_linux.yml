@@ -1,0 +1,231 @@
+name: Desktop Linux
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/desktop_linux.yml"
+      - ".gitmodules"
+      - "desktop/**"
+      - "!desktop/**/*.md"
+      - "!desktop/.github/**"
+      - "website/help/**"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/desktop_linux.yml"
+      - ".gitmodules"
+      - "desktop/**"
+      - "!desktop/**/*.md"
+      - "!desktop/.github/**"
+      - "website/help/**"
+  workflow_dispatch:
+    inputs:
+      publish_prerelease:
+        description: Publish Linux packages (.deb, .rpm, .AppImage) as an experimental GitHub Pre-release
+        type: boolean
+        default: false
+      release_tag:
+        description: Pre-release tag (leave empty for linux-preview-<short-sha>)
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-linux-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Linux / ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            uname_arch: x86_64
+            runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - arch: arm64
+            uname_arch: aarch64
+            runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+    defaults:
+      run:
+        working-directory: desktop
+        shell: bash
+    env:
+      LINUX_TARGET: ${{ matrix.target }}
+      EXPECTED_ARCH: ${{ matrix.arch }}
+      EXPECTED_UNAME: ${{ matrix.uname_arch }}
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+
+      - name: Check out the pinned desktop lyrics engine
+        working-directory: .
+        run: git submodule update --init --depth 1 -- desktop/vendor/applemusic-like-lyrics
+
+      - name: Install Linux native build and packaging dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            pkg-config \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libasound2-dev \
+            libdbus-1-dev \
+            libssl-dev \
+            libxdo-dev \
+            rpm \
+            file \
+            squashfs-tools \
+            desktop-file-utils
+
+      - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
+        with:
+          package_json_file: desktop/package.json
+
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: desktop/pnpm-lock.yaml
+
+      - name: Install locked frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check Linux desktop interactions and config
+        run: node --test scripts/test-linux-desktop.mjs
+
+      - name: Verify native Rust toolchain
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$EXPECTED_UNAME"
+          # Invoking rustup in desktop/ selects the checked-in rust-toolchain.toml.
+          rustup show active-toolchain
+          rustup target add "$LINUX_TARGET"
+          test "$(rustc -vV | sed -n 's/^host: //p')" = "$LINUX_TARGET"
+
+      - name: Check and test the native backend
+        working-directory: desktop/src-tauri
+        run: |
+          cargo check --locked --all-targets --target "$LINUX_TARGET"
+          cargo test --locked --all-targets --target "$LINUX_TARGET"
+
+      - name: Build Linux bundles (.deb, .rpm, .AppImage)
+        env:
+          # Avoid linuxdeploy strip failure on newer .relr.dyn ELF sections on Ubuntu 24.04.
+          NO_STRIP: "true"
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: pnpm tauri build --ci --target "$LINUX_TARGET" --bundles deb,rpm,appimage -- --locked
+
+      - name: Verify and stage Linux bundles
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          bundle_dir="src-tauri/target/$LINUX_TARGET/release/bundle"
+          python3 scripts/verify-linux-bundles.py "$bundle_dir" "$EXPECTED_ARCH"
+
+          debs=("$bundle_dir"/deb/*.deb)
+          rpms=("$bundle_dir"/rpm/*.rpm)
+          appimages=("$bundle_dir"/appimage/*.AppImage)
+          (( ${#debs[@]} == 1 )) || { echo "Expected one .deb, found ${#debs[@]}" >&2; exit 1; }
+          (( ${#rpms[@]} == 1 )) || { echo "Expected one .rpm, found ${#rpms[@]}" >&2; exit 1; }
+          (( ${#appimages[@]} == 1 )) || { echo "Expected one .AppImage, found ${#appimages[@]}" >&2; exit 1; }
+
+          mkdir -p artifacts
+          cp "${debs[0]}" "artifacts/Mov-Linux-$EXPECTED_ARCH.deb"
+          cp "${rpms[0]}" "artifacts/Mov-Linux-$EXPECTED_ARCH.rpm"
+          cp "${appimages[0]}" "artifacts/Mov-Linux-$EXPECTED_ARCH.AppImage"
+          chmod +x "artifacts/Mov-Linux-$EXPECTED_ARCH.AppImage"
+          (cd artifacts && sha256sum \
+            "Mov-Linux-$EXPECTED_ARCH.deb" \
+            "Mov-Linux-$EXPECTED_ARCH.rpm" \
+            "Mov-Linux-$EXPECTED_ARCH.AppImage" > SHA256SUMS.txt)
+
+      - name: Upload Linux test packages
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: Mov-Linux-${{ matrix.arch }}
+          path: desktop/artifacts/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+  publish-prerelease:
+    name: Publish experimental Linux pre-release
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_prerelease
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REQUESTED_TAG: ${{ inputs.release_tag }}
+    steps:
+      - name: Download built Linux artifacts
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern 'Mov-Linux-*' --dir release-assets
+          find release-assets -type f -print
+
+      - name: Stage packages and combined checksums
+        run: |
+          set -euo pipefail
+          mkdir -p staged
+          for arch in x86_64 arm64; do
+            cp "release-assets/Mov-Linux-$arch/Mov-Linux-$arch.deb" staged/
+            cp "release-assets/Mov-Linux-$arch/Mov-Linux-$arch.rpm" staged/
+            cp "release-assets/Mov-Linux-$arch/Mov-Linux-$arch.AppImage" staged/
+          done
+          cat release-assets/Mov-Linux-x86_64/SHA256SUMS.txt \
+              release-assets/Mov-Linux-arm64/SHA256SUMS.txt > staged/SHA256SUMS.txt
+          (cd staged && sha256sum -c SHA256SUMS.txt)
+
+      - name: Create or update GitHub Pre-release
+        run: |
+          set -euo pipefail
+          short_sha="${GITHUB_SHA::7}"
+          tag="${REQUESTED_TAG:-linux-preview-$short_sha}"
+          {
+            echo '> **⚠️ 实验性 Linux 预览版（未经全发行版真机验收）**'
+            echo '>'
+            echo '> 本包由 GitHub Actions 在 Ubuntu 24.04（`x86_64` 与 `arm64`）原生编译，并通过了单元测试与包结构/ELF/桌面入口校验。欢迎 Linux 用户帮忙对照 [Linux 验收清单](https://github.com/restinnotes/Mov/blob/main/docs/LINUX-SMOKE.md) 试跑，遇到问题欢迎提 [Issue](https://github.com/restinnotes/Mov/issues) 或直接提 PR！'
+            echo ''
+            echo '### 下载选择'
+            echo '- **Debian / Ubuntu（x86_64 / arm64）**：`Mov-Linux-x86_64.deb` / `Mov-Linux-arm64.deb`'
+            echo '- **Fedora / RHEL / openSUSE（x86_64 / arm64）**：`Mov-Linux-x86_64.rpm` / `Mov-Linux-arm64.rpm`'
+            echo '- **通用 AppImage（x86_64 / arm64）**：`Mov-Linux-x86_64.AppImage` / `Mov-Linux-arm64.AppImage`（下载后执行 `chmod +x` 即可运行）'
+            echo '- **校验文件**：`SHA256SUMS.txt`（运行 `sha256sum -c SHA256SUMS.txt` 校验完整性）'
+            echo ''
+            echo '### 环境提示'
+            echo '- 依赖 WebKitGTK 4.1、GTK 3、ALSA（PipeWire / PulseAudio 兼容层）与 D-Bus（MPRIS 媒体控制）。'
+            echo '- 应用默认设置 `WEBKIT_DISABLE_DMABUF_RENDERER=1` 以规避部分 NVIDIA 闭源驱动及虚拟机下的 WebKitGTK 白屏/WebGL 异常；若需启用 DMABUF 硬件合成，可显式设置 `WEBKIT_DISABLE_DMABUF_RENDERER=0`。'
+            echo ''
+            echo '### English summary'
+            echo 'Experimental Linux preview builds (`x86_64` and `arm64` in `.deb`, `.rpm`, and `.AppImage` formats, built on Ubuntu 24.04). Feedback, bug reports, and PRs are very welcome!'
+          } > release-notes.md
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" staged/* --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --prerelease --latest=false --notes-file release-notes.md
+          else
+            gh release create "$tag" staged/* --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "Mov. Linux Preview ($tag)" \
+              --prerelease --latest=false \
+              --notes-file release-notes.md
+          fi

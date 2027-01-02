@@ -2377,10 +2377,10 @@ fn audio_control_loop(
                             return false;
                         }
                         // An in-place rebuild keeps the same track generation.
-                        // Ignore a late CoreAudio error from the *previous* unit.
-                        #[cfg(target_os = "macos")]
+                        // Ignore a late audio error from the *previous* unit/stream.
+                        #[cfg(any(target_os = "macos", target_os = "linux"))]
                         { session.shared.device_lost.load(Ordering::Acquire) }
-                        #[cfg(not(target_os = "macos"))]
+                        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
                         { true }
                     });
                 if !matches_current {
@@ -2394,19 +2394,20 @@ fn audio_control_loop(
                     target: "cpal-output",
                     "output device lost generation={lost_generation}, rebuilding on default device",
                 );
-                // CoreAudio can briefly have no default route after wake or
-                // unplug. Keep the decoder/position instead of reporting EOF.
-                #[cfg(target_os = "macos")]
+                // CoreAudio / Linux ALSA-PipeWire can briefly have no default route
+                // after wake, daemon restart or unplug. Keep the decoder/position
+                // instead of reporting EOF.
+                #[cfg(any(target_os = "macos", target_os = "linux"))]
                 {
                     match OutputDeviceProfile::open_default() {
                         Ok(profile) => output_profile = Some(profile),
                         Err(error) => {
-                            log::info!(target: "cpal-output", "no usable CoreAudio output yet; retaining session: {error}");
+                            log::info!(target: "cpal-output", "no usable audio output yet; retaining session: {error}");
                             continue;
                         }
                     }
                 }
-                #[cfg(not(target_os = "macos"))]
+                #[cfg(not(any(target_os = "macos", target_os = "linux")))]
                 { output_profile = None; }
                 rebuild_session_in_place(
                     &mut current,
@@ -2535,11 +2536,11 @@ fn sync_output_device_if_changed(
     let changed = output_profile
         .as_ref()
         .is_some_and(|profile| !profile.matches_current_default());
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     let lost = current.as_ref().is_some_and(|s| s.shared.device_lost.load(Ordering::Acquire));
-    // A failed route may return with exactly the same ID and format. Retry
-    // the expired unit even then, including on user-initiated resume.
-    #[cfg(target_os = "macos")]
+    // A failed route may return with exactly the same ID/name and format. Retry
+    // the expired unit/stream even then, including on user-initiated resume.
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     let changed = changed || lost;
     if !changed {
         return false;
@@ -2551,7 +2552,7 @@ fn sync_output_device_if_changed(
     let next_profile = match OutputDeviceProfile::open_default() {
         Ok(profile) => profile,
         Err(error) => {
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
             if lost { return false; } // the initial error already logged this route
             log::warn!(
                 target: "cpal-output",

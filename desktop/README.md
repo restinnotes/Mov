@@ -5,7 +5,7 @@
 <p align="center"><img src="app-icon.png" width="128" alt="Mov."></p>
 
 <p align="center">
-  Mov. 桌面端是面向古典乐迷的桌面播放器（主维护 Windows，macOS 提供实验性预览版），基于 Tauri 2、Vue 3 与 Rust 构建，与 Mov. Android 端共用歌单、收听统计与跨设备续听。
+  Mov. 桌面端是面向古典乐迷的桌面播放器（主维护 Windows，macOS 与 Linux 提供实验性预览版），基于 Tauri 2、Vue 3 与 Rust 构建，与 Mov. Android 端共用歌单、收听统计与跨设备续听。
 </p>
 
 <p align="center">
@@ -61,11 +61,13 @@ Mov. Desktop (Tauri 2)
 
 - **Windows**：Visual Studio C++ 生成工具、WebView2 运行时
 - **macOS**：Xcode Command Line Tools（实验性构建，ad-hoc 签名、未经真机测试）
-- **Linux**（Debian / Ubuntu）：
+- **Linux**（Debian / Ubuntu 24.04+，实验性构建，支持 `.deb` / `.rpm` / `.AppImage`）：
   ```bash
-  sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev \
-    librsvg2-dev patchelf libasound2-dev
+  sudo apt-get install -y build-essential pkg-config libwebkit2gtk-4.1-dev \
+    libayatana-appindicator3-dev librsvg2-dev patchelf libasound2-dev \
+    libdbus-1-dev libssl-dev libxdo-dev rpm file squashfs-tools
   ```
+  > Ubuntu 22.04 / Debian 12 如无 `libayatana-appindicator3-dev`，可改用 `libappindicator3-dev`。打包 AppImage 若在 Ubuntu 24.04 遇到 `linuxdeploy` strip 报错，请设置 `NO_STRIP=true`。真机验收清单见 [docs/LINUX-SMOKE.md](../docs/LINUX-SMOKE.md)。
 
 ```bash
 git clone --recurse-submodules https://github.com/restinnotes/Mov.git

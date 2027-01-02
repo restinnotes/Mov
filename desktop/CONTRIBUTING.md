@@ -57,10 +57,11 @@
 
 - **Windows**：Visual Studio C++ Build Tools、WebView2 运行时
 - **macOS**：Xcode Command Line Tools
-- **Linux**（Debian/Ubuntu）：
+- **Linux**（Debian / Ubuntu 24.04+）：
   ```bash
-  sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev \
-    librsvg2-dev patchelf libasound2-dev
+  sudo apt-get install -y build-essential pkg-config libwebkit2gtk-4.1-dev \
+    libayatana-appindicator3-dev librsvg2-dev patchelf libasound2-dev \
+    libdbus-1-dev libssl-dev libxdo-dev rpm file squashfs-tools
   ```
 
 补充说明：
@@ -110,6 +111,7 @@ cargo clippy         # lint（交付要求零警告）
   Linux：`deb/` + `rpm/` + `appimage/`）。
 - macOS：在 `desktop/` 执行 `pnpm install --frozen-lockfile` 和 `pnpm tauri build --bundles dmg -- --locked` 即可构建当前芯片的安装包。可用 `python3 scripts/verify-macos-dmg.py src-tauri/target/release/bundle/dmg/*.dmg "$(uname -m)"` 检查单一产物。
 - [Desktop macOS CI](../.github/workflows/desktop_macos.yml) 在相关 PR、main 代码变更或手动运行时，用 Apple 芯片和 Intel 两台原生 runner 分别测试、构建并上传 DMG。不会打标签或发布 Release。安装及签名说明见[桌面端 README](README.md#macos-测试安装包)。
+- Linux：在 `desktop/` 执行 `pnpm install --frozen-lockfile` 和 `NO_STRIP=true pnpm tauri build --bundles deb,rpm,appimage -- --locked` 即可构建当前架构的安装包，并用 `python3 scripts/verify-linux-bundles.py src-tauri/target/release/bundle "$(uname -m | sed 's/aarch64/arm64/')"` 校验包结构和 `.desktop` 入口。[Desktop Linux CI](../.github/workflows/desktop_linux.yml) 会在 `ubuntu-24.04`（`x86_64`）和 `ubuntu-24.04-arm`（`arm64`）上原生测试、打包并上传 `.deb` / `.rpm` / `.AppImage`。
 
 安全提醒：
 

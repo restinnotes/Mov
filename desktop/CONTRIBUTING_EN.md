@@ -59,10 +59,11 @@ Platform dependencies:
 
 - **Windows**: Visual Studio C++ Build Tools, WebView2 runtime
 - **macOS**: Xcode Command Line Tools
-- **Linux** (Debian/Ubuntu):
+- **Linux** (Debian / Ubuntu 24.04+):
   ```bash
-  sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev \
-    librsvg2-dev patchelf libasound2-dev
+  sudo apt-get install -y build-essential pkg-config libwebkit2gtk-4.1-dev \
+    libayatana-appindicator3-dev librsvg2-dev patchelf libasound2-dev \
+    libdbus-1-dev libssl-dev libxdo-dev rpm file squashfs-tools
   ```
 
 Notes:
@@ -112,6 +113,7 @@ number **7 times** to unlock developer mode and the `Debug` page
   macOS: `dmg/`; Linux: `deb/` + `rpm/` + `appimage/`).
 - On a Mac, run `pnpm install --frozen-lockfile` and `pnpm tauri build --bundles dmg -- --locked` in `desktop/` to build for the host architecture. With one DMG in the output directory, check it with `python3 scripts/verify-macos-dmg.py src-tauri/target/release/bundle/dmg/*.dmg "$(uname -m)"`.
 - [Desktop macOS CI](../.github/workflows/desktop_macos.yml) tests and builds natively on Apple silicon and Intel for relevant pull requests and main-branch changes, or when manually dispatched. It uploads the DMGs without tagging or publishing a release. See the [desktop README](README_EN.md#macos-test-installer) for installation and signing details.
+- On Linux, run `pnpm install --frozen-lockfile` and `NO_STRIP=true pnpm tauri build --bundles deb,rpm,appimage -- --locked` in `desktop/`, then verify the outputs with `python3 scripts/verify-linux-bundles.py src-tauri/target/release/bundle "$(uname -m | sed 's/aarch64/arm64/')"`. [Desktop Linux CI](../.github/workflows/desktop_linux.yml) tests and builds natively on `ubuntu-24.04` (`x86_64`) and `ubuntu-24.04-arm` (`arm64`) and uploads `.deb`, `.rpm`, and `.AppImage` artifacts.
 
 Security reminders:
 

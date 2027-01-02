@@ -19,6 +19,7 @@ export function detectPlatform(): DesktopPlatform {
 }
 
 export const isMacPlatform = detectPlatform() === 'mac'
+export const isLinuxPlatform = detectPlatform() === 'linux'
 
 /// 主修饰键是否按下：macOS 为 ⌘，其余为 Ctrl
 export function hasPrimaryModifier(event: KeyboardEvent): boolean {

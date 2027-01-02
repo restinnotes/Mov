@@ -5,7 +5,7 @@
 <p align="center"><img src="app-icon.png" width="128" alt="Mov."></p>
 
 <p align="center">
-  Mov. Desktop is a classical music player for Windows (with an experimental macOS preview) built with Tauri 2, Vue 3, and Rust. Playlists, listening stats, and cross-device handoff stay in sync with Mov. for Android.
+  Mov. Desktop is a classical music player for Windows (with experimental macOS and Linux previews) built with Tauri 2, Vue 3, and Rust. Playlists, listening stats, and cross-device handoff stay in sync with Mov. for Android.
 </p>
 
 <p align="center">
@@ -61,11 +61,13 @@ Prerequisites: **Node.js 20+**, **pnpm 9.15.9**, **Rust 1.95.0** (pinned in `rus
 
 - **Windows**: Visual Studio C++ Build Tools and WebView2 Runtime
 - **macOS**: Xcode Command Line Tools (experimental build, ad-hoc signed, untested on real hardware)
-- **Linux** (Debian / Ubuntu):
+- **Linux** (Debian / Ubuntu 24.04+, experimental `.deb` / `.rpm` / `.AppImage` builds):
   ```bash
-  sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev \
-    librsvg2-dev patchelf libasound2-dev
+  sudo apt-get install -y build-essential pkg-config libwebkit2gtk-4.1-dev \
+    libayatana-appindicator3-dev librsvg2-dev patchelf libasound2-dev \
+    libdbus-1-dev libssl-dev libxdo-dev rpm file squashfs-tools
   ```
+  > On Ubuntu 22.04 / Debian 12, use `libappindicator3-dev` if `libayatana-appindicator3-dev` is unavailable. On Ubuntu 24.04, set `NO_STRIP=true` when bundling AppImage to avoid `linuxdeploy` strip errors on `.relr.dyn`. See [docs/LINUX-SMOKE.md](../docs/LINUX-SMOKE.md) for the Linux acceptance checklist.
 
 ```bash
 git clone --recurse-submodules https://github.com/restinnotes/Mov.git

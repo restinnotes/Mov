@@ -7,8 +7,9 @@ import { normalizeTrack, usePlayerStore } from '@/stores/player'
 import { useSourceInspectorStore } from '@/stores/sourceInspector'
 import { clearBiliVideoPagesCache } from '@/modules/playback/biliParts'
 import { useToastStore } from '@/stores/toast'
-import { isMacPlatform } from '@/modules/shortcuts/platform'
+import { isLinuxPlatform, isMacPlatform } from '@/modules/shortcuts/platform'
 import { connectMacDesktop, queueWithOpenFiles, type OpenFileBatch } from '@/modules/macos/desktopBridge'
+import { connectLinuxDesktop } from '@/modules/linux/desktopBridge'
 import { useDownloadStore } from '@/stores/download'
 import { useTrackDownload } from '@/stores/trackDownload'
 import { usePlaybackStatsStore } from '@/stores/playbackStats'
@@ -44,6 +45,7 @@ const MovSleepTimerModal = defineAsyncComponent(() => import('@/components/mov/M
 const MovOnboardingModal = defineAsyncComponent(() => import('@/components/mov/MovOnboardingModal.vue'))
 const MovOriginalTitleModal = defineAsyncComponent(() => import('@/components/mov/MovOriginalTitleModal.vue'))
 const MovNeteaseArtistPickerModal = defineAsyncComponent(() => import('@/components/mov/MovNeteaseArtistPickerModal.vue'))
+const LinuxResizeHandles = defineAsyncComponent(() => import('@/components/LinuxResizeHandles.vue'))
 import { clearTrackClickHintRequest, trackClickHintRequested } from '@/modules/playback/trackRow'
 import { useMovWorkspaceStore } from '@/stores/movWorkspace'
 import { applyTheme } from '@/utils/theme'
@@ -60,6 +62,7 @@ function isDesktopDemoStub(): boolean {
   return false
 }
 if (isMacPlatform) document.documentElement.classList.add('platform-mac')
+if (isLinuxPlatform) document.documentElement.classList.add('platform-linux')
 
 const { t } = useI18n()
 const player = usePlayerStore()
@@ -164,6 +167,7 @@ let stopHandoff: (() => void) | undefined
 let stopOpenStats: (() => void) | undefined
 let closeFlushDone = false
 let macDesktop: ReturnType<typeof connectMacDesktop> | undefined
+let linuxDesktop: ReturnType<typeof connectLinuxDesktop> | undefined
 
 async function flushForQuit() {
   player.flushPlayerState()
@@ -176,25 +180,38 @@ function openNativeView(help = false) {
   void router.push({ name: 'settings', hash: help ? '#guide' : '' })
 }
 
+function handleOpenedLocalFiles({ tracks, skipped }: OpenFileBatch<Record<string, unknown>>) {
+  const toast = useToastStore()
+  const opened = queueWithOpenFiles(player.queue, tracks.map(normalizeTrack))
+  if (opened) player.playAll(opened.queue, opened.firstId)
+  if (skipped.length) {
+    const item = skipped[0]
+    const name = item.path.split('/').pop() || '文件'
+    toast.show(`已跳过 ${skipped.length} 项：${name}（${item.reason}）`, 'info', 6000)
+  }
+}
+
 function attachMacDesktop() {
   const toast = useToastStore()
   return connectMacDesktop({
     listen: (name, callback) => listen(name, callback, { target: 'main' }),
     take: () => invoke<OpenFileBatch<Record<string, unknown>>>('macos_take_open_files'),
-    opened: ({ tracks, skipped }) => {
-      const opened = queueWithOpenFiles(player.queue, tracks.map(normalizeTrack))
-      if (opened) player.playAll(opened.queue, opened.firstId)
-      if (skipped.length) {
-        const item = skipped[0]
-        const name = item.path.split('/').pop() || '文件'
-        toast.show(`已跳过 ${skipped.length} 项：${name}（${item.reason}）`, 'info', 6000)
-      }
-    },
+    opened: handleOpenedLocalFiles,
     settings: () => openNativeView(),
     help: () => openNativeView(true),
     flush: flushForQuit,
     completeQuit: () => invoke('macos_complete_quit'),
     failed: which => toast.error(which === 'open' ? '无法读取待打开的文件，请重试' : '暂时无法连接 macOS 菜单'),
+  })
+}
+
+function attachLinuxDesktop() {
+  const toast = useToastStore()
+  return connectLinuxDesktop({
+    listen: (name, callback) => listen(name, callback, { target: 'main' }),
+    take: () => invoke<OpenFileBatch<Record<string, unknown>>>('linux_take_open_files'),
+    opened: handleOpenedLocalFiles,
+    failed: which => toast.error(which === 'open' ? '无法读取待打开的文件，请重试' : '暂时无法连接桌面文件打开通道'),
   })
 }
 
@@ -380,15 +397,19 @@ onMounted(async () => {
   const authStore = useAuthStore()
   window.addEventListener('beforeunload', handleBeforeUnload)
   window.addEventListener('pagehide', handleBeforeUnload)
+  // 提前注册系统媒体键/MPRIS/SMTC/Now Playing 监听，保证恢复队列后首次按硬件媒体键也能起播
+  player.initMediaCommands()
   if (isMacPlatform) {
     // Cmd+W/red closes to the Dock without destroying playback. Rust owns close;
     // only an actual Quit requests the async persistence handshake.
-    player.initMediaCommands()
     macDesktop = attachMacDesktop()
   } else {
     try {
       unlistenCloseRequested = await getCurrentWindow().onCloseRequested(handleCloseRequested)
     } catch { /* Browser previews rely on pagehide/beforeunload. */ }
+    if (isLinuxPlatform) {
+      linuxDesktop = attachLinuxDesktop()
+    }
   }
 
   // Rust 配置是启动后的规范来源，本地影子只负责首屏快速显示
@@ -484,6 +505,7 @@ onMounted(async () => {
   }
   await player.applyPersistedSettings()
   void macDesktop?.playerReady()
+  void linuxDesktop?.playerReady()
   if (route.name === 'home' && settingsStore.defaultScreen !== 'home') {
     await router.replace({ name: settingsStore.defaultScreen })
   }
@@ -551,6 +573,7 @@ onUnmounted(() => {
   window.removeEventListener('mov:focus-search', requestGlobalSearchFocus)
   window.removeEventListener('online', useSyncStore().reconnect)
   macDesktop?.dispose()
+  linuxDesktop?.dispose()
   stopHandoff?.()
   stopOpenStats?.()
   player.flushPlayerState()
@@ -635,6 +658,7 @@ onUnmounted(() => {
     />
 
     <AppToast />
+    <LinuxResizeHandles v-if="isLinuxPlatform" />
   </div>
 
 </template>

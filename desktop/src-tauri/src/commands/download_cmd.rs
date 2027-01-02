@@ -1365,12 +1365,15 @@ pub async fn reveal_file(path: String) -> AppResult<()> {
     }
     #[cfg(target_os = "linux")]
     {
-        // xdg-open on parent directory
-        if let Some(parent) = p.parent() {
-            std::process::Command::new("xdg-open")
-                .arg(parent)
-                .spawn()
-                .map_err(|e| AppError::Other(e.to_string()))?;
+        // Prefer freedesktop FileManager1 (highlights the file in Nautilus/Dolphin/Thunar),
+        // falling back to xdg-open on the parent directory for minimal WMs.
+        if tauri_plugin_opener::reveal_item_in_dir(p).is_err() {
+            if let Some(parent) = p.parent() {
+                std::process::Command::new("xdg-open")
+                    .arg(parent)
+                    .spawn()
+                    .map_err(|e| AppError::Other(e.to_string()))?;
+            }
         }
     }
     Ok(())

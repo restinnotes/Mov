@@ -160,10 +160,12 @@ mod encrypted_secret_storage {
     fn compute_machine_identity() -> Vec<u8> {
         #[cfg(target_os = "linux")]
         {
-            if let Ok(id) = std::fs::read_to_string("/etc/machine-id") {
-                let id = id.trim();
-                if !id.is_empty() {
-                    return id.as_bytes().to_vec();
+            for path in ["/etc/machine-id", "/var/lib/dbus/machine-id"] {
+                if let Ok(id) = std::fs::read_to_string(path) {
+                    let id = id.trim();
+                    if !id.is_empty() {
+                        return id.as_bytes().to_vec();
+                    }
                 }
             }
         }
@@ -589,16 +591,17 @@ fn delete_keyring_secret(key: &str) -> bool {
     let Ok(entry) = keyring::Entry::new(SERVICE_NAME, key) else {
         return false;
     };
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
-        // Native Keychain supports delete. Missing is already success; never
-        // create an empty legacy item (or try a write after a user denial).
+        // Native Keychain and freedesktop Secret Service support delete. Missing
+        // is already success; never create an empty legacy item (or wake up a
+        // locked keyring daemon / prompt after a user denial).
         matches!(
             entry.delete_credential(),
             Ok(()) | Err(keyring::Error::NoEntry)
         )
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         if entry.delete_credential().is_ok() {
             return true;
