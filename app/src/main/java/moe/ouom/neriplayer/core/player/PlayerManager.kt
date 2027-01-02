@@ -111,6 +111,8 @@ import moe.ouom.neriplayer.core.player.model.normalizePlaybackPitch
 import moe.ouom.neriplayer.core.player.model.normalizePlaybackSpeed
 import moe.ouom.neriplayer.core.player.model.normalizePlaybackVolumeBalance
 import moe.ouom.neriplayer.core.player.debug.UsbExclusiveDebugLogger
+import moe.ouom.neriplayer.core.player.policy.audio.CallInterruptedPlaybackState
+import moe.ouom.neriplayer.core.player.policy.audio.isCallAudioMode
 import moe.ouom.neriplayer.core.player.policy.command.PlaybackCommand
 import moe.ouom.neriplayer.core.player.policy.command.PlaybackCommandSource
 import moe.ouom.neriplayer.core.player.policy.command.TimelinePlaybackStart
@@ -291,6 +293,19 @@ object PlayerManager {
 
     @Volatile
     internal var sleepingForAudioOffload: Boolean = false
+
+    @Volatile
+    internal var offloadedPlaybackActive: Boolean = false
+
+    @Volatile
+    internal var callAudioModeActive: Boolean = false
+
+    @Volatile
+    internal var callAudioOutputResetPending: Boolean = false
+
+    internal var callInterruptedPlaybackState: CallInterruptedPlaybackState? = null
+    internal var callPostEndResumeJob: Job? = null
+    internal var audioModeChangedListener: Any? = null
 
     @Volatile
     internal var interactiveNowPlayingVisible: Boolean = false
@@ -991,9 +1006,43 @@ object PlayerManager {
         }
     }
 
+    internal fun isCallAudioModeActive(): Boolean {
+        if (callAudioModeActive) return true
+        if (!isApplicationInitialized()) return false
+        val audioManager = application.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            ?: return false
+        val liveCallMode = runCatching { isCallAudioMode(audioManager.mode) }.getOrDefault(false)
+        if (liveCallMode) {
+            callAudioModeActive = true
+        }
+        return liveCallMode
+    }
+
+    internal fun clearCallInterruptedPlaybackState(
+        reason: String,
+        cancelResumeJob: Boolean = true,
+        clearOutputResetPending: Boolean = false
+    ) {
+        if (cancelResumeJob) {
+            callPostEndResumeJob?.cancel()
+            callPostEndResumeJob = null
+        }
+        if (callInterruptedPlaybackState != null) {
+            NPLogger.d(
+                "NERI-PlayerManager",
+                "clearCallInterruptedPlaybackState(): reason=$reason"
+            )
+            callInterruptedPlaybackState = null
+        }
+        if (clearOutputResetPending) {
+            callAudioOutputResetPending = false
+        }
+    }
+
     internal fun applyAudioFocusPolicyOnMainThread() {
         if (!::player.isInitialized) return
-        val useUsbExclusiveFocusGuard = shouldUseUsbExclusiveFocusGuard()
+        val inCallMode = isCallAudioModeActive()
+        val useUsbExclusiveFocusGuard = !inCallMode && shouldUseUsbExclusiveFocusGuard()
         val bypassPlatformFocus = shouldBypassPlatformAudioFocusForUsbExclusive()
         val handleFocus = !allowMixedPlaybackEnabled && !bypassPlatformFocus
         UsbExclusiveDebugLogger.logFocusPolicy(
@@ -1010,10 +1059,10 @@ object PlayerManager {
             context = application,
             enabled = useUsbExclusiveFocusGuard,
             allowMixedPlayback = allowMixedPlaybackEnabled,
-            usbExclusivePlayback = usbExclusivePlaybackEnabled,
+            usbExclusivePlayback = usbExclusivePlaybackEnabled && !inCallMode,
             usbExclusiveNativeActive = useUsbExclusiveFocusGuard,
             transportActive = isTransportActiveWithoutInitialization(),
-            reason = "apply_audio_focus_policy"
+            reason = if (inCallMode) "apply_audio_focus_policy_in_call" else "apply_audio_focus_policy"
         )
     }
 
@@ -1106,6 +1155,7 @@ object PlayerManager {
             "resetForListenTogetherJoin(): currentSong=${_currentSongFlow.value?.name}, queueSize=${currentPlaylist.size}, currentIndex=$currentIndex, isPlaying=${_isPlayingFlow.value}, stack=[${debugStackHint()}]"
         )
         cancelPendingPauseRequest(resetVolumeToFull = true)
+        clearCallInterruptedPlaybackState("listen_together_reset", clearOutputResetPending = true)
         clearListenTogetherSafetyPause()
         playbackRequestToken += 1
         cancelPlaybackStartupWatchdog(reason = "listen_together_reset")

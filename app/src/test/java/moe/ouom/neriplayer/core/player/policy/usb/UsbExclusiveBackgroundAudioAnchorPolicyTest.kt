@@ -37,6 +37,14 @@ class UsbExclusiveBackgroundAudioAnchorPolicyTest {
                 usbExclusivePlaybackActive = false
             )
         )
+        assertFalse(
+            shouldRunUsbExclusiveBackgroundAudioAnchor(
+                appInForeground = false,
+                serviceForeground = true,
+                usbExclusivePlaybackActive = true,
+                callAudioModeActive = true
+            )
+        )
     }
 
     @Test

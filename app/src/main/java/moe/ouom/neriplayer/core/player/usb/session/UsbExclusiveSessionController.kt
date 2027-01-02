@@ -2433,6 +2433,7 @@ object UsbExclusiveSessionController {
         if (contains("set_alt", ignoreCase = true)) return false
         if (contains("nativeOpen", ignoreCase = true)) return false
         return contains("usb_exclusive_disabled", ignoreCase = true) ||
+            contains("call_audio_mode", ignoreCase = true) ||
             contains("release", ignoreCase = true) ||
             contains("failover", ignoreCase = true) ||
             contains("native_failure", ignoreCase = true) ||

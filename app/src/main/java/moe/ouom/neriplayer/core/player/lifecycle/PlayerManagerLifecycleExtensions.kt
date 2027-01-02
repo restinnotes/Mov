@@ -8,9 +8,11 @@ import android.content.Context
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import androidx.core.content.ContextCompat
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BluetoothAudio
 import androidx.compose.material.icons.filled.Headset
@@ -84,7 +86,13 @@ import moe.ouom.neriplayer.core.player.playlist.PlayerFavoritesController
 import moe.ouom.neriplayer.core.player.policy.audio.BLUETOOTH_DISCONNECT_CONFIRMATION_SAMPLE_COUNT
 import moe.ouom.neriplayer.core.player.policy.audio.BLUETOOTH_DISCONNECT_CONFIRM_INITIAL_DELAY_MS
 import moe.ouom.neriplayer.core.player.policy.audio.BLUETOOTH_DISCONNECT_CONFIRM_SAMPLE_INTERVAL_MS
+import moe.ouom.neriplayer.core.player.policy.audio.CALL_AUDIO_POST_END_SETTLE_DELAY_MS
+import moe.ouom.neriplayer.core.player.policy.audio.CallInterruptedPlaybackState
+import moe.ouom.neriplayer.core.player.policy.audio.isCallAudioMode
+import moe.ouom.neriplayer.core.player.policy.audio.shouldAutoResumePlaybackAfterCall
 import moe.ouom.neriplayer.core.player.policy.audio.shouldConfirmBluetoothDisconnect
+import moe.ouom.neriplayer.core.player.policy.audio.shouldReleaseAudioOutputForCallMode
+import moe.ouom.neriplayer.data.model.stableKey
 import moe.ouom.neriplayer.core.player.policy.command.PlaybackCommandSource
 import moe.ouom.neriplayer.core.player.policy.command.shouldClearResumePlaybackRequestOnPlayWhenReadyPause
 import moe.ouom.neriplayer.core.player.policy.command.shouldResumeSilentlyForListenTogetherNoisyPause
@@ -625,6 +633,7 @@ internal fun PlayerManager.initializeImpl(
         updateAudioOffloadPreferences("player_initialize")
         player.addAudioOffloadListener(object : ExoPlayer.AudioOffloadListener {
             override fun onOffloadedPlayback(isOffloadedPlayback: Boolean) {
+                offloadedPlaybackActive = isOffloadedPlayback
                 moe.ouom.neriplayer.core.classical.LowPowerDiagnostics.onOffloadedPlaybackChanged(isOffloadedPlayback)
                 NPLogger.i(
                     "NERI-PlayerManager",
@@ -891,8 +900,14 @@ internal fun PlayerManager.initializeImpl(
                 )
                 if (playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) {
                     resetPlaybackRuntimeWatchdog(reason = "playback_suppression_entered")
-                } else if (player.playWhenReady && playbackProgressAdvanceReported) {
-                    schedulePlaybackRuntimeWatchdog(reason = "suppression_cleared")
+                    if (playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS) {
+                        syncCallAudioModeFromSystem("transient_audio_focus_loss")
+                    }
+                } else {
+                    syncCallAudioModeFromSystem("suppression_cleared")
+                    if (player.playWhenReady && playbackProgressAdvanceReported) {
+                        schedulePlaybackRuntimeWatchdog(reason = "suppression_cleared")
+                    }
                 }
             }
 
@@ -1404,6 +1419,7 @@ internal fun PlayerManager.initializeImpl(
             val audioManager: AudioManager = application.getSystemService(Context.AUDIO_SERVICE) as AudioManager
             audioDeviceCallback?.let { audioManager.unregisterAudioDeviceCallback(it) }
             audioDeviceCallback = null
+            unregisterAudioModeChangedListener(audioManager)
             NPLogger.d("NERI-PlayerManager", "initialize(): rollback unregistered audio device callback")
         }.onFailure {
             NPLogger.w("NERI-PlayerManager", "initialize(): rollback unregister audio callback failed: ${it.message}")
@@ -1649,7 +1665,299 @@ private fun PlayerManager.setupAudioDeviceCallback() {
     }
     audioDeviceCallback = deviceCallback
     audioManager.registerAudioDeviceCallback(deviceCallback, Handler(Looper.getMainLooper()))
+    setupAudioModeChangedListener(audioManager)
     NPLogger.d("NERI-PlayerManager", "setupAudioDeviceCallback(): callback registered")
+}
+
+private fun PlayerManager.setupAudioModeChangedListener(audioManager: AudioManager) {
+    val initialMode = runCatching { audioManager.mode }.getOrDefault(AudioManager.MODE_NORMAL)
+    callAudioModeActive = isCallAudioMode(initialMode)
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    unregisterAudioModeChangedListener(audioManager)
+    val listener = AudioManager.OnModeChangedListener { mode ->
+        handleAudioModeChanged(mode, source = "audio_mode_listener")
+    }
+    runCatching {
+        audioManager.addOnModeChangedListener(
+            ContextCompat.getMainExecutor(application),
+            listener
+        )
+        audioModeChangedListener = listener
+        NPLogger.d(
+            "NERI-PlayerManager",
+            "setupAudioModeChangedListener(): registered, initialMode=$initialMode"
+        )
+    }.onFailure { error ->
+        NPLogger.w("NERI-PlayerManager", "setupAudioModeChangedListener(): registration failed", error)
+    }
+}
+
+private fun PlayerManager.unregisterAudioModeChangedListener(audioManager: AudioManager) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+        audioModeChangedListener = null
+        return
+    }
+    val listener = audioModeChangedListener as? AudioManager.OnModeChangedListener
+    audioModeChangedListener = null
+    if (listener != null) {
+        runCatching {
+            audioManager.removeOnModeChangedListener(listener)
+        }.onFailure { error ->
+            NPLogger.w("NERI-PlayerManager", "unregisterAudioModeChangedListener(): failed", error)
+        }
+    }
+}
+
+internal fun PlayerManager.syncCallAudioModeFromSystem(reason: String) {
+    if (!initialized || !isApplicationInitialized()) return
+    val audioManager = application.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+    val mode = runCatching { audioManager.mode }.getOrDefault(AudioManager.MODE_NORMAL)
+    handleAudioModeChanged(mode, source = reason)
+}
+
+internal fun PlayerManager.syncCallAudioModeOnForeground(reason: String) {
+    if (!initialized || !isApplicationInitialized()) return
+    if (Looper.myLooper() != Looper.getMainLooper()) {
+        mainScope.launch { syncCallAudioModeOnForeground(reason) }
+        return
+    }
+    val audioManager = application.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+    _currentAudioDevice.value = getCurrentAudioDevice(audioManager)
+    val mode = runCatching { audioManager.mode }.getOrDefault(AudioManager.MODE_NORMAL)
+    handleAudioModeChanged(mode, source = reason)
+    if (
+        !callAudioModeActive &&
+        callAudioOutputResetPending &&
+        isPlayerInitialized() &&
+        player.currentMediaItem != null &&
+        player.playbackState != Player.STATE_IDLE &&
+        !player.playWhenReady &&
+        !player.isPlaying
+    ) {
+        val positionMs = maxOf(
+            player.currentPosition.coerceAtLeast(0L),
+            _playbackPositionMs.value.coerceAtLeast(0L)
+        )
+        val mediaItemIndex = player.currentMediaItemIndex.coerceAtLeast(0)
+        callInterruptedPlaybackState = CallInterruptedPlaybackState(
+            songKey = _currentSongFlow.value?.stableKey(),
+            mediaItemIndex = mediaItemIndex,
+            positionMs = positionMs,
+            shouldAutoResume = false,
+            interruptedRouteWasHeadsetLike =
+                _currentAudioDevice.value?.type?.let(::isHeadsetLikeOutput) == true
+        )
+        runCatching {
+            player.playWhenReady = false
+            player.stop()
+        }
+        _playerPlaybackStateFlow.value = Player.STATE_IDLE
+        _playbackPositionMs.value = positionMs
+        callAudioOutputResetPending = false
+        NPLogger.i(
+            "NERI-PlayerManager",
+            "syncCallAudioModeOnForeground(): released stale paused audio output after call reason=$reason pos=$positionMs"
+        )
+    }
+}
+
+internal fun PlayerManager.handleAudioModeChanged(mode: Int, source: String) {
+    if (!initialized) return
+    if (Looper.myLooper() != Looper.getMainLooper()) {
+        mainScope.launch { handleAudioModeChanged(mode, source) }
+        return
+    }
+    val inCallNow = isCallAudioMode(mode)
+    if (inCallNow) {
+        handleCallAudioModeEntered(mode, source)
+    } else if (callAudioModeActive) {
+        handleCallAudioModeExited(mode, source)
+    }
+}
+
+private fun PlayerManager.handleCallAudioModeEntered(mode: Int, source: String) {
+    val firstEntry = !callAudioModeActive
+    callAudioModeActive = true
+    callPostEndResumeJob?.cancel()
+    callPostEndResumeJob = null
+
+    AudioPlayerService.updateUsbExclusiveBackgroundAudioAnchor("call_audio_mode_entered:$source")
+    StartupAudioFocusController.release("call_audio_mode_entered:$source")
+
+    val nativeState = UsbExclusiveSessionController.state.value
+    val usbNativeOpen = usbExclusivePlaybackEnabled &&
+        (nativeState.opened || nativeState.streaming || nativeState.transitioning)
+    val hasMediaItem = isPlayerInitialized() && player.currentMediaItem != null
+    val playerIdle = !isPlayerInitialized() || player.playbackState == Player.STATE_IDLE
+    if (!shouldReleaseAudioOutputForCallMode(hasMediaItem, playerIdle, usbNativeOpen)) {
+        if (firstEntry) {
+            NPLogger.i(
+                "NERI-PlayerManager",
+                "handleCallAudioModeEntered(): mode=$mode source=$source (no open audio output to release)"
+            )
+        }
+        return
+    }
+    releaseAudioOutputForCallMode(mode = mode, source = source, usbNativeOpen = usbNativeOpen)
+}
+
+private fun PlayerManager.releaseAudioOutputForCallMode(
+    mode: Int,
+    source: String,
+    usbNativeOpen: Boolean
+) {
+    val audioManager = application.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    val currentDevice = audioManager?.let(::getCurrentAudioDevice) ?: _currentAudioDevice.value
+    val previousInterruptedState = callInterruptedPlaybackState
+    val wasActivelyPlaying = previousInterruptedState?.shouldAutoResume == true ||
+        resumePlaybackRequested ||
+        _isPlayingFlow.value ||
+        _playWhenReadyFlow.value ||
+        (isPlayerInitialized() && (player.isPlaying || player.playWhenReady))
+    val shouldAutoResume = wasActivelyPlaying && !allowMixedPlaybackEnabled
+
+    val mediaItemIndex = if (isPlayerInitialized() && player.mediaItemCount > 0) {
+        player.currentMediaItemIndex.coerceIn(0, player.mediaItemCount - 1)
+    } else {
+        0
+    }
+    val positionMs = if (isPlayerInitialized()) {
+        maxOf(
+            player.currentPosition.coerceAtLeast(0L),
+            _playbackPositionMs.value.coerceAtLeast(0L)
+        )
+    } else {
+        _playbackPositionMs.value.coerceAtLeast(0L)
+    }
+    val interruptedRouteWasHeadsetLike = previousInterruptedState?.interruptedRouteWasHeadsetLike
+        ?: (currentDevice?.type?.let(::isHeadsetLikeOutput) == true)
+
+    callInterruptedPlaybackState = CallInterruptedPlaybackState(
+        songKey = _currentSongFlow.value?.stableKey(),
+        mediaItemIndex = mediaItemIndex,
+        positionMs = positionMs,
+        shouldAutoResume = shouldAutoResume,
+        interruptedRouteWasHeadsetLike = interruptedRouteWasHeadsetLike
+    )
+    callAudioOutputResetPending = true
+
+    NPLogger.i(
+        "NERI-PlayerManager",
+        "releaseAudioOutputForCallMode(): mode=$mode source=$source " +
+            "wasActivelyPlaying=$wasActivelyPlaying autoResume=$shouldAutoResume " +
+            "offloaded=$offloadedPlaybackActive usbNativeOpen=$usbNativeOpen " +
+            "positionMs=$positionMs device=${currentDevice?.type}:${currentDevice?.name}"
+    )
+
+    cancelPendingPauseRequest(resetVolumeToFull = true)
+    cancelVolumeFade(resetToFull = true)
+    cancelPlaybackStartupWatchdog(reason = "call_audio_mode:$source")
+    resetPlaybackRuntimeWatchdog(reason = "call_audio_mode:$source")
+    stopProgressUpdates()
+
+    if (usbNativeOpen || usbExclusivePlaybackEnabled) {
+        cancelUsbExclusiveRecovery("call_audio_mode:$source")
+        cancelUsbAudioSinkReconfiguration()
+        UsbExclusiveSessionController.forceStopAllSessions("call_audio_mode:$source", blockOpen = true)
+        UsbExclusiveAudioPathTracker.forceSystemFallback("call_audio_mode")
+        UsbExclusiveSystemSoundGuard.releaseWhenNativeIdle(application, "call_audio_mode:$source")
+        AudioPlayerService.updateUsbExclusiveBackgroundAudioAnchor("call_audio_mode_released:$source")
+    }
+
+    if (isPlayerInitialized() && player.playbackState != Player.STATE_IDLE) {
+        runCatching {
+            player.playWhenReady = false
+            player.stop()
+        }.onFailure { error ->
+            NPLogger.w("NERI-PlayerManager", "releaseAudioOutputForCallMode(): player.stop failed", error)
+        }
+        _playerPlaybackStateFlow.value = Player.STATE_IDLE
+    }
+    if (shouldAutoResume || !allowMixedPlaybackEnabled) {
+        updateResumePlaybackRequested(false)
+        _isPlayingFlow.value = false
+        _playWhenReadyFlow.value = false
+        syncPlaybackStatsPlayingState(playing = false, reason = "call_audio_mode:$source")
+    }
+    _playbackPositionMs.value = positionMs
+    offloadedPlaybackActive = false
+    sleepingForAudioOffload = false
+    scheduleStatePersist(positionMs = positionMs, shouldResumePlayback = false)
+}
+
+private fun PlayerManager.handleCallAudioModeExited(mode: Int, source: String) {
+    callAudioModeActive = false
+    val audioManager = application.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    audioManager?.let { _currentAudioDevice.value = getCurrentAudioDevice(it) }
+    NPLogger.i(
+        "NERI-PlayerManager",
+        "handleCallAudioModeExited(): mode=$mode source=$source " +
+            "interrupted=${callInterruptedPlaybackState != null} " +
+            "autoResume=${callInterruptedPlaybackState?.shouldAutoResume == true} " +
+            "device=${_currentAudioDevice.value?.type}:${_currentAudioDevice.value?.name}"
+    )
+    if (usbExclusivePlaybackEnabled) {
+        if (UsbExclusiveAudioPathTracker.forcedSystemFallbackReason() == "call_audio_mode") {
+            UsbExclusiveAudioPathTracker.clearForcedSystemFallback()
+        }
+        UsbExclusiveSessionController.clearRecoverablePlayerPcmOpenBlock("call_audio_mode_exited:$source")
+    }
+    if (callInterruptedPlaybackState?.shouldAutoResume == true) {
+        schedulePostCallPlaybackRecovery(source)
+    }
+}
+
+private fun PlayerManager.schedulePostCallPlaybackRecovery(source: String) {
+    callPostEndResumeJob?.cancel()
+    callPostEndResumeJob = mainScope.launch {
+        delay(CALL_AUDIO_POST_END_SETTLE_DELAY_MS)
+        if (!initialized || !isPlayerInitialized()) return@launch
+        val audioManager = application.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val liveMode = audioManager?.let { runCatching { it.mode }.getOrDefault(AudioManager.MODE_NORMAL) }
+            ?: AudioManager.MODE_NORMAL
+        if (isCallAudioMode(liveMode)) {
+            callAudioModeActive = true
+            NPLogger.d(
+                "NERI-PlayerManager",
+                "schedulePostCallPlaybackRecovery(): abort because call audio mode resumed mode=$liveMode"
+            )
+            return@launch
+        }
+        val currentDevice = audioManager?.let(::getCurrentAudioDevice) ?: _currentAudioDevice.value
+        if (currentDevice != null) {
+            _currentAudioDevice.value = currentDevice
+        }
+        val interrupted = callInterruptedPlaybackState ?: return@launch
+        val currentSongKey = _currentSongFlow.value?.stableKey()
+        val shouldResume = shouldAutoResumePlaybackAfterCall(
+            wasActivelyPlayingBeforeCall = interrupted.shouldAutoResume,
+            allowMixedPlaybackEnabled = allowMixedPlaybackEnabled,
+            interruptedRouteWasHeadsetLike = interrupted.interruptedRouteWasHeadsetLike,
+            currentRouteIsBuiltinSpeaker =
+                currentDevice == null || currentDevice.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
+            songIdentityMatches = currentSongKey != null && currentSongKey == interrupted.songKey,
+            callAudioModeStillActive = callAudioModeActive
+        )
+        if (!shouldResume) {
+            NPLogger.i(
+                "NERI-PlayerManager",
+                "schedulePostCallPlaybackRecovery(): skip auto-resume source=$source " +
+                    "device=${currentDevice?.type}:${currentDevice?.name} " +
+                    "headsetBefore=${interrupted.interruptedRouteWasHeadsetLike}"
+            )
+            callInterruptedPlaybackState = interrupted.copy(shouldAutoResume = false)
+            return@launch
+        }
+        NPLogger.i(
+            "NERI-PlayerManager",
+            "schedulePostCallPlaybackRecovery(): resuming with fresh audio output source=$source " +
+                "pos=${interrupted.positionMs} device=${currentDevice?.type}:${currentDevice?.name}"
+        )
+        playImpl(
+            commandSource = PlaybackCommandSource.LOCAL,
+            allowFadeIn = true
+        )
+    }
 }
 
 internal fun PlayerManager.handleAudioBecomingNoisyImpl(): Boolean {
@@ -1659,6 +1967,7 @@ internal fun PlayerManager.handleAudioBecomingNoisyImpl(): Boolean {
         return false
     }
     val currentDevice = _currentAudioDevice.value
+    callInterruptedPlaybackState = callInterruptedPlaybackState?.copy(shouldAutoResume = false)
     val playbackActive = _isPlayingFlow.value || _playWhenReadyFlow.value || resumePlaybackRequested
     if (shouldMuteListenTogetherListenerForAudioRouteLoss()) {
         NPLogger.d(
@@ -1860,6 +2169,12 @@ private fun PlayerManager.handleDeviceChange(
         "handleDeviceChange(): ${previousDevice?.type}:${previousDevice?.name} -> ${newDevice.type}:${newDevice.name}, isPlaying=${_isPlayingFlow.value}"
     )
     if (listenTogetherOutputDisconnected) return
+    if (
+        previousDevice?.type?.let(::isHeadsetLikeOutput) == true &&
+        newDevice.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+    ) {
+        callInterruptedPlaybackState = callInterruptedPlaybackState?.copy(shouldAutoResume = false)
+    }
     if (shouldPauseForBluetoothDisconnect(previousDevice, newDevice)) {
         schedulePauseForBluetoothDisconnect(
             previousDevice = previousDevice,
@@ -3960,10 +4275,14 @@ internal fun PlayerManager.releaseImpl() {
         try {
             val audioManager: AudioManager = application.getSystemService(Context.AUDIO_SERVICE) as AudioManager
             audioDeviceCallback?.let { audioManager.unregisterAudioDeviceCallback(it) }
+            unregisterAudioModeChangedListener(audioManager)
         } catch (e: Exception) {
             NPLogger.w("NERI-PlayerManager", "release(): unregisterAudioDeviceCallback failed", e)
         }
         audioDeviceCallback = null
+        clearCallInterruptedPlaybackState("player_release", clearOutputResetPending = true)
+        callAudioModeActive = false
+        offloadedPlaybackActive = false
 
         stopProgressUpdates()
         cancelVolumeFade(resetToFull = true)

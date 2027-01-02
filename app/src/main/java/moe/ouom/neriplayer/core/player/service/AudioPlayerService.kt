@@ -914,7 +914,8 @@ class AudioPlayerService : Service() {
         val shouldRun = shouldRunUsbExclusiveBackgroundAudioAnchor(
             appInForeground = PlayerManager.usbExclusiveAppInForeground,
             serviceForeground = isForegroundStarted,
-            usbExclusivePlaybackActive = isUsbExclusivePlaybackActiveForServiceKeepAlive()
+            usbExclusivePlaybackActive = isUsbExclusivePlaybackActiveForServiceKeepAlive(),
+            callAudioModeActive = PlayerManager.isCallAudioModeActive()
         )
         if (shouldRun) {
             UsbExclusiveBackgroundAudioAnchor.start(this, reason)

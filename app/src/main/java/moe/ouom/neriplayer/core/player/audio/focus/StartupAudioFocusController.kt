@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import moe.ouom.neriplayer.core.logging.NPLogger
 import moe.ouom.neriplayer.core.player.PlayerManager
+import moe.ouom.neriplayer.core.player.lifecycle.syncCallAudioModeFromSystem
 import moe.ouom.neriplayer.core.player.usb.session.UsbExclusiveSessionController
 
 internal object StartupAudioFocusController {
@@ -219,6 +220,7 @@ internal object StartupAudioFocusController {
                 if (change != AudioManager.AUDIOFOCUS_GAIN) {
                     PlayerManager.markUsbExclusiveFocusDisrupted(change)
                 }
+                PlayerManager.syncCallAudioModeFromSystem("startup_focus_change:$change")
                 val suppressPlayerPcm = shouldSuppressUsbExclusiveForFocusChange(change)
                 if (shouldPauseUsbExclusiveForFocusChange(change)) {
                     PlayerManager.pauseForUsbExclusiveFocusLoss(change)

@@ -34,6 +34,9 @@ import android.content.res.Configuration
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import moe.ouom.neriplayer.core.player.audio.isBluetoothOutputType
+import moe.ouom.neriplayer.core.player.audio.isUsbOutputType
+import moe.ouom.neriplayer.core.player.audio.isWiredOutputType
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -4448,7 +4451,7 @@ fun rememberAudioDeviceInfo(): Pair<String, ImageVector> {
 
 fun getCurrentAudioDevice(audioManager: AudioManager, context: Context): Pair<String, ImageVector> {
     val devices = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-    val bluetoothDevice = devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }
+    val bluetoothDevice = devices.firstOrNull { isBluetoothOutputType(it.type) }
     if (bluetoothDevice != null) {
         return try {
             Pair(bluetoothDevice.productName.toString().ifBlank { context.getString(R.string.nowplaying_bluetooth_device) }, Icons.Default.Headset)
@@ -4456,9 +4459,16 @@ fun getCurrentAudioDevice(audioManager: AudioManager, context: Context): Pair<St
             Pair(context.getString(R.string.nowplaying_bluetooth_device), Icons.Default.Headset)
         }
     }
-    val wiredHeadset =
-        devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET || it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES }
-    if (wiredHeadset != null) return Pair(context.getString(R.string.nowplaying_wired_headset), Icons.Default.Headset)
+    val wiredHeadset = devices.firstOrNull { isWiredOutputType(it.type) }
+    if (wiredHeadset != null) {
+        val label = if (isUsbOutputType(wiredHeadset.type)) {
+            wiredHeadset.productName?.toString()?.takeIf { it.isNotBlank() }
+                ?: context.getString(R.string.nowplaying_wired_headset)
+        } else {
+            context.getString(R.string.nowplaying_wired_headset)
+        }
+        return Pair(label, Icons.Default.Headset)
+    }
     return Pair(context.getString(R.string.nowplaying_phone_speaker), Icons.Default.SpeakerGroup)
 }
 

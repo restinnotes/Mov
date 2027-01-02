@@ -20,9 +20,13 @@ internal data class UsbExclusiveBackgroundAudioAnchorSpec(
 internal fun shouldRunUsbExclusiveBackgroundAudioAnchor(
     appInForeground: Boolean,
     serviceForeground: Boolean,
-    usbExclusivePlaybackActive: Boolean
+    usbExclusivePlaybackActive: Boolean,
+    callAudioModeActive: Boolean = false
 ): Boolean {
-    return !appInForeground && serviceForeground && usbExclusivePlaybackActive
+    return !appInForeground &&
+        serviceForeground &&
+        usbExclusivePlaybackActive &&
+        !callAudioModeActive
 }
 
 internal fun usbExclusiveBackgroundAudioAnchorCarrier(

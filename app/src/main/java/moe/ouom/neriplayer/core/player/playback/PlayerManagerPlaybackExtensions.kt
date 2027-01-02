@@ -32,6 +32,7 @@ import moe.ouom.neriplayer.core.player.audio.focus.StartupAudioFocusController
 import moe.ouom.neriplayer.core.player.debug.playbackStateName
 import moe.ouom.neriplayer.core.player.lifecycle.clearUsbExclusiveInterruptedPlaybackIntent
 import moe.ouom.neriplayer.core.player.lifecycle.prepareUsbExclusiveRouteForManualPlayback
+import moe.ouom.neriplayer.core.player.lifecycle.syncCallAudioModeFromSystem
 import moe.ouom.neriplayer.core.player.lifecycle.updateAudioOffloadPreferences
 import moe.ouom.neriplayer.core.player.model.PlayerEvent
 import moe.ouom.neriplayer.core.player.model.SongUrlResult
@@ -42,6 +43,8 @@ import moe.ouom.neriplayer.core.player.model.resolvePlayerSequentialShuffleOrder
 import moe.ouom.neriplayer.core.player.persistence.persistStateNow
 import moe.ouom.neriplayer.core.player.persistence.scheduleStatePersist
 import moe.ouom.neriplayer.core.player.prefetch.prefetchNextGenericTrackUrl
+import moe.ouom.neriplayer.core.player.policy.audio.shouldRePrepareStoppedMediaAfterCall
+import moe.ouom.neriplayer.core.player.policy.audio.shouldRebuildAudioOutputOnPlayAfterCall
 import moe.ouom.neriplayer.core.player.policy.command.PlaybackCommandSource
 import moe.ouom.neriplayer.core.player.policy.command.PlaybackStartPlan
 import moe.ouom.neriplayer.core.player.policy.command.USB_TRACK_TRANSITION_PROTECTION_FADE_DURATION_MS
@@ -950,6 +953,7 @@ internal fun PlayerManager.playAtIndex(
     }
 
     val song = currentPlaylist[index]
+    clearCallInterruptedPlaybackState("play_at_index", clearOutputResetPending = true)
     val perfIntentElapsedMs = MovPerfDiagnostics.captureElapsedMsIfEnabled()
     var keepTransitionWakeLockUntilPlaybackProgress = false
     val resolvedResumePositionMs = resolveRememberedLongFormPlaybackStartPosition(
@@ -1630,6 +1634,9 @@ internal fun PlayerManager.playImpl(
         null
     }
     cancelPendingPauseRequest(resetVolumeToFull = resumeVolumeFromPendingPause == null)
+    syncCallAudioModeFromSystem("play_requested")
+    callPostEndResumeJob?.cancel()
+    callPostEndResumeJob = null
     suppressAutoResumeForCurrentSession = false
     updateResumePlaybackRequested(true)
     if (!usbExclusivePlaybackEnabled) {
@@ -1637,11 +1644,23 @@ internal fun PlayerManager.playImpl(
     }
     val song = _currentSongFlow.value
     val preparedInPlayer = canContinueAfterTimelineSeek || isPreparedInPlayer()
+    val callInterruptedState = callInterruptedPlaybackState
+    val songIdentityMatchesCallState =
+        callInterruptedState != null && song?.stableKey() == callInterruptedState.songKey
+    val canRePrepareStoppedMediaAfterCall = shouldRePrepareStoppedMediaAfterCall(
+        hasCallInterruptedState = callInterruptedState != null,
+        songIdentityMatches = songIdentityMatchesCallState,
+        hasCurrentMediaItem = player.currentMediaItem != null,
+        isPreparedInPlayer = preparedInPlayer
+    )
     NPLogger.d(
         "NERI-PlayerManager",
-        "play requested: source=$commandSource, prepared=$preparedInPlayer, queueSize=${currentPlaylist.size}, currentIndex=$currentIndex, song=${song?.name}, stack=[${debugStackHint()}]"
+        "play requested: source=$commandSource, prepared=$preparedInPlayer, " +
+            "reprepareAfterCall=$canRePrepareStoppedMediaAfterCall, " +
+            "callResetPending=$callAudioOutputResetPending, " +
+            "queueSize=${currentPlaylist.size}, currentIndex=$currentIndex, song=${song?.name}, stack=[${debugStackHint()}]"
     )
-    if (preparedInPlayer && song != null && !isLocalSong(song)) {
+    if ((preparedInPlayer || canRePrepareStoppedMediaAfterCall) && song != null && !isLocalSong(song)) {
         val url = _currentMediaUrl.value
         if (!url.isNullOrBlank()) {
             val ageMs = if (currentMediaUrlResolvedAtMs > 0L) {
@@ -1653,8 +1672,14 @@ internal fun PlayerManager.playImpl(
                 ageMs >= MEDIA_URL_STALE_MS ||
                 YouTubeSeekRefreshPolicy.shouldRefreshUrlBeforeResume(song, url)
             ) {
+                val refreshPosMs = timelineStart?.positionMs ?: if (canRePrepareStoppedMediaAfterCall) {
+                    maxOf(_playbackPositionMs.value, callInterruptedState?.positionMs ?: 0L).coerceAtLeast(0L)
+                } else {
+                    player.currentPosition
+                }
+                clearCallInterruptedPlaybackState("stale_resume_after_call", clearOutputResetPending = true)
                 refreshCurrentSongUrl(
-                    resumePositionMs = timelineStart?.positionMs ?: player.currentPosition,
+                    resumePositionMs = refreshPosMs,
                     allowFallback = false,
                     reason = "stale_resume",
                     bypassCooldown = true,
@@ -1665,7 +1690,43 @@ internal fun PlayerManager.playImpl(
         }
     }
     when {
-        preparedInPlayer -> {
+        preparedInPlayer || canRePrepareStoppedMediaAfterCall -> {
+            val needsFreshAudioOutput = canRePrepareStoppedMediaAfterCall ||
+                shouldRebuildAudioOutputOnPlayAfterCall(
+                    callAudioOutputResetPending = callAudioOutputResetPending,
+                    isPreparedInPlayer = preparedInPlayer,
+                    hasCurrentMediaItem = player.currentMediaItem != null
+                )
+            val resumePositionMs = timelineStart?.positionMs ?: if (canRePrepareStoppedMediaAfterCall) {
+                maxOf(_playbackPositionMs.value, callInterruptedState?.positionMs ?: 0L).coerceAtLeast(0L)
+            } else {
+                player.currentPosition.coerceAtLeast(0L)
+            }
+            clearCallInterruptedPlaybackState(
+                reason = if (needsFreshAudioOutput) "play_fresh_audio_output" else "play_prepared",
+                clearOutputResetPending = !callAudioModeActive
+            )
+            if (needsFreshAudioOutput) {
+                val mediaItemCount = player.mediaItemCount
+                if (mediaItemCount > 0 && player.currentMediaItem != null) {
+                    val targetIndex = (callInterruptedState?.mediaItemIndex ?: player.currentMediaItemIndex)
+                        .coerceIn(0, mediaItemCount - 1)
+                    NPLogger.i(
+                        "NERI-PlayerManager",
+                        "playImpl(): rebuilding audio output after call index=$targetIndex pos=$resumePositionMs"
+                    )
+                    runCatching {
+                        if (player.playbackState != Player.STATE_IDLE) {
+                            player.playWhenReady = false
+                            player.stop()
+                        }
+                        player.seekTo(targetIndex, resumePositionMs)
+                        player.prepare()
+                    }.onFailure { error ->
+                        NPLogger.w("NERI-PlayerManager", "playImpl(): post-call audio rebuild failed", error)
+                    }
+                }
+            }
             syncExoRepeatMode()
             startPlayerPlaybackWithFade(
                 if (allowFadeIn) {
@@ -1677,7 +1738,6 @@ internal fun PlayerManager.playImpl(
                     resolveNoFadePlaybackStartPlan()
                 }
             )
-            val resumePositionMs = timelineStart?.positionMs ?: player.currentPosition.coerceAtLeast(0L)
             _playbackPositionMs.value = resumePositionMs
             resetPlaybackProgressAdvanceBaseline(resumePositionMs)
             startProgressUpdates()
@@ -1843,6 +1903,9 @@ internal fun PlayerManager.pauseImpl(
         "pause requested: forcePersist=$forcePersist, source=$commandSource, allowFadeOut=$allowFadeOut, preserveMutedVolume=$preserveMutedVolume, reason=$debugReason, currentSong=${_currentSongFlow.value?.name}, isPlaying=${player.isPlaying}, playWhenReady=${player.playWhenReady}, stack=[${debugStackHint()}]"
     )
     cancelPendingPauseRequest()
+    callPostEndResumeJob?.cancel()
+    callPostEndResumeJob = null
+    callInterruptedPlaybackState = callInterruptedPlaybackState?.copy(shouldAutoResume = false)
     cancelPlaybackStartupWatchdog(reason = debugReason)
     updateResumePlaybackRequested(false)
     PlaybackTransitionWakeLock.release(playbackRequestToken, "pause:$debugReason")
@@ -2093,6 +2156,7 @@ internal fun PlayerManager.seekToImpl(
         playbackStatsTracker.onManualSeek(resolvedPositionMs)
     }
     _playbackPositionMs.value = resolvedPositionMs
+    callInterruptedPlaybackState = callInterruptedPlaybackState?.copy(positionMs = resolvedPositionMs)
     MovPlayback.seek()
     persistLongFormPlaybackProgress(
         song = currentSong,
@@ -2634,6 +2698,7 @@ internal fun PlayerManager.stopPlaybackPreservingQueueImpl(clearMediaUrl: Boolea
         "stopPlaybackPreservingQueue(): clearMediaUrl=$clearMediaUrl, queueSize=${currentPlaylist.size}, currentIndex=$currentIndex, currentSong=${_currentSongFlow.value?.name}, mediaUrlPresent=${!_currentMediaUrl.value.isNullOrBlank()}, stack=[${debugStackHint()}]"
     )
     cancelPendingPauseRequest(resetVolumeToFull = true)
+    clearCallInterruptedPlaybackState("stop_playback_preserving_queue", clearOutputResetPending = true)
     clearPlaybackDemandCacheKey(reason = "stop_playback_preserving_queue")
     playbackRequestToken += 1
     playJob?.cancel()

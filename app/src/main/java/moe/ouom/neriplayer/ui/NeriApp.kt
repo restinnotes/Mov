@@ -160,6 +160,8 @@ import moe.ouom.neriplayer.core.download.GlobalDownloadManager
 import moe.ouom.neriplayer.core.download.ManagedDownloadStorage
 import moe.ouom.neriplayer.core.player.PlayerManager
 import moe.ouom.neriplayer.core.player.lifecycle.recoverUsbExclusivePlaybackOnForeground
+import moe.ouom.neriplayer.core.player.lifecycle.syncCallAudioModeFromSystem
+import moe.ouom.neriplayer.core.player.lifecycle.syncCallAudioModeOnForeground
 import moe.ouom.neriplayer.core.player.lifecycle.updateUsbExclusiveForegroundState
 import moe.ouom.neriplayer.core.player.policy.usb.shouldPromptForUsbExclusiveBackgroundPermission
 import moe.ouom.neriplayer.core.player.service.AudioPlayerService
@@ -2102,6 +2104,7 @@ private fun NeriAppContent(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> {
+                    PlayerManager.syncCallAudioModeOnForeground("lifecycle_resume")
                     PlayerManager.updateUsbExclusiveForegroundState(
                         foreground = true,
                         reason = "lifecycle_resume"
@@ -2114,6 +2117,7 @@ private fun NeriAppContent(
                 }
                 Lifecycle.Event.ON_PAUSE,
                 Lifecycle.Event.ON_STOP -> {
+                    PlayerManager.syncCallAudioModeFromSystem("lifecycle_${event.name.lowercase()}")
                     PlayerManager.updateUsbExclusiveForegroundState(
                         foreground = false,
                         reason = "lifecycle_${event.name.lowercase()}"
@@ -2121,7 +2125,8 @@ private fun NeriAppContent(
                     clearThemeRevealState()
                     val keepUsbExclusiveFocus = PlayerManager.isPlayerInitialized() &&
                         PlayerManager.usbExclusivePlaybackEnabled &&
-                        PlayerManager.shouldUseUsbExclusiveFocusGuard()
+                        PlayerManager.shouldUseUsbExclusiveFocusGuard() &&
+                        !PlayerManager.isCallAudioModeActive()
                     if (keepUsbExclusiveFocus) {
                         updateStartupAudioFocus("lifecycle_${event.name.lowercase()}_keep_usb")
                     } else {
