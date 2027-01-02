@@ -58,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
@@ -84,7 +85,6 @@ import moe.ouom.neriplayer.core.api.qq.QqMusic
 import moe.ouom.neriplayer.core.classical.ClassicalLowPower
 import moe.ouom.neriplayer.core.classical.MovRecordingSource
 import moe.ouom.neriplayer.core.demo.MovDemoStub
-import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.data.auth.common.SavedCookieAuthState
 import moe.ouom.neriplayer.data.auth.youtube.YouTubeAuthState
 import moe.ouom.neriplayer.data.stats.OpenStatsManager
@@ -579,7 +579,7 @@ private fun MovWelcomeOnboardingScreen(
                                         showYouTubeSheet = true
                                     }
                                 },
-                                onJumpToAccount = { stepIndex = 1 }
+                                onJumpToAccount = { stepIndex = MovWelcomeStep.Account.ordinal }
                             )
                         }
                         Spacer(Modifier.height(8.dp))

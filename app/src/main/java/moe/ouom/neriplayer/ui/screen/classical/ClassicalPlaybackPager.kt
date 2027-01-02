@@ -23,6 +23,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import moe.ouom.neriplayer.core.demo.MovDemoStub
+import moe.ouom.neriplayer.ui.screen.nowPlayingAccentPrimary
 
 private const val SIDE_PAGE_WARMUP_DELAY_MS = 320L
 internal const val CLASSICAL_PAGER_SNAP_POSITIONAL_THRESHOLD = 0.32f
@@ -181,6 +182,7 @@ internal fun ClassicalPlayerPagerDots(
     modifier: Modifier = Modifier
 ) {
     val currentPage = currentPageProvider()
+    val accentPrimary = nowPlayingAccentPrimary()
     val hint = stringResource(R.string.classical_player_swipe_hint)
     Row(
         modifier = modifier.semantics { contentDescription = hint },
@@ -189,7 +191,7 @@ internal fun ClassicalPlayerPagerDots(
         repeat(3) { page ->
             Box(
                 Modifier.size(6.dp).background(
-                    color = if (page == currentPage) MaterialTheme.colorScheme.primary
+                    color = if (page == currentPage) accentPrimary
                     else MaterialTheme.colorScheme.outline,
                     shape = CircleShape
                 )

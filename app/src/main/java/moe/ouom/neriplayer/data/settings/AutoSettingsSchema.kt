@@ -919,7 +919,7 @@ object AutoSettingsSchema {
         @AutoSetting(
             key = "nowplaying_cover_blur_amount",
             type = SettingValueType.Float,
-            defaultFloat = 1.5f,
+            defaultFloat = 120f,
             order = 60,
             ui = SettingUiType.Custom
         )
@@ -930,7 +930,7 @@ object AutoSettingsSchema {
         @AutoSetting(
             key = "nowplaying_cover_blur_darken",
             type = SettingValueType.Float,
-            defaultFloat = 0.2f,
+            defaultFloat = 0.35f,
             order = 70,
             ui = SettingUiType.Custom
         )

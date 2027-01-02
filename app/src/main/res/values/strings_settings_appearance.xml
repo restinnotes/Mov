@@ -88,6 +88,16 @@
     <string name="settings_nowplaying_dynamic_background_desc">控制正在播放页面的动态背景效果</string>
     <string name="settings_nowplaying_disable_cover_blur_required">需关闭模糊封面背景</string>
     <string name="settings_nowplaying_dynamic_background_required">需先开启正在播放动态背景</string>
+    <string name="settings_nowplaying_visual_section">播放页背景与视觉</string>
+    <string name="settings_nowplaying_visual_section_desc">按功耗与观感选择播放页背景，离屏或熄屏时自动停帧省电</string>
+    <string name="settings_nowplaying_bg_solid_title">纯色强调 · 低功耗</string>
+    <string name="settings_nowplaying_bg_solid_desc">默认方案，封面主色微调暗底，零持续 GPU 开销</string>
+    <string name="settings_nowplaying_bg_cover_blur_title">封面模糊 · 低功耗</string>
+    <string name="settings_nowplaying_bg_cover_blur_desc">以当前专辑封面高斯模糊铺底，静止渲染省电</string>
+    <string name="settings_nowplaying_bg_hyper_balanced_title">柔和流光 · 中功耗</string>
+    <string name="settings_nowplaying_bg_hyper_balanced_desc">4 色团缓慢丝绸流光，限帧 24fps 兼顾观感与续航</string>
+    <string name="settings_nowplaying_bg_hyper_full_title">全效流光 · 高功耗</string>
+    <string name="settings_nowplaying_bg_hyper_full_desc">60fps 流畅流光渲染，氛围更强，亮屏 GPU 负载较高</string>
     <string name="theme_color_tech_blue">科技·蓝</string>
     <string name="theme_color_soft_purple">柔和·紫</string>
     <string name="theme_color_passion_red">热情·红</string>

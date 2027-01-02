@@ -181,6 +181,7 @@ import moe.ouom.neriplayer.data.settings.AdvancedBlurQualityPreference
 import moe.ouom.neriplayer.data.settings.FloatingLyricsPreferences
 import moe.ouom.neriplayer.data.settings.LyricFontScaleTarget
 import moe.ouom.neriplayer.data.settings.LyricFontScales
+import moe.ouom.neriplayer.data.settings.NowPlayingBackgroundMode
 import moe.ouom.neriplayer.data.settings.PlaybackPreferenceSnapshot
 import moe.ouom.neriplayer.data.settings.ThemeDefaults
 import moe.ouom.neriplayer.data.settings.ThemeMode
@@ -202,6 +203,9 @@ import moe.ouom.neriplayer.ui.component.playback.NeriMiniPlayerDefaults
 import moe.ouom.neriplayer.ui.component.playback.resolvePlaybackWaiting
 import moe.ouom.neriplayer.ui.component.common.ThemeRevealOverlay
 import moe.ouom.neriplayer.ui.component.common.blockUnderlyingTouches
+import moe.ouom.neriplayer.ui.effect.NowPlayingHyperBackdrop
+import moe.ouom.neriplayer.ui.screen.LocalNowPlayingAccentColors
+import moe.ouom.neriplayer.ui.screen.rememberAnimatedNowPlayingAccentColors
 import moe.ouom.neriplayer.ui.effect.glass.AdvancedGlassController
 import moe.ouom.neriplayer.ui.effect.glass.AdvancedGlassHost
 import moe.ouom.neriplayer.ui.effect.glass.AdvancedGlassNavigationHandoff
@@ -833,10 +837,12 @@ private fun resolvedNowPlayingBlurImageSizePx(coverUrl: String?): Int {
 }
 
 private fun resolvedNowPlayingBlurStrength(coverUrl: String?, configuredBlurAmount: Float): Float {
+    // 若旧版本默认值 1.5f 遗留或用户拖得极低，封面模糊仍保持可感知的柔和下限（0 表示明确关闭）
+    val effective = if (configuredBlurAmount in 0.01f..12f) 100f else configuredBlurAmount
     return if (isRemoteImageSource(coverUrl)) {
-        configuredBlurAmount
+        effective
     } else {
-        configuredBlurAmount.coerceAtMost(64f)
+        effective.coerceAtMost(180f)
     }
 }
 
@@ -1511,11 +1517,14 @@ private fun NeriAppContent(
     )
     val advancedBlurAvailable = isAdvancedGlassBackendSupported(Build.VERSION.SDK_INT)
     val effectiveAdvancedBlurEnabled = advancedBlurAvailable && advancedBlurEnabled
+    val nowPlayingBackgroundMode by repo.nowPlayingBackgroundModeFlow.collectAsStateWithLifecycle(
+        initialValue = NowPlayingBackgroundMode.SOLID_ACCENT
+    )
     val nowPlayingAudioReactiveEnabled = false
-    val nowPlayingDynamicBackgroundEnabled = false
-    val nowPlayingCoverBlurBackgroundEnabled by repo.nowPlayingCoverBlurBackgroundEnabledFlow.collectAsStateWithLifecycle(initialValue = false)
-    val nowPlayingCoverBlurAmount by repo.nowPlayingCoverBlurAmountFlow.collectAsStateWithLifecycle(initialValue = 1.5f)
-    val nowPlayingCoverBlurDarken by repo.nowPlayingCoverBlurDarkenFlow.collectAsStateWithLifecycle(initialValue = 0.2f)
+    val nowPlayingDynamicBackgroundEnabled = nowPlayingBackgroundMode.isHyper
+    val nowPlayingCoverBlurBackgroundEnabled = nowPlayingBackgroundMode.isCoverBlur
+    val nowPlayingCoverBlurAmount by repo.nowPlayingCoverBlurAmountFlow.collectAsStateWithLifecycle(initialValue = 120f)
+    val nowPlayingCoverBlurDarken by repo.nowPlayingCoverBlurDarkenFlow.collectAsStateWithLifecycle(initialValue = 0.35f)
     val lyricFontScales = remember {
         LyricFontScales(
             coverLyric = 1.0f,
@@ -1625,6 +1634,7 @@ private fun NeriAppContent(
     var coverArtRefreshToken by remember { mutableIntStateOf(0) }
     var showUsbExclusiveBackgroundPermissionDialog by rememberSaveable { mutableStateOf(false) }
     var usbExclusiveBackgroundPermissionPromptHandled by remember { mutableStateOf(false) }
+    var previousUsbExclusivePlayback by remember { mutableStateOf<Boolean?>(null) }
     val lifecycleOwner = LocalLifecycleOwner.current
     var lifecycleResumed by remember(lifecycleOwner) {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
@@ -1654,12 +1664,16 @@ private fun NeriAppContent(
         usbExclusivePlayback,
         usbExclusiveBackgroundPermissionPromptSuppressed
     ) {
+        val wasEnabled = previousUsbExclusivePlayback
+        previousUsbExclusivePlayback = usbExclusivePlayback
         if (!usbExclusivePlayback) {
             usbExclusiveBackgroundPermissionPromptHandled = false
             showUsbExclusiveBackgroundPermissionDialog = false
             return@LaunchedEffect
         }
+        val triggeredByUserEnable = wasEnabled == false
         val shouldInspectBackgroundBehavior = lifecycleResumed &&
+            triggeredByUserEnable &&
             !usbExclusiveBackgroundPermissionPromptSuppressed &&
             !usbExclusiveBackgroundPermissionPromptHandled
         val backgroundBehaviorAllowed = if (shouldInspectBackgroundBehavior) {
@@ -1673,7 +1687,8 @@ private fun NeriAppContent(
                 appResumed = lifecycleResumed,
                 promptSuppressed = usbExclusiveBackgroundPermissionPromptSuppressed,
                 backgroundBehaviorAllowed = backgroundBehaviorAllowed,
-                promptHandledInCurrentSession = usbExclusiveBackgroundPermissionPromptHandled
+                promptHandledInCurrentSession = usbExclusiveBackgroundPermissionPromptHandled,
+                triggeredByUserEnable = triggeredByUserEnable
             )
         ) {
             showUsbExclusiveBackgroundPermissionDialog = true
@@ -2232,6 +2247,17 @@ private fun NeriAppContent(
     } else {
         themeSeedColor
     }
+    val outerEffectivePaletteStyle = if (
+        dynamicColorEnabled &&
+        !outerCoverSeedHex.isNullOrBlank() &&
+        moe.ouom.neriplayer.util.media.isAchromaticSeedHex(
+            ThemeDefaults.sanitizeSeedColorHex(outerCoverSeedHex)
+        )
+    ) {
+        PaletteStyle.Monochrome
+    } else {
+        themePaletteStyle
+    }
     val useSystemDynamic =
         dynamicColorEnabled && outerCoverSeedHex == null && !outerHasVisualCover
 
@@ -2240,7 +2266,7 @@ private fun NeriAppContent(
             forceDark = forceDark,
             dynamicColor = useSystemDynamic,
             seedColorHex = effectiveSeedHex,
-            paletteStyle = themePaletteStyle,
+            paletteStyle = outerEffectivePaletteStyle,
             colorSpec = themeColorSpec,
             systemDark = systemDark
     ) {
@@ -3054,13 +3080,20 @@ private fun NeriAppContent(
                         onAdvancedBlurQualityChange = { quality ->
                             scope.launch { repo.setAdvancedBlurQuality(quality) }
                         },
-                        nowPlayingAudioReactiveEnabled = nowPlayingAudioReactiveEnabled,
-                        onNowPlayingAudioReactiveEnabledChange = { enabled ->
-                            scope.launch { repo.setNowPlayingAudioReactiveEnabled(enabled) }
+                        nowPlayingBackgroundMode = nowPlayingBackgroundMode,
+                        onNowPlayingBackgroundModeChange = { mode ->
+                            scope.launch { repo.setNowPlayingBackgroundMode(mode) }
                         },
+                        nowPlayingAudioReactiveEnabled = nowPlayingAudioReactiveEnabled,
+                        onNowPlayingAudioReactiveEnabledChange = {},
                         nowPlayingDynamicBackgroundEnabled = nowPlayingDynamicBackgroundEnabled,
                         onNowPlayingDynamicBackgroundEnabledChange = { enabled ->
-                            scope.launch { repo.setNowPlayingDynamicBackgroundEnabled(enabled) }
+                            scope.launch {
+                                repo.setNowPlayingBackgroundMode(
+                                    if (enabled) NowPlayingBackgroundMode.HYPER_BALANCED
+                                    else NowPlayingBackgroundMode.SOLID_ACCENT
+                                )
+                            }
                         },
                         nowPlayingCoverBlurBackgroundEnabled =
                             nowPlayingCoverBlurBackgroundEnabled,
@@ -4365,6 +4398,7 @@ private fun NeriAppContent(
                         themePaletteStyle = themePaletteStyle,
                         themeColorSpec = themeColorSpec,
                         coverArtRefreshToken = coverArtRefreshToken,
+                        nowPlayingBackgroundMode = nowPlayingBackgroundMode,
                         nowPlayingCoverBlurBackgroundEnabled = nowPlayingCoverBlurBackgroundEnabled,
                         nowPlayingCoverBlurAmount = nowPlayingCoverBlurAmount,
                         nowPlayingCoverBlurDarken = nowPlayingCoverBlurDarken,
@@ -4482,6 +4516,7 @@ private fun NowPlayingOverlayContent(
     themePaletteStyle: PaletteStyle,
     themeColorSpec: ColorSpec.SpecVersion,
     coverArtRefreshToken: Int,
+    nowPlayingBackgroundMode: NowPlayingBackgroundMode,
     nowPlayingCoverBlurBackgroundEnabled: Boolean,
     nowPlayingCoverBlurAmount: Float,
     nowPlayingCoverBlurDarken: Float,
@@ -4536,13 +4571,16 @@ private fun NowPlayingOverlayContent(
             lastLoadedSeedHex = sample.seedHex
         }
     }
-    // Classical 播放页背景已由 NowPlayingAccentBackdrop 在 drawBehind 逐曲平滑过渡封面强调色；
-    // 播放页内层 NeriTheme 保持稳定的用户主题种子色，彻底消除切歌时 staticCompositionLocalOf(LocalColorScheme)
-    // 触发整页 3 屏 Pager 重组导致的 25-60ms 掉帧。
+
+    val isPlaybackActiveForBackdrop by PlayerManager.isPlayingFlow.collectAsStateWithLifecycle()
+    val coverSeedHex = immediateCachedSample?.seedHex ?: lastLoadedSeedHex
+    // Classical 播放页背景由 NowPlayingAccentBackdrop / NowPlayingHyperBackdrop 局部过渡；
+    // 播放页内层 NeriTheme 保持稳定的静态色板，前景控件通过 LocalNowPlayingAccentColors（compositionLocalOf）
+    // 局部随封面平滑变色，彻底避免切歌时 staticCompositionLocalOf(LocalColorScheme) 触发 3 屏 Pager 全量重组。
     val effectiveSeedHex = if (moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled) {
         themeSeedColor
     } else if (dynamicColorEnabled) {
-        immediateCachedSample?.seedHex ?: lastLoadedSeedHex ?: themeSeedColor
+        coverSeedHex ?: themeSeedColor
     } else {
         themeSeedColor
     }
@@ -4561,6 +4599,13 @@ private fun NowPlayingOverlayContent(
         paletteStyle = themePaletteStyle,
         colorSpec = themeColorSpec
     ) {
+        val nowPlayingAccentColors = rememberAnimatedNowPlayingAccentColors(
+            dynamicColorEnabled = dynamicColorEnabled,
+            coverSeedHex = coverSeedHex,
+            hasVisualCover = !playbackVisualCoverUrl.isNullOrBlank(),
+            paletteStyle = themePaletteStyle,
+            colorSpec = themeColorSpec
+        )
         BackHandler { onDismiss() }
 
         val nowPlayingQueue by PlayerManager.currentQueueFlow.collectAsStateWithLifecycle()
@@ -4602,7 +4647,7 @@ private fun NowPlayingOverlayContent(
                 if (nowPlayingCoverUrl.isNullOrBlank()) {
                     null
                 } else {
-                    "nowplaying-blur:$nowPlayingCoverUrl:$effectiveBlurStrength"
+                    "nowplaying-blur-v2:$nowPlayingCoverUrl:$effectiveBlurStrength"
                 }
             }
             val latestCoverBlurRequestKey by rememberUpdatedState(coverBlurRequestKey)
@@ -4672,11 +4717,11 @@ private fun NowPlayingOverlayContent(
                         ImageRequest.Builder(context)
                             .data(url)
                             .allowHardware(false)
-                            .bitmapConfig(Bitmap.Config.RGB_565)
+                            .bitmapConfig(Bitmap.Config.ARGB_8888)
                             .size(blurImageSizePx)
                             .precision(Precision.INEXACT)
-                            .memoryCacheKey("nowplaying-blur:$url:$effectiveBlurStrength")
-                            .diskCacheKey("nowplaying-blur:$url:$effectiveBlurStrength")
+                            .memoryCacheKey("nowplaying-blur-v2:$url:$effectiveBlurStrength")
+                            .diskCacheKey("nowplaying-blur-v2:$url:$effectiveBlurStrength")
                             .memoryCachePolicy(CachePolicy.ENABLED)
                             .diskCachePolicy(CachePolicy.ENABLED)
                             .networkCachePolicy(
@@ -4688,7 +4733,7 @@ private fun NowPlayingOverlayContent(
                             )
                             .transformations(
                                 if (effectiveBlurStrength > 0f) {
-                                    listOf(BlurTransformation(context, effectiveBlurStrength))
+                                    listOf(BlurTransformation(context, effectiveBlurStrength, ambientEnhance = true))
                                 } else {
                                     emptyList()
                                 }
@@ -4709,12 +4754,24 @@ private fun NowPlayingOverlayContent(
             }
 
             val blurBackdropCoverUrl = stableCoverUrl ?: nowPlayingCoverUrl
-            val useCoverBlurBackground = hasCoverBlur && !coverBlurLoadFailed
+            val useHyperBackground = nowPlayingBackgroundMode.isHyper
+            val useCoverBlurBackground =
+                !useHyperBackground && hasCoverBlur && !coverBlurLoadFailed
 
-            if (!useCoverBlurBackground) {
+            if (useHyperBackground) {
+                NowPlayingHyperBackdrop(
+                    coverUrl = nowPlayingCoverUrl,
+                    mode = nowPlayingBackgroundMode,
+                    isPlaying = isPlaybackActiveForBackdrop,
+                    active = showNowPlaying,
+                    refreshKey = coverArtRefreshToken,
+                    offlineMode = offlineMode,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else if (!useCoverBlurBackground) {
                 // 背景固定按暗色逻辑渲染
                 NowPlayingAccentBackdrop(
-                    coverUrl = nowPlayingCoverUrl,
+                    coverUrl = if (dynamicColorEnabled) nowPlayingCoverUrl else null,
                     isDark = true,
                     refreshKey = coverArtRefreshToken,
                     modifier = Modifier.fillMaxSize(),
@@ -4742,11 +4799,11 @@ private fun NowPlayingOverlayContent(
                         model = ImageRequest.Builder(context)
                             .data(stableCoverUrl)
                             .allowHardware(false)
-                            .bitmapConfig(Bitmap.Config.RGB_565)
+                            .bitmapConfig(Bitmap.Config.ARGB_8888)
                             .size(blurImageSizePx)
                             .precision(Precision.INEXACT)
-                            .memoryCacheKey("nowplaying-blur:$stableCoverUrl:$stableBlurStrength")
-                            .diskCacheKey("nowplaying-blur:$stableCoverUrl:$stableBlurStrength")
+                            .memoryCacheKey("nowplaying-blur-v2:$stableCoverUrl:$stableBlurStrength")
+                            .diskCacheKey("nowplaying-blur-v2:$stableCoverUrl:$stableBlurStrength")
                             .networkCachePolicy(
                                 if (offlineMode && isRemoteImageSource(stableCoverUrl)) {
                                     CachePolicy.DISABLED
@@ -4756,7 +4813,7 @@ private fun NowPlayingOverlayContent(
                             )
                             .transformations(
                                 if ((stableBlurStrength ?: 0f) > 0f) {
-                                    listOf(BlurTransformation(context, stableBlurStrength ?: 0f))
+                                    listOf(BlurTransformation(context, stableBlurStrength ?: 0f, ambientEnhance = true))
                                 } else {
                                     emptyList()
                                 }
@@ -4772,11 +4829,11 @@ private fun NowPlayingOverlayContent(
                         .data(nowPlayingCoverUrl)
                         .crossfade(NOW_PLAYING_BACKGROUND_CROSSFADE_MS)
                         .allowHardware(false)
-                        .bitmapConfig(Bitmap.Config.RGB_565)
+                        .bitmapConfig(Bitmap.Config.ARGB_8888)
                         .size(blurImageSizePx)
                         .precision(Precision.INEXACT)
-                        .memoryCacheKey("nowplaying-blur:$nowPlayingCoverUrl:$effectiveBlurStrength")
-                        .diskCacheKey("nowplaying-blur:$nowPlayingCoverUrl:$effectiveBlurStrength")
+                        .memoryCacheKey("nowplaying-blur-v2:$nowPlayingCoverUrl:$effectiveBlurStrength")
+                        .diskCacheKey("nowplaying-blur-v2:$nowPlayingCoverUrl:$effectiveBlurStrength")
                         .networkCachePolicy(
                             if (offlineMode && isRemoteImageSource(nowPlayingCoverUrl)) {
                                 CachePolicy.DISABLED
@@ -4786,7 +4843,7 @@ private fun NowPlayingOverlayContent(
                         )
                         .transformations(
                             if (effectiveBlurStrength > 0f) {
-                                listOf(BlurTransformation(context, effectiveBlurStrength))
+                                listOf(BlurTransformation(context, effectiveBlurStrength, ambientEnhance = true))
                             } else {
                                 emptyList()
                             }
@@ -4808,16 +4865,27 @@ private fun NowPlayingOverlayContent(
                         }
                     }
                 )
-                if (nowPlayingCoverBlurDarken > 0f) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color.Black.copy(alpha = nowPlayingCoverBlurDarken.coerceIn(0f, 0.8f)))
+                // 柔和上下渐暗遮罩 + 用户压暗滑块，保证亮封面下控件与歌词始终通透易读
+                val baseDarken = nowPlayingCoverBlurDarken.coerceIn(0f, 0.8f)
+                val ambientScrimBrush = remember(baseDarken) {
+                    Brush.verticalGradient(
+                        0.0f to Color.Black.copy(alpha = (baseDarken + 0.16f).coerceAtMost(0.86f)),
+                        0.38f to Color.Black.copy(alpha = (baseDarken * 0.85f + 0.06f).coerceAtMost(0.80f)),
+                        0.72f to Color.Black.copy(alpha = (baseDarken + 0.14f).coerceAtMost(0.85f)),
+                        1.0f to Color.Black.copy(alpha = (baseDarken + 0.28f).coerceAtMost(0.92f))
                     )
                 }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(ambientScrimBrush)
+                )
             }
 
-            CompositionLocalProvider(LocalMiniPlayerHeight provides 0.dp) {
+            CompositionLocalProvider(
+                LocalMiniPlayerHeight provides 0.dp,
+                LocalNowPlayingAccentColors provides nowPlayingAccentColors
+            ) {
                 val currentSourceRoute = currentPlaybackSourceRoute
                 NowPlayingScreen(
                     playerVisible = showNowPlaying,

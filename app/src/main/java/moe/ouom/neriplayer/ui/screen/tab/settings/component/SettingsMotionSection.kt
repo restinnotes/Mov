@@ -160,7 +160,7 @@ internal fun SettingsMotionSection(
                     if (!advancedBlurAvailable && advancedBlurEnabled) {
                         onAdvancedBlurEnabledChange(false)
                     }
-                    if (!dynamicBackgroundApiAvailable) {
+                    if (!ClassicalLowPower.enabled && !dynamicBackgroundApiAvailable) {
                         if (nowPlayingDynamicBackgroundEnabled) {
                             onNowPlayingDynamicBackgroundEnabledChange(false)
                         }
@@ -702,7 +702,7 @@ private fun MotionSwitchItem(
 }
 
 @Composable
-private fun SnappedFloatSliderListItem(
+internal fun SnappedFloatSliderListItem(
     setting: AutoSettingInfo,
     value: Float,
     valueText: @Composable (Float) -> String,

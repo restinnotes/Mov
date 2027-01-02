@@ -51,7 +51,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -92,6 +94,9 @@ import moe.ouom.neriplayer.ui.component.classical.sourceTimestampLinkStyle
 import moe.ouom.neriplayer.core.classical.source.BiliSourceIntro
 import moe.ouom.neriplayer.core.classical.source.SourceCommentProvider
 import moe.ouom.neriplayer.core.player.PlayerManager
+import moe.ouom.neriplayer.ui.screen.nowPlayingAccentOnPrimaryContainer
+import moe.ouom.neriplayer.ui.screen.nowPlayingAccentPrimary
+import moe.ouom.neriplayer.ui.screen.nowPlayingAccentPrimaryContainer
 import moe.ouom.neriplayer.ui.theme.MovShapes
 import moe.ouom.neriplayer.ui.viewmodel.source.ClassicalSourceViewModel
 import moe.ouom.neriplayer.util.platform.BiliExternalNavigator
@@ -116,6 +121,8 @@ import moe.ouom.neriplayer.util.platform.rememberBiliExternalAppPreference
  *     - 点击展开完整楼中楼回复
  *   - 评论项之间带浅色细分割线 (HorizontalDivider)
  */
+private val LocalEmbeddedComments = compositionLocalOf { false }
+
 @Composable
 internal fun ClassicalCommentsScreen(
     viewModel: ClassicalSourceViewModel,
@@ -133,10 +140,14 @@ internal fun ClassicalCommentsScreen(
     modifier: Modifier = Modifier,
     expectedSourceKey: String? = expectedBvid?.let { "bilibili:$it" }
 ) {
+    CompositionLocalProvider(LocalEmbeddedComments provides embedded) {
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(
+                if (embedded) Color.Black.copy(alpha = 0.24f)
+                else MaterialTheme.colorScheme.background
+            )
             .then(if (embedded) Modifier else Modifier.windowInsetsPadding(WindowInsets.statusBars)
                 .windowInsetsPadding(WindowInsets.navigationBars))
     ) {
@@ -210,9 +221,13 @@ internal fun ClassicalCommentsScreen(
         )
 
         // 底部评论/回复发送栏
+        if (embedded) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+        }
         Surface(
-            tonalElevation = 4.dp,
-            shadowElevation = 4.dp,
+            color = if (embedded) Color.Black.copy(alpha = 0.28f) else MaterialTheme.colorScheme.surface,
+            tonalElevation = if (embedded) 0.dp else 4.dp,
+            shadowElevation = if (embedded) 0.dp else 4.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -231,7 +246,7 @@ internal fun ClassicalCommentsScreen(
                         Text(
                             text = stringResource(R.string.source_reply_to_user, target.targetUserName),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = nowPlayingAccentPrimary(),
                             modifier = Modifier.weight(1f)
                         )
                         Text(
@@ -255,7 +270,10 @@ internal fun ClassicalCommentsScreen(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(20.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .background(
+                                if (embedded) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+                                else MaterialTheme.colorScheme.surfaceVariant
+                            )
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         textStyle = MaterialTheme.typography.bodyMedium.copy(
                             color = MaterialTheme.colorScheme.onSurface
@@ -298,7 +316,7 @@ internal fun ClassicalCommentsScreen(
                                 imageVector = Icons.AutoMirrored.Filled.Send,
                                 contentDescription = stringResource(R.string.source_comment_send),
                                 tint = if (commentInputText.isNotBlank()) {
-                                    MaterialTheme.colorScheme.primary
+                                    nowPlayingAccentPrimary()
                                 } else {
                                     MaterialTheme.colorScheme.outline
                                 }
@@ -308,6 +326,7 @@ internal fun ClassicalCommentsScreen(
                 }
             }
         }
+    }
     }
 }
 
@@ -339,7 +358,7 @@ internal fun SourceIntroContent(
                 SourceCommentProvider.BILIBILI -> stringResource(R.string.platform_bilibili)
             }
             Column(modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(providerLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                Text(providerLabel, style = MaterialTheme.typography.labelMedium, color = nowPlayingAccentPrimary())
                 if (target.title.isNotBlank()) Text(target.title, style = MaterialTheme.typography.titleMedium)
                 if (target.subtitle.isNotBlank()) Text(target.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -430,12 +449,12 @@ internal fun SourceIntroContent(
                             imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
                             contentDescription = null,
                             modifier = Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.primary
+                            tint = nowPlayingAccentPrimary()
                         )
                         Text(
                             text = biliOpenActionLabel(biliExternalApp),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.primary
+                            color = nowPlayingAccentPrimary()
                         )
                     }
                 }
@@ -545,7 +564,7 @@ private fun SourceCommentsContent(
                     Text(
                         text = providerLabel,
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
+                        color = nowPlayingAccentPrimary()
                     )
                     if (externalObj.title.isNotBlank()) {
                         Text(externalObj.title, style = MaterialTheme.typography.titleMedium)
@@ -626,12 +645,12 @@ private fun SourceCommentsContent(
                                 imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp),
-                                tint = MaterialTheme.colorScheme.primary
+                                tint = nowPlayingAccentPrimary()
                             )
                             Text(
                                 text = biliOpenActionLabel(biliExternalApp),
                                 style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary
+                                color = nowPlayingAccentPrimary()
                             )
                         }
                         if (canToggleOriginal) {
@@ -652,7 +671,7 @@ private fun SourceCommentsContent(
                                         imageVector = Icons.Outlined.Translate,
                                         contentDescription = null,
                                         modifier = Modifier.size(16.dp),
-                                        tint = MaterialTheme.colorScheme.primary
+                                        tint = nowPlayingAccentPrimary()
                                     )
                                 }
                                 Text(
@@ -662,7 +681,7 @@ private fun SourceCommentsContent(
                                         else -> stringResource(R.string.bili_view_original)
                                     },
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.primary
+                                    color = nowPlayingAccentPrimary()
                                 )
                             }
                         }
@@ -724,11 +743,11 @@ private fun SourceCommentsContent(
                 Text(stringResource(R.string.source_comments_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 TextButton(onClick = { onSortChange(ClassicalSourceViewModel.CommentSort.FEATURED) }) {
                     Text(stringResource(R.string.source_comments_sort_featured), color = if (state.commentSort == ClassicalSourceViewModel.CommentSort.FEATURED)
-                        MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                        nowPlayingAccentPrimary() else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 TextButton(onClick = { onSortChange(ClassicalSourceViewModel.CommentSort.LATEST) }) {
                     Text(stringResource(R.string.source_comments_sort_latest), color = if (state.commentSort == ClassicalSourceViewModel.CommentSort.LATEST)
-                        MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                        nowPlayingAccentPrimary() else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -828,13 +847,13 @@ private fun IntroCommentRow(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer),
+                        .background(nowPlayingAccentPrimaryContainer()),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Person,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        tint = nowPlayingAccentOnPrimaryContainer(),
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -851,14 +870,14 @@ private fun IntroCommentRow(
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp
                         ),
-                        color = MaterialTheme.colorScheme.primary,
+                        color = nowPlayingAccentPrimary(),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(Modifier.width(6.dp))
                     Surface(
                         shape = MovShapes.Badge,
-                        color = MaterialTheme.colorScheme.primaryContainer
+                        color = nowPlayingAccentPrimaryContainer()
                     ) {
                         Text(
                             text = stringResource(R.string.source_uploader_intro_badge),
@@ -866,7 +885,7 @@ private fun IntroCommentRow(
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold
                             ),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            color = nowPlayingAccentOnPrimaryContainer(),
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
@@ -968,7 +987,7 @@ private fun CommentRow(
                         imageVector = if (liked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
                         contentDescription = null,
                         tint = if (liked) {
-                            MaterialTheme.colorScheme.primary
+                            nowPlayingAccentPrimary()
                         } else {
                             MaterialTheme.colorScheme.outline
                         },
@@ -1025,7 +1044,7 @@ private fun CommentRow(
                                 if (showOriginal) R.string.bili_show_translation else R.string.bili_view_original
                             ),
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = nowPlayingAccentPrimary(),
                             modifier = Modifier
                                 .clickable { onToggleCommentOriginal(comment.rpid) }
                                 .padding(horizontal = 4.dp, vertical = 2.dp)
@@ -1036,9 +1055,11 @@ private fun CommentRow(
         }
         // 内嵌前排回复预览（列表 payload 自带，无需额外请求）。
         if (comment.repliesPreview.isNotEmpty() && thread == null) {
+            val isEmbedded = LocalEmbeddedComments.current
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
+                color = if (isEmbedded) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+                else MaterialTheme.colorScheme.surfaceVariant,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 52.dp, top = 8.dp)
@@ -1213,7 +1234,7 @@ private fun ReplyRow(
                             if (showOriginal) R.string.bili_show_translation else R.string.bili_view_original
                         ),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = nowPlayingAccentPrimary(),
                         modifier = Modifier
                             .clickable { onToggleCommentOriginal(reply.rpid) }
                             .padding(horizontal = 4.dp, vertical = 2.dp)

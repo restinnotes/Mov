@@ -33,22 +33,33 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.DownloadDone
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import moe.ouom.neriplayer.data.settings.NowPlayingQuickAction
+import moe.ouom.neriplayer.data.settings.resolveNowPlayingQuickActionSlots
+import moe.ouom.neriplayer.data.settings.resolveVisibleNowPlayingQuickActions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -83,6 +94,8 @@ import moe.ouom.neriplayer.data.model.displayName
 import moe.ouom.neriplayer.ui.component.classical.rememberSingleBiliTitle
 import moe.ouom.neriplayer.data.platform.netease.neteaseAccessTag
 import moe.ouom.neriplayer.ui.component.NeteaseVipBadge
+import moe.ouom.neriplayer.ui.screen.nowPlayingAccentOnPrimary
+import moe.ouom.neriplayer.ui.screen.nowPlayingAccentPrimary
 import moe.ouom.neriplayer.util.media.offlineCachedImageRequest
 
 /**
@@ -134,6 +147,18 @@ internal fun BBPlayerPlaybackPortraitContent(
     onOpenParts: (() -> Unit)?,
     sleepTimerActive: Boolean,
     onOpenSleepTimer: () -> Unit,
+    quickActions: List<NowPlayingQuickAction> = NowPlayingQuickAction.DEFAULT_ACTIONS,
+    volumeNormalizationEnabled: Boolean = false,
+    onToggleVolumeNormalization: () -> Unit = {},
+    onOpenSound: () -> Unit = {},
+    isDownloaded: Boolean = false,
+    isDownloading: Boolean = false,
+    onDownloadClick: () -> Unit = {},
+    onShareClick: () -> Unit = {},
+    canOpenSource: Boolean = false,
+    onOpenSourceClick: () -> Unit = {},
+    canSwitchQuality: Boolean = false,
+    onShowQualitySwitch: () -> Unit = {},
     offlineMode: Boolean = false,
     embedded: Boolean = false,
     modifier: Modifier = Modifier,
@@ -254,7 +279,20 @@ internal fun BBPlayerPlaybackPortraitContent(
 
         Spacer(Modifier.height(16.dp))
 
-        // 3. 标题与来源署名：忠实展示原标题，B 站保留 UP 主入口，其它来源展示艺术家与平台图标。
+        val visibleQuickActions = remember(quickActions, canOpenSource, canSwitchQuality) {
+            resolveVisibleNowPlayingQuickActions(
+                configured = quickActions,
+                canOpenSource = canOpenSource,
+                canSwitchQuality = canSwitchQuality
+            )
+        }
+        val quickActionSlots = remember(visibleQuickActions) {
+            resolveNowPlayingQuickActionSlots(visibleQuickActions)
+        }
+        val accentPrimary = nowPlayingAccentPrimary()
+        val accentOnPrimary = nowPlayingAccentOnPrimary()
+
+        // 3. 标题与来源署名（先填满原 3 位：曲名右 / 左下 / 右下；第 4 个起才启用中腰新栏目）
         PlayerSongInfoRow(
             showHint = guide.visible,
             modifier = Modifier
@@ -335,24 +373,73 @@ internal fun BBPlayerPlaybackPortraitContent(
                     }
                 }
             }
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.size(48.dp).clip(CircleShape).combinedClickable(
-                    onClick = onToggleFavorite,
-                    onLongClick = onChooseCollection,
-                    onLongClickLabel = stringResource(R.string.classical_collect_to)
-                )
-            ) {
-                Icon(
-                    imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                    contentDescription = stringResource(if (isFavorite) R.string.classical_unlike_song else R.string.classical_like_song),
-                    tint = if (isFavorite) Color(0xFFE91E63) else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(26.dp)
-                )
+            if (quickActionSlots.titleRight.isNotEmpty()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    quickActionSlots.titleRight.forEach { action ->
+                        NowPlayingQuickActionButton(
+                            action = action,
+                            isFavorite = isFavorite,
+                            volumeNormalizationEnabled = volumeNormalizationEnabled,
+                            isDownloaded = isDownloaded,
+                            isDownloading = isDownloading,
+                            sleepTimerActive = sleepTimerActive,
+                            playbackMode = playbackMode,
+                            accentPrimary = accentPrimary,
+                            onToggleFavorite = onToggleFavorite,
+                            onChooseCollection = onChooseCollection,
+                            onOpenSound = onOpenSound,
+                            onToggleVolumeNormalization = onToggleVolumeNormalization,
+                            onDownloadClick = onDownloadClick,
+                            onOpenSleepTimer = onOpenSleepTimer,
+                            onCyclePlaybackMode = onCyclePlaybackMode,
+                            onShareClick = onShareClick,
+                            onOpenSourceClick = onOpenSourceClick,
+                            onShowQualitySwitch = onShowQualitySwitch
+                        )
+                    }
+                }
             }
         }
 
-        Spacer(Modifier.height(12.dp))
+        if (quickActionSlots.extraRow.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                quickActionSlots.extraRow.forEach { action ->
+                    NowPlayingQuickActionButton(
+                        action = action,
+                        isFavorite = isFavorite,
+                        volumeNormalizationEnabled = volumeNormalizationEnabled,
+                        isDownloaded = isDownloaded,
+                        isDownloading = isDownloading,
+                        sleepTimerActive = sleepTimerActive,
+                        playbackMode = playbackMode,
+                        accentPrimary = accentPrimary,
+                        onToggleFavorite = onToggleFavorite,
+                        onChooseCollection = onChooseCollection,
+                        onOpenSound = onOpenSound,
+                        onToggleVolumeNormalization = onToggleVolumeNormalization,
+                        onDownloadClick = onDownloadClick,
+                        onOpenSleepTimer = onOpenSleepTimer,
+                        onCyclePlaybackMode = onCyclePlaybackMode,
+                        onShareClick = onShareClick,
+                        onOpenSourceClick = onOpenSourceClick,
+                        onShowQualitySwitch = onShowQualitySwitch
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        } else {
+            Spacer(Modifier.height(12.dp))
+        }
 
         // 4. 进度条：独立子组合订阅播放进度，避免 250ms tick 触发整页重组
         key(currentSong?.stableKey(), currentSong?.biliPlaybackCidOrNull()) {
@@ -361,36 +448,49 @@ internal fun BBPlayerPlaybackPortraitContent(
 
         Spacer(Modifier.height(16.dp))
 
-        // 5. 主控制区
+        // 5. 底部主控制区（左下 / 上一首 / 播放暂停 / 下一首 / 右下；两侧皆空时保持纯 3 键对称）
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp),
+                .padding(horizontal = if (quickActionSlots.hasBottomControls) 4.dp else 16.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onCyclePlaybackMode, modifier = Modifier.size(48.dp)) {
-                val (icon, label) = when (playbackMode) {
-                    PlaybackOrderMode.SEQUENTIAL -> ImageVector.vectorResource(R.drawable.ic_play_sequential) to R.string.classical_repeat_off
-                    PlaybackOrderMode.REPEAT_ALL -> Icons.Outlined.Repeat to R.string.classical_repeat_all
-                    PlaybackOrderMode.REPEAT_ONE -> Icons.Filled.RepeatOne to R.string.classical_repeat_one
-                    PlaybackOrderMode.SHUFFLE -> Icons.Outlined.Shuffle to R.string.player_shuffle_play
+            if (quickActionSlots.hasBottomControls) {
+                val leftAction = quickActionSlots.bottomLeft
+                if (leftAction != null) {
+                    NowPlayingQuickActionButton(
+                        action = leftAction,
+                        isFavorite = isFavorite,
+                        volumeNormalizationEnabled = volumeNormalizationEnabled,
+                        isDownloaded = isDownloaded,
+                        isDownloading = isDownloading,
+                        sleepTimerActive = sleepTimerActive,
+                        playbackMode = playbackMode,
+                        accentPrimary = accentPrimary,
+                        onToggleFavorite = onToggleFavorite,
+                        onChooseCollection = onChooseCollection,
+                        onOpenSound = onOpenSound,
+                        onToggleVolumeNormalization = onToggleVolumeNormalization,
+                        onDownloadClick = onDownloadClick,
+                        onOpenSleepTimer = onOpenSleepTimer,
+                        onCyclePlaybackMode = onCyclePlaybackMode,
+                        onShareClick = onShareClick,
+                        onOpenSourceClick = onOpenSourceClick,
+                        onShowQualitySwitch = onShowQualitySwitch
+                    )
+                } else {
+                    Spacer(Modifier.size(44.dp))
                 }
-                Icon(
-                    imageVector = icon,
-                    contentDescription = stringResource(label),
-                    tint = if (playbackMode == PlaybackOrderMode.SEQUENTIAL) MaterialTheme.colorScheme.onSurfaceVariant
-                        else MaterialTheme.colorScheme.primary
-                )
             }
             IconButton(
                 onClick = onPrev,
-                modifier = Modifier.size(48.dp)
+                modifier = Modifier.size(52.dp)
             ) {
                 Icon(
                     imageVector = Icons.Filled.SkipPrevious,
                     contentDescription = stringResource(R.string.player_previous),
-                    modifier = Modifier.size(34.dp),
+                    modifier = Modifier.size(36.dp),
                     tint = MaterialTheme.colorScheme.onSurface
                 )
             }
@@ -399,7 +499,7 @@ internal fun BBPlayerPlaybackPortraitContent(
                 modifier = Modifier
                     .size(68.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary)
+                    .background(accentPrimary)
                     .clickable(onClick = onTogglePlayPause),
                 contentAlignment = Alignment.Center
             ) {
@@ -412,7 +512,7 @@ internal fun BBPlayerPlaybackPortraitContent(
                     waitingContentDescription = stringResource(R.string.player_waiting),
                     restoreVolumeContentDescription = stringResource(R.string.player_restore_volume),
                     modifier = Modifier.size(38.dp),
-                    color = MaterialTheme.colorScheme.onPrimary,
+                    color = accentOnPrimary,
                     progressIndicatorSize = 38.dp,
                     progressStrokeWidth = 3.dp
                 )
@@ -420,26 +520,186 @@ internal fun BBPlayerPlaybackPortraitContent(
 
             IconButton(
                 onClick = onNext,
-                modifier = Modifier.size(48.dp)
+                modifier = Modifier.size(52.dp)
             ) {
                 Icon(
                     imageVector = Icons.Filled.SkipNext,
                     contentDescription = stringResource(R.string.player_next),
-                    modifier = Modifier.size(34.dp),
+                    modifier = Modifier.size(36.dp),
                     tint = MaterialTheme.colorScheme.onSurface
                 )
             }
-            IconButton(onClick = onOpenSleepTimer, modifier = Modifier.size(48.dp)) {
-                Icon(
-                    Icons.Outlined.Timer,
-                    stringResource(if (sleepTimerActive) R.string.sleep_timer_running else R.string.sleep_timer_title),
-                    tint = if (sleepTimerActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            if (quickActionSlots.hasBottomControls) {
+                val rightAction = quickActionSlots.bottomRight
+                if (rightAction != null) {
+                    NowPlayingQuickActionButton(
+                        action = rightAction,
+                        isFavorite = isFavorite,
+                        volumeNormalizationEnabled = volumeNormalizationEnabled,
+                        isDownloaded = isDownloaded,
+                        isDownloading = isDownloading,
+                        sleepTimerActive = sleepTimerActive,
+                        playbackMode = playbackMode,
+                        accentPrimary = accentPrimary,
+                        onToggleFavorite = onToggleFavorite,
+                        onChooseCollection = onChooseCollection,
+                        onOpenSound = onOpenSound,
+                        onToggleVolumeNormalization = onToggleVolumeNormalization,
+                        onDownloadClick = onDownloadClick,
+                        onOpenSleepTimer = onOpenSleepTimer,
+                        onCyclePlaybackMode = onCyclePlaybackMode,
+                        onShareClick = onShareClick,
+                        onOpenSourceClick = onOpenSourceClick,
+                        onShowQualitySwitch = onShowQualitySwitch
+                    )
+                } else {
+                    Spacer(Modifier.size(44.dp))
+                }
             }
         }
         Spacer(Modifier.height(8.dp))
     }
 }
+
+@Composable
+private fun NowPlayingQuickActionButton(
+    action: NowPlayingQuickAction,
+    isFavorite: Boolean,
+    volumeNormalizationEnabled: Boolean,
+    isDownloaded: Boolean,
+    isDownloading: Boolean,
+    sleepTimerActive: Boolean,
+    playbackMode: PlaybackOrderMode,
+    accentPrimary: Color,
+    onToggleFavorite: () -> Unit,
+    onChooseCollection: () -> Unit,
+    onOpenSound: () -> Unit,
+    onToggleVolumeNormalization: () -> Unit,
+    onDownloadClick: () -> Unit,
+    onOpenSleepTimer: () -> Unit,
+    onCyclePlaybackMode: () -> Unit,
+    onShareClick: () -> Unit,
+    onOpenSourceClick: () -> Unit,
+    onShowQualitySwitch: () -> Unit
+) {
+    val defaultTint = MaterialTheme.colorScheme.onSurfaceVariant
+    if (action == NowPlayingQuickAction.FAVORITE) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .combinedClickable(
+                    onClick = onToggleFavorite,
+                    onLongClick = onChooseCollection,
+                    onLongClickLabel = stringResource(R.string.classical_collect_to)
+                )
+        ) {
+            Icon(
+                imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                contentDescription = stringResource(
+                    if (isFavorite) R.string.classical_unlike_song else R.string.classical_like_song
+                ),
+                tint = if (isFavorite) Color(0xFFE91E63) else defaultTint,
+                modifier = Modifier.size(24.dp)
+            )
+        }
+        return
+    }
+
+    val (icon, contentDesc, tint, onClick) = when (action) {
+        NowPlayingQuickAction.SOUND -> QuadAction(
+            Icons.Outlined.Tune,
+            stringResource(R.string.mov_player_action_sound),
+            defaultTint,
+            onOpenSound
+        )
+        NowPlayingQuickAction.NORMALIZE -> QuadAction(
+            Icons.Outlined.GraphicEq,
+            stringResource(R.string.mov_player_action_normalize),
+            if (volumeNormalizationEnabled) accentPrimary else defaultTint,
+            onToggleVolumeNormalization
+        )
+        NowPlayingQuickAction.DOWNLOAD -> QuadAction(
+            if (isDownloaded) Icons.Outlined.DownloadDone else Icons.Outlined.Download,
+            stringResource(
+                if (isDownloaded) R.string.downloaded else R.string.mov_player_action_download
+            ),
+            if (isDownloaded || isDownloading) accentPrimary else defaultTint,
+            onDownloadClick
+        )
+        NowPlayingQuickAction.SLEEP_TIMER -> QuadAction(
+            Icons.Outlined.Timer,
+            stringResource(
+                if (sleepTimerActive) R.string.sleep_timer_running else R.string.sleep_timer_title
+            ),
+            if (sleepTimerActive) accentPrimary else defaultTint,
+            onOpenSleepTimer
+        )
+        NowPlayingQuickAction.PLAYBACK_MODE -> {
+            val (modeIcon, modeLabel) = when (playbackMode) {
+                PlaybackOrderMode.SEQUENTIAL ->
+                    ImageVector.vectorResource(R.drawable.ic_play_sequential) to R.string.classical_repeat_off
+                PlaybackOrderMode.REPEAT_ALL ->
+                    Icons.Outlined.Repeat to R.string.classical_repeat_all
+                PlaybackOrderMode.REPEAT_ONE ->
+                    Icons.Filled.RepeatOne to R.string.classical_repeat_one
+                PlaybackOrderMode.SHUFFLE ->
+                    Icons.Outlined.Shuffle to R.string.player_shuffle_play
+            }
+            QuadAction(
+                modeIcon,
+                stringResource(modeLabel),
+                if (playbackMode == PlaybackOrderMode.SEQUENTIAL) defaultTint else accentPrimary,
+                onCyclePlaybackMode
+            )
+        }
+        NowPlayingQuickAction.SHARE -> QuadAction(
+            Icons.Outlined.Share,
+            stringResource(R.string.mov_player_action_share),
+            defaultTint,
+            onShareClick
+        )
+        NowPlayingQuickAction.OPEN_SOURCE -> QuadAction(
+            Icons.AutoMirrored.Outlined.OpenInNew,
+            stringResource(R.string.mov_player_action_open_source),
+            defaultTint,
+            onOpenSourceClick
+        )
+        NowPlayingQuickAction.QUALITY -> QuadAction(
+            Icons.Outlined.MusicNote,
+            stringResource(R.string.mov_player_action_quality),
+            defaultTint,
+            onShowQualitySwitch
+        )
+        NowPlayingQuickAction.PLAYLIST -> QuadAction(
+            Icons.AutoMirrored.Outlined.PlaylistAdd,
+            stringResource(R.string.mov_player_action_playlist),
+            defaultTint,
+            onChooseCollection
+        )
+        NowPlayingQuickAction.FAVORITE -> return
+    }
+
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.size(44.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDesc,
+            tint = tint,
+            modifier = Modifier.size(22.dp)
+        )
+    }
+}
+
+private data class QuadAction(
+    val icon: ImageVector,
+    val contentDescription: String,
+    val tint: Color,
+    val onClick: () -> Unit
+)
 
 @Composable
 private fun BBPlayerProgressSection(

@@ -215,6 +215,7 @@
     <string name="settings_usb_exclusive_issue_transport">USB transport is unavailable</string>
     <string name="settings_usb_exclusive_issue_device">No usable USB audio interface</string>
     <string name="settings_usb_exclusive_issue_generic">USB exclusive is unavailable</string>
+    <string name="settings_usb_exclusive_fallback_system_usb">USB exclusive unavailable, switched to system USB playback</string>
     <string name="settings_usb_exclusive_app_processing">Volume and Fades</string>
     <string name="settings_usb_exclusive_app_processing_desc">Partly disabled during exclusive playback</string>
     <string name="settings_usb_exclusive_system_effects">Effects, EQ, and Speed</string>

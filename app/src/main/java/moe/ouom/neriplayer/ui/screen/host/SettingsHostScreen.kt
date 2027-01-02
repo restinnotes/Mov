@@ -49,6 +49,7 @@ import moe.ouom.neriplayer.data.settings.AdvancedBlurQuality
 import moe.ouom.neriplayer.data.settings.FloatingLyricsPreferences
 import moe.ouom.neriplayer.data.settings.LyricFontScaleTarget
 import moe.ouom.neriplayer.data.settings.LyricFontScales
+import moe.ouom.neriplayer.data.settings.NowPlayingBackgroundMode
 import moe.ouom.neriplayer.data.settings.ThemeMode
 import moe.ouom.neriplayer.data.storage.StorageCacheClearOptions
 import moe.ouom.neriplayer.ui.effect.glass.advancedGlassHostNavigationTransition
@@ -151,6 +152,8 @@ fun SettingsHostScreen(
     onEnhancedAdvancedBlurRadiusDpChange: (Float) -> Unit,
     advancedBlurQuality: AdvancedBlurQuality,
     onAdvancedBlurQualityChange: (AdvancedBlurQuality) -> Unit,
+    nowPlayingBackgroundMode: NowPlayingBackgroundMode = NowPlayingBackgroundMode.SOLID_ACCENT,
+    onNowPlayingBackgroundModeChange: (NowPlayingBackgroundMode) -> Unit = {},
     nowPlayingAudioReactiveEnabled: Boolean,
     onNowPlayingAudioReactiveEnabledChange: (Boolean) -> Unit,
     nowPlayingDynamicBackgroundEnabled: Boolean,
@@ -429,6 +432,8 @@ fun SettingsHostScreen(
                                 onEnhancedAdvancedBlurRadiusDpChange,
                             advancedBlurQuality = advancedBlurQuality,
                             onAdvancedBlurQualityChange = onAdvancedBlurQualityChange,
+                            nowPlayingBackgroundMode = nowPlayingBackgroundMode,
+                            onNowPlayingBackgroundModeChange = onNowPlayingBackgroundModeChange,
                             nowPlayingAudioReactiveEnabled = nowPlayingAudioReactiveEnabled,
                             onNowPlayingAudioReactiveEnabledChange = onNowPlayingAudioReactiveEnabledChange,
                             nowPlayingDynamicBackgroundEnabled = nowPlayingDynamicBackgroundEnabled,

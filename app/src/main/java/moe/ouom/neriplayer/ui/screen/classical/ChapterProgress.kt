@@ -26,6 +26,8 @@ import moe.ouom.neriplayer.core.classical.formatClassicalDuration
 import moe.ouom.neriplayer.ui.component.classical.biliChapterItems
 import moe.ouom.neriplayer.ui.haptic.HapticFeedbackEffect
 import moe.ouom.neriplayer.ui.haptic.performHapticFeedback
+import moe.ouom.neriplayer.ui.screen.nowPlayingAccentOnPrimary
+import moe.ouom.neriplayer.ui.screen.nowPlayingAccentPrimary
 import kotlin.math.abs
 
 // The Bilibili parser returns unique starts in ascending order.
@@ -71,9 +73,11 @@ internal fun ChapterProgress(
     val current = chapters.chapterAt(currentMs)
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
+    val accentPrimary = nowPlayingAccentPrimary()
+    val accentOnPrimary = nowPlayingAccentOnPrimary()
     val colors = SliderDefaults.colors(
-        thumbColor = scheme.primary,
-        activeTrackColor = scheme.primary,
+        thumbColor = accentPrimary,
+        activeTrackColor = accentPrimary,
         inactiveTrackColor = scheme.surfaceVariant
     )
     val interactions = remember { MutableInteractionSource() }
@@ -111,7 +115,7 @@ internal fun ChapterProgress(
                                 val x = tick * size.width
                                 if (abs(tick - state.value) * size.width < 4.dp.toPx()) continue
                                 drawLine(
-                                    color = if (tick < state.value && enabled) scheme.onPrimary else scheme.primary,
+                                    color = if (tick < state.value && enabled) accentOnPrimary else accentPrimary,
                                     start = Offset(x, center.y - halfHeight),
                                     end = Offset(x, center.y + halfHeight),
                                     strokeWidth = 1.5.dp.toPx(),
@@ -135,7 +139,7 @@ internal fun ChapterProgress(
                 Text(
                     text = current?.label ?: title,
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (enabled) scheme.primary else scheme.onSurfaceVariant,
+                    color = if (enabled) accentPrimary else scheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,

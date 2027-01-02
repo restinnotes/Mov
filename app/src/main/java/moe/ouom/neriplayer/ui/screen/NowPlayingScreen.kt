@@ -102,7 +102,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.CallMerge
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
+import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
@@ -229,6 +231,9 @@ import moe.ouom.neriplayer.core.classical.movRecordingSource
 import moe.ouom.neriplayer.core.classical.classicalBiliUploaderTarget
 import moe.ouom.neriplayer.core.classical.queue.BiliQueueRow
 import moe.ouom.neriplayer.core.classical.queue.groupConsecutiveBiliRuns
+import moe.ouom.neriplayer.core.classical.queue.hasSplitBiliGroupRuns
+import moe.ouom.neriplayer.core.classical.queue.mergeSplitBiliGroup
+import moe.ouom.neriplayer.core.classical.queue.moveQueueBlock
 import moe.ouom.neriplayer.core.classical.isClassicalBiliCreditSource
 import moe.ouom.neriplayer.ui.component.classical.MovRecordingLeadingColumn
 import moe.ouom.neriplayer.ui.screen.classical.ClassicalBiliUploaderByline
@@ -647,6 +652,75 @@ internal fun moveNowPlayingQueueEntry(
     return true
 }
 
+internal fun moveNowPlayingQueueBlock(
+    entries: MutableList<NowPlayingQueueEntry>,
+    rows: List<BiliQueueRow>,
+    collapsedGroups: Set<String>,
+    fromKey: String,
+    toKey: String
+): Boolean {
+    if (fromKey == toKey) return false
+    val headersByKey = rows
+        .filterIsInstance<BiliQueueRow.GroupHeader>()
+        .associateBy { "header:${it.groupKey}" }
+    val groupByQueueIndex = buildMap<Int, BiliQueueRow.GroupHeader> {
+        headersByKey.values.forEach { header ->
+            for (idx in header.firstQueueIndex until (header.firstQueueIndex + header.count)) {
+                put(idx, header)
+            }
+        }
+    }
+
+    val fromHeader = headersByKey[fromKey]
+    if (fromHeader != null) {
+        val fromStart = fromHeader.firstQueueIndex
+        val fromCount = fromHeader.count
+        val fromEnd = fromStart + fromCount
+        val toHeader = headersByKey[toKey]
+        val (targetStart, targetEnd) = if (toHeader != null) {
+            toHeader.firstQueueIndex to (toHeader.firstQueueIndex + toHeader.count)
+        } else {
+            val toIndex = entries.indexOfFirst { it.key == toKey }
+            if (toIndex == -1 || toIndex in fromStart until fromEnd) return false
+            val enclosing = groupByQueueIndex[toIndex]
+            if (enclosing != null) {
+                enclosing.firstQueueIndex to (enclosing.firstQueueIndex + enclosing.count)
+            } else {
+                toIndex to (toIndex + 1)
+            }
+        }
+        if (targetStart < fromEnd && targetEnd > fromStart) return false
+        val destStart = if (fromStart > targetStart) targetStart else targetEnd - fromCount
+        val reordered = moveQueueBlock(entries.toList(), fromStart, fromCount, destStart)
+            ?: return false
+        entries.clear()
+        entries.addAll(reordered)
+        return true
+    }
+
+    val toHeader = headersByKey[toKey]
+    if (toHeader != null) {
+        val fromIndex = entries.indexOfFirst { it.key == fromKey }
+        if (fromIndex == -1) return false
+        val toStart = toHeader.firstQueueIndex
+        val toEnd = toStart + toHeader.count
+        if (fromIndex in toStart until toEnd) return false
+        val isCollapsed = toHeader.groupKey in collapsedGroups
+        val destIndex = if (isCollapsed) {
+            if (fromIndex > toStart) toStart else toEnd - 1
+        } else {
+            if (fromIndex > toStart) toStart
+            else if (fromIndex == toStart - 1) return false
+            else toStart - 1
+        }
+        if (destIndex == fromIndex || destIndex !in entries.indices) return false
+        entries.add(destIndex, entries.removeAt(fromIndex))
+        return true
+    }
+
+    return moveNowPlayingQueueEntry(entries, fromKey, toKey)
+}
+
 internal fun syncNowPlayingQueueEntries(
     entries: MutableList<NowPlayingQueueEntry>,
     sourceEntries: List<NowPlayingQueueEntry>
@@ -719,6 +793,7 @@ internal fun invertNowPlayingQueueSelection(
  * Classical 队列分组合头：同一视频的连续分P成组显示，大标题默认展开，
  * 点标题收缩/展开。仅 classical；official 走平面列表。
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun NowPlayingQueueGroupHeader(
     title: String,
@@ -728,16 +803,28 @@ private fun NowPlayingQueueGroupHeader(
     offlineMode: Boolean,
     marksCurrent: Boolean,
     expanded: Boolean,
+    selectionMode: Boolean,
+    canMergeSplit: Boolean,
+    canMoveToEnd: Boolean,
     onToggle: () -> Unit,
+    onLongPress: () -> Unit,
     onOpenParts: () -> Unit,
+    onMergeSplit: () -> Unit,
+    onMoveToEnd: () -> Unit,
+    onRemoveGroup: () -> Unit,
+    dragHandle: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val currentDescription = stringResource(R.string.classical_queue_group_contains_current)
+    var showMenu by remember { mutableStateOf(false) }
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onToggle)
+            .combinedClickable(
+                onClick = onToggle,
+                onLongClick = onLongPress,
+            )
             .then(if (marksCurrent) Modifier.semantics { stateDescription = currentDescription } else Modifier),
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceContainer
@@ -756,7 +843,7 @@ private fun NowPlayingQueueGroupHeader(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (marksCurrent) {
-                        Box(Modifier.size(7.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+                        Box(Modifier.size(7.dp).background(nowPlayingAccentPrimary(), CircleShape))
                         Spacer(Modifier.width(6.dp))
                     }
                     Text(
@@ -782,9 +869,69 @@ private fun NowPlayingQueueGroupHeader(
                     Text(
                         text = stringResource(R.string.classical_all_parts),
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = nowPlayingAccentPrimary(),
                         modifier = Modifier.clickable(onClick = onOpenParts).padding(vertical = 2.dp)
                     )
+                }
+            }
+            if (selectionMode && dragHandle != null) {
+                dragHandle()
+            } else if (!selectionMode) {
+                Box {
+                    IconButton(
+                        onClick = { showMenu = true },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.MoreVert,
+                            contentDescription = stringResource(R.string.action_more),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showMenu,
+                        onDismissRequest = { showMenu = false }
+                    ) {
+                        if (canMergeSplit) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.classical_queue_merge_split_group)) },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Filled.CallMerge, null) },
+                                onClick = {
+                                    showMenu = false
+                                    onMergeSplit()
+                                }
+                            )
+                        }
+                        if (canMoveToEnd) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.classical_queue_move_group_to_end)) },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Outlined.PlaylistPlay, null) },
+                                onClick = {
+                                    showMenu = false
+                                    onMoveToEnd()
+                                }
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    stringResource(R.string.classical_queue_remove_group),
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Outlined.DeleteOutline,
+                                    null,
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            },
+                            onClick = {
+                                showMenu = false
+                                onRemoveGroup()
+                            }
+                        )
+                    }
                 }
             }
             Icon(
@@ -884,10 +1031,12 @@ private fun NowPlayingQueueRow(
     } else null
     val isCurrentClassical = classical && isCurrent
     val rowShape = if (classical) MovShapes.Row else RoundedCornerShape(20.dp)
+    val accentPrimary = nowPlayingAccentPrimary()
+    val accentPrimaryContainer = nowPlayingAccentPrimaryContainer()
     val containerColor = when {
-        isCurrentClassical -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+        isCurrentClassical -> accentPrimaryContainer.copy(alpha = 0.55f)
         selected -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.64f)
-        isCurrent -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+        isCurrent -> accentPrimaryContainer.copy(alpha = 0.42f)
         compactPart -> Color.Transparent
         else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.36f)
     }
@@ -957,7 +1106,7 @@ private fun NowPlayingQueueRow(
                     Text(
                         text = classicalRow.title.ifBlank { song.displayName() },
                         style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 21.sp),
-                        color = if (isCurrentClassical) MaterialTheme.colorScheme.primary
+                        color = if (isCurrentClassical) accentPrimary
                             else MaterialTheme.colorScheme.onSurface,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -966,7 +1115,7 @@ private fun NowPlayingQueueRow(
                     ClassicalRecordingRowMetadata(
                         line = classicalRow,
                         color = if (isCurrentClassical) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+                            accentPrimary.copy(alpha = 0.85f)
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
@@ -1011,7 +1160,7 @@ private fun NowPlayingQueueRow(
                     text = (index + 1).toString(),
                     style = MaterialTheme.typography.labelLarge,
                     color = if (isCurrent) {
-                        MaterialTheme.colorScheme.primary
+                        accentPrimary
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
@@ -1072,7 +1221,7 @@ private fun NowPlayingQueueRow(
                 Icon(
                     imageVector = Icons.Outlined.PlayArrow,
                     contentDescription = stringResource(R.string.nowplaying_queue_current_item),
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = accentPrimary,
                     modifier = Modifier.padding(start = 8.dp)
                 )
             }
@@ -1321,23 +1470,28 @@ internal fun NowPlayingQueueSheet(
     val queueListState = rememberLazyListState(
         initialFirstVisibleItemIndex = run {
             val entryTarget = initialQueueScrollTarget ?: return@run 0
-            // Classical 分组显示时显示位置与队列序号不一致：初次定位映射到显示位置。
+            // Classical 分组显示时显示位置与队列序号不一致：初次定位直接包含分组抬头与相邻分 P。
             if (!moe.ouom.neriplayer.core.classical.ClassicalLowPower.enabled) {
                 return@run entryTarget
             }
             val rows = moe.ouom.neriplayer.core.classical.queue.groupConsecutiveBiliRuns(
                 sourceEntries.map { it.song }
             )
-            var songIdx = 0
-            var di = 0
-            for (row in rows) {
-                if (row is moe.ouom.neriplayer.core.classical.queue.BiliQueueRow.Song) {
-                    if (songIdx == entryTarget) return@run di
-                    songIdx += 1
+            val activeGroup = rows
+                .filterIsInstance<BiliQueueRow.Song>()
+                .firstOrNull { it.queueIndex == currentIndexInDisplay }
+                ?.groupKey
+            val initialCollapsed = rows
+                .filterIsInstance<BiliQueueRow.GroupHeader>()
+                .mapNotNullTo(HashSet()) { header ->
+                    header.groupKey.takeIf { it != activeGroup }
                 }
-                di += 1
-            }
-            0
+            val initialDisplay = buildWindowedNowPlayingQueueRows(
+                rows = rows,
+                collapsedGroups = initialCollapsed,
+                activeQueueIndex = currentIndexInDisplay
+            )
+            resolveWindowedQueueScrollTarget(initialDisplay, currentIndexInDisplay) ?: 0
         }
     )
     var initialQueuePositioned by remember { mutableStateOf(initialQueueScrollTarget != null) }
@@ -1375,38 +1529,134 @@ internal fun NowPlayingQueueSheet(
     // Classical groups consecutive Bilibili parts; other builds keep a flat list.
     val classicalQueueGrouping = ClassicalLowPower.enabled
     var collapsedQueueGroups by remember { mutableStateOf(setOf<String>()) }
-    val allQueueRows: List<BiliQueueRow> = remember(queueEntriesSnapshot, classicalQueueGrouping) {
-        if (classicalQueueGrouping) groupConsecutiveBiliRuns(queueEntriesSnapshot.map { it.song })
-        else queueEntriesSnapshot.mapIndexed { index, entry ->
-            BiliQueueRow.Song(song = entry.song, queueIndex = index, groupKey = null)
+    var knownQueueGroupKeys by remember { mutableStateOf(setOf<String>()) }
+    var lastAutoExpandedGroupKey by remember { mutableStateOf<String?>(null) }
+    var draggingGroupEntryKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var draggingGroupHeaderKey by remember { mutableStateOf<String?>(null) }
+    var draggingGroupFirstEntryKey by remember { mutableStateOf<String?>(null) }
+    var draggingGroupWasExpanded by remember { mutableStateOf(false) }
+    var pendingExpandedEntryKey by remember { mutableStateOf<String?>(null) }
+    val draggingGroupIndices = remember(queueEntriesSnapshot, draggingGroupEntryKeys) {
+        if (draggingGroupEntryKeys.isEmpty()) emptySet()
+        else buildSet {
+            queueEntriesSnapshot.forEachIndexed { idx, entry ->
+                if (entry.key in draggingGroupEntryKeys) add(idx)
+            }
         }
     }
-    val queueDisplayRows = remember(allQueueRows, collapsedQueueGroups) {
-        visibleNowPlayingQueueRows(allQueueRows, collapsedQueueGroups)
+    val allQueueRows: List<BiliQueueRow> = remember(
+        queueEntriesSnapshot,
+        classicalQueueGrouping,
+        draggingGroupIndices
+    ) {
+        if (classicalQueueGrouping) {
+            groupConsecutiveBiliRuns(
+                songs = queueEntriesSnapshot.map { it.song },
+                isolatedIndices = draggingGroupIndices
+            )
+        } else {
+            queueEntriesSnapshot.mapIndexed { index, entry ->
+                BiliQueueRow.Song(song = entry.song, queueIndex = index, groupKey = null)
+            }
+        }
+    }
+    val splitQueueBvids = remember(allQueueRows, queueEntriesSnapshot) {
+        val songs = queueEntriesSnapshot.map { it.song }
+        buildSet {
+            allQueueRows
+                .filterIsInstance<BiliQueueRow.GroupHeader>()
+                .mapTo(HashSet()) { it.bvid }
+                .forEach { bvid ->
+                    if (hasSplitBiliGroupRuns(songs, bvid)) add(bvid)
+                }
+        }
+    }
+    val activeQueueGroupKey = remember(allQueueRows, currentIndexInQueueEntries) {
+        allQueueRows
+            .filterIsInstance<BiliQueueRow.Song>()
+            .firstOrNull { it.queueIndex == currentIndexInQueueEntries }
+            ?.groupKey
+    }
+    LaunchedEffect(allQueueRows, activeQueueGroupKey, classicalQueueGrouping, pendingExpandedEntryKey) {
+        if (!classicalQueueGrouping) return@LaunchedEffect
+        val validGroupKeys = allQueueRows
+            .filterIsInstance<BiliQueueRow.GroupHeader>()
+            .mapTo(HashSet()) { it.groupKey }
+        val newlyAdded = validGroupKeys - knownQueueGroupKeys
+        val nextCollapsed = collapsedQueueGroups.intersect(validGroupKeys).toMutableSet()
+        // 新增多 P 分组默认折叠，只展开当前正在播放的那一组；保留用户已有手动展开/折叠状态。
+        newlyAdded.forEach { key ->
+            if (key != activeQueueGroupKey) {
+                nextCollapsed.add(key)
+            }
+        }
+        // 切歌进入另一组时，自动展开新激活的组。
+        if (activeQueueGroupKey != null && activeQueueGroupKey != lastAutoExpandedGroupKey) {
+            nextCollapsed.remove(activeQueueGroupKey)
+        }
+        // 整组拖拽/合并后，如果原分组处于展开状态，确保合并/移动后的分组保持展开。
+        val pendingKey = pendingExpandedEntryKey
+        if (pendingKey != null) {
+            val targetIdx = queueEntriesSnapshot.indexOfFirst { it.key == pendingKey }
+            val targetGroupKey = allQueueRows
+                .filterIsInstance<BiliQueueRow.Song>()
+                .firstOrNull { it.queueIndex == targetIdx }
+                ?.groupKey
+            if (targetGroupKey != null) {
+                nextCollapsed.remove(targetGroupKey)
+                pendingExpandedEntryKey = null
+            }
+        }
+        lastAutoExpandedGroupKey = activeQueueGroupKey
+        knownQueueGroupKeys = validGroupKeys
+        if (nextCollapsed != collapsedQueueGroups) {
+            collapsedQueueGroups = nextCollapsed
+        }
+    }
+    val effectiveCollapsedQueueGroups = remember(collapsedQueueGroups, draggingGroupHeaderKey) {
+        val draggingKey = draggingGroupHeaderKey?.removePrefix("header:")
+        if (draggingKey != null) collapsedQueueGroups + draggingKey else collapsedQueueGroups
+    }
+    val queueDisplayRows = remember(
+        allQueueRows,
+        effectiveCollapsedQueueGroups,
+        currentIndexInQueueEntries,
+        selectionMode,
+        classicalQueueGrouping
+    ) {
+        if (classicalQueueGrouping) {
+            buildWindowedNowPlayingQueueRows(
+                rows = allQueueRows,
+                collapsedGroups = effectiveCollapsedQueueGroups,
+                activeQueueIndex = currentIndexInQueueEntries,
+                selectionMode = selectionMode
+            )
+        } else {
+            allQueueRows.map { row ->
+                when (row) {
+                    is BiliQueueRow.GroupHeader -> NowPlayingQueueDisplayRow.Header(row)
+                    is BiliQueueRow.Song -> NowPlayingQueueDisplayRow.Song(row)
+                }
+            }
+        }
     }
     val queueGroupHeaders = remember(queueDisplayRows) {
-        queueDisplayRows.filterIsInstance<moe.ouom.neriplayer.core.classical.queue.BiliQueueRow.GroupHeader>()
-            .associateBy { it.groupKey }
+        queueDisplayRows.filterIsInstance<NowPlayingQueueDisplayRow.Header>()
+            .associate { it.row.groupKey to it.row }
     }
-    val queueRowKey: (moe.ouom.neriplayer.core.classical.queue.BiliQueueRow) -> String = { row ->
-        when (row) {
-            is moe.ouom.neriplayer.core.classical.queue.BiliQueueRow.GroupHeader ->
-                "header:${row.groupKey}"
-            is moe.ouom.neriplayer.core.classical.queue.BiliQueueRow.Song ->
-                queueEntriesSnapshot.getOrNull(row.queueIndex)?.key ?: "song:${row.queueIndex}"
+    val queueRowKey: (NowPlayingQueueDisplayRow) -> String = { displayRow ->
+        when (displayRow) {
+            is NowPlayingQueueDisplayRow.Header ->
+                "header:${displayRow.row.groupKey}"
+            is NowPlayingQueueDisplayRow.Song ->
+                queueEntriesSnapshot.getOrNull(displayRow.row.queueIndex)?.key
+                    ?: "song:${displayRow.row.queueIndex}"
         }
     }
     val displayPosByRowKey = remember(queueDisplayRows) {
         buildMap {
             queueDisplayRows.forEachIndexed { di, row -> put(queueRowKey(row), di) }
         }
-    }
-    LaunchedEffect(queueDisplayRows) {
-        val valid = queueDisplayRows
-            .filterIsInstance<moe.ouom.neriplayer.core.classical.queue.BiliQueueRow.GroupHeader>()
-            .mapTo(HashSet()) { it.groupKey }
-        val pruned = collapsedQueueGroups.intersect(valid)
-        if (pruned != collapsedQueueGroups) collapsedQueueGroups = pruned
     }
     val selectedSongs by remember {
         derivedStateOf {
@@ -1416,6 +1666,7 @@ internal fun NowPlayingQueueSheet(
     val allItemsSelected = queueEntries.isNotEmpty() &&
         selectedKeys.size == queueItemKeys.size &&
         selectedKeys.containsAll(queueItemKeys)
+    val latestClassicalQueueGrouping by rememberUpdatedState(classicalQueueGrouping)
     val reorderState = rememberReorderableLazyListState(
         listState = queueListState,
         onMove = { from: ItemPosition, to: ItemPosition ->
@@ -1424,15 +1675,58 @@ internal fun NowPlayingQueueSheet(
             }
             val fromKey = from.key as? String ?: return@rememberReorderableLazyListState
             val toKey = to.key as? String ?: return@rememberReorderableLazyListState
-            // 分组头不可拖拽：涉及 header key 的移动直接忽略。
-            if (fromKey.startsWith("header:") || toKey.startsWith("header:")) {
+            if (!latestClassicalQueueGrouping) {
+                if (fromKey.startsWith("header:") || toKey.startsWith("header:")) {
+                    return@rememberReorderableLazyListState
+                }
+                if (moveNowPlayingQueueEntry(queueEntries, fromKey, toKey)) {
+                    queueOrderDirty = true
+                }
                 return@rememberReorderableLazyListState
             }
-            if (moveNowPlayingQueueEntry(queueEntries, fromKey, toKey)) {
+            val currentSongs = queueEntries.map { it.song }
+            var currentIsolated = if (draggingGroupEntryKeys.isEmpty()) {
+                emptySet()
+            } else {
+                buildSet {
+                    queueEntries.forEachIndexed { idx, entry ->
+                        if (entry.key in draggingGroupEntryKeys) add(idx)
+                    }
+                }
+            }
+            var currentRows = groupConsecutiveBiliRuns(currentSongs, isolatedIndices = currentIsolated)
+            // 如果首次触发整组拖拽移动早于 LaunchedEffect(isDragging)，立即锁定该分组键避免中途合并丢失 key。
+            if (fromKey.startsWith("header:") && draggingGroupHeaderKey != fromKey) {
+                val gKey = fromKey.removePrefix("header:")
+                val header = currentRows
+                    .filterIsInstance<BiliQueueRow.GroupHeader>()
+                    .firstOrNull { it.groupKey == gKey }
+                if (header != null) {
+                    val keys = (header.firstQueueIndex until (header.firstQueueIndex + header.count))
+                        .mapNotNullTo(LinkedHashSet()) { queueEntries.getOrNull(it)?.key }
+                    draggingGroupHeaderKey = fromKey
+                    draggingGroupEntryKeys = keys
+                    draggingGroupFirstEntryKey = queueEntries.getOrNull(header.firstQueueIndex)?.key
+                    draggingGroupWasExpanded = gKey !in collapsedQueueGroups
+                    currentIsolated = (header.firstQueueIndex until (header.firstQueueIndex + header.count)).toSet()
+                    currentRows = groupConsecutiveBiliRuns(currentSongs, isolatedIndices = currentIsolated)
+                }
+            }
+            val collapsedNow = draggingGroupHeaderKey
+                ?.removePrefix("header:")
+                ?.let { collapsedQueueGroups + it }
+                ?: collapsedQueueGroups
+            if (moveNowPlayingQueueBlock(queueEntries, currentRows, collapsedNow, fromKey, toKey)) {
                 queueOrderDirty = true
             }
         },
         onDragEnd = { _, _ ->
+            val wasGroupExpanded = draggingGroupWasExpanded
+            val draggedFirstKey = draggingGroupFirstEntryKey
+            draggingGroupEntryKeys = emptySet()
+            draggingGroupHeaderKey = null
+            draggingGroupFirstEntryKey = null
+            draggingGroupWasExpanded = false
             if (!latestQueueReorderEnabled) {
                 if (queueOrderDirty) {
                     queueOrderDirty = false
@@ -1442,6 +1736,9 @@ internal fun NowPlayingQueueSheet(
             }
             if (!queueOrderDirty) {
                 return@rememberReorderableLazyListState
+            }
+            if (wasGroupExpanded && draggedFirstKey != null) {
+                pendingExpandedEntryKey = draggedFirstKey
             }
             val currentKey = latestCurrentEntryKey
             val currentIndexByKey = currentKey
@@ -1485,8 +1782,11 @@ internal fun NowPlayingQueueSheet(
     }
 
     fun locateCurrentQueueItem() {
-        val location = resolveNowPlayingQueueLocation(
-            allQueueRows, collapsedQueueGroups, currentIndexInQueueEntries
+        val location = resolveWindowedNowPlayingQueueLocation(
+            rows = allQueueRows,
+            collapsedGroups = collapsedQueueGroups,
+            currentQueueIndex = currentIndexInQueueEntries,
+            selectionMode = selectionMode
         ) ?: return
         val groupToExpand = location.groupToExpand
         if (groupToExpand != null) {
@@ -1538,9 +1838,13 @@ internal fun NowPlayingQueueSheet(
             currentIndex = currentIndexInQueueEntries
         ) ?: return@LaunchedEffect
         if (targetIndex !in queueEntries.indices) return@LaunchedEffect
-        // 分组显示时映射到显示位置。
-        val targetDisplayIndex = queueEntries.getOrNull(targetIndex)?.key?.let { key ->
-            displayPosByRowKey[key]
+        // 分组显示时优先将抬头与当前相邻分 P 一起纳入首屏视野。
+        val targetDisplayIndex = if (classicalQueueGrouping) {
+            resolveWindowedQueueScrollTarget(queueDisplayRows, currentIndexInQueueEntries)
+        } else {
+            queueEntries.getOrNull(targetIndex)?.key?.let { key ->
+                displayPosByRowKey[key]
+            }
         } ?: return@LaunchedEffect
         if (!shouldUpdateNowPlayingQueueScroll(
                 targetIndex = targetDisplayIndex,
@@ -1725,48 +2029,181 @@ internal fun NowPlayingQueueSheet(
                     items(
                         items = queueDisplayRows,
                         key = queueRowKey,
-                        contentType = { row ->
-                            when (row) {
-                                is moe.ouom.neriplayer.core.classical.queue.BiliQueueRow.GroupHeader ->
-                                    "queue_group_header"
-                                is moe.ouom.neriplayer.core.classical.queue.BiliQueueRow.Song ->
-                                    "queue_song"
+                        contentType = { displayRow ->
+                            when (displayRow) {
+                                is NowPlayingQueueDisplayRow.Header -> "queue_group_header"
+                                is NowPlayingQueueDisplayRow.Song -> "queue_song"
                             }
                         }
-                    ) { row ->
-                        when (row) {
-                            is moe.ouom.neriplayer.core.classical.queue.BiliQueueRow.GroupHeader -> {
-                                val firstSong = queueEntriesSnapshot.getOrNull(row.firstQueueIndex)?.song
+                    ) { displayRow ->
+                        when (displayRow) {
+                            is NowPlayingQueueDisplayRow.Header -> {
+                                val row = displayRow.row
+                                val headerKey = "header:${row.groupKey}"
+                                val firstEntry = queueEntriesSnapshot.getOrNull(row.firstQueueIndex)
+                                val firstSong = firstEntry?.song
                                 val firstCover = firstSong?.let { remember(it) { it.displayCoverUrl(context) } }
                                 // A group represents the whole submission, not the first part's work/date.
                                 val parentTitle = firstSong?.biliVideoTitleOrNull()?.takeIf { it.isNotBlank() }
                                 val groupTitle = parentTitle ?: row.title
-                                NowPlayingQueueGroupHeader(
-                                    title = groupTitle,
-                                    count = row.count,
-                                    totalDurationMs = row.totalDurationMs,
-                                    coverUrl = firstCover,
-                                    offlineMode = offlineMode,
-                                    marksCurrent = shouldMarkCollapsedQueueGroup(
-                                        row, collapsedQueueGroups, currentIndexInQueueEntries
-                                    ),
-                                    onOpenParts = {
-                                        queueEntriesSnapshot.getOrNull(row.firstQueueIndex)?.song?.let {
-                                            onDismissRequest()
-                                            onOpenBiliParts(it)
+                                ReorderableItem(state = reorderState, key = headerKey) { isDragging ->
+                                    LaunchedEffect(isDragging) {
+                                        if (isDragging && draggingGroupHeaderKey != headerKey) {
+                                            val keys = (row.firstQueueIndex until (row.firstQueueIndex + row.count))
+                                                .mapNotNullTo(LinkedHashSet()) { queueEntries.getOrNull(it)?.key }
+                                            draggingGroupHeaderKey = headerKey
+                                            draggingGroupEntryKeys = keys
+                                            draggingGroupFirstEntryKey = firstEntry?.key
+                                            draggingGroupWasExpanded = row.groupKey !in collapsedQueueGroups
                                         }
-                                    },
-                                    expanded = row.groupKey !in collapsedQueueGroups,
-                                    onToggle = {
-                                        collapsedQueueGroups = if (row.groupKey in collapsedQueueGroups) {
-                                            collapsedQueueGroups - row.groupKey
+                                    }
+                                    val headerScale by animateFloatAsState(
+                                        targetValue = if (isDragging) {
+                                            QueueReorderDraggedItemScale
                                         } else {
-                                            collapsedQueueGroups + row.groupKey
+                                            1f
+                                        },
+                                        animationSpec = spring(
+                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                            stiffness = Spring.StiffnessMediumLow
+                                        ),
+                                        label = "queue_group_header_scale"
+                                    )
+                                    NowPlayingQueueGroupHeader(
+                                        modifier = Modifier.graphicsLayer {
+                                            scaleX = headerScale
+                                            scaleY = headerScale
+                                        },
+                                        title = groupTitle,
+                                        count = row.count,
+                                        totalDurationMs = row.totalDurationMs,
+                                        coverUrl = firstCover,
+                                        offlineMode = offlineMode,
+                                        marksCurrent = shouldMarkCollapsedQueueGroup(
+                                            row, effectiveCollapsedQueueGroups, currentIndexInQueueEntries
+                                        ),
+                                        expanded = row.groupKey !in effectiveCollapsedQueueGroups,
+                                        selectionMode = selectionMode,
+                                        canMergeSplit = allowQueueReorder && row.bvid in splitQueueBvids,
+                                        canMoveToEnd = allowQueueReorder &&
+                                            (row.firstQueueIndex + row.count) < queueEntriesSnapshot.size,
+                                        onToggle = {
+                                            collapsedQueueGroups = if (row.groupKey in collapsedQueueGroups) {
+                                                collapsedQueueGroups - row.groupKey
+                                            } else {
+                                                collapsedQueueGroups + row.groupKey
+                                            }
+                                        },
+                                        onLongPress = {
+                                            val groupKeys = (row.firstQueueIndex until (row.firstQueueIndex + row.count))
+                                                .mapNotNullTo(LinkedHashSet()) { queueEntriesSnapshot.getOrNull(it)?.key }
+                                            selectionMode = true
+                                            selectedKeys = selectedKeys + groupKeys
+                                        },
+                                        onOpenParts = {
+                                            queueEntriesSnapshot.getOrNull(row.firstQueueIndex)?.song?.let {
+                                                onDismissRequest()
+                                                onOpenBiliParts(it)
+                                            }
+                                        },
+                                        onMergeSplit = {
+                                            val songs = queueEntriesSnapshot.map { it.song }
+                                            val pageOrder = moe.ouom.neriplayer.core.classical.queue
+                                                .sharedBiliVideoInfoCache
+                                                .get(row.bvid)
+                                                ?.pages
+                                                ?.associate { it.cid to it.page }
+                                                .orEmpty()
+                                            val merged = mergeSplitBiliGroup(
+                                                songs = songs,
+                                                bvid = row.bvid,
+                                                anchorIndex = row.firstQueueIndex,
+                                                currentIndex = currentIndexInQueueEntries,
+                                                pageOrderByCid = pageOrder
+                                            )
+                                            if (merged != null) {
+                                                if (row.groupKey !in collapsedQueueGroups) {
+                                                    pendingExpandedEntryKey = firstEntry?.key
+                                                }
+                                                PlayerManager.reorderQueue(
+                                                    queue = merged.queue,
+                                                    currentIndexInQueue = merged.currentIndex
+                                                )
+                                            }
+                                        },
+                                        onMoveToEnd = {
+                                            val songs = queueEntriesSnapshot.map { it.song }
+                                            val destStart = songs.size - row.count
+                                            val reordered = moveQueueBlock(
+                                                items = songs,
+                                                fromStart = row.firstQueueIndex,
+                                                fromCount = row.count,
+                                                destStart = destStart
+                                            )
+                                            if (reordered != null) {
+                                                if (row.groupKey !in collapsedQueueGroups) {
+                                                    pendingExpandedEntryKey = firstEntry?.key
+                                                }
+                                                val reorderedEntries = moveQueueBlock(
+                                                    items = queueEntriesSnapshot,
+                                                    fromStart = row.firstQueueIndex,
+                                                    fromCount = row.count,
+                                                    destStart = destStart
+                                                )
+                                                val nextCurrent = currentEntryKey?.let { key ->
+                                                    reorderedEntries?.indexOfFirst { it.key == key }
+                                                } ?: currentIndexInQueueEntries
+                                                PlayerManager.reorderQueue(
+                                                    queue = reordered,
+                                                    currentIndexInQueue = resolveNowPlayingQueueCurrentIndexAfterReorder(
+                                                        queueSize = reordered.size,
+                                                        currentIndex = currentIndexInQueueEntries,
+                                                        currentIndexByKey = nextCurrent
+                                                    )
+                                                )
+                                            }
+                                        },
+                                        onRemoveGroup = {
+                                            if (row.count >= queueEntriesSnapshot.size) {
+                                                showClearQueueDialog = true
+                                            } else {
+                                                PlayerManager.removeQueueRange(row.firstQueueIndex, row.count)
+                                            }
+                                        },
+                                        dragHandle = if (
+                                            shouldShowNowPlayingQueueDragHandle(
+                                                selectionMode = selectionMode,
+                                                allowQueueReorder = allowQueueReorder
+                                            )
+                                        ) {
+                                            {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .padding(start = 6.dp, end = 2.dp)
+                                                        .size(40.dp)
+                                                        .clip(RoundedCornerShape(12.dp))
+                                                        .background(
+                                                            MaterialTheme.colorScheme.surface.copy(alpha = 0.48f)
+                                                        )
+                                                        .detectReorder(reorderState)
+                                                        .padding(8.dp),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.DragHandle,
+                                                        contentDescription = stringResource(R.string.classical_queue_drag_group_handle),
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                        } else {
+                                            null
                                         }
-                                    },
-                                )
+                                    )
+                                }
                             }
-                            is moe.ouom.neriplayer.core.classical.queue.BiliQueueRow.Song -> {
+                            is NowPlayingQueueDisplayRow.Song -> {
+                                val row = displayRow.row
                                 val entryKey = queueEntriesSnapshot
                                     .getOrNull(row.queueIndex)?.key ?: return@items
                                 val entryPos = entryPosByKey[entryKey] ?: return@items
@@ -2070,10 +2507,19 @@ fun NowPlayingScreen(
     val durationMs by PlayerManager.playbackDurationFlow.collectAsStateWithLifecycle()
     val sleepTimerState by PlayerManager.sleepTimerManager.timerState.collectAsStateWithLifecycle()
     var showMoreOptions by remember { mutableStateOf(false) }
+    var moreOptionsInitialPage by remember { mutableStateOf(MoreOptionsPage.MAIN) }
     var showQualitySwitchDialog by remember { mutableStateOf(false) }
-    // Classical 竖屏播放页不展示角标和进度条音质串，仅在打开更多/音质弹窗时订阅，
+    val settingsRepo = remember { AppContainer.settingsRepo }
+    val configuredQuickActions by settingsRepo.nowPlayingQuickActionsFlow.collectAsStateWithLifecycle(
+        initialValue = moe.ouom.neriplayer.data.settings.NowPlayingQuickAction.DEFAULT_ACTIONS
+    )
+    val activeTrackLoudness by PlayerManager.activeTrackLoudnessFlow.collectAsStateWithLifecycle()
+    // Classical 竖屏播放页不展示角标和进度条音质串，仅在打开更多/音质弹窗或用户将「音质」放到主界面时订阅，
     // 避免切歌期间 currentPlaybackAudioInfo / currentMediaUrl 多次翻动触发整页与 3 屏 Pager 重组。
-    val observePlaybackAudioInfo = !useClassicalPortraitPager || showMoreOptions || showQualitySwitchDialog
+    val observePlaybackAudioInfo = !useClassicalPortraitPager ||
+        showMoreOptions ||
+        showQualitySwitchDialog ||
+        (moe.ouom.neriplayer.data.settings.NowPlayingQuickAction.QUALITY in configuredQuickActions)
     val currentPlaybackAudioInfo = if (observePlaybackAudioInfo) {
         PlayerManager.currentPlaybackAudioInfoFlow.collectAsStateWithLifecycle().value
     } else {
@@ -2089,13 +2535,12 @@ fun NowPlayingScreen(
     } else {
         remember { PlayerManager.playbackSoundStateFlow.value }
     }
-    val settingsRepo = remember { AppContainer.settingsRepo }
     val themeSeedColorHex by settingsRepo.themeSeedColorFlow.collectAsStateWithLifecycle(
         initialValue = ThemeDefaults.DEFAULT_SEED_COLOR_HEX
     )
     val targetNowPlayingColorScheme = LocalNeriTargetColorScheme.current
     val targetNowPlayingActiveIconColor = resolveNowPlayingActiveIconColor(
-        accentColor = targetNowPlayingColorScheme.primary,
+        accentColor = nowPlayingAccentPrimary(),
         seedColor = resolveNowPlayingThemeSeedColor(themeSeedColorHex),
         inactiveContentColor = targetNowPlayingColorScheme.onSurface,
         backgroundColor = targetNowPlayingColorScheme.background
@@ -2778,6 +3223,51 @@ fun NowPlayingScreen(
                         }
                     },
                     player = { currentPageProvider ->
+                        val songForActions = currentSong
+                        val biliExternalApp = moe.ouom.neriplayer.util.platform.rememberBiliExternalAppPreference()
+                        val biliExternalTarget = remember(songForActions, displayedQueue) {
+                            songForActions?.let {
+                                moe.ouom.neriplayer.util.platform.BiliExternalTarget.fromSong(it, displayedQueue)
+                            }
+                        }
+                        val ytExternalTarget = remember(songForActions) {
+                            songForActions?.let {
+                                moe.ouom.neriplayer.util.platform.YouTubeExternalTarget.fromSong(it)
+                            }
+                        }
+                        val canOpenExternalSource = biliExternalTarget != null || ytExternalTarget != null
+                        val canSwitchQuality = currentPlaybackAudioInfo?.qualityOptions.orEmpty().size > 1
+                        val downloadPresenceVersion by GlobalDownloadManager.downloadPresenceVersion
+                            .collectAsStateWithLifecycle()
+                        val currentDownloadTasks by GlobalDownloadManager.downloadTasks
+                            .collectAsStateWithLifecycle()
+                        val currentDownloadKey = songForActions?.stableKey()
+                        val currentDownloadTask = remember(currentDownloadKey, currentDownloadTasks) {
+                            currentDownloadKey?.let { key ->
+                                currentDownloadTasks.firstOrNull { it.song.stableKey() == key }
+                            }
+                        }
+                        val currentHasDownload = remember(downloadPresenceVersion, songForActions) {
+                            songForActions != null &&
+                                (songForActions.isLocalSong() || hasCachedLocalDownload(songForActions))
+                        }
+                        val currentDownloadAction = remember(currentHasDownload, currentDownloadTask) {
+                            songDownloadAction(currentHasDownload, currentDownloadTask)
+                        }
+                        val handleToggleFavorite: () -> Unit = {
+                            val song = currentSong
+                            if (song != null) {
+                                val willFav = nextFavoriteStateAfterTap(isFavorite)
+                                launchWithLocalSyncWarning(
+                                    song = song,
+                                    actionLabel = composeResources.getString(R.string.favorite_add),
+                                    warnForLocalSync = willFav
+                                ) {
+                                    favOverride = willFav
+                                    PlayerManager.toggleCurrentFavorite()
+                                }
+                            }
+                        }
                         moe.ouom.neriplayer.ui.screen.classical.BBPlayerPlaybackPortraitContent(
                             playerVisible = playerVisible,
                             pagerCurrentPageProvider = currentPageProvider,
@@ -2790,18 +3280,7 @@ fun NowPlayingScreen(
                             onChooseCollection = { collectionSong = currentSong },
                             offlineMode = offlineMode,
                             embedded = true,
-                            onToggleFavorite = {
-                                val song = currentSong ?: return@BBPlayerPlaybackPortraitContent
-                                val willFav = nextFavoriteStateAfterTap(isFavorite)
-                                launchWithLocalSyncWarning(
-                                    song = song,
-                                    actionLabel = composeResources.getString(R.string.favorite_add),
-                                    warnForLocalSync = willFav
-                                ) {
-                                    favOverride = willFav
-                                    PlayerManager.toggleCurrentFavorite()
-                                }
-                            },
+                            onToggleFavorite = handleToggleFavorite,
                             playbackDurationMs = durationMs,
                             chapters = chapters,
                             seekEnabled = playbackProgressSeekEnabled,
@@ -2810,7 +3289,12 @@ fun NowPlayingScreen(
                             onPrev = remember { { PlayerManager.previous() } },
                             onNext = remember { { PlayerManager.next() } },
                             onTogglePlayPause = remember { { PlayerManager.togglePlayPause() } },
-                            onOpenMoreOptions = remember { { showMoreOptions = true } },
+                            onOpenMoreOptions = remember {
+                                {
+                                    moreOptionsInitialPage = MoreOptionsPage.MAIN
+                                    showMoreOptions = true
+                                }
+                            },
                             onNavigateUp = onNavigateUp,
                             onOpenArtist = openCurrentArtist,
                             biliUploaderByline = classicalBiliByline,
@@ -2823,6 +3307,85 @@ fun NowPlayingScreen(
                             },
                             sleepTimerActive = sleepTimerState.isActive,
                             onOpenSleepTimer = remember { { showSleepTimerDialog = true } },
+                            quickActions = configuredQuickActions,
+                            volumeNormalizationEnabled = activeTrackLoudness.normalizationEnabled,
+                            onToggleVolumeNormalization = {
+                                PlayerManager.setPlaybackVolumeNormalizationEnabled(
+                                    !activeTrackLoudness.normalizationEnabled
+                                )
+                            },
+                            onOpenSound = {
+                                moreOptionsInitialPage = MoreOptionsPage.PLAYBACK_SOUND
+                                showMoreOptions = true
+                            },
+                            isDownloaded = currentDownloadAction == SongDownloadAction.DOWNLOADED,
+                            isDownloading = currentDownloadAction == SongDownloadAction.CANCEL,
+                            onDownloadClick = {
+                                val song = songForActions ?: return@BBPlayerPlaybackPortraitContent
+                                val key = song.stableKey()
+                                when (currentDownloadAction) {
+                                    SongDownloadAction.CANCEL -> nowPlayingViewModel.cancelDownload(key)
+                                    SongDownloadAction.RESUME -> nowPlayingViewModel.resumeDownload(context, key)
+                                    SongDownloadAction.RETRY -> nowPlayingViewModel.retryDownload(context, song)
+                                    SongDownloadAction.DOWNLOAD -> nowPlayingViewModel.downloadSong(context, song)
+                                    SongDownloadAction.DOWNLOADED -> Unit
+                                }
+                            },
+                            onShareClick = {
+                                val song = songForActions ?: return@BBPlayerPlaybackPortraitContent
+                                if (song.isLocalSong()) {
+                                    screenScope.launch {
+                                        val shared = runCatching {
+                                            moe.ouom.neriplayer.data.local.media.LocalMediaSupport
+                                                .shareSongFile(context, song)
+                                        }.getOrDefault(false)
+                                        if (!shared) {
+                                            snackbarHostState.showNeriSnackbar(
+                                                composeResources.getString(R.string.local_song_share_failed)
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    val shareUrl = moe.ouom.neriplayer.util.media
+                                        .buildRemoteSongShareUrl(song, displayedQueue)
+                                    val shareText = if (shareUrl.isNullOrBlank()) {
+                                        "${song.displayName()} - ${song.displayArtist()}"
+                                    } else {
+                                        composeResources.getString(
+                                            R.string.nowplaying_share_song,
+                                            song.displayName(),
+                                            song.displayArtist(),
+                                            shareUrl
+                                        )
+                                    }
+                                    val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                        putExtra(android.content.Intent.EXTRA_TEXT, shareText)
+                                        type = "text/plain"
+                                    }
+                                    context.startActivity(android.content.Intent.createChooser(sendIntent, null))
+                                }
+                            },
+                            canOpenSource = canOpenExternalSource,
+                            onOpenSourceClick = {
+                                val posMs = PlayerManager.playbackPositionFlow.value
+                                when {
+                                    biliExternalTarget != null -> {
+                                        moe.ouom.neriplayer.util.platform.BiliExternalNavigator.open(
+                                            context,
+                                            biliExternalTarget.copy(progressMs = posMs),
+                                            biliExternalApp
+                                        )
+                                    }
+                                    ytExternalTarget != null -> {
+                                        moe.ouom.neriplayer.util.platform.YouTubeExternalNavigator.open(
+                                            context,
+                                            ytExternalTarget.copy(progressMs = posMs)
+                                        )
+                                    }
+                                }
+                            },
+                            canSwitchQuality = canSwitchQuality,
+                            onShowQualitySwitch = { showQualitySwitchDialog = true },
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -3150,7 +3713,7 @@ fun NowPlayingScreen(
                                         color = if (currentCoverUrl != null) {
                                             Color.Transparent
                                         } else {
-                                            MaterialTheme.colorScheme.primaryContainer
+                                            nowPlayingAccentPrimaryContainer()
                                         }
                                     )
                                     .then(
@@ -3573,11 +4136,29 @@ fun NowPlayingScreen(
 
             // 更多选项弹窗（根层级挂载，Classical 竖屏与通用布局均可正常呼出）
             if (showMoreOptions && currentSong != null) {
+                val activeSong = currentSong!!
+                val canOpenSourceInSheet = remember(activeSong, displayedQueue) {
+                    moe.ouom.neriplayer.util.platform.BiliExternalTarget.fromSong(activeSong, displayedQueue) != null ||
+                        moe.ouom.neriplayer.util.platform.YouTubeExternalTarget.fromSong(activeSong) != null
+                }
+                val visiblePlayerActions = if (useClassicalPortraitPager) {
+                    moe.ouom.neriplayer.data.settings.resolveVisibleNowPlayingQuickActions(
+                        configured = configuredQuickActions,
+                        canOpenSource = canOpenSourceInSheet,
+                        canSwitchQuality = currentPlaybackAudioInfo?.qualityOptions.orEmpty().size > 1
+                    )
+                } else {
+                    null
+                }
                 MoreOptionsSheet(
                     viewModel = nowPlayingViewModel,
-                    originalSong = currentSong!!,
+                    originalSong = activeSong,
                     queue = displayedQueue,
-                    onDismiss = { showMoreOptions = false },
+                    initialPage = moreOptionsInitialPage,
+                    onDismiss = {
+                        showMoreOptions = false
+                        moreOptionsInitialPage = MoreOptionsPage.MAIN
+                    },
                     onShowSongDetails = { detailSong = it },
                     onShowClassicalSource = if (isLandscape && classical &&
                         currentSong?.movRecordingSource() in setOf(MovRecordingSource.BILIBILI, MovRecordingSource.NETEASE)
@@ -3591,7 +4172,31 @@ fun NowPlayingScreen(
                     snackbarHostState = snackbarHostState,
                     currentPlaybackAudioInfo = currentPlaybackAudioInfo,
                     onShowQualitySwitch = { showQualitySwitchDialog = true },
-                    offlineMode = offlineMode
+                    offlineMode = offlineMode,
+                    configuredQuickActions = configuredQuickActions,
+                    visiblePlayerQuickActions = visiblePlayerActions,
+                    onUpdateQuickActions = { updated ->
+                        screenScope.launch {
+                            settingsRepo.setNowPlayingQuickActions(updated)
+                        }
+                    },
+                    isFavorite = isFavorite,
+                    onToggleFavorite = {
+                        val willFav = nextFavoriteStateAfterTap(isFavorite)
+                        launchWithLocalSyncWarning(
+                            song = activeSong,
+                            actionLabel = composeResources.getString(R.string.favorite_add),
+                            warnForLocalSync = willFav
+                        ) {
+                            favOverride = willFav
+                            PlayerManager.toggleCurrentFavorite()
+                        }
+                    },
+                    onChooseCollection = { collectionSong = activeSong },
+                    playbackMode = PlaybackOrderMode.from(repeatMode, shuffleEnabled),
+                    onCyclePlaybackMode = PlayerManager::cyclePlaybackMode,
+                    sleepTimerActive = sleepTimerState.isActive,
+                    onOpenSleepTimer = { showSleepTimerDialog = true }
                 )
             }
 
@@ -3978,19 +4583,20 @@ private fun YouTubeMusicCreatorPickerSheet(
     }
 }
 
-private enum class MoreOptionsPage {
+internal enum class MoreOptionsPage {
     MAIN,
     SEARCH,
     EDIT_INFO,
     BILI_VIDEO_SKIP,
     LISTEN_TOGETHER,
     PLAYBACK_SOUND,
-    NOISE_MASKING
+    NOISE_MASKING,
+    CUSTOMIZE_ACTIONS
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MoreOptionsSheet(
+internal fun MoreOptionsSheet(
     viewModel: NowPlayingViewModel,
     originalSong: SongItem,
     queue: List<SongItem>,
@@ -4004,10 +4610,22 @@ fun MoreOptionsSheet(
     currentPlaybackAudioInfo: PlaybackAudioInfo? = null,
     onShowQualitySwitch: () -> Unit = {},
     onShowClassicalSource: (() -> Unit)? = null,
-    offlineMode: Boolean = false
+    offlineMode: Boolean = false,
+    initialPage: MoreOptionsPage = MoreOptionsPage.MAIN,
+    configuredQuickActions: List<moe.ouom.neriplayer.data.settings.NowPlayingQuickAction> =
+        moe.ouom.neriplayer.data.settings.NowPlayingQuickAction.DEFAULT_ACTIONS,
+    visiblePlayerQuickActions: List<moe.ouom.neriplayer.data.settings.NowPlayingQuickAction>? = null,
+    onUpdateQuickActions: ((List<moe.ouom.neriplayer.data.settings.NowPlayingQuickAction>) -> Unit)? = null,
+    isFavorite: Boolean = false,
+    onToggleFavorite: (() -> Unit)? = null,
+    onChooseCollection: (() -> Unit)? = null,
+    playbackMode: PlaybackOrderMode = PlaybackOrderMode.SEQUENTIAL,
+    onCyclePlaybackMode: (() -> Unit)? = null,
+    sleepTimerActive: Boolean = false,
+    onOpenSleepTimer: (() -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var page by remember { mutableStateOf(MoreOptionsPage.MAIN) }
+    var page by remember(initialPage) { mutableStateOf(initialPage) }
     var isDismissing by remember { mutableStateOf(false) }
 
     val coroutineScope = rememberCoroutineScope()
@@ -4015,6 +4633,7 @@ fun MoreOptionsSheet(
     val actualSong = currentSong?.takeIf { it.sameIdentityAs(originalSong) } ?: originalSong
     val isLocalSong = actualSong.isLocalSong()
     val playbackSoundState by PlayerManager.playbackSoundStateFlow.collectAsStateWithLifecycle()
+    val activeTrackLoudness by PlayerManager.activeTrackLoudnessFlow.collectAsStateWithLifecycle()
 
     fun dismissSheet(afterHidden: () -> Unit = {}) {
         if (isDismissing) return
@@ -4098,7 +4717,22 @@ fun MoreOptionsSheet(
                         onViewCover = onViewCover,
                         onDismissSheet = { afterHidden ->
                             dismissSheet(afterHidden)
-                        }
+                        },
+                        visiblePlayerQuickActions = visiblePlayerQuickActions,
+                        isFavorite = isFavorite,
+                        onToggleFavorite = onToggleFavorite,
+                        onChooseCollection = onChooseCollection,
+                        playbackMode = playbackMode,
+                        onCyclePlaybackMode = onCyclePlaybackMode,
+                        sleepTimerActive = sleepTimerActive,
+                        onOpenSleepTimer = onOpenSleepTimer,
+                        volumeNormalizationEnabled = playbackSoundState.volumeNormalizationEnabled,
+                        onToggleVolumeNormalization = { enabled ->
+                            viewModel.setPlaybackVolumeNormalizationEnabled(enabled)
+                        },
+                        onOpenCustomizeActions = if (visiblePlayerQuickActions != null && onUpdateQuickActions != null) {
+                            { page = MoreOptionsPage.CUSTOMIZE_ACTIONS }
+                        } else null
                     )
                 }
 
@@ -4190,7 +4824,36 @@ fun MoreOptionsSheet(
                         onBandLevelChange = { index, value, persist ->
                             viewModel.updatePlaybackEqualizerBandLevel(index, value, persist)
                         },
-                        onReset = viewModel::resetPlaybackSoundSettings,
+                        onReset = {
+                            viewModel.resetPlaybackSoundSettings()
+                            viewModel.resetAppVolume()
+                            viewModel.resetCurrentTrackBoost()
+                        },
+                        onDismiss = {
+                            if (initialPage == MoreOptionsPage.PLAYBACK_SOUND) {
+                                dismissSheet()
+                            } else {
+                                page = MoreOptionsPage.MAIN
+                            }
+                        },
+                        activeTrackLoudness = activeTrackLoudness,
+                        onVolumeNormalizationChange = { enabled ->
+                            viewModel.setPlaybackVolumeNormalizationEnabled(enabled)
+                        },
+                        onAppVolumeChange = { pct, persist ->
+                            viewModel.setAppVolumePct(pct, persist)
+                        },
+                        onTrackBoostChange = { pct, persist ->
+                            viewModel.setCurrentTrackBoostPct(pct, persist)
+                        },
+                        onResetTrackBoost = viewModel::resetCurrentTrackBoost
+                    )
+                }
+
+                MoreOptionsPage.CUSTOMIZE_ACTIONS -> {
+                    moe.ouom.neriplayer.ui.screen.classical.CustomizeNowPlayingActionsSheet(
+                        selectedActions = configuredQuickActions,
+                        onUpdateActions = { updated -> onUpdateQuickActions?.invoke(updated) },
                         onDismiss = { page = MoreOptionsPage.MAIN }
                     )
                 }
@@ -4307,7 +4970,7 @@ fun NowPlayingQualityOptionsDialog(
                             if (option.key == selectedKey) {
                                 Text(
                                     text = stringResource(R.string.common_selected),
-                                    color = MaterialTheme.colorScheme.primary,
+                                    color = nowPlayingAccentPrimary(),
                                     style = MaterialTheme.typography.labelMedium
                                 )
                             }
@@ -5031,7 +5694,7 @@ fun EditSongInfoSheet(
                 androidx.compose.material3.PrimaryTabRow(
                     selectedTabIndex = platformPagerState.currentPage,
                     containerColor = Color.Transparent,
-                    contentColor = MaterialTheme.colorScheme.primary
+                    contentColor = nowPlayingAccentPrimary()
                 ) {
                     MusicPlatform.entries.forEachIndexed { index, platform ->
                         Tab(

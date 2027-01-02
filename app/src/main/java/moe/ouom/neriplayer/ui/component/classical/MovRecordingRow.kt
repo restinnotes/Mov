@@ -34,6 +34,7 @@ import coil.compose.AsyncImage
 import moe.ouom.neriplayer.R
 import moe.ouom.neriplayer.core.classical.MovRecordingSource
 import moe.ouom.neriplayer.core.classical.formatClassicalDuration
+import moe.ouom.neriplayer.ui.screen.nowPlayingAccentPrimary
 import moe.ouom.neriplayer.ui.theme.MovShapes
 import moe.ouom.neriplayer.util.media.fastScrollableImageRequest
 
@@ -92,7 +93,7 @@ internal fun MovRecordingLeadingColumn(
     val resolvedDuration = durationText ?: remember(durationMs) {
         durationMs.takeIf { it > 0L }?.let(::formatClassicalDuration)
     }
-    val metaColor = if (current) colors.primary else colors.onSurfaceVariant
+    val metaColor = if (current) nowPlayingAccentPrimary() else colors.onSurfaceVariant
     Column(
         modifier = Modifier.width(44.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

@@ -88,6 +88,16 @@
     <string name="settings_nowplaying_dynamic_background_desc">Enable animated background in Now Playing</string>
     <string name="settings_nowplaying_disable_cover_blur_required">Turn off Cover Blur first</string>
     <string name="settings_nowplaying_dynamic_background_required">Turn on Now Playing Dynamic Background first</string>
+    <string name="settings_nowplaying_visual_section">Now Playing Visuals &amp; Power</string>
+    <string name="settings_nowplaying_visual_section_desc">Pick a background tier for Now Playing; animations stop automatically when paused or screen-off</string>
+    <string name="settings_nowplaying_bg_solid_title">Solid Accent · Low Power</string>
+    <string name="settings_nowplaying_bg_solid_desc">Default; dark cover-tinted backdrop with zero continuous GPU cost</string>
+    <string name="settings_nowplaying_bg_cover_blur_title">Cover Blur · Low Power</string>
+    <string name="settings_nowplaying_bg_cover_blur_desc">Static blurred album artwork backdrop with low power draw</string>
+    <string name="settings_nowplaying_bg_hyper_balanced_title">Soft Flow · Balanced</string>
+    <string name="settings_nowplaying_bg_hyper_balanced_desc">4-color silk flow capped at 24fps with zero audio pipeline overhead</string>
+    <string name="settings_nowplaying_bg_hyper_full_title">Full Flow · High Power</string>
+    <string name="settings_nowplaying_bg_hyper_full_desc">Smooth 60fps flowing gradient for richer ambience with higher screen-on GPU use</string>
     <string name="theme_color_tech_blue">Tech Blue</string>
     <string name="theme_color_soft_purple">Soft Purple</string>
     <string name="theme_color_passion_red">Passion Red</string>

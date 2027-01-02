@@ -215,6 +215,7 @@
     <string name="settings_usb_exclusive_issue_transport">USB 传输暂不可用</string>
     <string name="settings_usb_exclusive_issue_device">未找到可用 USB 音频接口</string>
     <string name="settings_usb_exclusive_issue_generic">USB 独占暂不可用</string>
+    <string name="settings_usb_exclusive_fallback_system_usb">USB 独占暂不可用，已切回系统 USB 播放</string>
     <string name="settings_usb_exclusive_app_processing">音量与淡入淡出</string>
     <string name="settings_usb_exclusive_app_processing_desc">独占播放时部分停用</string>
     <string name="settings_usb_exclusive_system_effects">音效、均衡器与倍速</string>

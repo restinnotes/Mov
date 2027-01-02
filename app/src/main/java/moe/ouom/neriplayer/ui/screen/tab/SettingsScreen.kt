@@ -29,6 +29,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -45,6 +46,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.clickable
@@ -161,6 +163,7 @@ import moe.ouom.neriplayer.data.settings.AdvancedBlurQuality
 import moe.ouom.neriplayer.data.settings.FloatingLyricsPreferences
 import moe.ouom.neriplayer.data.settings.LyricFontScaleTarget
 import moe.ouom.neriplayer.data.settings.LyricFontScales
+import moe.ouom.neriplayer.data.settings.NowPlayingBackgroundMode
 import moe.ouom.neriplayer.data.settings.NowPlayingControlPlacement
 import moe.ouom.neriplayer.data.settings.PlaybackControlLayoutPreferences
 import moe.ouom.neriplayer.data.settings.PlaybackControlSize
@@ -214,6 +217,7 @@ import moe.ouom.neriplayer.ui.screen.tab.settings.component.SettingsAudioQuality
 import moe.ouom.neriplayer.ui.screen.tab.settings.component.SettingsBackupRestoreSection
 import moe.ouom.neriplayer.ui.screen.tab.settings.component.SettingsDownloadSection
 import moe.ouom.neriplayer.ui.screen.tab.settings.component.SettingsMotionSection
+import moe.ouom.neriplayer.ui.screen.tab.settings.component.SnappedFloatSliderListItem
 import moe.ouom.neriplayer.ui.screen.tab.settings.component.SettingsPlaybackSection
 import moe.ouom.neriplayer.ui.screen.tab.settings.component.SettingsStorageCacheSection
 import moe.ouom.neriplayer.ui.screen.tab.settings.component.StorageCacheDetailsContent
@@ -539,6 +543,8 @@ fun SettingsScreen(
     onEnhancedAdvancedBlurRadiusDpChange: (Float) -> Unit,
     advancedBlurQuality: AdvancedBlurQuality,
     onAdvancedBlurQualityChange: (AdvancedBlurQuality) -> Unit,
+    nowPlayingBackgroundMode: NowPlayingBackgroundMode = NowPlayingBackgroundMode.SOLID_ACCENT,
+    onNowPlayingBackgroundModeChange: (NowPlayingBackgroundMode) -> Unit = {},
     nowPlayingAudioReactiveEnabled: Boolean,
     onNowPlayingAudioReactiveEnabledChange: (Boolean) -> Unit,
     nowPlayingDynamicBackgroundEnabled: Boolean,
@@ -662,6 +668,7 @@ fun SettingsScreen(
         .collectAsState(initial = UsbExclusivePreferences())
 
     LaunchedEffect(nowPlayingDynamicBackgroundEnabled, nowPlayingCoverBlurBackgroundEnabled) {
+        if (ClassicalLowPower.enabled) return@LaunchedEffect
         if (nowPlayingCoverBlurBackgroundEnabled) {
             if (nowPlayingDynamicBackgroundEnabled) {
                 onNowPlayingDynamicBackgroundEnabledChange(false)
@@ -1670,6 +1677,16 @@ fun SettingsScreen(
                                 highlightPulse = settingsHighlightPulse,
                                 onHighlightFinished = onSettingsHighlightFinished
                             )
+                        )
+                    }
+                    miuixSettingsSectionCardItem(key = "${selectedPage.name}:nowplaying_visual") {
+                        NowPlayingVisualModeCard(
+                            selectedMode = nowPlayingBackgroundMode,
+                            onModeChange = onNowPlayingBackgroundModeChange,
+                            coverBlurAmount = nowPlayingCoverBlurAmount,
+                            onCoverBlurAmountChange = onNowPlayingCoverBlurAmountChange,
+                            coverBlurDarken = nowPlayingCoverBlurDarken,
+                            onCoverBlurDarkenChange = onNowPlayingCoverBlurDarkenChange
                         )
                     }
                 }
@@ -3390,6 +3407,85 @@ private fun ThemePaletteStyleSelector(
                 onClick = { onStyleChange(option.value) }
             )
         }
+    }
+}
+
+@Composable
+private fun NowPlayingVisualModeCard(
+    selectedMode: NowPlayingBackgroundMode,
+    onModeChange: (NowPlayingBackgroundMode) -> Unit,
+    coverBlurAmount: Float,
+    onCoverBlurAmountChange: (Float) -> Unit,
+    coverBlurDarken: Float,
+    onCoverBlurDarkenChange: (Float) -> Unit
+) {
+    val coverBlurAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val coverBlurSubtitle = if (coverBlurAvailable) {
+        stringResource(R.string.settings_nowplaying_bg_cover_blur_desc)
+    } else {
+        "${stringResource(R.string.settings_nowplaying_bg_cover_blur_desc)}（${stringResource(R.string.settings_android12_required)}）"
+    }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        MiuixSettingsSectionIntro(
+            title = stringResource(R.string.settings_nowplaying_visual_section),
+            description = stringResource(R.string.settings_nowplaying_visual_section_desc)
+        )
+        MiuixSettingsChoiceRow(
+            title = stringResource(R.string.settings_nowplaying_bg_solid_title),
+            subtitle = stringResource(R.string.settings_nowplaying_bg_solid_desc),
+            selected = selectedMode == NowPlayingBackgroundMode.SOLID_ACCENT,
+            onClick = { onModeChange(NowPlayingBackgroundMode.SOLID_ACCENT) }
+        )
+        MiuixSettingsChoiceRow(
+            title = stringResource(R.string.settings_nowplaying_bg_cover_blur_title),
+            subtitle = coverBlurSubtitle,
+            selected = coverBlurAvailable && selectedMode == NowPlayingBackgroundMode.COVER_BLUR,
+            enabled = coverBlurAvailable,
+            onClick = {
+                if (coverBlurAvailable) {
+                    onModeChange(NowPlayingBackgroundMode.COVER_BLUR)
+                }
+            }
+        )
+        LazyAnimatedVisibility(visible = coverBlurAvailable && selectedMode == NowPlayingBackgroundMode.COVER_BLUR) {
+            Column(Modifier.fillMaxWidth()) {
+                SnappedFloatSliderListItem(
+                    setting = AutoSettingsMetadata.requireSetting(AutoSettingsKeys.NOWPLAYING_COVER_BLUR_AMOUNT),
+                    value = coverBlurAmount.coerceIn(0f, 500f),
+                    valueText = { current ->
+                        stringResource(R.string.settings_nowplaying_cover_blur_value, current)
+                    },
+                    valueRange = 0f..500f,
+                    steps = (500f / 5f).toInt().coerceAtLeast(1) - 1,
+                    snapStep = 5f,
+                    onValueCommitted = { onCoverBlurAmountChange(it.coerceIn(0f, 500f)) }
+                )
+                Spacer(Modifier.height(4.dp))
+                SnappedFloatSliderListItem(
+                    setting = AutoSettingsMetadata.requireSetting(AutoSettingsKeys.NOWPLAYING_COVER_BLUR_DARKEN),
+                    value = coverBlurDarken.coerceIn(0f, 0.8f),
+                    valueText = { current ->
+                        stringResource(R.string.settings_nowplaying_cover_blur_darken_value, current)
+                    },
+                    valueRange = 0f..0.8f,
+                    steps = 15,
+                    onValueCommitted = { onCoverBlurDarkenChange(it.coerceIn(0f, 0.8f)) }
+                )
+            }
+        }
+        MiuixSettingsChoiceRow(
+            title = stringResource(R.string.settings_nowplaying_bg_hyper_balanced_title),
+            subtitle = stringResource(R.string.settings_nowplaying_bg_hyper_balanced_desc),
+            selected = selectedMode == NowPlayingBackgroundMode.HYPER_BALANCED,
+            onClick = { onModeChange(NowPlayingBackgroundMode.HYPER_BALANCED) }
+        )
+        MiuixSettingsChoiceRow(
+            title = stringResource(R.string.settings_nowplaying_bg_hyper_full_title),
+            subtitle = stringResource(R.string.settings_nowplaying_bg_hyper_full_desc),
+            selected = selectedMode == NowPlayingBackgroundMode.HYPER_FULL,
+            onClick = { onModeChange(NowPlayingBackgroundMode.HYPER_FULL) }
+        )
     }
 }
 

@@ -75,6 +75,8 @@ private val SOURCE_BILIBILI_ENABLED = booleanPreferencesKey("source_bilibili_ena
 private val SOURCE_NETEASE_ENABLED = booleanPreferencesKey("source_netease_enabled")
 private val SOURCE_QQ_ENABLED = booleanPreferencesKey("source_qq_enabled")
 private val COVER_FULL_ASPECT_KEYS = stringSetPreferencesKey("cover_full_aspect_keys_v1")
+private val NOW_PLAYING_BACKGROUND_MODE = stringPreferencesKey("nowplaying_background_mode_v1")
+private val NOW_PLAYING_QUICK_ACTIONS = stringPreferencesKey("nowplaying_quick_actions_v1")
 
 class SettingsRepository(private val context: Context) {
     val classicalMetadataLanguageFlow: Flow<ClassicalMetadataLanguage> =
@@ -365,6 +367,19 @@ class SettingsRepository(private val context: Context) {
 
     val nowPlayingCoverBlurBackgroundEnabledFlow: Flow<Boolean> =
         autoSettingsRepository.nowPlayingCoverBlurBackgroundEnabledFlow
+
+    val nowPlayingBackgroundModeFlow: Flow<NowPlayingBackgroundMode> =
+        dataStoreSettingFlow { prefs ->
+            NowPlayingBackgroundMode.fromStorage(
+                raw = prefs[NOW_PLAYING_BACKGROUND_MODE],
+                legacyCoverBlurEnabled = prefs[SettingsKeys.NOWPLAYING_COVER_BLUR_BACKGROUND_ENABLED] ?: false
+            )
+        }
+
+    val nowPlayingQuickActionsFlow: Flow<List<NowPlayingQuickAction>> =
+        dataStoreSettingFlow { prefs ->
+            parseNowPlayingQuickActions(prefs[NOW_PLAYING_QUICK_ACTIONS])
+        }
 
     val nowPlayingCoverBlurAmountFlow: Flow<Float> =
         autoSettingsRepository.nowPlayingCoverBlurAmountFlow
@@ -1029,6 +1044,26 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setNowPlayingCoverBlurBackgroundEnabled(enabled: Boolean) {
         autoSettingsRepository.setNowPlayingCoverBlurBackgroundEnabled(enabled)
+        context.dataStore.edit { prefs ->
+            if (enabled) {
+                prefs[NOW_PLAYING_BACKGROUND_MODE] = NowPlayingBackgroundMode.COVER_BLUR.storageValue
+            } else if (prefs[NOW_PLAYING_BACKGROUND_MODE] == NowPlayingBackgroundMode.COVER_BLUR.storageValue) {
+                prefs[NOW_PLAYING_BACKGROUND_MODE] = NowPlayingBackgroundMode.SOLID_ACCENT.storageValue
+            }
+        }
+    }
+
+    suspend fun setNowPlayingBackgroundMode(mode: NowPlayingBackgroundMode) {
+        context.dataStore.edit { prefs ->
+            prefs[NOW_PLAYING_BACKGROUND_MODE] = mode.storageValue
+        }
+        autoSettingsRepository.setNowPlayingCoverBlurBackgroundEnabled(mode.isCoverBlur)
+    }
+
+    suspend fun setNowPlayingQuickActions(actions: List<NowPlayingQuickAction>) {
+        context.dataStore.edit { prefs ->
+            prefs[NOW_PLAYING_QUICK_ACTIONS] = serializeNowPlayingQuickActions(actions)
+        }
     }
 
     suspend fun setNowPlayingCoverBlurAmount(amount: Float) {
