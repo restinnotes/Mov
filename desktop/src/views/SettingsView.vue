@@ -973,7 +973,6 @@ watch(() => syncStore.webdav.username, closeKey)
 const showMovCloudDialog = ref(false)
 const MovManual = defineAsyncComponent(() => import('@/components/mov/MovManual.vue'))
 const manualPage = ref<'guide' | 'privacy' | null>(null)
-const route = useRoute()
 watch(() => route.hash, hash => {
   if (hash !== '#guide' || route.name !== 'settings') return
   manualPage.value = 'guide'

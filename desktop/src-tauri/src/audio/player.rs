@@ -1828,8 +1828,15 @@ fn audio_control_loop(
                         output_profile = Some(profile);
                         log::warn!(target: "cpal-output", "CoreAudio render callbacks stopped; reopening output at current position");
                         rebuild_session_in_place(
-                            &mut current, volume, speed, &shared_level, &effects_params,
-                            &playback_generation, &mut output_profile, &loopback_tx,
+                            &mut current,
+                            volume,
+                            speed,
+                            &shared_level,
+                            &effects_params,
+                            &gain_controls,
+                            &playback_generation,
+                            &mut output_profile,
+                            &loopback_tx,
                         );
                     }
                 }
