@@ -49,6 +49,7 @@ const start = {
   device: 'android', deviceId: 'mobile-12345678', sessionId: 'session-12345678', startedAt: 100,
   sequence: 1, claim: true, status: 'playing', speed: 1.25, positionMs: 15000,
   song: { id: '-9123456789876543210', name: 'Part II', durationMs: 900000,
+    coverUrl: 'https://i0.hdslb.com/bfs/archive/example.jpg',
     channelId: 'bilibili', audioId: 'BV123', subAudioId: '456', streamUrl: 'private' },
 }
 
@@ -60,9 +61,13 @@ test('account and metadata isolation, preserves 64-bit IDs and Bilibili part', a
   const { playback } = await (await request()).json()
   assert.equal(playback.song.id, start.song.id)
   assert.equal(playback.song.subAudioId, '456')
+  assert.equal(playback.song.coverUrl, start.song.coverUrl)
   assert.equal(playback.song.streamUrl, undefined)
   assert.equal((await request({ ...start, positionMs: -1 })).status, 400)
   assert.equal((await request({ ...start, song: { ...start.song, mediaUri: 'file:///local' } })).status, 400)
+  assert.equal((await request({ ...start, song: { ...start.song, coverUrl: 'file:///local.jpg' } })).status, 400)
+  assert.equal((await request({ ...start, song: { ...start.song, coverUrl: 'data:image/png;base64,AAAA' } })).status, 400)
+  assert.equal((await request({ ...start, song: { ...start.song, coverUrl: 'https://a.test/' + 'x'.repeat(1020) } })).status, 400)
 })
 
 test('seek backwards, pause, take over, reject late old writes, complete', async () => {

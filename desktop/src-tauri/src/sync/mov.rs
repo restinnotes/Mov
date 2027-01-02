@@ -8,6 +8,54 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 pub const ORIGIN: &str = "https://mov-cloud-sync.restinnotes.workers.dev";
+pub const CUSTOM_HOST: &str = "sync.restinnotes.me";
+pub const WORKERS_HOST: &str = "mov-cloud-sync.restinnotes.workers.dev";
+pub const UPDATE_CUSTOM_HOST: &str = "mov.restinnotes.me";
+
+pub fn prefers_ipv4(host: &str) -> bool {
+    host.eq_ignore_ascii_case(CUSTOM_HOST)
+        || host.eq_ignore_ascii_case(WORKERS_HOST)
+        || host.eq_ignore_ascii_case(UPDATE_CUSTOM_HOST)
+}
+
+pub fn rewrite_to_custom_origin(url: &str) -> Option<String> {
+    let mut parsed = url::Url::parse(url).ok()?;
+    if parsed.scheme() != "https"
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.port().is_some()
+        || !parsed.host_str()?.eq_ignore_ascii_case(WORKERS_HOST)
+    {
+        return None;
+    }
+    parsed.set_host(Some(CUSTOM_HOST)).ok()?;
+    Some(parsed.into())
+}
+
+pub fn should_fallback(err: &reqwest::Error) -> bool {
+    err.is_connect() || err.is_timeout() || err.is_request()
+}
+
+/// For official Mov. cloud endpoints, try the custom domain first and fall back
+/// to the canonical workers.dev origin only on transport/network failures.
+/// Requests to any other origin (e.g. user-configured WebDAV) are sent once as-is.
+pub async fn send_with_fallback<F>(url: &str, build: F) -> reqwest::Result<reqwest::Response>
+where
+    F: Fn(&str) -> reqwest::RequestBuilder,
+{
+    if let Some(custom_url) = rewrite_to_custom_origin(url) {
+        match build(&custom_url).send().await {
+            Ok(resp) => return Ok(resp),
+            Err(err) if should_fallback(&err) => {
+                log::warn!(
+                    "[mov-cloud] custom origin failed ({err}), falling back to {WORKERS_HOST}"
+                );
+            }
+            Err(err) => return Err(err),
+        }
+    }
+    build(url).send().await
+}
 
 pub fn locked_message() -> &'static str {
     crate::i18n::msg(
@@ -310,6 +358,26 @@ mod tests {
             "https://dav.test/sync.restinnotes.me", "https://sync.restinnotes.me/custom/"] {
             assert_eq!(canonical(custom), custom);
         }
+    }
+    #[test]
+    fn custom_origin_rewrite_and_ipv4_hosts() {
+        assert_eq!(
+            rewrite_to_custom_origin("https://mov-cloud-sync.restinnotes.workers.dev/v1/auth/me?a=1"),
+            Some("https://sync.restinnotes.me/v1/auth/me?a=1".to_string())
+        );
+        for non_official in [
+            "http://mov-cloud-sync.restinnotes.workers.dev/v1/auth/me",
+            "https://mov-cloud-sync.restinnotes.workers.dev.example/v1/auth/me",
+            "https://mov-cloud-sync.restinnotes.workers.dev:8443/v1/auth/me",
+            "https://user@mov-cloud-sync.restinnotes.workers.dev/v1/auth/me",
+            "https://dav.example/neriplayer-sync.json",
+        ] {
+            assert_eq!(rewrite_to_custom_origin(non_official), None);
+        }
+        assert!(prefers_ipv4("SYNC.RESTINNOTES.ME"));
+        assert!(prefers_ipv4("mov-cloud-sync.restinnotes.workers.dev"));
+        assert!(prefers_ipv4("mov.restinnotes.me"));
+        assert!(!prefers_ipv4("mov-download.pages.dev"));
     }
     #[test]
     fn envelope_authenticates_account_purpose_and_content() {

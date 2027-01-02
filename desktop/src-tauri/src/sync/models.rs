@@ -733,7 +733,36 @@ impl SyncRecentPlayDeletion {
     }
 
     pub fn identity_keys(&self) -> Vec<String> {
-        vec![self.identity().stable_key()]
+        let raw = self.identity().stable_key();
+        let mut keys = vec![raw.clone()];
+        if let Some(video_id) = extract_youtube_music_video_id(&self.media_uri) {
+            let normalized = SongIdentity {
+                id: stable_sync_identity_id(&video_id).to_string(),
+                album: YOUTUBE_MUSIC_IDENTITY_ALBUM.to_string(),
+                media_uri: build_youtube_music_media_uri(&video_id),
+            }
+            .stable_key();
+            if normalized != raw {
+                keys.push(normalized);
+            }
+            return keys;
+        }
+        if self.media_uri.trim().is_empty() && !self.song_id.is_empty() && self.song_id != "0" {
+            if let Some(channel) = normalized_channel_id(None, &self.album, &self.media_uri) {
+                if channel != YOUTUBE_MUSIC_IDENTITY_ALBUM && self.album != channel {
+                    let normalized = SongIdentity {
+                        id: self.song_id.clone(),
+                        album: channel,
+                        media_uri: String::new(),
+                    }
+                    .stable_key();
+                    if normalized != raw {
+                        keys.push(normalized);
+                    }
+                }
+            }
+        }
+        keys
     }
 }
 

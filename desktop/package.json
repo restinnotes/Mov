@@ -15,6 +15,7 @@
     "test:playback-request": "node scripts/playback-request.test.mjs",
     "test:playback-source": "node scripts/test-playback-source.mjs",
     "test:handoff": "node --test scripts/test-playback-handoff.mjs scripts/test-handoff-store.mjs",
+    "test:history-store": "node --experimental-strip-types --test scripts/test-history-store.mjs",
     "test:player-state": "node scripts/test-player-state.mjs",
     "test:track-cover": "node scripts/test-track-cover.mjs",
     "test:lyric-offset": "node scripts/test-lyric-offset.mjs",

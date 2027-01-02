@@ -27,12 +27,14 @@ data class MovCloudAuthResult(
 
 private const val MOV_CLOUD_CUSTOM_HOST = "sync.restinnotes.me"
 private const val MOV_CLOUD_WORKERS_HOST = "mov-cloud-sync.restinnotes.workers.dev"
+private const val MOV_UPDATE_CUSTOM_HOST = "mov.restinnotes.me"
 
 object MovCloudAuthClient {
     private val ipv4PreferredDns = Dns { hostname ->
         val all = Dns.SYSTEM.lookup(hostname)
         if (hostname.equals(MOV_CLOUD_CUSTOM_HOST, ignoreCase = true) ||
-            hostname.equals(MOV_CLOUD_WORKERS_HOST, ignoreCase = true)
+            hostname.equals(MOV_CLOUD_WORKERS_HOST, ignoreCase = true) ||
+            hostname.equals(MOV_UPDATE_CUSTOM_HOST, ignoreCase = true)
         ) {
             val v4 = all.filterIsInstance<Inet4Address>()
             val others = all.filter { it !is Inet4Address }

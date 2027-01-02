@@ -146,18 +146,20 @@ pub async fn mov_open_stats_upload(
     let mut accepted_days = 0_u64;
     let mut deleted_days = 0_u64;
     let mut updated_at = 0_u64;
+    let http = state.http();
+    let url = format!("{}/v1/open-stats/daily", mov::ORIGIN);
     for chunk in days.chunks(OPEN_STATS_MAX_DAYS_PER_BATCH) {
-        let resp: Value = state
-            .http()
-            .put(format!("{}/v1/open-stats/daily", mov::ORIGIN))
-            .bearer_auth(&token)
-            .json(&json!({ "days": chunk }))
-            .timeout(std::time::Duration::from_secs(15))
-            .send()
-            .await?
-            .error_for_status()?
-            .json()
-            .await?;
+        let body = json!({ "days": chunk });
+        let resp: Value = mov::send_with_fallback(&url, |target| {
+            http.put(target)
+                .bearer_auth(&token)
+                .json(&body)
+                .timeout(std::time::Duration::from_secs(15))
+        })
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
         accepted_days += resp["acceptedDays"].as_u64().unwrap_or(0);
         deleted_days += resp["deletedDays"].as_u64().unwrap_or(0);
         if let Some(ts) = resp["updatedAt"].as_u64() {
@@ -182,16 +184,17 @@ pub async fn mov_open_stats_mine(state: State<'_, AppState>) -> AppResult<Value>
             "days": []
         }));
     };
-    let resp: Value = state
-        .http()
-        .get(format!("{}/v1/open-stats/mine", mov::ORIGIN))
-        .bearer_auth(token)
-        .timeout(std::time::Duration::from_secs(12))
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    let http = state.http();
+    let url = format!("{}/v1/open-stats/mine", mov::ORIGIN);
+    let resp: Value = mov::send_with_fallback(&url, |target| {
+        http.get(target)
+            .bearer_auth(&token)
+            .timeout(std::time::Duration::from_secs(12))
+    })
+    .await?
+    .error_for_status()?
+    .json()
+    .await?;
     Ok(resp)
 }
 
@@ -200,16 +203,17 @@ pub async fn mov_open_stats_withdraw_all(state: State<'_, AppState>) -> AppResul
     let Some(token) = mov::read_secret(OPEN_STATS_SECRET_KEY)? else {
         return Ok(json!({ "ok": true, "deletedDays": 0 }));
     };
-    let resp: Value = state
-        .http()
-        .delete(format!("{}/v1/open-stats", mov::ORIGIN))
-        .bearer_auth(token)
-        .timeout(std::time::Duration::from_secs(12))
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    let http = state.http();
+    let url = format!("{}/v1/open-stats", mov::ORIGIN);
+    let resp: Value = mov::send_with_fallback(&url, |target| {
+        http.delete(target)
+            .bearer_auth(&token)
+            .timeout(std::time::Duration::from_secs(12))
+    })
+    .await?
+    .error_for_status()?
+    .json()
+    .await?;
     mov::forget_secret(OPEN_STATS_SECRET_KEY)?;
     Ok(resp)
 }
@@ -224,15 +228,15 @@ pub async fn mov_open_stats_summary(
         Some("year") => "year",
         _ => "month",
     };
-    let resp: Value = state
-        .http()
-        .get(format!("{}/v1/open-stats/summary?period={p}", mov::ORIGIN))
-        .timeout(std::time::Duration::from_secs(12))
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    let http = state.http();
+    let url = format!("{}/v1/open-stats/summary?period={p}", mov::ORIGIN);
+    let resp: Value = mov::send_with_fallback(&url, |target| {
+        http.get(target).timeout(std::time::Duration::from_secs(12))
+    })
+    .await?
+    .error_for_status()?
+    .json()
+    .await?;
     Ok(resp)
 }
 
@@ -296,10 +300,15 @@ pub async fn mov_withdraw_contribution(state: State<'_, AppState>, year: i32) ->
             .into(),
         )
     })?;
-    state.http().delete(format!("{}/v1/community/{year}", mov::ORIGIN))
-        .bearer_auth(token)
-        .timeout(std::time::Duration::from_secs(10))
-        .send().await?.error_for_status()?;
+    let http = state.http();
+    let url = format!("{}/v1/community/{year}", mov::ORIGIN);
+    mov::send_with_fallback(&url, |target| {
+        http.delete(target)
+            .bearer_auth(&token)
+            .timeout(std::time::Duration::from_secs(10))
+    })
+    .await?
+    .error_for_status()?;
     mov::forget_secret(&key)
 }
 

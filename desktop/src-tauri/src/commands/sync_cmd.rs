@@ -626,9 +626,17 @@ fn set_cloud_value(app: &AppHandle, account: &str, field: &str, value: Value) ->
 async fn cloud_key_id(
     app: &AppHandle, client: &reqwest::Client, config: &WebDavSyncConfig,
 ) -> AppResult<Option<String>> {
-    let body: Value = client.get(format!("{MOV_CLOUD_SYNC_URL}/v1/auth/me"))
-        .basic_auth(&config.username, Some(&config.password))
-        .timeout(std::time::Duration::from_secs(8)).send().await?.error_for_status()?.json().await?;
+    let url = format!("{MOV_CLOUD_SYNC_URL}/v1/auth/me");
+    let body: Value = mov::send_with_fallback(&url, |target| {
+        client
+            .get(target)
+            .basic_auth(&config.username, Some(&config.password))
+            .timeout(std::time::Duration::from_secs(8))
+    })
+    .await?
+    .error_for_status()?
+    .json()
+    .await?;
     let id = match body.get("keyId") {
         Some(Value::Null) => None,
         Some(Value::String(id)) if id.len() == 64 => Some(id.clone()),
@@ -820,15 +828,16 @@ pub async fn mov_cloud_upgrade_e2ee(
         "dekKeyId": dek_key_id,
         "wrappedDek": wrapped_dek,
     });
-    let resp = state
-        .http()
-        .post(format!("{MOV_CLOUD_SYNC_URL}/v1/auth/upgrade-e2ee"))
-        .timeout(std::time::Duration::from_secs(15))
-        .header(reqwest::header::USER_AGENT, MOV_CLOUD_USER_AGENT)
-        .basic_auth(&config.username, Some(&config.password))
-        .json(&payload)
-        .send()
-        .await?;
+    let http = state.http();
+    let url = format!("{MOV_CLOUD_SYNC_URL}/v1/auth/upgrade-e2ee");
+    let resp = mov::send_with_fallback(&url, |target| {
+        http.post(target)
+            .timeout(std::time::Duration::from_secs(15))
+            .header(reqwest::header::USER_AGENT, MOV_CLOUD_USER_AGENT)
+            .basic_auth(&config.username, Some(&config.password))
+            .json(&payload)
+    })
+    .await?;
     let status = resp.status();
     let body: Value = resp.json().await.unwrap_or_else(|_| serde_json::json!({}));
     if !status.is_success() {
@@ -967,13 +976,15 @@ pub async fn mov_cloud_auth(
         }
     } else {
         // Login: query prelogin first to check whether account uses e2ee-v2 or legacy auth.
-        let pre_resp = http
-            .post(format!("{MOV_CLOUD_SYNC_URL}/v1/auth/prelogin"))
-            .timeout(std::time::Duration::from_secs(12))
-            .header(reqwest::header::USER_AGENT, MOV_CLOUD_USER_AGENT)
-            .json(&serde_json::json!({ "username": trimmed_user }))
-            .send()
-            .await?;
+        let prelogin_url = format!("{MOV_CLOUD_SYNC_URL}/v1/auth/prelogin");
+        let prelogin_body = serde_json::json!({ "username": trimmed_user });
+        let pre_resp = mov::send_with_fallback(&prelogin_url, |target| {
+            http.post(target)
+                .timeout(std::time::Duration::from_secs(12))
+                .header(reqwest::header::USER_AGENT, MOV_CLOUD_USER_AGENT)
+                .json(&prelogin_body)
+        })
+        .await?;
         let pre_status = pre_resp.status();
         let pre_body: Value = pre_resp.json().await.unwrap_or_else(|_| serde_json::json!({}));
         if !pre_status.is_success() {
@@ -1067,13 +1078,14 @@ pub async fn mov_cloud_auth(
         }
     };
 
-    let resp = http
-        .post(format!("{MOV_CLOUD_SYNC_URL}{endpoint}"))
-        .timeout(std::time::Duration::from_secs(12))
-        .header(reqwest::header::USER_AGENT, MOV_CLOUD_USER_AGENT)
-        .json(&payload)
-        .send()
-        .await?;
+    let auth_url = format!("{MOV_CLOUD_SYNC_URL}{endpoint}");
+    let resp = mov::send_with_fallback(&auth_url, |target| {
+        http.post(target)
+            .timeout(std::time::Duration::from_secs(12))
+            .header(reqwest::header::USER_AGENT, MOV_CLOUD_USER_AGENT)
+            .json(&payload)
+    })
+    .await?;
 
     let status = resp.status();
     let body: Value = resp
@@ -1200,6 +1212,60 @@ pub async fn mov_cloud_auth(
     }))
 }
 
+const HANDOFF_COVER_URL_MAX_LEN: usize = 1024;
+
+fn sanitize_handoff_cover_url(url: Option<&str>) -> Option<String> {
+    let trimmed = url?.trim();
+    if trimmed.is_empty() || trimmed.len() > HANDOFF_COVER_URL_MAX_LEN {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("https://") || lower.starts_with("http://") {
+        Some(trimmed.to_string())
+    } else {
+        None
+    }
+}
+
+fn find_local_playlist_cover_fallback(song: &SyncSong) -> Option<String> {
+    use crate::library::playlist::PlaylistStore;
+    let playlists_path = crate::fsutil::user_data_dir().join("playlists.json");
+    let store = PlaylistStore::load_strict(&playlists_path).ok()?;
+    let target_key = song.identity().stable_key();
+    let target_channel = song.channel_id.as_deref().map(str::to_ascii_lowercase);
+    let target_audio = song.audio_id.as_deref().filter(|s| !s.trim().is_empty());
+
+    for playlist in &store.playlists {
+        for track in &playlist.tracks {
+            let candidate_cover = sanitize_handoff_cover_url(track.cover_url.as_deref());
+            let Some(cover) = candidate_cover else {
+                continue;
+            };
+            if track.playlist_key.as_deref() == Some(target_key.as_str()) {
+                return Some(cover);
+            }
+            if let Some(payload) = track.sync_payload.as_ref() {
+                if payload.identity().stable_key() == target_key {
+                    return Some(cover);
+                }
+                if let (Some(ch), Some(aid)) = (target_channel.as_deref(), target_audio) {
+                    let p_ch = payload.channel_id.as_deref().map(str::to_ascii_lowercase);
+                    if p_ch.as_deref() == Some(ch) && payload.audio_id.as_deref() == Some(aid) {
+                        return Some(cover);
+                    }
+                }
+            }
+            if let (Some(ch), Some(aid)) = (target_channel.as_deref(), target_audio) {
+                let expected_id = format!("{ch}:{aid}");
+                if track.id.eq_ignore_ascii_case(&expected_id) {
+                    return Some(cover);
+                }
+            }
+        }
+    }
+    None
+}
+
 /// 退出 Mov. 官方云同步账号（吊销远端会话令牌并清除本地同步配置）
 /// Keep the account token and 64-bit Android song IDs out of JavaScript.
 #[tauri::command]
@@ -1226,34 +1292,58 @@ pub async fn mov_playback(
     if cloud_value(&app, &account, "handoff") != true {
         return Err(AppError::Other("Mov playback disabled".into()));
     }
-    let request = if let Some(mut payload) = update {
+    let put_payload = if let Some(mut payload) = update {
         let track = track.ok_or_else(|| AppError::Other("Missing track".into()))?;
         if track.source == crate::state::TrackSource::Local {
             return Err(AppError::Other("Local track".into()));
         }
+        let fallback_track_cover = track.cover_url.clone();
         let song = manager::tracks_to_sync_songs_pub(&[track]).pop()
             .ok_or_else(|| AppError::Other("Unsupported track".into()))?;
-        payload["song"] = serde_json::json!({
+        let cover_url = sanitize_handoff_cover_url(song.custom_cover_url.as_deref())
+            .or_else(|| sanitize_handoff_cover_url(Some(song.cover_url.as_str())))
+            .or_else(|| sanitize_handoff_cover_url(fallback_track_cover.as_deref()));
+        let mut song_json = serde_json::json!({
             "id": song.id, "albumId": song.album_id, "name": song.name,
             "artist": song.artist, "album": song.album, "durationMs": song.duration_ms,
             "channelId": song.channel_id, "audioId": song.audio_id, "subAudioId": song.sub_audio_id,
             "mediaUri": song.media_uri.split('?').next().filter(|s| s.starts_with("ytmusic://video/")),
         });
+        if let Some(cover) = cover_url {
+            song_json["coverUrl"] = Value::String(cover);
+        }
+        payload["song"] = song_json;
         if let Some(key) = &vault { payload = key.seal_playback(&payload)?; }
-        client.put(url).json(&payload)
+        Some(payload)
     } else {
-        client.get(url)
+        None
     };
-    let response = request.timeout(std::time::Duration::from_secs(8))
-        .header(reqwest::header::USER_AGENT, MOV_CLOUD_USER_AGENT)
-        .basic_auth(&config.username, Some(&config.password)).send().await?;
+    let response = mov::send_with_fallback(&url, |target| {
+        let request = if let Some(ref payload) = put_payload {
+            client.put(target).json(payload)
+        } else {
+            client.get(target)
+        };
+        request
+            .timeout(std::time::Duration::from_secs(8))
+            .header(reqwest::header::USER_AGENT, MOV_CLOUD_USER_AGENT)
+            .basic_auth(&config.username, Some(&config.password))
+    })
+    .await?;
     if response.status() != reqwest::StatusCode::CONFLICT {
         response.error_for_status_ref()?;
     }
     let mut body: Value = response.json().await?;
     if let Some(playback) = body.get_mut("playback").filter(|p| p.is_object()) {
         if let Some(key) = &vault { *playback = key.open_playback(playback)?; }
-        let song: SyncSong = serde_json::from_value(playback["song"].take())?;
+        let mut song: SyncSong = serde_json::from_value(playback["song"].take())?;
+        song.cover_url = sanitize_handoff_cover_url(Some(song.cover_url.as_str())).unwrap_or_default();
+        song.custom_cover_url = sanitize_handoff_cover_url(song.custom_cover_url.as_deref());
+        if song.cover_url.is_empty() && song.custom_cover_url.is_none() {
+            if let Some(fallback_cover) = find_local_playlist_cover_fallback(&song) {
+                song.cover_url = fallback_cover;
+            }
+        }
         let mut track = serde_json::to_value(manager::sync_song_to_track_pub(&song))?;
         // SyncSong normally emits JSON numbers, which lose precision in the webview.
         track["sync_payload"]["id"] = Value::String(song.id);
@@ -1270,14 +1360,15 @@ pub async fn mov_cloud_logout(app: AppHandle, state: State<'_, AppState>) -> App
         set_cloud_value(&app, &config.username, "handoff", false.into())?;
         mov::forget(&config.username)?;
         let _ = Vault::forget_cred(&config.username);
-        let _ = state
-            .http()
-            .post(format!("{MOV_CLOUD_SYNC_URL}/v1/auth/logout"))
-            .timeout(std::time::Duration::from_secs(6))
-            .header(reqwest::header::USER_AGENT, MOV_CLOUD_USER_AGENT)
-            .basic_auth(&config.username, Some(&config.password))
-            .send()
-            .await;
+        let http = state.http();
+        let logout_url = format!("{MOV_CLOUD_SYNC_URL}/v1/auth/logout");
+        let _ = mov::send_with_fallback(&logout_url, |target| {
+            http.post(target)
+                .timeout(std::time::Duration::from_secs(6))
+                .header(reqwest::header::USER_AGENT, MOV_CLOUD_USER_AGENT)
+                .basic_auth(&config.username, Some(&config.password))
+        })
+        .await;
     }
     save_webdav_config(&app, &WebDavSyncConfig::default());
     Ok(())
@@ -1869,5 +1960,22 @@ mod tests {
         });
 
         assert_eq!(value["historyUpdateMode"], "every_15_minutes");
+    }
+
+    #[test]
+    fn sanitize_handoff_cover_url_filters_non_http_and_oversized_values() {
+        assert_eq!(
+            super::sanitize_handoff_cover_url(Some("  https://i0.hdslb.com/bfs/archive/demo.jpg ")).as_deref(),
+            Some("https://i0.hdslb.com/bfs/archive/demo.jpg"),
+        );
+        assert_eq!(
+            super::sanitize_handoff_cover_url(Some("http://p1.music.126.net/cover.jpg")).as_deref(),
+            Some("http://p1.music.126.net/cover.jpg"),
+        );
+        assert!(super::sanitize_handoff_cover_url(Some("")).is_none());
+        assert!(super::sanitize_handoff_cover_url(Some("file:///C:/cover.jpg")).is_none());
+        assert!(super::sanitize_handoff_cover_url(Some("data:image/png;base64,AAAA")).is_none());
+        let oversized = format!("https://example.com/{}", "a".repeat(super::HANDOFF_COVER_URL_MAX_LEN));
+        assert!(super::sanitize_handoff_cover_url(Some(&oversized)).is_none());
     }
 }

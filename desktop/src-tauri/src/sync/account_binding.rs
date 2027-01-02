@@ -210,15 +210,18 @@ async fn mov_json_request(
     body: Option<Value>,
 ) -> AppResult<Value> {
     let url = format!("{}{}", mov::ORIGIN, path);
-    let mut req = http
-        .request(method, &url)
-        .timeout(Duration::from_secs(12))
-        .header(reqwest::header::USER_AGENT, MOV_CLOUD_USER_AGENT)
-        .bearer_auth(token);
-    if let Some(json_body) = body {
-        req = req.json(&json_body);
-    }
-    let resp = req.send().await?;
+    let resp = mov::send_with_fallback(&url, |target| {
+        let mut req = http
+            .request(method.clone(), target)
+            .timeout(Duration::from_secs(12))
+            .header(reqwest::header::USER_AGENT, MOV_CLOUD_USER_AGENT)
+            .bearer_auth(token);
+        if let Some(ref json_body) = body {
+            req = req.json(json_body);
+        }
+        req
+    })
+    .await?;
     let status = resp.status();
     let text = resp.text().await.unwrap_or_default();
     let parsed: Value = serde_json::from_str(&text).unwrap_or_else(|_| json!({}));

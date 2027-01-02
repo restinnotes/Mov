@@ -276,7 +276,7 @@ export const useSyncStore = defineStore('sync', () => {
         historyEntries: historySnapshot.entries,
         historyDeletions: historySnapshot.deletions,
       })
-      if (result.history) await history.applySyncPayload(result.history)
+      if (result.history) await history.applySyncPayload(result.history, historySnapshot.mutationVersion)
       lastResult.value = {
         success: result.success, message: result.message,
         playlistsAdded: result.playlists_added ?? result.playlistsAdded ?? 0,
@@ -524,7 +524,7 @@ export const useSyncStore = defineStore('sync', () => {
         historyEntries: historySnapshot.entries,
         historyDeletions: historySnapshot.deletions,
       })
-      if (result.history) await history.applySyncPayload(result.history)
+      if (result.history) await history.applySyncPayload(result.history, historySnapshot.mutationVersion)
       lastResult.value = {
         success: result.success, message: result.message,
         playlistsAdded: result.playlists_added ?? result.playlistsAdded ?? 0,

@@ -16,10 +16,16 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import moe.ouom.neriplayer.core.api.bili.biliBvidOrNull
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.core.player.PlayerManager
+import moe.ouom.neriplayer.data.history.toSongItem
+import moe.ouom.neriplayer.data.local.playlist.LocalPlaylistRepository
 import moe.ouom.neriplayer.data.model.SongItem
+import moe.ouom.neriplayer.data.model.sameIdentityAs
 import moe.ouom.neriplayer.data.model.stableKey
+import moe.ouom.neriplayer.data.platform.youtube.extractYouTubeMusicVideoId
+import moe.ouom.neriplayer.data.platform.youtube.youtubeMusicThumbnailUrl
 import moe.ouom.neriplayer.data.sync.model.SyncSong
 import okhttp3.Credentials
 import okhttp3.MediaType.Companion.toMediaType
@@ -29,6 +35,16 @@ import org.json.JSONObject
 import java.util.UUID
 import java.util.Base64
 import java.util.concurrent.TimeUnit
+
+internal const val HANDOFF_COVER_URL_MAX_LENGTH = 1024
+
+internal fun sanitizeHandoffCoverUrl(url: String?): String? {
+    val trimmed = url?.trim()?.takeIf { it.isNotEmpty() && it.length <= HANDOFF_COVER_URL_MAX_LENGTH }
+        ?: return null
+    return trimmed.takeIf {
+        it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true)
+    }
+}
 
 internal data class RemotePlayback(
     val song: SongItem, val sessionId: String, val desktop: Boolean,
@@ -197,11 +213,14 @@ internal object MovPlayback {
             val response = withContext(Dispatchers.IO) {
                 runCatching {
                     val track = SyncSong.fromSongItemOrNull(song, app) ?: return@withContext JSONObject().put("accepted", false)
+                    val coverUrl = sanitizeHandoffCoverUrl(track.customCoverUrl)
+                        ?: sanitizeHandoffCoverUrl(track.coverUrl)
                     val metadata = JSONObject().put("id", track.id.toString()).put("albumId", track.albumId.toString())
                         .put("name", track.name).put("album", track.album).put("artist", track.artist)
                         .put("durationMs", duration.coerceAtLeast(0)).put("channelId", track.channelId)
                         .put("audioId", track.audioId).put("subAudioId", track.subAudioId)
                         .put("mediaUri", track.mediaUri?.substringBefore('?')?.takeIf { it.startsWith("ytmusic://video/") })
+                    if (coverUrl != null) metadata.put("coverUrl", coverUrl)
                     val body = JSONObject().put("device", "android").put("deviceId", deviceId)
                         .put("sessionId", s.id).put("sequence", seq).put("startedAt", s.startedAt)
                         .put("claim", claim).put("status", status).put("speed", speed.toDouble())
@@ -303,18 +322,64 @@ internal object MovPlayback {
     private fun parse(item: JSONObject, now: Long): RemotePlayback {
         val song = item.getJSONObject("song")
         fun optional(key: String) = song.optString(key).takeIf { it.isNotBlank() }
-        val track = SyncSong(
+        val remoteCover = sanitizeHandoffCoverUrl(optional("coverUrl"))
+        val parsed = SyncSong(
             id = song.getString("id").toLong(), name = song.getString("name"),
             albumId = song.optString("albumId").toLongOrNull() ?: 0,
             artist = song.optString("artist"), album = song.optString("album"),
-            durationMs = song.getLong("durationMs"), channelId = optional("channelId"),
+            durationMs = song.getLong("durationMs"), coverUrl = remoteCover,
+            channelId = optional("channelId"),
             audioId = optional("audioId"), subAudioId = optional("subAudioId"), mediaUri = optional("mediaUri")
         ).toSongItem()
+        val track = if (!parsed.coverUrl.isNullOrBlank()) {
+            parsed
+        } else {
+            val fallbackCover = resolveFallbackCoverUrl(parsed)
+            if (fallbackCover != null) parsed.copy(coverUrl = fallbackCover) else parsed
+        }
         return RemotePlayback(
             track, item.getString("sessionId"), item.getString("device") == "desktop",
             item.getLong("positionMs"), item.getString("status") == "playing", item.getDouble("speed"),
             SystemClock.elapsedRealtime() - (now - item.getLong("updatedAt"))
         )
+    }
+
+    private fun resolveFallbackCoverUrl(song: SongItem): String? {
+        val targetBvid = song.biliBvidOrNull()
+        fun matches(candidate: SongItem): Boolean {
+            if (candidate.sameIdentityAs(song)) return true
+            if (targetBvid != null && candidate.biliBvidOrNull().equals(targetBvid, ignoreCase = true)) return true
+            return false
+        }
+        runCatching {
+            AppContainer.playHistoryRepo.historyFlow.value
+                .firstNotNullOfOrNull { entry ->
+                    val candidate = entry.toSongItem()
+                    if (matches(candidate)) {
+                        sanitizeHandoffCoverUrl(entry.customCoverUrl) ?: sanitizeHandoffCoverUrl(entry.coverUrl)
+                    } else null
+                }
+        }.getOrNull()?.let { return it }
+        runCatching {
+            LocalPlaylistRepository.getInstance(app).playlists.value
+                .asSequence()
+                .flatMap { it.songs.asSequence() }
+                .firstNotNullOfOrNull { candidate ->
+                    if (matches(candidate)) {
+                        sanitizeHandoffCoverUrl(candidate.customCoverUrl)
+                            ?: sanitizeHandoffCoverUrl(candidate.coverUrl)
+                    } else null
+                }
+        }.getOrNull()?.let { return it }
+        val ytVideoId = extractYouTubeMusicVideoId(song.mediaUri)
+            ?: song.audioId?.takeIf {
+                song.channelId.equals("youtube_music", ignoreCase = true) ||
+                    song.channelId.equals("youtube", ignoreCase = true)
+            }
+        if (!ytVideoId.isNullOrBlank()) {
+            return sanitizeHandoffCoverUrl(youtubeMusicThumbnailUrl(ytVideoId))
+        }
+        return null
     }
 
     fun takeOver(selected: RemotePlayback) {

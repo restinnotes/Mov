@@ -523,20 +523,33 @@ fn history_deletions_to_sync(
     deletions: &[SyncHistoryDeletion],
     device_id: &str,
 ) -> Vec<SyncRecentPlayDeletion> {
-    deletions
+    let mut out: Vec<SyncRecentPlayDeletion> = Vec::new();
+    let mut index_by_key: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for deletion in deletions
         .iter()
         .filter(|deletion| deletion.track.source != TrackSource::Local && !deletion.track.id.is_empty())
-        .map(|deletion| {
-            let song = track_to_sync_song(&deletion.track);
-            SyncRecentPlayDeletion {
-                song_id: song.id,
-                album: song.album,
-                media_uri: song.media_uri,
-                deleted_at: deletion.deleted_at.max(0),
-                device_id: device_id.to_string(),
+    {
+        let song = track_to_sync_song(&deletion.track);
+        let deleted_at = deletion.deleted_at.max(0);
+        for identity in [song.raw_identity(), song.identity()] {
+            let key = identity.stable_key();
+            if let Some(&idx) = index_by_key.get(&key) {
+                if deleted_at > out[idx].deleted_at {
+                    out[idx].deleted_at = deleted_at;
+                }
+            } else {
+                index_by_key.insert(key, out.len());
+                out.push(SyncRecentPlayDeletion {
+                    song_id: identity.id,
+                    album: identity.album,
+                    media_uri: identity.media_uri,
+                    deleted_at,
+                    device_id: device_id.to_string(),
+                });
             }
-        })
-        .collect()
+        }
+    }
+    out
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -1539,6 +1552,31 @@ mod tests {
         assert_eq!(history["entries"][0]["track"]["sync_payload"]["id"], id);
         assert_eq!(history["deletions"][0]["songId"], id);
         assert_eq!(history["entries"][0]["resumePositionMs"], 42);
+    }
+
+    #[test]
+    fn history_deletions_emit_normalized_identity_for_cross_device_matching() {
+        let mut part = track("bilibili:BV1Q4y1x7x9z", 0);
+        part.source = TrackSource::Bilibili;
+        part.album = "Bilibili|103|BV1Q4y1x7x9z|Parent Title".into();
+        part.sync_payload = Some(SyncSong {
+            id: "11324567890".into(),
+            album: "Bilibili|103".into(),
+            channel_id: Some("bilibili".into()),
+            audio_id: Some("BV1Q4y1x7x9z".into()),
+            sub_audio_id: Some("103".into()),
+            ..Default::default()
+        });
+        let deletions = history_deletions_to_sync(
+            &[SyncHistoryDeletion { track: part, deleted_at: 200 }],
+            "desktop",
+        );
+        let expected_normalized = stable_remote_android_id("bilibili", "BV1Q4y1x7x9z", "103").to_string();
+        assert_eq!(deletions.len(), 2);
+        assert_eq!(deletions[0].song_id, "11324567890");
+        assert_eq!(deletions[0].album, "Bilibili|103");
+        assert_eq!(deletions[1].song_id, expected_normalized);
+        assert_eq!(deletions[1].album, "bilibili");
     }
 
     #[test]

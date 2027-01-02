@@ -2,9 +2,15 @@ import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { invoke } from '@tauri-apps/api/core'
 import { normalizeTrack, usePlayerStore, type TrackInfo } from './player'
+import { useHistoryStore } from './history'
 import { useSyncStore } from './sync'
 import { trackPlaybackIdentityKey } from '@/modules/playback/biliParts'
-import { estimatePlayback, type Checkpoint } from '@/modules/playback/handoff'
+import {
+  deriveDeterministicTrackCoverUrl,
+  estimatePlayback,
+  extractHandoffTrackCoverUrl,
+  type Checkpoint,
+} from '@/modules/playback/handoff'
 
 function isDemoStubActive(): boolean {
   const env = (import.meta as { env?: Record<string, unknown> }).env
@@ -28,6 +34,7 @@ interface Result {
 
 export const useHandoffStore = defineStore('handoff', () => {
   const player = usePlayerStore()
+  const history = useHistoryStore()
   const sync = useSyncStore()
   const account = computed(() => sync.webdav.autoSync && sync.webdav.handoff && sync.isMovCloudConnected &&
     sync.webdav.vault !== 'locked' && sync.webdav.vault !== 'pending'
@@ -76,6 +83,23 @@ export const useHandoffStore = defineStore('handoff', () => {
     show(value)
   }
 
+  function enrichRemoteTrackCover(rawTrack: TrackInfo): TrackInfo {
+    const normalized = normalizeTrack(rawTrack)
+    if (normalized.coverUrl) return normalized
+    const targetKey = trackPlaybackIdentityKey(normalized)
+    const queueMatch = (player.queue || []).find(t =>
+      (trackPlaybackIdentityKey(t) === targetKey || t.id === normalized.id) && t.coverUrl,
+    )
+    if (queueMatch?.coverUrl) return { ...normalized, coverUrl: queueMatch.coverUrl }
+    const historyMatch = (history.entries || []).find(entry =>
+      (trackPlaybackIdentityKey(entry.track) === targetKey || entry.track.id === normalized.id)
+      && entry.track.coverUrl,
+    )
+    if (historyMatch?.track.coverUrl) return { ...normalized, coverUrl: historyMatch.track.coverUrl }
+    const deterministic = deriveDeterministicTrackCoverUrl(normalized)
+    return deterministic ? { ...normalized, coverUrl: deterministic } : normalized
+  }
+
   async function refresh(force = false) {
     if (isDemoStubActive()) return
     if (!account.value || (!force && Date.now() - lastRead < 15000)) return
@@ -87,7 +111,7 @@ export const useHandoffStore = defineStore('handoff', () => {
       offset = result.serverTime - Date.now()
       const item = result.playback
       show(item && item.deviceId !== deviceId && item.status !== 'ended'
-        ? { ...item, track: normalizeTrack(item.track) } : null)
+        ? { ...item, track: enrichRemoteTrackCover(item.track) } : null)
     } catch { if (version === readVersion) show(null) }
   }
 
@@ -104,12 +128,15 @@ export const useHandoffStore = defineStore('handoff', () => {
       positionMs: status === 'ended' ? 0 : Math.max(0, Math.round(player.currentRenderedPosition())),
     }
     try {
+      const coverUrl = extractHandoffTrackCoverUrl(track)
       const result = await invoke<Result>('mov_playback', {
         account: account.value, update,
         track: {
           id: track.id, title: track.title, artist: track.artist, album: track.album,
           duration_ms: Math.round(player.durationMs || track.durationMs || 0),
-          source: track.source || track.id.split(':')[0], url: '', sync_payload: track.syncPayload,
+          source: track.source || track.id.split(':')[0], url: '',
+          cover_url: coverUrl || null,
+          sync_payload: track.syncPayload,
         },
       })
       if (session !== s || s.sequence !== sequence) return

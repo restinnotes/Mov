@@ -75,14 +75,37 @@ impl Default for AppState {
     }
 }
 
+/// Prefer IPv4 for official Mov. Cloudflare hosts (IPv6 TLS handshakes can reset
+/// on some mainland China carriers such as China Mobile).
+struct Ipv4PreferredResolver;
+
+impl reqwest::dns::Resolve for Ipv4PreferredResolver {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let host = name.as_str().to_owned();
+        Box::pin(async move {
+            let mut addrs: Vec<std::net::SocketAddr> = tokio::net::lookup_host((host.as_str(), 0))
+                .await
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?
+                .collect();
+            if crate::sync::mov::prefers_ipv4(&host) {
+                addrs.sort_by_key(|a| !a.is_ipv4());
+            }
+            let iter: reqwest::dns::Addrs = Box::new(addrs.into_iter());
+            Ok(iter)
+        })
+    }
+}
+
 impl AppState {
     pub fn new() -> Self {
         let jar = Arc::new(reqwest::cookie::Jar::default());
+        let resolver = Arc::new(Ipv4PreferredResolver);
         let http = reqwest::Client::builder()
             .cookie_provider(jar.clone())
             .user_agent(USER_AGENT)
             .connect_timeout(HTTP_CONNECT_TIMEOUT)
             .read_timeout(HTTP_READ_TIMEOUT)
+            .dns_resolver(resolver.clone())
             .no_proxy()
             .build()
             .expect("Failed to create HTTP client");
@@ -93,6 +116,7 @@ impl AppState {
             .user_agent(USER_AGENT)
             .connect_timeout(HTTP_CONNECT_TIMEOUT)
             .read_timeout(HTTP_READ_TIMEOUT)
+            .dns_resolver(resolver)
             .build()
             .expect("Failed to create fallback HTTP client");
 
@@ -120,12 +144,14 @@ impl AppState {
 
     /// 重建 HTTP Client，切换代理模式
     pub fn rebuild_http(&self, bypass_proxy: bool) {
+        let resolver = Arc::new(Ipv4PreferredResolver);
         let build = |no_proxy: bool| {
             let mut builder = reqwest::Client::builder()
                 .cookie_provider(self.cookie_jar.clone())
                 .user_agent(USER_AGENT)
                 .connect_timeout(HTTP_CONNECT_TIMEOUT)
-                .read_timeout(HTTP_READ_TIMEOUT);
+                .read_timeout(HTTP_READ_TIMEOUT)
+                .dns_resolver(resolver.clone());
             if no_proxy {
                 builder = builder.no_proxy();
             }

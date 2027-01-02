@@ -283,7 +283,7 @@ async function handlePrelogin(request: Request, env: Env): Promise<Response> {
   const rawUsername = String(body?.username ?? '').trim()
   if (!USERNAME_RE.test(rawUsername)) {
     return jsonResponse(request, 400, {
-      error: '用户名需为 3–48 位字母、数字、点、下划线、连字符或邮箱格式',
+      error: '用户名需为 3–48 位字母、数字、点、下划线或连字符',
     })
   }
   const normalizedUsername = rawUsername.toLowerCase()
@@ -340,7 +340,7 @@ async function handleRegister(request: Request, env: Env): Promise<Response> {
 
   if (!USERNAME_RE.test(rawUsername)) {
     return jsonResponse(request, 400, {
-      error: '用户名需为 3–48 位字母、数字、点、下划线、连字符或邮箱格式',
+      error: '用户名需为 3–48 位字母、数字、点、下划线或连字符',
     })
   }
 
@@ -914,13 +914,15 @@ async function handlePlayback(request: Request, env: Env): Promise<Response> {
         typeof song.id !== 'string' || !/^-?\d{1,19}$/.test(song.id) ||
         BigInt(song.id) < -(1n << 63n) || BigInt(song.id) >= (1n << 63n) ||
         typeof song.name !== 'string' || !song.name.trim() || !ms(song.durationMs) ||
+        (song.coverUrl && (typeof song.coverUrl !== 'string' || song.coverUrl.length > 1024 || !/^https?:\/\//i.test(song.coverUrl))) ||
         (song.mediaUri && !/^ytmusic:\/\/video\/[\w%-]+$/.test(song.mediaUri))) return invalid()
 
     const { deviceId, device, status, speed, positionMs } = data
-    const fields = ['id', 'albumId', 'name', 'artist', 'album', 'durationMs', 'mediaUri',
+    const fields = ['id', 'albumId', 'name', 'artist', 'album', 'durationMs', 'coverUrl', 'mediaUri',
       'channelId', 'audioId', 'subAudioId']
-    const track = Object.fromEntries(fields.filter(k => typeof song[k] === 'string' || k === 'durationMs')
-      .map(k => [k, song[k]]))
+    const track = Object.fromEntries(fields.filter(k =>
+      k === 'durationMs' || (typeof song[k] === 'string' && (k !== 'coverUrl' || song[k].length > 0))
+    ).map(k => [k, song[k]]))
     payload = JSON.stringify({ sessionId, deviceId, device, status, speed, positionMs, sequence, song: track })
   }
   const result = await env.DB.prepare(

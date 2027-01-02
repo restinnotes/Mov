@@ -2375,6 +2375,45 @@ mod tests {
         );
     }
 
+    #[test]
+    fn recent_play_deletion_matches_remote_bilibili_entry_across_raw_album_formats() {
+        let remote_song = SyncSong {
+            id: "11324567890".into(),
+            name: "Part 1".into(),
+            artist: "Uploader".into(),
+            album: "Bilibili|103".into(),
+            channel_id: Some("bilibili".into()),
+            audio_id: Some("BV1Q4y1x7x9z".into()),
+            sub_audio_id: Some("103".into()),
+            ..Default::default()
+        };
+        let normalized_id = remote_song.identity().id;
+        let remote = SyncData {
+            recent_plays: vec![SyncRecentPlay {
+                song_id: remote_song.id.clone(),
+                song: remote_song,
+                played_at: 100,
+                device_id: "android".into(),
+                resume_position_ms: 0,
+            }],
+            ..Default::default()
+        };
+        let local = SyncData {
+            recent_play_deletions: vec![SyncRecentPlayDeletion {
+                song_id: normalized_id,
+                album: "Bilibili|103|BV1Q4y1x7x9z|Parent Title".into(),
+                media_uri: String::new(),
+                deleted_at: 200,
+                device_id: "desktop".into(),
+            }],
+            ..Default::default()
+        };
+
+        let merged = three_way_merge(&local, &remote, 50, &HashMap::new());
+        assert!(merged.recent_plays.is_empty());
+        assert_eq!(merged.recent_play_deletions.len(), 1);
+    }
+
     fn stat_bucket(day_start_at: i64, identity_key: &str) -> SyncPlaybackStatBucket {
         SyncPlaybackStatBucket {
             day_start_at,

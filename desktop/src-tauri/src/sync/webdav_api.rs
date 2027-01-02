@@ -74,10 +74,13 @@ impl WebDavApiClient {
     /// 验证连接（GET 请求，200/404 均视为连接成功）
     pub async fn validate_connection(&self) -> AppResult<()> {
         let url = self.remote_url();
-        let resp = self.http.get(&url)
-            .header(reqwest::header::USER_AGENT, SYNC_USER_AGENT)
-            .basic_auth(&self.username, Some(&self.password))
-            .send().await?;
+        let resp = mov::send_with_fallback(&url, |target| {
+            self.http
+                .get(target)
+                .header(reqwest::header::USER_AGENT, SYNC_USER_AGENT)
+                .basic_auth(&self.username, Some(&self.password))
+        })
+        .await?;
 
         let status = resp.status().as_u16();
         match status {
@@ -91,10 +94,13 @@ impl WebDavApiClient {
     /// 不存在时返回 Ok(None)
     pub async fn get_file_content(&self) -> AppResult<Option<(Vec<u8>, String, Option<String>)>> {
         let url = self.remote_url();
-        let resp = self.http.get(&url)
-            .header(reqwest::header::USER_AGENT, SYNC_USER_AGENT)
-            .basic_auth(&self.username, Some(&self.password))
-            .send().await?;
+        let resp = mov::send_with_fallback(&url, |target| {
+            self.http
+                .get(target)
+                .header(reqwest::header::USER_AGENT, SYNC_USER_AGENT)
+                .basic_auth(&self.username, Some(&self.password))
+        })
+        .await?;
 
         let status = resp.status().as_u16();
         if status == 404 && !self.require_encrypted {
@@ -182,22 +188,28 @@ impl WebDavApiClient {
         } else {
             "application/json; charset=utf-8"
         };
-        let mut request = self.http.put(&url)
-            .header(reqwest::header::USER_AGENT, SYNC_USER_AGENT)
-            .basic_auth(&self.username, Some(&self.password))
-            .header("Content-Type", media_type);
-        if let Some(etag) = if_match {
-            request = request.header(reqwest::header::IF_MATCH, etag);
-        } else if mov::official(&self.server_url) {
-            request = request.header(reqwest::header::IF_NONE_MATCH, "*");
-        }
         let payload = match &self.vault {
             Some(vault) => vault.seal("sync", content)?,
             None => content.to_vec(),
         };
-        let resp = request
-            .body(payload)
-            .send().await?;
+        let is_official = mov::official(&self.server_url);
+        let build_put = |target: &str, body: Vec<u8>| {
+            let mut request = self.http.put(target)
+                .header(reqwest::header::USER_AGENT, SYNC_USER_AGENT)
+                .basic_auth(&self.username, Some(&self.password))
+                .header("Content-Type", media_type);
+            if let Some(etag) = if_match {
+                request = request.header(reqwest::header::IF_MATCH, etag);
+            } else if is_official {
+                request = request.header(reqwest::header::IF_NONE_MATCH, "*");
+            }
+            request.body(body)
+        };
+        let resp = if is_official {
+            mov::send_with_fallback(&url, |target| build_put(target, payload.clone())).await?
+        } else {
+            build_put(&url, payload).send().await?
+        };
 
         let status = resp.status().as_u16();
         if status == 401 || status == 403 {

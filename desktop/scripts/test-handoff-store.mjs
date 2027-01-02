@@ -7,28 +7,34 @@ import { createPinia, setActivePinia } from 'pinia'
 test('handoff scheduling and ownership with the real Pinia store', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 100000 })
   const player = reactive({
-    currentTrack: null, isPlaying: false, isLoadingAudio: false, lastSeekCommand: { seq: 0 },
+    currentTrack: null, queue: [], isPlaying: false, isLoadingAudio: false, lastSeekCommand: { seq: 0 },
     playbackSpeed: 1, currentRenderedPosition: () => 15000,
   })
+  const history = reactive({ entries: [] })
   const sync = reactive({ isMovCloudConnected: true, webdav: { handoff: true, autoSync: true, username: 'one', serverUrl: 'https://mov-cloud-sync.restinnotes.workers.dev' } })
   const writes = []
+  const writeTracks = []
   let offline = false
   let accept = true
   let remote = null
   let takeOver
-  player.playPreservingQueue = (track, pos) => { takeOver = [track.id, pos] }
+  player.playPreservingQueue = (track, pos) => { takeOver = [track.id, pos, track.coverUrl] }
   globalThis.window = new EventTarget()
   globalThis.document = { hasFocus: () => true }
   globalThis.localStorage = { getItem: () => 'local-device', setItem() {} }
   globalThis.handoffTest = {
-    player, sync, invoke: async (_, args) => {
-      if (args.update) writes.push(args.update)
+    player, history, sync, invoke: async (_, args) => {
+      if (args.update) {
+        writes.push(args.update)
+        writeTracks.push(args.track)
+      }
       if (offline) throw new Error('Offline')
       return { accepted: accept, serverTime: Date.now(), playback: remote }
     },
   }
   const stubs = {
     './player': 'export const normalizeTrack = x => x, usePlayerStore = () => handoffTest.player',
+    './history': 'export const useHistoryStore = () => handoffTest.history',
     './sync': 'export const useSyncStore = () => handoffTest.sync',
     '@tauri-apps/api/core': 'export const invoke = handoffTest.invoke',
     '@/modules/playback/biliParts': 'export const trackPlaybackIdentityKey = t => t.id',
@@ -53,11 +59,12 @@ test('handoff scheduling and ownership with the real Pinia store', async t => {
   player.currentTrack = { id: 'netease:1', durationMs: 30000 }
   player.isPlaying = true
   await advance(2000)
-  player.currentTrack = { id: 'netease:2', durationMs: 30000 }
+  player.currentTrack = { id: 'netease:2', durationMs: 30000, coverUrl: 'https://p1.music.126.net/cover2.jpg' }
   await advance(2999)
   assert.equal(writes.length, 0)
   await advance(1)
   assert.equal(writes[0].claim, true)
+  assert.equal(writeTracks[0].cover_url, 'https://p1.music.126.net/cover2.jpg')
   await advance(59999)
   assert.equal(writes.length, 1)
   await advance(1)
@@ -83,12 +90,14 @@ test('handoff scheduling and ownership with the real Pinia store', async t => {
   assert.equal(writes.at(-1).status, 'ended')
   player.isPlaying = true
   accept = false
-  remote = { sessionId: 'other', deviceId: 'other', status: 'paused', track: { id: 'qq:5' }, positionMs: 5000 }
+  history.entries = [{ track: { id: 'qq:5', coverUrl: 'https://y.gtimg.cn/cover5.jpg' }, playedAt: 1 }]
+  remote = { sessionId: 'other', deviceId: 'other', status: 'paused', track: { id: 'qq:5', coverUrl: '' }, positionMs: 5000 }
   await advance(3000)
   await advance(120000)
   assert.equal(writes.length, 7)
+  assert.equal(store.remote.track.coverUrl, 'https://y.gtimg.cn/cover5.jpg')
   await store.takeOver()
-  assert.deepEqual(takeOver, ['qq:5', 5000])
+  assert.deepEqual(takeOver, ['qq:5', 5000, 'https://y.gtimg.cn/cover5.jpg'])
   sync.webdav.autoSync = false
   await advance(60000)
   assert.equal(store.remote, null)
@@ -117,5 +126,9 @@ test('handoff scheduling and ownership with the real Pinia store', async t => {
   await advance(0)
   assert.equal(store.estimate.live, true)
   assert.equal(store.estimate.positionMs, 100000)
+  remote = { sessionId: 'yt', deviceId: 'other', status: 'paused', speed: 1,
+    updatedAt: Date.now(), track: { id: 'youtube:abc123', durationMs: 180000, coverUrl: '' }, positionMs: 5000 }
+  await store.refresh(true)
+  assert.equal(store.remote.track.coverUrl, 'https://i.ytimg.com/vi/abc123/hqdefault.jpg')
   stop()
 })

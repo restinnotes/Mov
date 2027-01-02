@@ -140,6 +140,7 @@ function emitHistoryChanged(type: 'record' | 'progress' | 'remove' | 'clear' | '
 export const useHistoryStore = defineStore('history', () => {
   const entries = ref<PlayedEntry[]>([])
   const deletions = ref<HistoryDeletion[]>([])
+  let mutationVersion = 0
 
   function save() {
     try {
@@ -184,16 +185,36 @@ export const useHistoryStore = defineStore('history', () => {
   function record(track: TrackInfo, resumePositionMs?: number) {
     const key = trackPlaybackIdentityKey(track)
     const idx = entries.value.findIndex(entry => trackPlaybackIdentityKey(entry.track) === key)
-    const prevResume = idx >= 0 ? Math.max(0, Math.round(entries.value[idx].resumePositionMs ?? 0)) : 0
+    const prevEntry = idx >= 0 ? entries.value[idx] : undefined
+    const prevResume = Math.max(0, Math.round(prevEntry?.resumePositionMs ?? 0))
+    const mergedTrack = !track.coverUrl && prevEntry?.track.coverUrl
+      ? { ...track, coverUrl: prevEntry.track.coverUrl }
+      : track
     if (idx >= 0) entries.value.splice(idx, 1)
     deletions.value = deletions.value.filter(deletion => trackPlaybackIdentityKey(deletion.track) !== key)
     const nextResume = resumePositionMs !== undefined
       ? Math.max(0, Math.round(resumePositionMs))
       : prevResume
-    entries.value.unshift({ track, playedAt: Date.now(), resumePositionMs: nextResume })
+    entries.value.unshift({ track: mergedTrack, playedAt: Date.now(), resumePositionMs: nextResume })
     if (entries.value.length > MAX_ENTRIES) entries.value = entries.value.slice(0, MAX_ENTRIES)
+    mutationVersion += 1
     save()
     emitHistoryChanged('record')
+  }
+
+  function patchTrackCover(track: TrackInfo, coverUrl: string) {
+    const trimmed = coverUrl.trim()
+    if (!trimmed) return
+    const key = trackPlaybackIdentityKey(track)
+    let changed = false
+    entries.value = entries.value.map(entry => {
+      if (trackPlaybackIdentityKey(entry.track) === key && !entry.track.coverUrl) {
+        changed = true
+        return { ...entry, track: { ...entry.track, coverUrl: trimmed } }
+      }
+      return entry
+    })
+    if (changed) save()
   }
 
   function getResumePosition(track: TrackInfo | null | undefined): number {
@@ -213,7 +234,7 @@ export const useHistoryStore = defineStore('history', () => {
     const key = trackPlaybackIdentityKey(track)
     const idx = entries.value.findIndex(entry => trackPlaybackIdentityKey(entry.track) === key)
     const existing = idx >= 0 ? entries.value[idx] : null
-    if (!existing && normalizedPos === 0) return
+    if (!existing && (normalizedPos === 0 || deletions.value.some(d => trackPlaybackIdentityKey(d.track) === key))) return
     const prevPos = Math.max(0, Math.round(existing?.resumePositionMs ?? 0))
     if (existing && Math.abs(prevPos - normalizedPos) < 1500 && !(normalizedPos === 0 && prevPos > 0)) {
       return
@@ -227,16 +248,14 @@ export const useHistoryStore = defineStore('history', () => {
     if (idx >= 0) entries.value.splice(idx, 1)
     entries.value.unshift(nextEntry)
     if (entries.value.length > MAX_ENTRIES) entries.value = entries.value.slice(0, MAX_ENTRIES)
+    mutationVersion += 1
     save()
     if (options?.emitSync !== false) {
       emitHistoryChanged(options?.periodic ? 'progress' : 'record')
     }
   }
 
-  function remove(trackId: string, trackKey?: string) {
-    const matches = (track: TrackInfo) => trackKey
-      ? trackPlaybackIdentityKey(track) === trackKey
-      : track.id === trackId
+  function removeMatching(matches: (track: TrackInfo) => boolean) {
     const removed = entries.value.filter(e => matches(e.track))
     if (!removed.length) return
     const deletedAt = Date.now()
@@ -246,8 +265,22 @@ export const useHistoryStore = defineStore('history', () => {
       ...removed.map(({ track }) => ({ track, deletedAt })),
       ...deletions.value.filter(e => !keys.has(trackPlaybackIdentityKey(e.track))),
     ].slice(0, MAX_DELETIONS)
+    mutationVersion += 1
     save()
     emitHistoryChanged('remove')
+  }
+
+  function remove(trackId: string, trackKey?: string) {
+    removeMatching(track => trackKey
+      ? trackPlaybackIdentityKey(track) === trackKey
+      : track.id === trackId)
+  }
+
+  function removeTracks(tracks: TrackInfo[]) {
+    if (!tracks.length) return
+    const targetKeys = new Set(tracks.map(track => trackPlaybackIdentityKey(track)).filter(Boolean))
+    if (!targetKeys.size) return
+    removeMatching(track => targetKeys.has(trackPlaybackIdentityKey(track)))
   }
 
   function clear() {
@@ -258,12 +291,14 @@ export const useHistoryStore = defineStore('history', () => {
     deletions.value = [...current, ...deletions.value.filter(deletion => !currentIds.has(trackPlaybackIdentityKey(deletion.track)))]
       .slice(0, MAX_DELETIONS)
     entries.value = []
+    mutationVersion += 1
     save()
     emitHistoryChanged('clear')
   }
 
   function getSyncSnapshot() {
     return {
+      mutationVersion,
       entries: entries.value.map(entry => ({
         track: toBackendTrack(entry.track),
         playedAt: entry.playedAt,
@@ -276,35 +311,47 @@ export const useHistoryStore = defineStore('history', () => {
     }
   }
 
-  async function applySyncPayload(payload: any) {
-    if (!payload || typeof payload !== 'object') return
+  async function applySyncPayload(payload: any, expectedMutationVersion?: number): Promise<boolean> {
+    if (!payload || typeof payload !== 'object') return false
+    if (expectedMutationVersion !== undefined && mutationVersion !== expectedMutationVersion) {
+      return false
+    }
     const previousEntries = entries.value.map(entry => entry.track)
     const previousDeletions = deletions.value.map(deletion => deletion.track)
     const rawEntries: BackendHistoryEntry[] = Array.isArray(payload.entries) ? payload.entries : []
     const rawDeletions: BackendHistoryDeletion[] = Array.isArray(payload.deletions) ? payload.deletions : []
     const candidates = [...previousEntries, ...previousDeletions]
     // Build once per payload. Keep the original candidate order for legacy partial keys.
-    const byId = new Map<string, { track: TrackInfo; album: string; mediaUri: string }[]>()
+    const byId = new Map<string, { track: TrackInfo; album: string; channelAlbum: string; mediaUri: string }[]>()
     if (rawDeletions.length) {
       for (const track of candidates) {
         const { songId, album, mediaUri } = await syncIdentity(track)
+        const source = inferSource(track)
+        const channelAlbum = source === 'youtube' ? 'youtube_music' : source
         if (!byId.has(songId)) byId.set(songId, [])
-        byId.get(songId)!.push({ track, album, mediaUri })
+        byId.get(songId)!.push({ track, album, channelAlbum, mediaUri })
       }
     }
-    const resolvedDeletions: HistoryDeletion[] = []
+    if (expectedMutationVersion !== undefined && mutationVersion !== expectedMutationVersion) {
+      return false
+    }
+    const resolvedByKey = new Map<string, HistoryDeletion>()
 
     for (const rawDeletion of rawDeletions) {
+      const deletedAt = Number(rawDeletion.deletedAt ?? rawDeletion.deleted_at ?? 0)
+      if (deletedAt <= 0) continue
       const candidate = byId.get(String(rawDeletion.songId ?? ''))?.find(c =>
-        (!rawDeletion.album || c.album === rawDeletion.album) &&
+        (!rawDeletion.album || c.album === rawDeletion.album || c.channelAlbum === rawDeletion.album) &&
         (!rawDeletion.mediaUri || c.mediaUri === rawDeletion.mediaUri))?.track
-      if (candidate) {
-        resolvedDeletions.push({
-          track: candidate,
-          deletedAt: Number(rawDeletion.deletedAt ?? rawDeletion.deleted_at ?? 0),
-        })
+      if (candidate && candidate.id) {
+        const key = trackPlaybackIdentityKey(candidate)
+        const existing = resolvedByKey.get(key)
+        if (!existing || deletedAt > existing.deletedAt) {
+          resolvedByKey.set(key, { track: candidate, deletedAt })
+        }
       }
     }
+    const resolvedDeletions = Array.from(resolvedByKey.values())
 
     const nextEntries: PlayedEntry[] = rawEntries
       .map(entry => ({
@@ -320,11 +367,11 @@ export const useHistoryStore = defineStore('history', () => {
 
     entries.value = nextEntries.slice(0, MAX_ENTRIES)
     deletions.value = resolvedDeletions
-      .filter(deletion => deletion.track.id && deletion.deletedAt > 0)
       .sort((left, right) => right.deletedAt - left.deletedAt)
       .slice(0, MAX_DELETIONS)
     save()
     emitHistoryChanged('sync')
+    return true
   }
 
   load()
@@ -333,9 +380,11 @@ export const useHistoryStore = defineStore('history', () => {
     entries,
     deletions,
     record,
+    patchTrackCover,
     getResumePosition,
     updateResumePosition,
     remove,
+    removeTracks,
     clear,
     getSyncSnapshot,
     applySyncPayload,
