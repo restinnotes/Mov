@@ -50,7 +50,7 @@ object Common {
             ?.toString()
             ?.takeIf { it.isNotBlank() }
             ?.let { return it }
-        return "0.2.0"
+        return "0.2.1"
     }
 }
 
