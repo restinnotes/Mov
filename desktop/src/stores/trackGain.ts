@@ -13,6 +13,7 @@ export const MIN_NORM_GAIN_DB = -12.0
 export const MAX_NORM_GAIN_DB = 12.0
 export const MIN_BOOST_PCT = 100
 export const MAX_BOOST_PCT = 200
+export const YOUTUBE_REFERENCE_LUFS = -14.0
 
 export interface TrackLoudnessInfo {
   integratedLufs: number | null
@@ -201,6 +202,22 @@ export const useTrackGainStore = defineStore('trackGain', () => {
     })
   }
 
+  function recordYouTubeLoudness(track: TrackLike, loudnessDb?: number | null) {
+    if (typeof loudnessDb !== 'number' || !Number.isFinite(loudnessDb)) return
+    const key = resolveTrackGainKey(track)
+    if (!key) return
+    // YouTube loudnessDb 相对 -14 LUFS 基准（对齐 Android TrackLoudnessStore）
+    const integratedLufs = YOUTUBE_REFERENCE_LUFS + loudnessDb
+    if (!Number.isFinite(integratedLufs) || integratedLufs < -60 || integratedLufs > 0) return
+    void saveMetadata(key, {
+      integratedLufs,
+      truePeakDb: null,
+      lraLu: null,
+      source: 'youtube',
+      updatedAt: Date.now(),
+    })
+  }
+
   async function ensureLoudnessAnalyzed(
     track: TrackLike,
     options?: { filePath?: string | null; cacheKeys?: string[] | null },
@@ -289,6 +306,7 @@ export const useTrackGainStore = defineStore('trackGain', () => {
     resetTrackBoost,
     getBoostPctForTrack,
     recordBiliLoudness,
+    recordYouTubeLoudness,
     ensureLoudnessAnalyzed,
     activateTrack,
     pushGainsToEngine,

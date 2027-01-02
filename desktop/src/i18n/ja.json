@@ -1385,7 +1385,6 @@
   "original_title": {
     "title": "元のトラック情報",
     "close_esc": "閉じる (Esc)",
-    "normalized_display": "標準化表示",
     "submission_title": "元の投稿タイトル",
     "current_part_title": "現在のパート原題",
     "raw_title": "元のタイトル",
@@ -1546,20 +1545,7 @@
     "open_stats_info_body": "オンにすると、6 時間ごとに直近 30 日間のこの端末の記録を送信します：\n\n• 送信される項目：日付、配信元、オンライン曲目 ID（Bilibili BV とパート cid、YouTube videoId、NetEase 曲 ID、QQ songmid）、認識済みクラシックカタログ ID、実再生時間、再生回数。\n• 送信されない項目：Mov. アカウント名、Cookie、プレイリスト、原題、ローカルファイルパス、ローカル楽曲情報。統計テーブルに IP も保存しません。\n• ID の分離：Mov. アカウントとは無関係なランダムトークンを使用し、重複排除と取り消しのみに使います。\n• 公開しきい値：10 台以上の端末が参加した場合のみ集計に表示されます。\n\nいつでも「設定 → このアプリについて」からオフ・JSON 確認・一括取り消しができます。",
     "prev": "戻る",
     "next": "次へ",
-    "start_mov": "Mov. を始める",
-    "appearance_title": "外観スタイル",
-    "appearance_sub": "背景の雰囲気と配色を選びます。設定からいつでも変更できます。",
-    "bg_style_label": "再生画面の背景",
-    "bg_hyper_title": "ソフトフロー",
-    "bg_hyper_tag": "既定",
-    "bg_blur_title": "カバーぼかし",
-    "bg_blur_tag": "静止",
-    "bg_solid_title": "ソリッド",
-    "bg_solid_tag": "静止",
-    "dynamic_color_title": "カバーから動的配色",
-    "dynamic_color_desc": "ロゴを含む画面全体が再生中のカバーに合わせて変化します。オフで固定カラーになります。",
-    "brand_color_label": "固定カラー",
-    "theme_mode_label": "外観モード"
+    "start_mov": "Mov. を始める"
   },
   "sleep": {
     "mode_countdown": "カウントダウン終了後に一時停止",

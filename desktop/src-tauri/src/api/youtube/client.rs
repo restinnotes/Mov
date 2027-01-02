@@ -191,6 +191,10 @@ impl YouTubeClient {
                     items.push(item);
                 }
             }
+            // 首屏已召回足够视频时不再强制串行拉第 2 页 continuation（search_all 还会合并 music 结果）
+            if page == 0 && items.len() >= 12 {
+                break;
+            }
             continuation = extract_web_search_continuation(&root);
             if continuation.is_none() {
                 break;

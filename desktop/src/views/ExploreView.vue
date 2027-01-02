@@ -40,6 +40,7 @@ import ContextMenu from '@/components/ui/ContextMenu.vue'
 import MovIcon from '@/components/mov/MovIcon.vue'
 import MovCoachHint from '@/components/mov/MovCoachHint.vue'
 import { trackRowBindings } from '@/modules/playback/trackRow'
+import { markPlaybackClickStart } from '@/utils/perfMetrics'
 import MovSourceMark from '@/components/mov/MovSourceMark.vue'
 import NeteaseVipBadge from '@/components/mov/NeteaseVipBadge.vue'
 import {
@@ -622,6 +623,7 @@ function attachSingleBiliPartCid(baseTrack: TrackInfo, bvid: string, pages: Bili
 }
 
 async function onResultClick(r: SearchResult) {
+  markPlaybackClickStart()
   cancelActivation()
   if (activeTab.value === 'qq' && qqSelected.value) {
     player.playListRow(qqTracks.value.map(searchResultToTrack), searchResultToTrack(r), 'qq:' + qqSelected.value.key)
@@ -646,6 +648,7 @@ async function onResultClick(r: SearchResult) {
 }
 
 function playResultDirect(r: SearchResult) {
+  markPlaybackClickStart()
   cancelActivation()
   void player.playSearchResult(searchResultToTrack(r))
 }

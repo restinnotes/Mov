@@ -11,6 +11,7 @@ import {
   useSettingsStore,
 } from './settings'
 import { useDownloadStore } from './download'
+import { consumePlaybackClickWaitMs, emitPerfEvent } from '@/utils/perfMetrics'
 import { useListenTogetherStore } from './listenTogether'
 import { useTrackGainStore } from './trackGain'
 import i18n from '@/i18n'
@@ -1778,6 +1779,16 @@ export const usePlayerStore = defineStore('player', () => {
       _interpIsPlaying = false
     }
 
+    const perfPreIntentMs = consumePlaybackClickWaitMs(requestStarted)
+    const perfSource = getPlaybackSourceKind(track) ?? (track.source || 'local')
+    let perfPath = 'local'
+    let perfCacheLookupMs = 0
+    let perfResolveMs = 0
+    let perfStreamStartMs = 0
+    let perfRetries = 0
+    let perfCandidateFallback = false
+    let perfResumeFallback = false
+
     try {
       if (token !== playbackRequestToken) return
 
@@ -1793,6 +1804,7 @@ export const usePlayerStore = defineStore('player', () => {
       if (downloaded?.filePath && isRemotePlaybackTrack(track)) {
         try {
           const startPlan = currentLoadStartPlan()
+          const dlStarted = performance.now()
           dur = await playDownloadedFile(
             downloaded.filePath,
             downloaded.durationMs || track.durationMs,
@@ -1803,6 +1815,8 @@ export const usePlayerStore = defineStore('player', () => {
             startPlan.positionMs,
           )
           if (token !== playbackRequestToken) return
+          perfStreamStartMs = Math.round(performance.now() - dlStarted)
+          perfPath = 'download_cache'
           markLoadStartApplied(startPlan)
           playedFromDownloadedFile = true
           _currentLoadedFromDownloadPath = downloaded.filePath
@@ -1887,6 +1901,8 @@ export const usePlayerStore = defineStore('player', () => {
             dur = cached.durationMs
             playedFromPlaybackCache = true
             isPlayingFromCache.value = true
+            perfPath = 'offline_cache'
+            perfCacheLookupMs = Math.round(performance.now() - cacheLookupStarted)
             audioInfo.value = {
               source: cached.source,
               qualityKey: cached.qualityKey,
@@ -1901,6 +1917,7 @@ export const usePlayerStore = defineStore('player', () => {
               token,
             )
           } else {
+            perfCacheLookupMs = Math.round(performance.now() - cacheLookupStarted)
             tracePlaybackUi(
               'cache_lookup_miss',
               track,
@@ -1916,6 +1933,7 @@ export const usePlayerStore = defineStore('player', () => {
         if (!playedFromPlaybackCache) {
           let result = prefetchedResolution
           prefetchedResolution = null
+          perfPath = result ? 'prefetch_hit' : 'network'
           if (!result) {
             const resolveStarted = performance.now()
             tracePlaybackUi(
@@ -1925,6 +1943,7 @@ export const usePlayerStore = defineStore('player', () => {
               token,
             )
             const resolution = await (coldResolution ?? resolvePlaybackUrl(track, forceResolve))
+            perfResolveMs = Math.round(performance.now() - resolveStarted)
             tracePlaybackUi(
               'source_resolve_returned',
               track,
@@ -1979,6 +1998,8 @@ export const usePlayerStore = defineStore('player', () => {
                   )
                   if (token === playbackRequestToken) currentStreamUrl.value = candidateUrl
                   markLoadStartApplied(startPlan)
+                  perfStreamStartMs = Math.round(performance.now() - candidateStarted)
+                  if (candidateIndex > 0) perfCandidateFallback = true
                   tracePlaybackUi(
                     'backend_stream_ready',
                     track,
@@ -2005,6 +2026,7 @@ export const usePlayerStore = defineStore('player', () => {
             dur = await playResolvedSource(result)
           } catch (firstError) {
             if (token !== playbackRequestToken) return
+            perfRetries += 1
             playbackUrlResolver.invalidate(track, playbackSourceSettings())
             const refreshed = await resolvePlaybackUrl(
               track,
@@ -2019,6 +2041,7 @@ export const usePlayerStore = defineStore('player', () => {
                 // 自动续播位置起播失败（例如流不支持中途 seek）时回退到 00:00 重试，
                 // 避免整首曲目直接失败退出播放会话
                 if (usedRememberedResume && requestedStartMs > 0) {
+                  perfResumeFallback = true
                   log.warn('remembered resume start failed, falling back to 0ms:', secondError)
                   requestedStartMs = 0
                   if (deferredPlaybackSeek?.requestGeneration === token) {
@@ -2049,6 +2072,9 @@ export const usePlayerStore = defineStore('player', () => {
           if (token !== playbackRequestToken) return
           if (result.biliLoudness) {
             useTrackGainStore().recordBiliLoudness(track, result.biliLoudness)
+          }
+          if (typeof result.youtubeLoudnessDb === 'number' && Number.isFinite(result.youtubeLoudnessDb)) {
+            useTrackGainStore().recordYouTubeLoudness(track, result.youtubeLoudnessDb)
           }
           void useTrackGainStore().activateTrack(track, {
             cacheKeys: result.cacheKey ? [result.cacheKey] : cacheCandidates.map(c => c.cacheKey),
@@ -2175,12 +2201,27 @@ export const usePlayerStore = defineStore('player', () => {
       isPlaying.value = true
       hasPlaybackSession.value = true
       isLoadingAudio.value = false
+      const perfTotalMs = Math.round(performance.now() - requestStarted)
       tracePlaybackUi(
         'session_committed',
         track,
-        `durationMs=${durationMs.value}, startMs=${startMs}, totalMs=${Math.round(performance.now() - requestStarted)}`,
+        `durationMs=${durationMs.value}, startMs=${startMs}, totalMs=${perfTotalMs}`,
         token,
       )
+      emitPerfEvent('ttfa_perf', {
+        source: perfSource,
+        path: perfPath,
+        ttfaMs: perfTotalMs,
+        clickToAudioMs: perfTotalMs + perfPreIntentMs,
+        preIntentMs: perfPreIntentMs,
+        cacheLookupMs: perfCacheLookupMs,
+        resolveMs: perfResolveMs,
+        streamStartMs: perfStreamStartMs,
+        retries: perfRetries,
+        candidateFallback: perfCandidateFallback,
+        resumeFallback: perfResumeFallback,
+        outcome: (perfRetries > 0 || perfCandidateFallback || perfResumeFallback) ? 'retry_ok' : 'ok',
+      })
 
       // 重置插值状态
       _interpAnchorMs = startMs
@@ -2230,12 +2271,27 @@ export const usePlayerStore = defineStore('player', () => {
       const qqReason = rawMessage.match(/qq_(vip|preview|unavailable|expired)/)?.[1]
       const msg = qqReason ? (i18n.global as any).t('qq.' + qqReason) : rawMessage
       log.error('Play failed:', summarizeLogError(msg))
+      const perfFailMs = Math.round(performance.now() - requestStarted)
       tracePlaybackUi(
         'play_failed',
         track,
-        `${summarizeLogError(msg)}, totalMs=${Math.round(performance.now() - requestStarted)}`,
+        `${summarizeLogError(msg)}, totalMs=${perfFailMs}`,
         token,
       )
+      emitPerfEvent('ttfa_perf', {
+        source: perfSource,
+        path: perfPath,
+        ttfaMs: perfFailMs,
+        clickToAudioMs: perfFailMs + perfPreIntentMs,
+        preIntentMs: perfPreIntentMs,
+        cacheLookupMs: perfCacheLookupMs,
+        resolveMs: perfResolveMs,
+        streamStartMs: perfStreamStartMs,
+        retries: perfRetries,
+        candidateFallback: perfCandidateFallback,
+        resumeFallback: perfResumeFallback,
+        outcome: 'failed',
+      })
       playError.value = summarizeLogError(msg)
       isPlayingFromDownload.value = false
       isPlayingFromCache.value = false
@@ -2489,6 +2545,11 @@ export const usePlayerStore = defineStore('player', () => {
     }
 
     // Fire-and-forget：不阻塞 UI，后端异步执行 seek
+    const seekStartedAt = performance.now()
+    const seekSource = currentTrack.value
+      ? (getPlaybackSourceKind(currentTrack.value) ?? currentTrack.value.source ?? 'local')
+      : 'unknown'
+    const seekJumpMs = Math.abs(safePosMs - currentRenderedPosition())
     invoke('seek', { positionMs: safePosMs, requestGeneration }).then(() => {
       if (!isPlaybackSeekCompletionCurrent(
         requestGeneration,
@@ -2496,6 +2557,12 @@ export const usePlayerStore = defineStore('player', () => {
         seekSeq,
         lastSeekCommand.value.seq,
       )) return
+      emitPerfEvent('seek_perf', {
+        source: seekSource,
+        seekMs: Math.round(performance.now() - seekStartedAt),
+        jumpMs: Math.round(seekJumpMs),
+        outcome: 'ok',
+      })
       // 后端确认后才钉死目标位置；失败时 catch 会回滚
       setRenderedPosition(safePosMs)
       seekGuardUntil = Math.max(seekGuardUntil, Date.now() + SEEK_EVENT_GUARD_MS)
@@ -2512,10 +2579,22 @@ export const usePlayerStore = defineStore('player', () => {
       const message = String((e as Error)?.message ?? e ?? '')
       if (message.includes('remote range request forbidden')
         && currentTrack.value && isRemotePlaybackTrack(currentTrack.value)) {
+        emitPerfEvent('seek_perf', {
+          source: seekSource,
+          seekMs: Math.round(performance.now() - seekStartedAt),
+          jumpMs: Math.round(seekJumpMs),
+          outcome: 're_resolve',
+        })
         log.warn('Seek hit forbidden range, re-resolving stream URL:', message)
         void play(currentTrack.value, commandSource, safePosMs, true)
         return
       }
+      emitPerfEvent('seek_perf', {
+        source: seekSource,
+        seekMs: Math.round(performance.now() - seekStartedAt),
+        jumpMs: Math.round(seekJumpMs),
+        outcome: 'failed',
+      })
       pendingSeek = null
       seekGuardUntil = 0
       // seek 失败：停止乐观插值，回到后端真实位置，避免「进度条在走但无声」
@@ -2890,7 +2969,11 @@ export const usePlayerStore = defineStore('player', () => {
   // 静态单条音频响度均衡由 useTrackGainStore 接管，关闭旧版流式 DSP 避免双重处理与重建会话
   watch(() => settings.normalizeVolume, () => {
     void invoke('set_normalize_volume', { enabled: false }).catch(() => {})
-    useTrackGainStore().pushGainsToEngine()
+    if (currentTrack.value) {
+      void useTrackGainStore().activateTrack(currentTrack.value)
+    } else {
+      useTrackGainStore().pushGainsToEngine()
+    }
   })
 
   async function setEqualizer(enabled: boolean, bands: number[]) {
@@ -2944,7 +3027,11 @@ export const usePlayerStore = defineStore('player', () => {
       invoke('set_normalize_volume', { enabled: false }),
       invoke('set_equalizer', { enabled: ClassicalLowPower.enabled ? false : equalizerEnabled.value, bandLevelsMb: equalizerBands.value }),
     ])
-    useTrackGainStore().pushGainsToEngine()
+    if (currentTrack.value) {
+      void useTrackGainStore().activateTrack(currentTrack.value)
+    } else {
+      useTrackGainStore().pushGainsToEngine()
+    }
   }
 
   const canRestoreQueue = ref(false)

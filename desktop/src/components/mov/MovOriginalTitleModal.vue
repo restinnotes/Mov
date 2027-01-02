@@ -8,7 +8,6 @@ import { useSourceInspectorStore } from '@/stores/sourceInspector'
 import { useToastStore } from '@/stores/toast'
 import { displayAlbum } from '@/stores/player'
 import {
-  classicalPlayerTitle,
   classicalRecordingCredit,
   unescapeRecordingText,
 } from '@/modules/classical/presentation'
@@ -56,16 +55,7 @@ const canOpenExternalVideo = computed(() => hasExternalVideo(track.value))
 const externalButtonLabel = computed(() => externalVideoLabel(track.value))
 const neteaseAccessTag = computed(() => resolveNeteaseAccessTag(track.value))
 
-const display = computed(() => (track.value ? classical.displayForTrack(track.value) : null))
-const playerTitle = computed(() => (display.value ? classicalPlayerTitle(display.value) : null))
 const credit = computed(() => (track.value ? classicalRecordingCredit(track.value) : null))
-
-const normalizedTitle = computed(() => unescapeRecordingText(playerTitle.value?.headline || '').trim())
-const normalizedSub = computed(() =>
-  [playerTitle.value?.composer, playerTitle.value?.performer, playerTitle.value?.details]
-    .filter((s): s is string => Boolean(s))
-    .join(' · '),
-)
 
 const rawTrackTitle = computed(() => {
   const t = track.value
@@ -170,16 +160,6 @@ function openNeteaseArtist() {
         </div>
 
         <div class="orig-body mov-scroll">
-          <!-- 规范化展示对照 -->
-          <div
-            v-if="normalizedTitle && normalizedTitle.toLowerCase() !== rawTrackTitle.toLowerCase()"
-            class="orig-normalized"
-          >
-            <span class="orig-label">{{ t('original_title.normalized_display') }}</span>
-            <p class="orig-norm-title">{{ normalizedTitle }}</p>
-            <p v-if="normalizedSub" class="orig-norm-sub">{{ normalizedSub }}</p>
-          </div>
-
           <!-- 投稿原题（B站且与分P不同时） -->
           <div v-if="hasDistinctSubmission" class="orig-block">
             <div class="orig-block-head">
@@ -325,27 +305,6 @@ function openNeteaseArtist() {
   flex-direction: column;
   gap: 12px;
   padding-right: 2px;
-}
-
-.orig-normalized {
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--mov-gold) 7%, var(--mov-base));
-  border: 1px solid color-mix(in srgb, var(--mov-gold) 22%, transparent);
-}
-
-.orig-norm-title {
-  margin: 4px 0 0;
-  font: 600 14.5px/1.35 var(--mov-serif);
-  color: var(--mov-text);
-  user-select: text;
-}
-
-.orig-norm-sub {
-  margin: 3px 0 0;
-  font-size: 12.5px;
-  color: var(--mov-sub);
-  user-select: text;
 }
 
 .orig-block {

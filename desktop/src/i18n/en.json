@@ -1385,7 +1385,6 @@
   "original_title": {
     "title": "Original track info",
     "close_esc": "Close (Esc)",
-    "normalized_display": "Normalized display",
     "submission_title": "Original submission title",
     "current_part_title": "Original part title",
     "raw_title": "Raw title",
@@ -1546,20 +1545,7 @@
     "open_stats_info_body": "When enabled, Mov. uploads daily records from this device for the past 30 days every 6 hours:\n\n• Uploaded: date, source platform, online track ID (Bilibili BV & part cid, YouTube videoId, NetEase song ID, QQ songmid), recognized classical catalog IDs, actual listening duration, and play counts.\n• Never uploaded: Mov. username, platform cookies, playlists, raw titles, local file paths, or local tracks. IP addresses are not stored in the stats table.\n• Separate identity: uses an independent random token unrelated to your Mov. account, used only for deduplication and withdrawal.\n• Privacy threshold: entries appear in community summaries only once at least 10 distinct devices contribute.\n\nYou can turn this off, inspect the exact JSON payload, and withdraw all uploaded records anytime under Settings → About.",
     "prev": "Back",
     "next": "Next",
-    "start_mov": "Start using Mov.",
-    "appearance_title": "Appearance",
-    "appearance_sub": "Pick your preferred backdrop and color style. You can change this anytime in Settings.",
-    "bg_style_label": "Now playing backdrop",
-    "bg_hyper_title": "Soft flow",
-    "bg_hyper_tag": "Default",
-    "bg_blur_title": "Cover blur",
-    "bg_blur_tag": "Static",
-    "bg_solid_title": "Solid tint",
-    "bg_solid_tag": "Static",
-    "dynamic_color_title": "Dynamic cover color",
-    "dynamic_color_desc": "The whole app (including logo and player) adapts to the current cover. Turn off to keep a fixed brand color.",
-    "brand_color_label": "Fixed color",
-    "theme_mode_label": "Theme"
+    "start_mov": "Start using Mov."
   },
   "sleep": {
     "mode_countdown": "Pause playback when countdown ends",

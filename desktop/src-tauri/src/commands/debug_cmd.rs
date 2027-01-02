@@ -3,7 +3,20 @@
 
 use crate::error::{AppError, AppResult};
 use crate::logging;
+use crate::perf;
 use serde::Serialize;
+
+/// 查询桌面端 P0/P1 性能诊断开关是否启用
+#[tauri::command]
+pub fn is_perf_enabled() -> bool {
+    perf::is_enabled()
+}
+
+/// 记录一条前端 P0/P1 性能/稳定性诊断事件（仅在开关启用时落盘）
+#[tauri::command]
+pub fn record_perf_event(event: String, fields: serde_json::Value) {
+    perf::emit(&event, fields);
+}
 
 /// 拉取最近日志（新→旧）
 #[tauri::command]

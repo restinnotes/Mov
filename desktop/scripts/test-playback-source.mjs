@@ -289,6 +289,7 @@ await run('prefers youtube m4a/aac over higher-bitrate webm/opus', async () => {
         bitrate: 128_000,
         mime_type: 'audio/mp4; codecs="mp4a.40.2"',
         content_length: 1_800_000,
+        loudness_db: -4.2,
       },
     ]
   }
@@ -307,6 +308,7 @@ await run('prefers youtube m4a/aac over higher-bitrate webm/opus', async () => {
   assert.ok(resolved)
   assert.equal(resolved.url, 'https://audio.example/youtube-aac')
   assert.equal(resolved.candidateUrls?.[0], 'https://audio.example/youtube-opus')
+  assert.equal(resolved.youtubeLoudnessDb, -4.2)
 })
 
 await run('surfaces the Android-aligned login requirement', async () => {

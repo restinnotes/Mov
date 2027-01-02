@@ -22,6 +22,7 @@ import {
   resetSourceAvailability,
   type SourceAvailabilityRecord,
 } from '@/modules/search/sourceAvailability'
+import { classifySearchErrorOutcome, emitPerfEvent } from '@/utils/perfMetrics'
 
 const log = createLogger('search')
 
@@ -285,28 +286,43 @@ export const useSearchStore = defineStore('search', () => {
     targetPlatform: string,
     plan: ExploreClassicalSearchPlan,
     gen: number,
-  ): Promise<{ ok: boolean; items: SearchResult[]; error?: unknown }> {
+    onPreliminary?: (items: SearchResult[]) => void,
+  ): Promise<{ ok: boolean; items: SearchResult[]; ttfrReady: boolean; error?: unknown }> {
     const queries =
       targetPlatform === 'bilibili' || targetPlatform === 'netease' || targetPlatform === 'youtube' || targetPlatform === 'qq'
         ? plan.byPlatform[targetPlatform]
         : plan.allVariants.slice(0, 3)
 
-    if (queries.length === 0) return { ok: true, items: [] }
+    if (queries.length === 0) return { ok: true, items: [], ttfrReady: false }
 
     // B 站搜索有 WBI / -412 频控：最多发 3 条互补检索词（原词 -> 中文俗称 -> 精简外文名），
-    // 轻度错峰 260ms 串行执行，任一扩展词触发风控静默保留已召回结果
+    // P1 优化：首词返回后立即发布首屏可点播结果（不白等 520ms + 2 次串行 RTT），
+    // 扩展词继续轻度错峰 260ms 在后台拉取并增量合并，任一扩展词触发风控静默保留已召回结果
     if (targetPlatform === 'bilibili') {
       const biliQueries = queries.slice(0, 3)
       const collected: SearchResult[][] = []
+      const origIdx = biliQueries.findIndex(q => normalizeCatalogKey(q) === normalizeCatalogKey(plan.original))
+      let emittedPreliminary = false
       try {
         const first = await fetchBiliPage(biliQueries[0], 1)
-        if (gen !== generation) return { ok: true, items: [] }
+        if (gen !== generation) return { ok: true, items: [], ttfrReady: false }
         // 与 Android 一致，扩展词只参与首屏合并，后续只翻原检索词。
         biliNext.value = first.next_page ? { query: biliQueries[0], page: first.next_page } : null
         collected.push(first.items)
+        if (first.items.length > 0 && biliQueries.length > 1 && onPreliminary) {
+          emittedPreliminary = true
+          onPreliminary(
+            first.items.map((item, idx) => ({
+              ...item,
+              platformRank: idx,
+              variantHits: 1,
+              fromOriginalQuery: origIdx === 0,
+            })),
+          )
+        }
       } catch (err) {
         log.error('search failed:', 'bilibili', err)
-        return { ok: false, items: [], error: err }
+        return { ok: false, items: [], ttfrReady: false, error: err }
       }
       for (let i = 1; i < biliQueries.length; i++) {
         await delay(260)
@@ -319,41 +335,72 @@ export const useSearchStore = defineStore('search', () => {
           break // 触发风控即停止后续扩展请求
         }
       }
-      const origIdx = biliQueries.findIndex(q => normalizeCatalogKey(q) === normalizeCatalogKey(plan.original))
       return {
         ok: true,
+        ttfrReady: emittedPreliminary,
         items: collected.length === 1
           ? collected[0].map((item, idx) => ({ ...item, platformRank: idx, variantHits: 1, fromOriginalQuery: origIdx === 0 }))
           : mergePlatformVariantResults(collected, plan, origIdx),
       }
     }
 
-    // 网易云 / YouTube / QQ：按平台定制的最多 3 个扩展检索词并发执行
-    const settled = await Promise.allSettled(
-      queries.map(q => invoke<SearchResult[]>('search', { query: q, platform: targetPlatform })),
+    // 网易云 / YouTube / QQ：并发执行扩展检索词；首个成功结果到达即先发布首屏，
+    // 其余扩展词附带 4s 软超时，避免单条慢扩展词拖死首屏与完成态
+    const variantPromises = queries.map((q, idx) =>
+      invoke<SearchResult[]>('search', { query: q, platform: targetPlatform }).then(
+        items => ({ idx, q, ok: true as const, items }),
+        err => ({ idx, q, ok: false as const, err }),
+      ),
     )
-    if (gen !== generation) return { ok: true, items: [] }
+    let emittedPreliminary = false
+    if (queries.length > 1 && onPreliminary) {
+      variantPromises[0].then((firstRes) => {
+        if (gen !== generation || !firstRes.ok || !Array.isArray(firstRes.items) || firstRes.items.length === 0) return
+        emittedPreliminary = true
+        const isOrig = normalizeCatalogKey(firstRes.q) === normalizeCatalogKey(plan.original)
+        onPreliminary(
+          firstRes.items.map((item, idx) => ({
+            ...item,
+            platformRank: idx,
+            variantHits: 1,
+            fromOriginalQuery: isOrig,
+          })),
+        )
+      })
+    }
+    const settled = await Promise.all(
+      variantPromises.map((p, idx) =>
+        idx === 0
+          ? p
+          : Promise.race([
+              p,
+              delay(4000).then(() => ({ idx, q: queries[idx], ok: false as const, err: new Error('variant soft timeout') })),
+            ]),
+      ),
+    )
+    if (gen !== generation) return { ok: true, items: [], ttfrReady: emittedPreliminary }
 
     const lists: SearchResult[][] = []
     const succeededQueries: string[] = []
     let anySucceeded = false
     let firstError: unknown
-    settled.forEach((res, idx) => {
-      if (res.status === 'fulfilled' && Array.isArray(res.value)) {
+    settled.forEach((res) => {
+      if (res.ok && Array.isArray(res.items)) {
         anySucceeded = true
-        lists.push(res.value)
-        succeededQueries.push(queries[idx])
-      } else if (res.status === 'rejected' && firstError === undefined) {
-        firstError = res.reason
+        lists.push(res.items)
+        succeededQueries.push(res.q)
+      } else if (!res.ok && firstError === undefined) {
+        firstError = res.err
       }
     })
     if (!anySucceeded) {
       log.error('search failed:', targetPlatform, firstError)
-      return { ok: false, items: [], error: firstError }
+      return { ok: false, items: [], ttfrReady: false, error: firstError }
     }
     const origIdx = succeededQueries.findIndex(q => normalizeCatalogKey(q) === normalizeCatalogKey(plan.original))
     return {
       ok: true,
+      ttfrReady: emittedPreliminary,
       items: lists.length === 1
         ? lists[0].map((item, idx) => ({ ...item, platformRank: idx, variantHits: 1, fromOriginalQuery: origIdx === 0 }))
         : mergePlatformVariantResults(lists, plan, origIdx),
@@ -375,9 +422,13 @@ export const useSearchStore = defineStore('search', () => {
       resetSourceCooldown(platform.value)
     }
 
+    const searchStartedAt = performance.now()
+    const searchMode = platform.value === 'aggregate' ? 'aggregate' : 'single'
+    const catalogStartedAt = performance.now()
     const classical = useClassicalCatalogStore()
     await classical.ensureLoaded()
     if (g !== generation) return
+    const catalogMs = Math.round(performance.now() - catalogStartedAt)
 
     const plan = classical.buildExploreSearchPlan(trimmed)
     const requested = platform.value === 'aggregate'
@@ -405,6 +456,18 @@ export const useSearchStore = defineStore('search', () => {
     const skippedCooldown = platform.value === 'aggregate'
       ? requested.filter(src => isSourceInCooldown(availability.value[src]))
       : []
+    for (const src of skippedCooldown) {
+      emitPerfEvent('search_perf', {
+        mode: searchMode,
+        source: src,
+        catalogMs,
+        ttfrMs: -1,
+        fullMs: 0,
+        items: 0,
+        expanded: 0,
+        outcome: 'cooldown',
+      })
+    }
     const toFetch = requested.filter(src => !skippedCooldown.includes(src))
     cooldownSources.value = skippedCooldown
     pendingSources.value = [...toFetch]
@@ -446,9 +509,24 @@ export const useSearchStore = defineStore('search', () => {
         }
       }),
       ...toFetch.map(async (target) => {
+        let targetTtfrMs = -1
         try {
-          const res = await searchSinglePlatform(target, plan, g)
+          const res = await searchSinglePlatform(target, plan, g, (preliminaryItems) => {
+            if (g !== generation || preliminaryItems.length === 0) return
+            if (targetTtfrMs < 0) {
+              targetTtfrMs = Math.round(performance.now() - searchStartedAt)
+            }
+            bySource.set(target, preliminaryItems)
+            if (!completedSources.value.includes(target)) {
+              completedSources.value = [...completedSources.value, target]
+            }
+            publishAvailableResults()
+            if (platform.value !== 'aggregate') {
+              isSearching.value = false
+            }
+          })
           if (g !== generation) return
+          const fullMs = Math.round(performance.now() - searchStartedAt)
           pendingSources.value = pendingSources.value.filter(src => src !== target)
           if (res.ok) {
             markSearchOk(target)
@@ -457,19 +535,50 @@ export const useSearchStore = defineStore('search', () => {
               completedSources.value = [...completedSources.value, target]
             }
             publishAvailableResults()
+            emitPerfEvent('search_perf', {
+              mode: searchMode,
+              source: target,
+              catalogMs,
+              ttfrMs: targetTtfrMs >= 0 ? targetTtfrMs : (res.items.length > 0 ? fullMs : -1),
+              fullMs,
+              items: res.items.length,
+              expanded: Math.max(0, (plan.byPlatform[target as 'bilibili' | 'netease' | 'youtube' | 'qq']?.length ?? 1) - 1),
+              outcome: res.items.length > 0 ? 'ok' : 'empty',
+            })
           } else {
             markSearchErr(target, res.error)
             if (!failed.value.includes(target)) {
               failed.value = [...failed.value, target]
             }
+            emitPerfEvent('search_perf', {
+              mode: searchMode,
+              source: target,
+              catalogMs,
+              ttfrMs: -1,
+              fullMs,
+              items: 0,
+              expanded: 0,
+              outcome: classifySearchErrorOutcome(res.error),
+            })
           }
         } catch (err) {
           if (g !== generation) return
+          const fullMs = Math.round(performance.now() - searchStartedAt)
           markSearchErr(target, err)
           pendingSources.value = pendingSources.value.filter(src => src !== target)
           if (!failed.value.includes(target)) {
             failed.value = [...failed.value, target]
           }
+          emitPerfEvent('search_perf', {
+            mode: searchMode,
+            source: target,
+            catalogMs,
+            ttfrMs: -1,
+            fullMs,
+            items: 0,
+            expanded: 0,
+            outcome: classifySearchErrorOutcome(err),
+          })
         }
       }),
     ])

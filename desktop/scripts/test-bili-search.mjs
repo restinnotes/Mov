@@ -6,6 +6,7 @@ import { createPinia } from 'pinia'
 const stubs = {
   '@tauri-apps/api/core': 'export const invoke = (...args) => globalThis.searchInvoke(...args)',
   '@/utils/logger': 'export const createLogger = () => ({ warn() {}, error() {} })',
+  '@/utils/perfMetrics': 'export const emitPerfEvent = () => {}; export const classifySearchErrorOutcome = () => "error"',
   './classicalCatalog': `export const useClassicalCatalogStore = () => ({
     async ensureLoaded() {},
     buildExploreSearchPlan: q => ({

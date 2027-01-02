@@ -1259,6 +1259,13 @@ impl RemoteAudioSource {
                         next_len,
                         summarize_remote_error(&err),
                     );
+                    crate::perf::emit(
+                        "remote_demand_retry",
+                        serde_json::json!({
+                            "attempt": attempt,
+                            "nextLen": next_len,
+                        }),
+                    );
                     // 短退避（按次数放大），期间保持取消即时性
                     let backoff =
                         Duration::from_millis(REMOTE_DEMAND_RETRY_BACKOFF_MS * attempt as u64);

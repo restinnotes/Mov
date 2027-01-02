@@ -766,8 +766,29 @@ pub async fn mov_cloud_upgrade_e2ee(
         ));
     }
     argon2id::validate_password_for_e2ee(&config.username, &current_password)?;
-    let remote_key_id = cloud_key_id(&app, &state.http(), &config).await?;
+    let http = state.http();
+    let remote_key_id = cloud_key_id(&app, &http, &config).await?;
+    let remote_cred_key_id: Option<String> = {
+        let me_url = format!("{MOV_CLOUD_SYNC_URL}/v1/auth/me");
+        match mov::send_with_fallback(&me_url, |target| {
+            http.get(target)
+                .basic_auth(&config.username, Some(&config.password))
+                .timeout(std::time::Duration::from_secs(8))
+        })
+        .await
+        {
+            Ok(resp) if resp.status().is_success() => resp
+                .json::<Value>()
+                .await
+                .ok()
+                .and_then(|v| v.get("credKeyId").and_then(|x| x.as_str()).map(String::from))
+                .filter(|s| s.len() == 64),
+            _ => None,
+        }
+    };
     let existing_vault = Vault::load(&config.username)?;
+    let legacy_cred_vault = Vault::load_cred(&config.username)?;
+    let mut needs_stale_cred_reset = false;
     let dek: [u8; 32] = if let Some(ref remote_id) = remote_key_id {
         let v = existing_vault.ok_or_else(|| {
             AppError::Crypto(
@@ -786,11 +807,28 @@ pub async fn mov_cloud_upgrade_e2ee(
             .map_err(|_| mov::locked_error())?;
         raw
     } else if let Some(v) = existing_vault {
+        if let Some(ref cred_id) = remote_cred_key_id {
+            if v.fingerprint() != *cred_id {
+                needs_stale_cred_reset = true;
+            }
+        }
         let mut raw = [0u8; 32];
         hex::decode_to_slice(v.recovery_code_hex(), &mut raw)
             .map_err(|_| mov::locked_error())?;
         raw
+    } else if let Some(cv) = legacy_cred_vault.filter(|cv| {
+        remote_cred_key_id.is_none() || remote_cred_key_id.as_deref() == Some(cv.fingerprint().as_str())
+    }) {
+        // 老版本未开启歌单加密但曾开启平台登录态同步：直接复用本机已有旧凭据密钥，无感统一为单 DEK
+        let mut raw = [0u8; 32];
+        hex::decode_to_slice(cv.recovery_code_hex(), &mut raw)
+            .map_err(|_| mov::locked_error())?;
+        raw
     } else {
+        if remote_cred_key_id.is_some() {
+            // 云端残留旧版凭据库且本机不持有旧密钥、歌单尚未加密：允许重置旧凭据库以完成升级
+            needs_stale_cred_reset = true;
+        }
         use rand::{rngs::OsRng, RngCore};
         let mut raw = [0u8; 32];
         OsRng.fill_bytes(&mut raw);
@@ -827,10 +865,10 @@ pub async fn mov_cloud_upgrade_e2ee(
         "kdfSalt": kdf_salt,
         "dekKeyId": dek_key_id,
         "wrappedDek": wrapped_dek,
+        "resetStaleCredentialVault": needs_stale_cred_reset,
     });
-    let http = state.http();
     let url = format!("{MOV_CLOUD_SYNC_URL}/v1/auth/upgrade-e2ee");
-    let resp = mov::send_with_fallback(&url, |target| {
+    let mut resp = mov::send_with_fallback(&url, |target| {
         http.post(target)
             .timeout(std::time::Duration::from_secs(15))
             .header(reqwest::header::USER_AGENT, MOV_CLOUD_USER_AGENT)
@@ -838,8 +876,39 @@ pub async fn mov_cloud_upgrade_e2ee(
             .json(&payload)
     })
     .await?;
-    let status = resp.status();
-    let body: Value = resp.json().await.unwrap_or_else(|_| serde_json::json!({}));
+    let mut status = resp.status();
+    let mut body: Value = resp.json().await.unwrap_or_else(|_| serde_json::json!({}));
+    // 兼容尚未重新部署 resetStaleCredentialVault 的旧服务端：
+    // 走到 409 说明密码已通过服务端校验且歌单未加密，仅被残留旧凭据库阻拦，此时清理旧凭据库后重试一次。
+    if status == reqwest::StatusCode::CONFLICT
+        && needs_stale_cred_reset
+        && remote_key_id.is_none()
+        && body["error"]
+            .as_str()
+            .map(|s| s.contains("凭据库"))
+            .unwrap_or(false)
+    {
+        let clear_url = format!("{MOV_CLOUD_SYNC_URL}/v1/credentials");
+        let cleared = mov::send_with_fallback(&clear_url, |target| {
+            http.delete(target)
+                .timeout(std::time::Duration::from_secs(10))
+                .header(reqwest::header::USER_AGENT, MOV_CLOUD_USER_AGENT)
+                .bearer_auth(&config.password)
+        })
+        .await;
+        if matches!(cleared, Ok(r) if r.status().is_success()) {
+            resp = mov::send_with_fallback(&url, |target| {
+                http.post(target)
+                    .timeout(std::time::Duration::from_secs(15))
+                    .header(reqwest::header::USER_AGENT, MOV_CLOUD_USER_AGENT)
+                    .basic_auth(&config.username, Some(&config.password))
+                    .json(&payload)
+            })
+            .await?;
+            status = resp.status();
+            body = resp.json().await.unwrap_or_else(|_| serde_json::json!({}));
+        }
+    }
     if !status.is_success() {
         if status == reqwest::StatusCode::NOT_FOUND {
             return Err(AppError::Api(
@@ -865,6 +934,9 @@ pub async fn mov_cloud_upgrade_e2ee(
     }
 
     Vault::from_dek(&config.username, &dek).save()?;
+    if needs_stale_cred_reset {
+        let _ = Vault::forget_cred(&config.username);
+    }
     set_cloud_value(&app, &config.username, "authMode", serde_json::json!(argon2id::E2EE_AUTH_MODE))?;
     Ok(serde_json::json!({
         "ok": true,

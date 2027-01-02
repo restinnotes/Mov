@@ -141,6 +141,11 @@ fn main() {
                 *state.auth.lock() = saved_auth;
             }
 
+            // 启动即一次性预热 YouTube visitorData（零轮询、单次异步），消除首首 YouTube 播放冷解析等待
+            tauri::async_runtime::spawn(async {
+                mov_desktop::api::youtube::playback::prewarm_visitor_data().await;
+            });
+
             // 启动即主动保鲜一次 YouTube 会话, 让长期空闲的登录在首次使用前完成 cookie 轮换
             if !ClassicalLowPower::is_youtube_prewarm_disabled() {
                 {
@@ -674,6 +679,8 @@ fn main() {
             stats_cmd::clear_playback_stats,
             stats_cmd::remove_playback_stats,
             stats_cmd::playback_stats_identity_key,
+            debug_cmd::is_perf_enabled,
+            debug_cmd::record_perf_event,
             ]);
             move |invoke: tauri::ipc::Invoke<tauri::Wry>| {
                 let label = invoke.message.webview().label().to_string();

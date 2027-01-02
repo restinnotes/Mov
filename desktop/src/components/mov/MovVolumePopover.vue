@@ -30,7 +30,10 @@ const boostProgressPct = computed(() =>
 const boostDbLabel = computed(() => formatGainDb(trackGain.currentTrackBoost))
 const hasTrack = computed(() => !!player.currentTrack)
 const normBadge = computed(() => {
-  if (!settings.normalizeVolume || !trackGain.currentLoudnessInfo?.integratedLufs) return ''
+  if (!settings.normalizeVolume) return ''
+  if (trackGain.currentLoudnessInfo?.integratedLufs == null) {
+    return trackGain.isAnalyzing ? '…' : '0.0 dB'
+  }
   const db = trackGain.currentNormalizationDb
   if (Math.abs(db) < 0.05) return '0.0 dB'
   return `${db > 0 ? '+' : ''}${db.toFixed(1)} dB`
@@ -53,6 +56,7 @@ function onDocPointerDown(e: PointerEvent) {
   const target = e.target as Node | null
   if (!rootRef.value || !target) return
   if (rootRef.value.contains(target)) return
+  if (target instanceof Element && target.closest('[data-vol-popover-trigger]')) return
   emit('close')
 }
 

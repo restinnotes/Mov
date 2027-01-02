@@ -10,6 +10,7 @@
 // 3. googlevideo CDN 拉流不附带登录 Cookie (Android buildYouTubeStreamRequestHeaders 同款)
 // 4. 仅接受 plain url 或已带 sig 的 cipher; 加密 s= 需 player JS 解签, 当前跳过并回退
 // 5. 排序优先 audio/mp4 (AAC): cpal/symphonia 未启 opus, webm/opus 会 unsupported codec
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -271,8 +272,8 @@ fn build_player_body(
     body
 }
 
-/// 从 youtube watch 页提取 visitorData (对齐 yt-dlp webpage bootstrap).
-/// ANDROID_VR 无此字段会 LOGIN_REQUIRED; 缓存 30 分钟避免每首歌都打首页.
+/// 从 youtube sw.js_data (轻量 JSON, ~2KB) 或 watch 页提取 visitorData (对齐 yt-dlp bootstrap).
+/// ANDROID_VR 无此字段会 LOGIN_REQUIRED; 缓存 30 分钟避免每首歌都重复拉取.
 async fn fetch_visitor_data(http: &FallbackHttp) -> AppResult<String> {
     if let Ok(guard) = VISITOR_DATA_CACHE.lock() {
         if let Some(cached) = guard.as_ref() {
@@ -282,22 +283,45 @@ async fn fetch_visitor_data(http: &FallbackHttp) -> AppResult<String> {
         }
     }
 
-    let html = http
-        .send(|client| {
-            client
-                .get("https://www.youtube.com/watch?v=dQw4w9WgXcQ&bpctr=9999999999&has_verified=1")
-                .header("User-Agent", WATCH_PAGE_UA)
-                .header("Accept-Language", "en-US,en;q=0.9")
-        })
-        .await
-        .map_err(|e| AppError::Api(format!("youtube visitor page network: {e}")))?
-        .text()
-        .await
-        .map_err(|e| AppError::Api(format!("youtube visitor page body: {e}")))?;
+    // 优先轻量 /sw.js_data (~2KB JSON，远快于 ~800KB watch HTML)，失败再回退 watch 页
+    let sw_visitor = async {
+        let resp = http
+            .send(|client| {
+                client
+                    .get("https://www.youtube.com/sw.js_data")
+                    .header("User-Agent", WATCH_PAGE_UA)
+                    .header("Accept-Language", "en-US,en;q=0.9")
+            })
+            .await
+            .ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        let body = resp.text().await.ok()?;
+        extract_visitor_data_from_sw_data(&body)
+    }
+    .await;
 
-    let visitor = extract_visitor_data_from_html(&html).ok_or_else(|| {
-        AppError::Api("youtube visitorData missing from watch page".into())
-    })?;
+    let visitor = if let Some(v) = sw_visitor {
+        v
+    } else {
+        let html = http
+            .send(|client| {
+                client
+                    .get("https://www.youtube.com/watch?v=dQw4w9WgXcQ&bpctr=9999999999&has_verified=1")
+                    .header("User-Agent", WATCH_PAGE_UA)
+                    .header("Accept-Language", "en-US,en;q=0.9")
+            })
+            .await
+            .map_err(|e| AppError::Api(format!("youtube visitor page network: {e}")))?
+            .text()
+            .await
+            .map_err(|e| AppError::Api(format!("youtube visitor page body: {e}")))?;
+
+        extract_visitor_data_from_html(&html).ok_or_else(|| {
+            AppError::Api("youtube visitorData missing from watch page".into())
+        })?
+    };
 
     if let Ok(mut guard) = VISITOR_DATA_CACHE.lock() {
         *guard = Some(VisitorDataCache {
@@ -311,6 +335,27 @@ async fn fetch_visitor_data(http: &FallbackHttp) -> AppResult<String> {
         visitor.len()
     );
     Ok(visitor)
+}
+
+/// 启动期一次性后台预热 visitorData，消除首首 YouTube 曲目冷解析延迟
+pub async fn prewarm_visitor_data() {
+    if let Ok(http) = playback_http_client() {
+        if let Err(err) = fetch_visitor_data(&http).await {
+            log::debug!(target: "youtube-playback", "visitorData prewarm skipped: {}", err);
+        }
+    }
+}
+
+fn extract_visitor_data_from_sw_data(body: &str) -> Option<String> {
+    // 响应通常以 ")]}'\n" 开头，里面包含形如 "Cgt..." 的 visitorData 令牌
+    let trimmed = body.trim_start_matches(")]}'").trim();
+    let parsed: Value = serde_json::from_str(trimmed).ok()?;
+    let candidate = parsed
+        .pointer("/0/2/0/0/13")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| s.len() >= 10 && s.starts_with("Cg"))?;
+    Some(candidate.to_string())
 }
 
 fn extract_visitor_data_from_html(html: &str) -> Option<String> {
@@ -524,10 +569,15 @@ fn extract_audio_streams(resp: &Value) -> Vec<YtAudioStream> {
         .and_then(|v| v.as_f64())
         .filter(|v| v.is_finite());
 
-    let mut streams: Vec<YtAudioStream> = formats
+    let mut streams: Vec<(u8, YtAudioStream)> = formats
         .iter()
         .filter(|f| is_audio_like(f))
-        .filter_map(|f| format_to_stream(f, default_loudness_db))
+        .filter_map(|f| {
+            let channels = f.get("audioChannels").and_then(|v| v.as_u64());
+            let stream = format_to_stream(f, default_loudness_db)?;
+            let score = format_playback_score(&stream.mime_type, channels);
+            Some((score, stream))
+        })
         .collect();
 
     // 若完全没有 audio/* 直链, 尝试 progressive muxed 里可解析 url 的条目
@@ -541,30 +591,50 @@ fn extract_audio_streams(resp: &Value) -> Vec<YtAudioStream> {
                     .map(|m| m.starts_with("video/") || m.starts_with("audio/"))
                     .unwrap_or(false)
             })
-            .filter_map(|f| format_to_stream(f, default_loudness_db))
+            .filter_map(|f| {
+                let channels = f.get("audioChannels").and_then(|v| v.as_u64());
+                let stream = format_to_stream(f, default_loudness_db)?;
+                let score = format_playback_score(&stream.mime_type, channels);
+                Some((score, stream))
+            })
             .collect();
     }
 
-    streams.sort_by(|a, b| {
-        // 优先 audio/mp4 (AAC, symphonia 可解) > 其它 audio/* > muxed，
+    streams.sort_by(|(a_score, a), (b_score, b)| {
+        // 优先 Symphonia 稳定可解的双声道 AAC-LC (mp4a.40.2) > 其它 audio/mp4 > 其它 audio/* > muxed，
+        // 避免高码率 5.1 声道 AAC / HE-AAC 排在首位触发 Symphonia `aac too complex` 报错，
         // 且同格式下优先非 DRC（未压缩动态）音轨
-        let a_score = mime_playback_score(&a.mime_type);
-        let b_score = mime_playback_score(&b.mime_type);
         b_score
-            .cmp(&a_score)
+            .cmp(a_score)
             .then(a.is_drc.cmp(&b.is_drc))
             .then(b.bitrate.cmp(&a.bitrate))
             .then(b.content_length.cmp(&a.content_length))
     });
-    streams
+    streams.into_iter().map(|(_, s)| s).collect()
 }
 
-fn mime_playback_score(mime: &str) -> u8 {
-    let base = mime.split(';').next().unwrap_or(mime).trim().to_ascii_lowercase();
+fn format_playback_score(mime: &str, audio_channels: Option<u64>) -> u8 {
+    let lower = mime.to_ascii_lowercase();
+    let base = lower.split(';').next().unwrap_or(&lower).trim();
+    let is_stereo_or_mono = audio_channels.map(|ch| ch <= 2).unwrap_or(true);
+    let is_unsupported_aac_profile = lower.contains("mp4a.40.5")
+        || lower.contains("mp4a.40.29")
+        || lower.contains("mp4a.40.42")
+        || lower.contains("ec-3")
+        || lower.contains("ac-3");
+    let is_aac_lc = lower.contains("mp4a.40.2");
+
     if base.starts_with("audio/mp4") || base == "audio/m4a" || base == "audio/aac" {
-        3
+        if is_unsupported_aac_profile || !is_stereo_or_mono {
+            // 5.1 声道 AAC 或 HE-AAC/xHE-AAC/Dolby 放后面作兜底，绝不抢双声道 AAC-LC 的首位
+            2
+        } else if is_aac_lc {
+            5
+        } else {
+            4
+        }
     } else if base.starts_with("audio/") {
-        2
+        1
     } else if base.starts_with("video/") {
         1
     } else {
@@ -614,11 +684,11 @@ fn build_playback_client(no_proxy: bool) -> AppResult<Client> {
         .map_err(|e| AppError::Other(format!("build youtube playback client: {e}")))
 }
 
-/// 播放侧专用传输：主路直连，兜底走系统代理
-///
-/// 这条链路刻意独立于 AppState 的共享客户端（不带 cookie jar），
-/// 但同样要能在「必须走代理才能出网」的网络里自愈，所以配一个反向兜底。
-/// 使用 OnceLock 复用连接池与 TLS 会话，避免每次播放解析都重新建连。
+/// 播放侧专用传输：默认尊重系统代理（无代理时自动直连），失败时反向兜底。
+/// 之前硬编码 direct-first 会在代理环境下让每次冷请求先吃几秒直连超时再回退；
+/// 改为 proxied-first（无代理时本身即直连）+ direct fallback，兼顾零额外延迟与自愈能力。
+static PLAYBACK_PREFER_PROXIED: AtomicBool = AtomicBool::new(true);
+
 fn playback_http_client() -> AppResult<FallbackHttp> {
     static CLIENTS: std::sync::OnceLock<(Client, Client)> = std::sync::OnceLock::new();
     let (direct, proxied) = if let Some(pair) = CLIENTS.get() {
@@ -628,11 +698,19 @@ fn playback_http_client() -> AppResult<FallbackHttp> {
         let _ = CLIENTS.set(pair);
         CLIENTS.get().expect("youtube playback client initialized")
     };
-    Ok(FallbackHttp::with_fallback(
-        direct,
-        proxied,
-        "youtube-playback",
-    ))
+    if PLAYBACK_PREFER_PROXIED.load(Ordering::Relaxed) {
+        Ok(FallbackHttp::with_fallback(
+            proxied,
+            direct,
+            "youtube-playback",
+        ))
+    } else {
+        Ok(FallbackHttp::with_fallback(
+            direct,
+            proxied,
+            "youtube-playback",
+        ))
+    }
 }
 
 fn build_cookie_header(auth: &YouTubeAuth) -> String {
@@ -737,6 +815,7 @@ pub async fn resolve_audio_streams(
         return Err(AppError::Api("empty youtube video id".into()));
     }
 
+    let resolve_started = Instant::now();
     let http = playback_http_client()?;
     let mut errors = Vec::new();
     let logged_in = auth.map(YouTubeAuth::has_login).unwrap_or(false);
@@ -751,6 +830,7 @@ pub async fn resolve_audio_streams(
     let needs_visitor = playback_client_profiles()
         .iter()
         .any(|p| p.requires_visitor_data);
+    let visitor_started = Instant::now();
     let visitor_data = if needs_visitor {
         match fetch_visitor_data(&http).await {
             Ok(vd) => Some(vd),
@@ -767,12 +847,15 @@ pub async fn resolve_audio_streams(
     } else {
         None
     };
+    let visitor_ms = visitor_started.elapsed().as_millis() as u64;
 
-    for profile in playback_client_profiles() {
+    let mut client_attempts: usize = 0;
+    for (profile_idx, profile) in playback_client_profiles().iter().enumerate() {
         if profile.requires_visitor_data && visitor_data.is_none() {
             errors.push(format!("{}:missing_visitor_data", profile.client_name));
             continue;
         }
+        client_attempts += 1;
         let profile_visitor = if profile.requires_visitor_data {
             visitor_data.as_deref()
         } else {
@@ -809,6 +892,17 @@ pub async fn resolve_audio_streams(
                     logged_in
                 );
                 if !streams.is_empty() {
+                    crate::perf::emit(
+                        "yt_resolve",
+                        serde_json::json!({
+                            "visitorMs": visitor_ms,
+                            "client": profile.client_name,
+                            "attempts": client_attempts,
+                            "fallback": profile_idx > 0,
+                            "totalMs": resolve_started.elapsed().as_millis() as u64,
+                            "outcome": if profile_idx > 0 { "fallback_ok" } else { "ok" },
+                        }),
+                    );
                     return Ok(streams);
                 }
                 errors.push(format!("{}:no_audio_url", profile.client_name));
@@ -824,6 +918,18 @@ pub async fn resolve_audio_streams(
             }
         }
     }
+
+    crate::perf::emit(
+        "yt_resolve",
+        serde_json::json!({
+            "visitorMs": visitor_ms,
+            "client": "none",
+            "attempts": client_attempts,
+            "fallback": client_attempts > 1,
+            "totalMs": resolve_started.elapsed().as_millis() as u64,
+            "outcome": "failed",
+        }),
+    );
 
     Err(AppError::Api(format!(
         "YouTube playback failed for {video_id}: {}",
@@ -876,6 +982,37 @@ mod tests {
             stream_user_agent_for_url("https://rr1.googlevideo.com/videoplayback?id=1"),
             STREAM_WEB_USER_AGENT
         );
+    }
+
+    #[test]
+    fn extract_streams_prefers_stereo_aac_lc_over_multichannel_and_he_aac() {
+        let resp = json!({
+            "streamingData": {
+                "adaptiveFormats": [
+                    {
+                        "url": "https://rr1.googlevideo.com/videoplayback?itag=258",
+                        "bitrate": 384000,
+                        "audioChannels": 6,
+                        "mimeType": "audio/mp4; codecs=\"mp4a.40.2\""
+                    },
+                    {
+                        "url": "https://rr1.googlevideo.com/videoplayback?itag=139",
+                        "bitrate": 192000,
+                        "audioChannels": 2,
+                        "mimeType": "audio/mp4; codecs=\"mp4a.40.5\""
+                    },
+                    {
+                        "url": "https://rr1.googlevideo.com/videoplayback?itag=140",
+                        "bitrate": 128000,
+                        "audioChannels": 2,
+                        "mimeType": "audio/mp4; codecs=\"mp4a.40.2\""
+                    }
+                ]
+            }
+        });
+        let streams = extract_audio_streams(&resp);
+        assert_eq!(streams.len(), 3);
+        assert!(streams[0].url.contains("itag=140"), "got {}", streams[0].url);
     }
 
     #[test]

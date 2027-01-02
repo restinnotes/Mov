@@ -11,6 +11,7 @@ pub mod listen_together;
 pub mod logging;
 pub mod markers;
 pub mod lyrics;
+pub mod perf;
 pub mod security;
 pub mod settings;
 pub mod state;

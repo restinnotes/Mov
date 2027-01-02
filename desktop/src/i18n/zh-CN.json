@@ -1385,7 +1385,6 @@
   "original_title": {
     "title": "原始曲目信息",
     "close_esc": "关闭 (Esc)",
-    "normalized_display": "规范化显示",
     "submission_title": "投稿原标题",
     "current_part_title": "当前分 P 原标题",
     "raw_title": "原始标题",
@@ -1546,20 +1545,7 @@
     "open_stats_info_body": "开启后，每 6 小时上传一次近 30 天本机记录（仅含这台设备，不含其他同步设备）：\n\n• 会上传：日期、音源平台、在线曲目 ID（B 站 BV 号及分 P cid、YouTube videoId、网易云歌曲 ID、QQ 音乐 songmid）、已识别的古典曲库标准 ID、实听时长和播放次数。\n• 不会上传：Mov. 账号名、平台 Cookie、歌单、原始标题、本地文件路径或本地歌曲信息，也不在业务表记录 IP。\n• 身份隔离：使用与 Mov. 账号完全独立的随机编号，仅用于去重和让你随时查看/撤回。\n• 汇总门槛：同一项至少满 10 台不同设备参与后，才会在社区概况中展示。\n\n随时可在「设置 → 关于」关闭、预览上传 JSON 并一键撤回全部云端记录。",
     "prev": "上一步",
     "next": "下一步",
-    "start_mov": "开始使用 Mov.",
-    "appearance_title": "外观风格",
-    "appearance_sub": "选择喜欢的背景氛围与配色方式，随时可在设置中更改。",
-    "bg_style_label": "播放页背景",
-    "bg_hyper_title": "柔和流光",
-    "bg_hyper_tag": "默认",
-    "bg_blur_title": "封面模糊",
-    "bg_blur_tag": "静止",
-    "bg_solid_title": "纯色暗底",
-    "bg_solid_tag": "静止",
-    "dynamic_color_title": "动态取色",
-    "dynamic_color_desc": "全界面（含 Logo 与播放页）随当前封面变色；关闭后固定使用品牌配色。",
-    "brand_color_label": "固定配色",
-    "theme_mode_label": "明暗模式"
+    "start_mov": "开始使用 Mov."
   },
   "sleep": {
     "mode_countdown": "倒计时结束后暂停播放",

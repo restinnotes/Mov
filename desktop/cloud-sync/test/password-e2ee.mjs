@@ -274,3 +274,98 @@ test('legacy account keeps working and can upgrade in place to e2ee-v2 with pinn
   assert.equal(login.dekKeyId, existingVault.keyId)
   assert.equal(login.wrappedDek, wrappedDek)
 })
+
+test('legacy upgrade handles stale credential_vault (empty auto-reset, non-empty explicit reset, library protected)', async () => {
+  const { callApi } = setup()
+
+  // Case 1: legacy user with empty stale credential_vault auto-resets seamlessly
+  const regEmpty = await (await callApi('auth/register', 'POST', null, {
+    username: 'carol',
+    password: 'oldpassword',
+    deviceName: 'Old Desktop',
+    platform: 'desktop',
+  })).json()
+  const oldCredVault = await unlock('carol', newCode())
+  assert.equal((await callApi('credentials/unlock', 'POST', regEmpty.token, { keyId: oldCredVault.keyId })).status, 200)
+
+  const newVault1 = await unlock('carol', newCode())
+  const upEmpty = await callApi('auth/upgrade-e2ee', 'POST', regEmpty.token, {
+    currentPassword: 'oldpassword',
+    authKey: '22'.repeat(32),
+    kdfAlg: 'argon2id-v1',
+    kdfParams: VALID_KDF_PARAMS,
+    kdfSalt: '44'.repeat(16),
+    dekKeyId: newVault1.keyId,
+    wrappedDek: makeWrappedDek(),
+  })
+  assert.equal(upEmpty.status, 200)
+  const upEmptyBody = await upEmpty.json()
+  assert.equal(upEmptyBody.credentialVaultReset, true)
+  assert.equal((await callApi('credentials/unlock', 'POST', regEmpty.token, { keyId: newVault1.keyId })).status, 200)
+
+  // Case 2: legacy user with non-empty stale credential_vault requires resetStaleCredentialVault flag
+  const regNonEmpty = await (await callApi('auth/register', 'POST', null, {
+    username: 'dave',
+    password: 'oldpassword',
+    deviceName: 'Old Desktop',
+    platform: 'desktop',
+  })).json()
+  const daveOldCred = await unlock('dave', newCode())
+  assert.equal((await callApi('credentials/unlock', 'POST', regNonEmpty.token, { keyId: daveOldCred.keyId })).status, 200)
+  const sealed = await daveOldCred.seal(new TextEncoder().encode('{"v":1}'), 'credentials')
+  assert.equal(
+    (await callApi('credentials/bilibili', 'PUT', regNonEmpty.token, { sealed: Buffer.from(sealed).toString('base64') })).status,
+    200,
+  )
+
+  const daveNewVault = await unlock('dave', newCode())
+  const blocked = await callApi('auth/upgrade-e2ee', 'POST', regNonEmpty.token, {
+    currentPassword: 'oldpassword',
+    authKey: '33'.repeat(32),
+    kdfAlg: 'argon2id-v1',
+    kdfParams: VALID_KDF_PARAMS,
+    kdfSalt: '55'.repeat(16),
+    dekKeyId: daveNewVault.keyId,
+    wrappedDek: makeWrappedDek(),
+  })
+  assert.equal(blocked.status, 409)
+  const blockedBody = await blocked.json()
+  assert.equal(blockedBody.code, 'CREDENTIAL_VAULT_KEY_MISMATCH')
+  assert.equal(blockedBody.boundProviderCount, 1)
+
+  const resetUp = await callApi('auth/upgrade-e2ee', 'POST', regNonEmpty.token, {
+    currentPassword: 'oldpassword',
+    authKey: '33'.repeat(32),
+    kdfAlg: 'argon2id-v1',
+    kdfParams: VALID_KDF_PARAMS,
+    kdfSalt: '55'.repeat(16),
+    dekKeyId: daveNewVault.keyId,
+    wrappedDek: makeWrappedDek(),
+    resetStaleCredentialVault: true,
+  })
+  assert.equal(resetUp.status, 200)
+  assert.equal((await resetUp.json()).credentialVaultReset, true)
+  assert.equal((await callApi('credentials/unlock', 'POST', regNonEmpty.token, { keyId: daveNewVault.keyId })).status, 200)
+
+  // Case 3: legacy user with encrypted sync snapshot NEVER allows mismatched DEK even with resetStaleCredentialVault
+  const regLib = await (await callApi('auth/register', 'POST', null, {
+    username: 'erin',
+    password: 'oldpassword',
+    deviceName: 'Old Desktop',
+    platform: 'desktop',
+  })).json()
+  const erinLibVault = await unlock('erin', newCode())
+  const libBlob = await erinLibVault.seal(new TextEncoder().encode('library'))
+  assert.equal((await callApi('sync', 'PUT', regLib.token, libBlob, { 'If-None-Match': '*' })).status, 201)
+  const erinWrongVault = await unlock('erin', newCode())
+  assert.equal((await callApi('auth/upgrade-e2ee', 'POST', regLib.token, {
+    currentPassword: 'oldpassword',
+    authKey: '66'.repeat(32),
+    kdfAlg: 'argon2id-v1',
+    kdfParams: VALID_KDF_PARAMS,
+    kdfSalt: '77'.repeat(16),
+    dekKeyId: erinWrongVault.keyId,
+    wrappedDek: makeWrappedDek(),
+    resetStaleCredentialVault: true,
+  })).status, 409)
+})

@@ -9,9 +9,10 @@ const stubs = {
   './toast': 'export const useToastStore = () => ({success(){},error: () => fixture.errors++, show(){}})',
   './history': 'export const useHistoryStore = () => ({ getSyncSnapshot: () => ({}) })',
   './accountBinding': 'export const useAccountBindingStore = () => ({async autoSyncWithMasterKey(){}})',
+  './handoff': 'export const useHandoffStore = () => ({ async refresh(force){ fixture.handoffRefreshes?.push(Boolean(force)) } })',
   './settings': 'export const useSettingsStore = () => ({})',
   './auth': 'export const useAuthStore = () => ({})',
-  '@/i18n': 'export default {global:{ t: v => v }}',
+  '@/i18n': 'export const t = v => v; export default {global:{ t }}',
   '@/utils/logger': 'export const createLogger = () => ({ error(){} })',
   '@tauri-apps/api/core': 'export const invoke = (...args) => fixture.invoke(...args)',
   '@tauri-apps/plugin-opener': 'export const openUrl = url => fixture.links.push(url)',
@@ -32,7 +33,7 @@ test('Mov cloud only retries a connected, unlocked account and keeps failures si
   const config = { serverUrl: origin + '.example', configured: true, autoSync: true, username: 'test', vault: 'off' }
   let tries = 0
   let connected = false
-  globalThis.fixture = { errors: 0, async invoke(name) {
+  globalThis.fixture = { errors: 0, handoffRefreshes: [], async invoke(name) {
     if (name === 'get_webdav_sync_config') return config
     if (name === 'sync_webdav') {
       tries++
@@ -63,12 +64,15 @@ test('Mov cloud only retries a connected, unlocked account and keeps failures si
   await settle()
   assert.equal(tries, 3)
   assert.equal(store.pending, false)
+  assert.deepEqual(fixture.handoffRefreshes, [])
+  await store.syncWebDav(false)
+  assert.deepEqual(fixture.handoffRefreshes, [true])
   config.vault = 'locked'
   await store.loadConfigs()
   await store.syncAuto()
   t.mock.timers.tick(3600000)
   await settle()
-  assert.equal(tries, 3)
+  assert.equal(tries, 4)
   assert.equal(fixture.errors, 0)
 })
 

@@ -586,6 +586,7 @@ function closeWin() { appWindow.close().catch(() => {}) }
               v-if="volumePct >= 100 || boostPct > 100 || showVolumePopover"
               type="button"
               class="boost-pill"
+              data-vol-popover-trigger
               :class="{ active: boostPct > 100 || showVolumePopover }"
               :title="t('mov.volume_boost_title')"
               @click.stop="showVolumePopover = !showVolumePopover"

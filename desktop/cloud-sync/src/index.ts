@@ -588,8 +588,23 @@ async function handleUpgradeE2ee(request: Request, env: Env): Promise<Response> 
   const credVault = await env.DB.prepare('SELECT key_id FROM credential_vault WHERE user_id = ?')
     .bind(session.userId)
     .first<{ key_id: string }>()
+  let shouldResetCredVault = false
   if (credVault?.key_id && credVault.key_id !== validated.data.dekKeyId) {
-    return jsonResponse(request, 409, { error: '数据密钥与云端平台凭据库不匹配' })
+    const boundRow = await env.DB.prepare(
+      'SELECT COUNT(*) AS count FROM platform_credentials WHERE user_id = ?',
+    )
+      .bind(session.userId)
+      .first<{ count: number }>()
+    const boundCount = Number(boundRow?.count ?? 0)
+    const canReset = !syncMeta?.key_id && (boundCount === 0 || body?.resetStaleCredentialVault === true)
+    if (!canReset) {
+      return jsonResponse(request, 409, {
+        error: '数据密钥与云端平台凭据库不匹配',
+        code: 'CREDENTIAL_VAULT_KEY_MISMATCH',
+        boundProviderCount: boundCount,
+      })
+    }
+    shouldResetCredVault = true
   }
 
   const newSaltBytes = new Uint8Array(16)
@@ -622,10 +637,20 @@ async function handleUpgradeE2ee(request: Request, env: Env): Promise<Response> 
     return jsonResponse(request, 409, { error: '账号状态已变更，请重试' })
   }
 
+  if (shouldResetCredVault) {
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM platform_credentials WHERE user_id = ?').bind(session.userId),
+      env.DB.prepare('DELETE FROM credential_vault WHERE user_id = ?').bind(session.userId),
+      env.DB.prepare('DELETE FROM device_approvals WHERE user_id = ?').bind(session.userId),
+      env.DB.prepare('UPDATE sessions SET cred_trusted = 0 WHERE user_id = ?').bind(session.userId),
+    ])
+  }
+
   return jsonResponse(request, 200, {
     ok: true,
     authMode: E2EE_AUTH_MODE,
     dekKeyId: validated.data.dekKeyId,
+    ...(shouldResetCredVault ? { credentialVaultReset: true } : {}),
   })
 }
 

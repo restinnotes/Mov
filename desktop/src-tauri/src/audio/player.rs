@@ -612,6 +612,17 @@ impl PlaybackSession {
                         max_gap_us,
                     );
                 }
+                crate::perf::emit(
+                    "audio_session_diag",
+                    serde_json::json!({
+                        "generation": self.playback_generation,
+                        "callbacks": callbacks,
+                        "bufferMs": (buf_ms * 10.0).round() / 10.0,
+                        "maxGapUs": max_gap_us,
+                        "overruns": overruns,
+                        "underruns": underruns,
+                    }),
+                );
             }
         }
         if let Some(worker) = self.worker.take() {

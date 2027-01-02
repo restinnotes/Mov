@@ -54,6 +54,7 @@ export interface ResolvedPlaybackSource {
   source: PlaybackSourceKind
   qualityKey: string
   biliLoudness?: BiliLoudnessMetadata
+  youtubeLoudnessDb?: number
 
   // 兼容现有播放状态和设置页展示字段
   bitrate?: number
@@ -494,6 +495,7 @@ function createSuccess(
     cacheKey?: string
     cacheKeyOverride?: string
     biliLoudness?: BiliLoudnessMetadata
+    youtubeLoudnessDb?: number
     bitrate?: number
     codec?: string
     format?: string
@@ -525,6 +527,7 @@ function createSuccess(
     source,
     qualityKey,
     biliLoudness: values.biliLoudness,
+    youtubeLoudnessDb: values.youtubeLoudnessDb,
     bitrate: values.bitrate,
     codec: values.codec ?? audioInfo?.codecLabel,
     format: values.format,
@@ -777,6 +780,9 @@ function resolveYoutube(
         expectedContentLength: primary.content_length,
         qualityKey: quality,
         cacheKey: stablePlaybackCacheKey(track, 'youtube', quality),
+        youtubeLoudnessDb: typeof primary.loudness_db === 'number' && Number.isFinite(primary.loudness_db)
+          ? primary.loudness_db
+          : undefined,
         audioInfo: {
           source: 'youtube',
           qualityKey: quality,

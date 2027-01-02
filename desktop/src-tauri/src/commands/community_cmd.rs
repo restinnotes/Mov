@@ -12,23 +12,24 @@ use tauri::{AppHandle, State};
 const OPEN_STATS_SECRET_KEY: &str = "open-stats-token";
 const OPEN_STATS_MAX_DAYS_PER_BATCH: usize = 31;
 
-const UPDATE_URLS: [&str; 2] = [
-    "https://mov-download.pages.dev/update.json",
-    "https://mov.restinnotes.me/update.json",
+const UPDATE_ORIGINS: [&str; 2] = [
+    "https://mov.restinnotes.me/",
+    "https://mov-download.pages.dev/",
 ];
 
 #[tauri::command]
 pub async fn mov_check_update(state: State<'_, AppState>) -> AppResult<Value> {
     let mut last_err = None;
-    let mut manifest = None;
-    for url in UPDATE_URLS {
-        match state.http().get(url)
+    let mut fetched: Option<(&str, Value)> = None;
+    for origin in UPDATE_ORIGINS {
+        let url = format!("{origin}update.json");
+        match state.http().get(&url)
             .timeout(std::time::Duration::from_secs(8)).send().await
             .and_then(|r| r.error_for_status())
         {
             Ok(resp) => match resp.json::<Value>().await {
                 Ok(val) => {
-                    manifest = Some(val);
+                    fetched = Some((origin, val));
                     break;
                 }
                 Err(e) => last_err = Some(AppError::from(e)),
@@ -36,7 +37,7 @@ pub async fn mov_check_update(state: State<'_, AppState>) -> AppResult<Value> {
             Err(e) => last_err = Some(AppError::from(e)),
         }
     }
-    let manifest = manifest.ok_or_else(|| {
+    let (site_url, manifest) = fetched.ok_or_else(|| {
         last_err.unwrap_or_else(|| AppError::Other("update check failed".into()))
     })?;
     let built = chrono::NaiveDateTime::parse_from_str(env!("BUILD_TIMESTAMP"), "%Y-%m-%d %H:%M:%S UTC")
@@ -45,7 +46,11 @@ pub async fn mov_check_update(state: State<'_, AppState>) -> AppResult<Value> {
                 crate::i18n::msg("无法读取本地构建日期", "Unable to read local build date.").into(),
             )
         })? + chrono::Duration::hours(8);
-    Ok(json!({"current":built.format("%Y%m%d%H%M").to_string(), "latest":manifest["windows"]}))
+    Ok(json!({
+        "current": built.format("%Y%m%d%H%M").to_string(),
+        "latest": manifest["windows"],
+        "siteUrl": site_url,
+    }))
 }
 
 // Collect ONLY this device's daily counters so cloud-synced devices never double-count.
@@ -315,6 +320,12 @@ pub async fn mov_withdraw_contribution(state: State<'_, AppState>, year: i32) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn update_origins_prefer_custom_domain_before_pages_fallback() {
+        assert_eq!(UPDATE_ORIGINS[0], "https://mov.restinnotes.me/");
+        assert_eq!(UPDATE_ORIGINS[1], "https://mov-download.pages.dev/");
+    }
+
     #[test]
     fn annual_is_per_calendar_year_and_local_device() {
         let mut store = StatsStore::default();

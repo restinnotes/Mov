@@ -4,6 +4,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { useToastStore } from './toast'
 import { useHistoryStore } from './history'
 import { useAccountBindingStore } from './accountBinding'
+import { useHandoffStore } from './handoff'
 import { useSettingsStore } from './settings'
 import { useAuthStore } from './auth'
 import i18n from '@/i18n'
@@ -539,6 +540,9 @@ export const useSyncStore = defineStore('sync', () => {
       if (sameCloud()) setFailure(null)
       cancelRetry()
       await loadConfigs()
+      if (!silent && sameCloud()) {
+        void useHandoffStore().refresh(true)
+      }
     } catch (e: any) {
       if (account !== null) {
         await loadConfigs()

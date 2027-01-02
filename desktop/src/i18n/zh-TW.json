@@ -1385,7 +1385,6 @@
   "original_title": {
     "title": "原始曲目資訊",
     "close_esc": "關閉 (Esc)",
-    "normalized_display": "規範化顯示",
     "submission_title": "投稿原標題",
     "current_part_title": "目前分 P 原標題",
     "raw_title": "原始標題",
@@ -1546,20 +1545,7 @@
     "open_stats_info_body": "開啟後，每 6 小時上傳一次近 30 天本機紀錄（僅含這台裝置，不含其他同步裝置）：\n\n• 會上傳：日期、音源平台、線上曲目 ID（B 站 BV 號及分 P cid、YouTube videoId、網易雲歌曲 ID、QQ 音樂 songmid）、已辨識的古典曲庫標準 ID、實聽時長和播放次數。\n• 不會上傳：Mov. 帳號名、平台 Cookie、歌單、原標題、本機檔案路徑或本機歌曲資訊，也不在業務表紀錄 IP。\n• 身分隔離：使用與 Mov. 帳號完全獨立的隨機編號，僅用於去重和讓你隨時查看/撤回。\n• 彙總門檻：同一項至少滿 10 台不同裝置參與後，才會在社群概況中展示。\n\n隨時可在「設定 → 關於」關閉、預覽上傳 JSON 並一鍵撤回全部雲端紀錄。",
     "prev": "上一步",
     "next": "下一步",
-    "start_mov": "開始使用 Mov.",
-    "appearance_title": "外觀風格",
-    "appearance_sub": "選擇喜歡的背景氛圍與配色方式，隨時可在設定中更改。",
-    "bg_style_label": "播放頁背景",
-    "bg_hyper_title": "柔和流光",
-    "bg_hyper_tag": "預設",
-    "bg_blur_title": "封面模糊",
-    "bg_blur_tag": "靜止",
-    "bg_solid_title": "純色暗底",
-    "bg_solid_tag": "靜止",
-    "dynamic_color_title": "動態取色",
-    "dynamic_color_desc": "全介面（含 Logo 與播放頁）隨目前封面變色；關閉後固定使用品牌配色。",
-    "brand_color_label": "固定配色",
-    "theme_mode_label": "明暗模式"
+    "start_mov": "開始使用 Mov."
   },
   "sleep": {
     "mode_countdown": "倒數結束後暫停播放",
