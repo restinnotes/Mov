@@ -404,6 +404,7 @@ onBeforeUnmount(() => {
   justify-content: center;
   width: 24px;
   height: 24px;
+  overflow: hidden;
   font-size: 20px;
   color: currentColor;
 

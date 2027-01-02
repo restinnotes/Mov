@@ -2,6 +2,7 @@
 import { useTrackDownload } from '@/stores/trackDownload'
 import { computed, onBeforeUnmount, onDeactivated, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 import { useBiliPartsActivation } from '@/composables/useBiliPartsActivation'
 import ContextMenu from '@/components/ui/ContextMenu.vue'
 import BiliPartsDialog from '@/components/BiliPartsDialog.vue'
@@ -11,10 +12,22 @@ import { usePlayerStore, type TrackInfo } from '@/stores/player'
 import { useToastStore } from '@/stores/toast'
 import { externalVideoLabel, hasExternalVideo, openExternalVideo } from '@/modules/sourceInspector/openOriginal'
 import {
+  isNeteaseTrack,
+  openNeteaseTrackAlbum,
+  openNeteaseTrackArtist,
+} from '@/modules/netease/navigation'
+import {
   buildBiliPartTracks, extractTrackBvid, extractTrackCid, type BiliVideoPageItem,
 } from '@/modules/playback/biliParts'
 
+export interface RecordingMenuOptions {
+  onPlay?: () => void
+  onSelect?: () => void
+  onRemove?: () => void
+}
+
 const { t } = useI18n()
+const router = useRouter()
 const props = defineProps<{ playSingle?: (track: TrackInfo, parts?: TrackInfo[]) => void }>()
 const ws = useMovWorkspaceStore()
 const player = usePlayerStore()
@@ -22,6 +35,7 @@ const trackDownload = useTrackDownload()
 const toast = useToastStore()
 const menu = ref({ open: false, x: 0, y: 0 })
 const target = shallowRef<TrackInfo>()
+const menuOptions = shallowRef<RecordingMenuOptions | undefined>(undefined)
 const showParts = ref(false)
 const selectAll = ref(false)
 const { pending, prepare, resolve, cancel: cancelParts } = useBiliPartsActivation()
@@ -67,14 +81,16 @@ async function activate(track: TrackInfo, save = false) {
   else play(track)
 }
 
-function openMenu(e: MouseEvent, track: TrackInfo) {
+function openMenu(e: MouseEvent, track: TrackInfo, options?: RecordingMenuOptions) {
   cancel()
   target.value = track
+  menuOptions.value = options
   menu.value = { open: true, x: e.clientX, y: e.clientY }
 }
 const items = computed(() => {
   const track = target.value
   if (!track) return []
+  const options = menuOptions.value
   const entries = [
     createContextMenuItem(t('mov.action_play_now'), { id: 'play', icon: 'play_arrow' }),
     createContextMenuItem(t('mov.action_play_next'), { id: 'next', icon: 'queue_play_next' }),
@@ -82,12 +98,25 @@ const items = computed(() => {
     createContextMenuItem(t('mov.action_save_playlist'), { id: 'save', icon: 'playlist_add' }),
     ...trackDownload.menuItems(track),
   ]
+  if (isNeteaseTrack(track)) {
+    entries.push(
+      createContextMenuItem(t('source.viewAlbum'), { id: 'view-album', icon: 'album' }),
+      createContextMenuItem(t('source.viewArtist'), { id: 'view-artist', icon: 'person' }),
+    )
+  }
   if (hasExternalVideo(track)) entries.push(
     createContextMenuItem(externalVideoLabel(track), { id: 'external', icon: 'open_in_new' }),
+  )
+  if (options?.onSelect) entries.push(
+    createContextMenuItem(t('common.multi_select'), { id: 'select', icon: 'checklist' }),
+  )
+  if (options?.onRemove) entries.push(
+    createContextMenuItem(t('recent.remove_entry'), { id: 'remove', icon: 'delete', danger: true }),
   )
   return entries
 })
 function choose(item: ContextMenuActionItem) {
+  const options = menuOptions.value
   menu.value.open = false
   const track = target.value
   if (!track) return
@@ -95,7 +124,10 @@ function choose(item: ContextMenuActionItem) {
     case 'download':
       void trackDownload.activate(track)
       break
-    case 'play': play(track); break
+    case 'play':
+      if (options?.onPlay) options.onPlay()
+      else void activate(track)
+      break
     case 'end':
       toast.show(player.addTracksToQueueEnd([track]) ? t('mov.toast_added_queue_end') : t('mov.toast_already_in_queue'))
       break
@@ -104,7 +136,15 @@ function choose(item: ContextMenuActionItem) {
       toast.show(t('mov.toast_added_play_next'))
       break
     case 'save': void activate(track, true); break
+    case 'view-album':
+      void openNeteaseTrackAlbum(track, router, ws, toast)
+      break
+    case 'view-artist':
+      void openNeteaseTrackArtist(track, router, ws, toast)
+      break
     case 'external': void openExternalVideo(track); break
+    case 'select': options?.onSelect?.(); break
+    case 'remove': options?.onRemove?.(); break
   }
 }
 function playPart(page: BiliVideoPageItem) {

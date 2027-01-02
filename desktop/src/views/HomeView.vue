@@ -215,6 +215,15 @@ const recentPlayItems = computed(() => {
   })
 })
 
+function openRecentItemMenu(
+  e: MouseEvent,
+  item: { recording: ClassicalRecentPlayback; track: TrackInfo },
+) {
+  recordingActions.value?.openMenu(e, item.track, {
+    onRemove: () => history.removeTracks(item.recording.groupTracks),
+  })
+}
+
 function feedDisplay(item: BiliMusicUpdateItem) {
   const fields = classical.displayForTitle(item.title)
   const row = biliNormalizedPlaylistRow(fields, item.author)
@@ -525,7 +534,19 @@ watch(() => auth.youtube.loggedIn, (loggedIn) => {
         </div>
 
         <button v-if="handoff.remote && handoff.estimate" class="handoff" @click="handoff.takeOver()">
-          <MovIcon name="play" :size="20" />
+          <span class="recent-cover handoff-cover">
+            <BilibiliCoverImage
+              v-if="handoff.remote.track.coverUrl"
+              :src="toBiliThumb(handoff.remote.track.coverUrl, '@120w_120h_1c.webp')"
+              loading="lazy"
+            >
+              <MovIcon name="play" :size="18" />
+            </BilibiliCoverImage>
+            <MovIcon v-else name="play" :size="18" />
+            <span v-if="handoff.remote.track.coverUrl" class="handoff-play-badge">
+              <MovIcon name="play" :size="12" />
+            </span>
+          </span>
           <span class="recent-info">
             <span class="recent-title mov-trunc">{{ handoff.remote.track.title }}</span>
             <span class="recent-meta mov-trunc">
@@ -548,7 +569,7 @@ watch(() => auth.youtube.loggedIn, (loggedIn) => {
             :class="{ playing: player.currentTrack?.id === item.track.id }"
             v-bind="trackRowBindings(() => recordingActions?.activate(item.track))"
             @pointerdown.left="recordingActions?.prepare(extractTrackCid(item.track) ? null : extractTrackBvid(item.track))"
-            @contextmenu.prevent="recordingActions?.openMenu($event, item.track)"
+            @contextmenu.prevent="openRecentItemMenu($event, item)"
           >
             <div class="recent-cover">
               <BilibiliCoverImage v-if="item.track.coverUrl" :src="toBiliThumb(item.track.coverUrl, '@120w_120h_1c.webp')" loading="lazy">
@@ -566,7 +587,7 @@ watch(() => auth.youtube.loggedIn, (loggedIn) => {
               </div>
             </div>
             <MovRowMenu :busy="!!recordingActions?.pending && recordingActions.pending === extractTrackBvid(item.track)"
-              @open="recordingActions?.openMenu($event, item.track)" />
+              @open="openRecentItemMenu($event, item)" />
           </div>
         </div>
       </section>
@@ -987,7 +1008,7 @@ watch(() => auth.youtube.loggedIn, (loggedIn) => {
   align-items: center;
   gap: 12px;
   width: 100%;
-  padding: 12px;
+  padding: 10px 12px;
   margin-bottom: 8px;
   text-align: left;
   color: inherit;
@@ -996,6 +1017,20 @@ watch(() => auth.youtube.loggedIn, (loggedIn) => {
   cursor: pointer;
   &:hover { background: color-mix(in srgb, currentColor 11%, transparent); }
   .recent-info > span { display: block; }
+}
+
+.handoff-cover {
+  flex: 0 0 44px;
+}
+
+.handoff-play-badge {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.34);
+  color: #fff;
 }
 
 .recent-list {

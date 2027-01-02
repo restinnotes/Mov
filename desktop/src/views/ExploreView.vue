@@ -50,6 +50,7 @@ import {
 import {
   getCachedBiliVideoPageCount,
   buildBiliPartTracks,
+  registerBiliPagesObserver,
   type BiliVideoPageItem,
 } from '@/modules/playback/biliParts'
 import { formatTrackDuration as formatDuration } from '@/utils/timeFormat'
@@ -103,13 +104,21 @@ function playAllRadar() {
   void player.playAll(radar.items.map(radarItemToTrack))
 }
 
+const biliPagesVersion = ref(0)
+let unobserveBiliPages: (() => void) | null = null
+
 onMounted(() => {
   if (settings.bilibiliEnabled && auth.bilibili.loggedIn) void radar.ensureLoaded()
   window.addEventListener(AUTH_CHANGED_EVENT, handleAuthChanged)
+  unobserveBiliPages = registerBiliPagesObserver(() => {
+    biliPagesVersion.value += 1
+  })
 })
 
 onUnmounted(() => {
   window.removeEventListener(AUTH_CHANGED_EVENT, handleAuthChanged)
+  unobserveBiliPages?.()
+  unobserveBiliPages = null
 })
 
 onActivated(() => {
@@ -420,6 +429,9 @@ const resultMenuItems = computed<ContextMenuItem[]>(() => {
   } else if (r.source === 'qq' && r.qq_singers?.length) {
     items.push(createContextMenuItem(t('explore.view_musician_named', { name: r.qq_singers[0].name }), { id: 'view-qq-artist', icon: 'person' }))
   } else if (r.source === 'bilibili' || r.id.startsWith('bilibili:')) {
+    if (knownPartCount(r)) {
+      items.push(createContextMenuItem(t('explore.view_parts'), { id: 'view-parts', icon: 'view_list' }))
+    }
     items.push(createContextMenuItem(t('mov.open_bili_video'), { id: 'open-external', icon: 'open_in_new' }))
   } else if (r.source === 'youtube' || r.id.startsWith('youtube:')) {
     items.push(createContextMenuItem(t('mov.open_youtube_video'), { id: 'open-external', icon: 'open_in_new' }))
@@ -459,6 +471,9 @@ function handleResultMenuClick(item: ContextMenuActionItem) {
     case 'view-qq-artist':
       openResultQqSinger(r)
       break
+    case 'view-parts':
+      openPartsForResult(r, true)
+      break
     case 'open-external':
       openResultExternal(r)
       break
@@ -489,6 +504,7 @@ function searchRowDisplay(r: SearchResult) {
 }
 
 function knownPartCount(r: SearchResult): number | null {
+  void biliPagesVersion.value
   if (r.source !== 'bilibili' && !r.id.startsWith('bilibili:')) return null
   const bvid = r.id.replace(/^bilibili:/, '')
   const count = getCachedBiliVideoPageCount(bvid)
@@ -635,8 +651,10 @@ function playResultDirect(r: SearchResult) {
 }
 
 async function queueResultAlbum(r: SearchResult) {
+  const replaceGen = player.queueReplaceGeneration
   try {
     const songs = await loadNeteaseTrackAlbum(searchResultToTrack(r))
+    if (player.queueReplaceGeneration !== replaceGen) return
     if (!songs.length) {
       toast.error(t('explore.album_not_found'))
       return
@@ -661,20 +679,21 @@ function onAddToPlaylistClick(r: SearchResult) {
   ws.openSaveDialog(searchResultToTrack(r))
 }
 
-function handleDialogPlayPart(page: BiliVideoPageItem) {
+function handleDialogPlayPart(page: BiliVideoPageItem, allPages?: BiliVideoPageItem[]) {
   if (!dialogVideo.value) return
   const r = dialogVideo.value
   const bvid = r.id.replace(/^bilibili:/, '')
+  const isMultiPart = !allPages || allPages.length > 1
   player.playSearchResult({
     id: `bilibili:${bvid}`,
-    title: page.part.trim() || r.title,
+    title: isMultiPart ? (page.part.trim() || r.title) : r.title,
     artist: r.artist,
     album: `Bilibili|${page.cid}|${bvid}|${r.title}`,
     durationMs: (page.duration || 0) * 1000,
     coverUrl: r.cover_url || '',
     audioUrl: '',
     source: 'bilibili',
-    syncPayload: { bvid, page: page.page, subAudioId: String(page.cid) },
+    syncPayload: { bvid, page: page.page, submissionTitle: r.title, subAudioId: String(page.cid) },
   })
 }
 
@@ -1007,14 +1026,14 @@ function handleDialogAddToPlaylist(chosenPages: BiliVideoPageItem[]) {
               <div class="result-meta mov-trunc">
                 <span>{{ searchRowDisplay(r).subtitle || r.artist }}</span>
                 <button
-                  v-if="r.source === 'bilibili' || r.id.startsWith('bilibili:')"
+                  v-if="knownPartCount(r)"
                   type="button"
                   class="parts-count-btn"
                   @dblclick.stop
                   :title="t('explore.view_parts_with_query')"
                   @click.stop="openPartsForResult(r, true)"
                 >
-                  <span>{{ knownPartCount(r) ? `${knownPartCount(r)} P` : t('explore.view_parts') }}</span>
+                  <span>{{ `${knownPartCount(r)} P` }}</span>
                   <MovIcon name="down" :size="12" />
                 </button>
               </div>
@@ -1117,13 +1136,13 @@ function handleDialogAddToPlaylist(chosenPages: BiliVideoPageItem[]) {
                   {{ t('explore.plays_meta', { count: formatCount(r.play_count) }) }}
                 </span>
                 <button
-                  v-if="r.source === 'bilibili' || r.id.startsWith('bilibili:')"
+                  v-if="knownPartCount(r)"
                   type="button"
                   class="parts-count-btn" @dblclick.stop
                   :title="t('explore.view_parts_with_query')"
                   @click.stop="openPartsForResult(r, true)"
                 >
-                  <span>{{ knownPartCount(r) ? `${knownPartCount(r)} P` : t('explore.view_parts') }}</span>
+                  <span>{{ `${knownPartCount(r)} P` }}</span>
                   <MovIcon name="down" :size="12" />
                 </button>
               </div>

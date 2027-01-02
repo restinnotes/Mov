@@ -371,7 +371,9 @@ onMounted(async () => {
       if (ws.showArtistPickerModal) { ws.closeNeteaseArtistPicker(); return true }
       if (ws.showOriginalTitleModal) { ws.closeOriginalTitleDialog(); return true }
       if (ws.showSleepModal) { ws.showSleepModal = false; return true }
-      const commentClose = document.querySelector<HTMLButtonElement>('.comment-overlay .source-heading button')
+      const coverPreviewClose = document.querySelector<HTMLButtonElement>('[data-cover-preview-close]')
+      if (coverPreviewClose) { coverPreviewClose.click(); return true }
+      const commentClose = document.querySelector<HTMLButtonElement>('.comment-overlay .comment-close-btn, .comment-overlay .source-heading > button')
       if (commentClose) { commentClose.click(); return true }
       const panelSelector = ws.listenOpen ? '#mov-listen' : (ws.sidePanelOpen ? '#mov-side' : '')
       if (panelSelector) {

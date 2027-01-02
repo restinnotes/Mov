@@ -70,7 +70,7 @@ const normalizedSub = computed(() =>
 const rawTrackTitle = computed(() => {
   const t = track.value
   if (!t) return ''
-  return unescapeRecordingText(t.title || '').trim()
+  return unescapeRecordingText(classical.displayTitleForTrack(t) || t.title || '').trim()
 })
 
 const submissionTitle = computed(() => {

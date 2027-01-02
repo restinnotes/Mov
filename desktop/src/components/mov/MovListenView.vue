@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
+import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { usePlayerStore, displayAlbum } from '@/stores/player'
 import { useLikedSongsStore } from '@/stores/likedSongs'
@@ -9,10 +10,26 @@ import { useMovWorkspaceStore } from '@/stores/movWorkspace'
 import { useClassicalCatalogStore } from '@/stores/classicalCatalog'
 import { useSourceInspectorStore } from '@/stores/sourceInspector'
 import { useToastStore } from '@/stores/toast'
+import { useTrackGainStore } from '@/stores/trackGain'
+import { useSettingsStore } from '@/stores/settings'
+import { useCoverPalette } from '@/composables/useCoverPalette'
+import {
+  isCoverBlurBackgroundMode,
+  isHyperBackgroundMode,
+  resolveCoverBlurRadiusPx,
+} from '@/modules/playback/nowPlayingVisual'
+import { gainToSliderPct, sliderPctToGain } from '@/utils/volumeCurve'
 import { classicalPlayerTitle, classicalRecordingCredit } from '@/modules/classical/presentation'
 import { getTrackCoverUrl } from '@/utils/trackCover'
 import { hasOriginal, hasYouTubeOriginal, openExternalVideo } from '@/modules/sourceInspector/openOriginal'
 import { storedPart } from '@/modules/sourceInspector/originalVideo'
+import {
+  loadCoverAspectOverrides,
+  resolveEffectiveCoverFullMode,
+  saveCoverAspectOverrides,
+  updateCoverAspectOverride,
+  type CoverAspectMode,
+} from '@/modules/playback/coverAspect'
 import { extractTrackBvid } from '@/modules/playback/biliParts'
 import {
   isNeteaseTrack,
@@ -20,12 +37,21 @@ import {
   openNeteaseTrackArtist,
 } from '@/modules/netease/navigation'
 import { resolveTrackSource } from '@/utils/trackSource'
+import {
+  createContextMenuItem,
+  type ContextMenuActionItem,
+  type ContextMenuItem,
+} from '@/utils/contextMenu'
 import BilibiliCoverImage from '@/components/BilibiliCoverImage.vue'
+import CoverBlurBackground from '@/components/CoverBlurBackground.vue'
+import HyperBackground from '@/components/HyperBackground.vue'
 import SourceInspector from '@/components/SourceInspector.vue'
+import ContextMenu from '@/components/ui/ContextMenu.vue'
 import MovIcon from './MovIcon.vue'
 import MovPlaybackModeButton from './MovPlaybackModeButton.vue'
 import MovDownloadButton from './MovDownloadButton.vue'
 import MovSourceMark from './MovSourceMark.vue'
+import MovVolumePopover from './MovVolumePopover.vue'
 import NeteaseVipBadge from './NeteaseVipBadge.vue'
 
 const emit = defineEmits<{ close: [] }>()
@@ -38,6 +64,7 @@ const ws = useMovWorkspaceStore()
 const classical = useClassicalCatalogStore()
 const inspector = useSourceInspectorStore()
 const toast = useToastStore()
+const settings = useSettingsStore()
 
 const isMac = /Mac|iPhone|iPad/.test(
   (navigator as any).userAgentData?.platform || navigator.platform || navigator.userAgent,
@@ -48,8 +75,117 @@ const draggingSeek = ref<number | null>(null)
 const prevVolume = ref(0.68)
 const sourceInspectorRef = ref<InstanceType<typeof SourceInspector> | null>(null)
 
+const coverAspectOverrides = ref<Record<string, CoverAspectMode>>(loadCoverAspectOverrides())
+
+const coverMenu = ref({ open: false, x: 0, y: 0 })
+const showCoverPreview = ref(false)
+const showCoverPreviewMenu = ref(false)
+
 const track = computed(() => player.currentTrack)
 const coverUrl = computed(() => getTrackCoverUrl(track.value))
+const { paletteResult, shaderColors, solidAccentBg: coverSolidAccentBg } = useCoverPalette(coverUrl)
+const solidAccentBg = computed(() =>
+  settings.dynamicColor ? coverSolidAccentBg.value : 'var(--mov-base, rgb(22, 22, 22))',
+)
+const bgMode = computed(() => settings.nowPlayingBackgroundMode)
+const useHyperBg = computed(() => isHyperBackgroundMode(bgMode.value))
+const useCoverBlurBg = computed(() => isCoverBlurBackgroundMode(bgMode.value) && Boolean(coverUrl.value))
+const coverBlurRadiusPx = computed(() => resolveCoverBlurRadiusPx(settings.coverBlurAmount))
+const coverBlurDarkenAlpha = computed(() => Math.min(Math.max(settings.coverBlurDarken, 0), 0.8))
+const currentCoverModeKey = computed<string | null>(() => {
+  const tItem = track.value
+  if (!tItem) return null
+  const bvid = extractTrackBvid(tItem)
+  if (bvid) return `bilibili:${bvid}`
+  const albumId = Number((tItem.syncPayload as Record<string, unknown> | undefined)?.albumId ?? 0)
+  const src = (tItem.source || '').toLowerCase()
+  if (albumId > 0 && (src === 'netease' || src === 'qq')) {
+    return `${src}:album:${albumId}`
+  }
+  return tItem.id || null
+})
+const coverFullMode = computed(() =>
+  resolveEffectiveCoverFullMode(settings.coverAspectMode, currentCoverModeKey.value, coverAspectOverrides.value),
+)
+const coverMenuItems = computed<ContextMenuItem[]>(() => [
+  createContextMenuItem(
+    coverFullMode.value ? t('player.cover_mode_to_square') : t('player.cover_mode_to_full'),
+    { id: 'toggle-cover-mode', icon: coverFullMode.value ? 'box' : 'aspect_ratio' },
+  ),
+  createContextMenuItem(t('player.view_cover'), { id: 'view-cover', icon: 'image' }),
+  createContextMenuItem(t('player.save_cover'), { id: 'save-cover', icon: 'save' }),
+])
+
+function setCurrentCoverFullMode(full: boolean) {
+  const key = currentCoverModeKey.value
+  if (!key) return
+  const next = updateCoverAspectOverride(coverAspectOverrides.value, key, full, settings.coverAspectMode)
+  coverAspectOverrides.value = next
+  saveCoverAspectOverrides(next)
+  showCoverPreviewMenu.value = false
+  toast.show(full ? t('player.cover_full_set') : t('player.cover_square_set'), 'info')
+}
+
+function openCoverMenu(e: MouseEvent) {
+  if (!coverUrl.value) return
+  e.preventDefault()
+  coverMenu.value = { open: true, x: e.clientX, y: e.clientY }
+}
+
+function openCoverPreview() {
+  if (!coverUrl.value) {
+    toast.show(t('player.cover_none'), 'info')
+    return
+  }
+  showCoverPreviewMenu.value = false
+  showCoverPreview.value = true
+}
+
+function closeCoverPreview() {
+  showCoverPreviewMenu.value = false
+  showCoverPreview.value = false
+}
+
+async function saveCoverArt() {
+  const url = coverUrl.value
+  if (!url) {
+    toast.show(t('player.cover_none'), 'info')
+    return
+  }
+  try {
+    const { save } = await import('@tauri-apps/plugin-dialog')
+    const baseName = (playerTitle.value?.headline || track.value?.title || 'cover')
+      .replace(/[\\/:*?"<>|]/g, '_')
+      .slice(0, 80)
+    const filePath = await save({
+      defaultPath: `${baseName || 'cover'}.jpg`,
+      filters: [{ name: 'Image', extensions: ['jpg', 'png', 'webp'] }],
+    })
+    if (!filePath) return
+
+    const response = await fetch(url, { referrerPolicy: 'no-referrer' })
+    const blob = await response.blob()
+    const arrayBuffer = await blob.arrayBuffer()
+    await invoke('save_file_bytes', {
+      path: filePath,
+      data: Array.from(new Uint8Array(arrayBuffer)),
+    })
+    toast.success(t('player.cover_saved'))
+  } catch {
+    toast.error(t('player.cover_save_failed'))
+  }
+}
+
+function handleCoverMenuClick(item: ContextMenuActionItem) {
+  coverMenu.value.open = false
+  if (item.id === 'toggle-cover-mode') {
+    setCurrentCoverFullMode(!coverFullMode.value)
+  } else if (item.id === 'view-cover') {
+    openCoverPreview()
+  } else if (item.id === 'save-cover') {
+    void saveCoverArt()
+  }
+}
 const isLiked = computed(() => liked.isTrackLiked(track.value))
 const durationMs = computed(() => Math.max(0, player.durationMs || track.value?.durationMs || 0))
 const displayPosMs = computed(() => draggingSeek.value ?? player.interpolatedPositionMs)
@@ -74,7 +210,10 @@ const currentChapterLabel = computed(() => {
   }
   return current
 })
-const volumePct = computed(() => Math.round((player.volume || 0) * 100))
+const volumePct = computed(() => gainToSliderPct(player.volume || 0))
+const trackGain = useTrackGainStore()
+const boostPct = computed(() => trackGain.currentTrackBoostPct)
+const showVolumePopover = ref(false)
 const hasTimer = computed(() => player.isSleepTimerActive)
 const sleepBadgeText = computed(() => {
   if (!player.isSleepTimerActive) return ''
@@ -207,19 +346,30 @@ function onSeekCommit(e: Event) {
 }
 
 function onVolumeInput(e: Event) {
-  const v = Number((e.target as HTMLInputElement).value) / 100
+  const pct = Number((e.target as HTMLInputElement).value)
+  const v = sliderPctToGain(pct)
   if (v > 0) prevVolume.value = v
+  if (pct < 100) {
+    if (trackGain.currentTrackBoostPct > 100) trackGain.resetTrackBoost()
+    showVolumePopover.value = false
+  }
   void player.setVolume(v)
 }
 
 function toggleMute() {
   if (player.volume > 0) {
     prevVolume.value = player.volume
+    if (trackGain.currentTrackBoostPct > 100) trackGain.resetTrackBoost()
+    showVolumePopover.value = false
     void player.setVolume(0)
   } else {
-    void player.setVolume(prevVolume.value || 0.68)
+    void player.setVolume(prevVolume.value || 0.46)
   }
 }
+
+watch(() => trackGain.activeKey, () => {
+  showVolumePopover.value = false
+})
 
 function minimize() { appWindow.minimize().catch(() => {}) }
 function toggleMaximize() { appWindow.toggleMaximize().catch(() => {}) }
@@ -228,12 +378,25 @@ function closeWin() { appWindow.close().catch(() => {}) }
 
 <template>
   <section id="mov-listen" :aria-label="t('listen.page_label')">
-    <!-- 封面动态氛围背景 -->
-    <div
-      class="listen-bg"
-      :style="coverUrl ? { backgroundImage: `url(${coverUrl})` } : undefined"
-    />
-    <div class="listen-scrim" />
+    <!-- 播放页背景层（纯色强调 / 封面模糊 / 柔和流光 / 全效流光，对齐手机端） -->
+    <div class="listen-bg-layer" :style="{ background: solidAccentBg }">
+      <HyperBackground
+        v-if="useHyperBg"
+        :mode="bgMode"
+        :is-playing="player.isPlaying"
+        :active="ws.listenOpen"
+        :colors="shaderColors"
+        :light-offset="paletteResult?.lightOffset ?? 0"
+        :saturate-offset="paletteResult?.saturateOffset ?? 0"
+      />
+      <CoverBlurBackground
+        v-else-if="useCoverBlurBg"
+        :cover-url="coverUrl"
+        :blur-amount="coverBlurRadiusPx"
+        :darken-alpha="coverBlurDarkenAlpha"
+      />
+    </div>
+    <div class="listen-scrim" :class="{ 'listen-scrim--hyper': useHyperBg, 'listen-scrim--solid': !useHyperBg && !useCoverBlurBg }" />
 
     <!-- 顶栏 -->
     <header class="listen-top" data-tauri-drag-region>
@@ -276,7 +439,12 @@ function closeWin() { appWindow.close().catch(() => {}) }
     <!-- 沉浸式左右两栏主体（43% / 57%） -->
     <div class="listen-body">
       <div class="spin">
-        <div class="sleeve">
+        <div
+          class="sleeve"
+          :class="{ 'sleeve--full': coverFullMode && Boolean(coverUrl) }"
+          :title="coverUrl ? t('player.view_cover_desc') : undefined"
+          @contextmenu="openCoverMenu"
+        >
           <BilibiliCoverImage v-if="coverUrl" :src="coverUrl">
             <MovIcon name="equal" :size="48" />
           </BilibiliCoverImage>
@@ -290,7 +458,7 @@ function closeWin() { appWindow.close().catch(() => {}) }
           <div class="title-row">
             <h1
               class="np-headline"
-              :title="track?.title"
+              :title="playerTitle?.headline || track?.title"
               @contextmenu.prevent="openOriginalTitle"
             >{{ playerTitle?.headline || track?.title || t('mov.not_playing') }}</h1>
             <button
@@ -414,6 +582,22 @@ function closeWin() { appWindow.close().catch(() => {}) }
               :style="{ '--p': `${volumePct}%` }"
               @input="onVolumeInput"
             />
+            <button
+              v-if="volumePct >= 100 || boostPct > 100 || showVolumePopover"
+              type="button"
+              class="boost-pill"
+              :class="{ active: boostPct > 100 || showVolumePopover }"
+              :title="t('mov.volume_boost_title')"
+              @click.stop="showVolumePopover = !showVolumePopover"
+            >
+              {{ boostPct > 100 ? `${boostPct}%` : '+' }}
+            </button>
+            <MovVolumePopover
+              v-if="showVolumePopover"
+              placement="above"
+              theme="dark"
+              @close="showVolumePopover = false"
+            />
           </div>
           <div class="tool-group">
             <MovDownloadButton :track="track" />
@@ -454,6 +638,68 @@ function closeWin() { appWindow.close().catch(() => {}) }
         <SourceInspector ref="sourceInspectorRef" in-listen />
       </div>
     </div>
+
+    <ContextMenu
+      v-model:open="coverMenu.open"
+      :x="coverMenu.x"
+      :y="coverMenu.y"
+      :items="coverMenuItems"
+      @click="handleCoverMenuClick"
+    />
+
+    <Teleport to="body">
+      <div
+        v-if="showCoverPreview && coverUrl"
+        class="mov-cover-preview-overlay"
+        @click="closeCoverPreview"
+      >
+        <div class="mov-cover-preview-bar" @click.stop>
+          <div class="mov-cover-preview-title">{{ playerTitle?.headline || track?.title || t('player.view_cover') }}</div>
+          <div class="mov-cover-preview-actions">
+            <div class="mov-cover-preview-menu-wrap">
+              <button
+                type="button"
+                class="mov-cover-preview-btn"
+                :title="t('player.cover_settings')"
+                @click.stop="showCoverPreviewMenu = !showCoverPreviewMenu"
+              >
+                <span class="material-symbols-rounded">more_vert</span>
+              </button>
+              <div v-if="showCoverPreviewMenu" class="mov-cover-preview-menu" @click.stop>
+                <div class="mov-cover-preview-menu-label">{{ t('player.cover_style_label') }}</div>
+                <button type="button" class="mov-cover-preview-menu-item" @click="setCurrentCoverFullMode(false)">
+                  <span class="material-symbols-rounded">{{ !coverFullMode ? 'check' : '' }}</span>
+                  <span>{{ t('player.cover_square') }}</span>
+                </button>
+                <button type="button" class="mov-cover-preview-menu-item" @click="setCurrentCoverFullMode(true)">
+                  <span class="material-symbols-rounded">{{ coverFullMode ? 'check' : '' }}</span>
+                  <span>{{ t('player.cover_full') }}</span>
+                </button>
+                <div class="mov-cover-preview-menu-sep" />
+                <button type="button" class="mov-cover-preview-menu-item" @click="showCoverPreviewMenu = false; saveCoverArt()">
+                  <span class="material-symbols-rounded">download</span>
+                  <span>{{ t('player.save_cover') }}</span>
+                </button>
+              </div>
+            </div>
+            <button
+              type="button"
+              class="mov-cover-preview-btn"
+              data-cover-preview-close
+              :title="t('common.close')"
+              @click="closeCoverPreview"
+            >
+              <span class="material-symbols-rounded">close</span>
+            </button>
+          </div>
+        </div>
+        <BilibiliCoverImage
+          :src="coverUrl"
+          class="mov-cover-preview-img"
+          @click.stop
+        />
+      </div>
+    </Teleport>
   </section>
 </template>
 
@@ -462,87 +708,109 @@ function closeWin() { appWindow.close().catch(() => {}) }
   position: fixed;
   inset: 0;
   z-index: 40;
-  background: #1b1613;
-  color: #fff5ea;
+  background: var(--mov-base, #161616);
+  color: #f4f2ee;
   display: grid;
-  grid-template-rows: clamp(54px, 7.2vh, 72px) minmax(0, 1fr);
+  grid-template-rows: 48px minmax(0, 1fr);
   overflow: hidden;
   isolation: isolate;
-  --mov-text: #fff5ea;
-  --mov-low: #e4d8ca;
-  --mov-sub: #c9b8a8;
-  --mov-base: #1b1613;
-  --mov-surface: #26201c;
+  will-change: transform;
+  backface-visibility: hidden;
+  contain: layout paint style;
+  --mov-text: #f4f2ee;
+  --mov-low: rgba(244, 242, 238, 0.88);
+  --mov-sub: rgba(244, 242, 238, 0.68);
+  --mov-base: #161616;
+  --mov-surface: #222222;
   --mov-hover: rgba(255, 255, 255, 0.068);
-  --mov-tint: color-mix(in srgb, var(--mov-cover-primary, #ffc18c) 14%, transparent);
-  --mov-listen-group-bg: color-mix(in srgb, var(--mov-cover-primary, #ffc18c) 8%, #201b17);
-  --mov-line: rgba(255, 228, 202, 0.14);
-  --mov-gold: var(--mov-cover-primary, #ffc18c);
-  --mov-gold-ink: var(--mov-cover-on-primary, #351f0c);
-  --md-primary: var(--mov-cover-primary, #ffc18c);
-  --md-on-surface: #fff5ea;
-  --md-on-surface-variant: #c9b8a8;
-  --md-outline-variant: rgba(255, 228, 202, 0.16);
-  --md-surface-container: rgba(30, 24, 20, 0.92);
-  --md-surface-container-high: #2d2722;
-  --md-surface-container-highest: #3a322c;
-  --mov-panel-bg: rgba(26, 21, 18, 0.96);
+  --mov-tint: color-mix(in srgb, var(--mov-cover-primary, var(--mov-accent, #ffbc83)) 14%, transparent);
+  --mov-listen-group-bg: color-mix(in srgb, var(--mov-cover-primary, var(--mov-accent, #ffbc83)) 8%, rgba(28, 28, 28, 0.92));
+  --mov-line: rgba(255, 255, 255, 0.13);
+  --mov-gold: var(--mov-cover-primary, var(--mov-accent, #ffbc83));
+  --mov-gold-ink: var(--mov-cover-on-primary, var(--mov-accent-ink, #351f0c));
+  --md-primary: var(--mov-cover-primary, var(--mov-accent, #ffbc83));
+  --md-on-surface: #f4f2ee;
+  --md-on-surface-variant: rgba(244, 242, 238, 0.68);
+  --md-outline-variant: rgba(255, 255, 255, 0.15);
+  --md-surface-container: rgba(24, 24, 24, 0.92);
+  --md-surface-container-high: #282828;
+  --md-surface-container-highest: #343434;
+  --mov-panel-bg: rgba(20, 20, 20, 0.94);
 }
 
-.listen-bg {
+.listen-bg-layer {
   position: absolute;
-  inset: -22%;
-  z-index: -2;
-  background-position: center 42%;
-  background-size: cover;
-  filter: blur(95px) saturate(1.12);
-  opacity: 0.48;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
   pointer-events: none;
+  transition: background 0.52s ease;
 }
 
 .listen-scrim {
   position: absolute;
   inset: 0;
-  z-index: -1;
+  z-index: 1;
   background:
-    linear-gradient(105deg, rgba(36, 24, 18, 0.35) 0%, rgba(37, 26, 20, 0.48) 30%, rgba(27, 22, 19, 0.85) 72%, rgba(23, 19, 17, 0.94)),
-    linear-gradient(transparent 15%, rgba(21, 15, 11, 0.78));
+    linear-gradient(105deg, rgba(0, 0, 0, 0.14) 0%, rgba(0, 0, 0, 0.28) 38%, rgba(0, 0, 0, 0.68) 72%, rgba(0, 0, 0, 0.82)),
+    linear-gradient(transparent 18%, rgba(0, 0, 0, 0.50));
   pointer-events: none;
 }
 
+.listen-scrim--hyper {
+  background:
+    linear-gradient(105deg, rgba(0, 0, 0, 0.08) 0%, rgba(0, 0, 0, 0.18) 38%, rgba(0, 0, 0, 0.58) 72%, rgba(0, 0, 0, 0.74)),
+    linear-gradient(transparent 22%, rgba(0, 0, 0, 0.40));
+}
+
+.listen-scrim--solid {
+  background:
+    linear-gradient(105deg, rgba(0, 0, 0, 0.04) 0%, rgba(0, 0, 0, 0.16) 40%, rgba(0, 0, 0, 0.44) 100%),
+    linear-gradient(transparent 20%, rgba(0, 0, 0, 0.42));
+}
+
 .listen-top {
+  position: relative;
+  z-index: 2;
   display: grid;
   grid-template-columns: 1fr minmax(0, 2fr) 1fr;
   align-items: center;
-  padding: 0 0 0 24px;
-  color: #e4d8ca;
+  padding: 0 0 0 12px;
+  color: rgba(244, 242, 238, 0.88);
   user-select: none;
 }
 
+/* 宽屏固定在左下角，对齐底栏封面展开热区；无 backdrop-filter 防 WebGL 收起过渡闪跳 */
 .back-btn {
-  justify-self: start;
+  position: fixed;
+  left: clamp(16px, 1.8vw, 32px);
+  bottom: clamp(18px, 2.4vh, 28px);
+  z-index: 12;
   display: inline-flex;
   align-items: center;
   gap: 8px;
   font-size: 13.5px;
-  color: #e7d6c7;
-  padding: 6px 10px;
-  border-radius: 8px;
-  background: none;
-  border: 0;
+  color: rgba(244, 242, 238, 0.88);
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: rgba(22, 22, 24, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   cursor: pointer;
   white-space: nowrap;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
 
   &:hover {
-    background: rgba(255, 255, 255, 0.08);
+    background: rgba(34, 34, 38, 0.82);
+    border-color: color-mix(in srgb, var(--mov-gold) 45%, transparent);
     color: var(--mov-gold);
   }
 }
 
 .origin {
+  grid-column: 2;
   text-align: center;
   font-size: 13.5px;
-  color: #e7d6c7;
+  color: rgba(244, 242, 238, 0.88);
 
   > span:first-child {
     font-size: 12px;
@@ -553,7 +821,7 @@ function closeWin() { appWindow.close().catch(() => {}) }
   .origin-text {
     margin-left: 10px;
     font-size: 13.5px;
-    color: #e7d6c7;
+    color: rgba(244, 242, 238, 0.88);
     letter-spacing: 0;
   }
 
@@ -576,6 +844,7 @@ function closeWin() { appWindow.close().catch(() => {}) }
 }
 
 .top-right {
+  grid-column: 3;
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -597,7 +866,7 @@ function closeWin() { appWindow.close().catch(() => {}) }
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: #e4d8ca;
+  color: rgba(244, 242, 238, 0.85);
   background: none;
   border: 0;
   cursor: pointer;
@@ -606,16 +875,19 @@ function closeWin() { appWindow.close().catch(() => {}) }
   &.win-close:hover { background: #c42b1c; color: #fff; }
 }
 
+/* 精炼两栏：永远保持两栏避免布局跳动，吃满宽屏与纵向空间 */
 .listen-body {
-  width: min(88vw, 1440px);
+  position: relative;
+  z-index: 2;
+  width: min(94vw, 1720px);
   margin: 0 auto;
   display: grid;
-  grid-template-columns: minmax(0, 43fr) minmax(0, 57fr);
-  gap: clamp(28px, 6vw, 88px);
+  grid-template-columns: clamp(340px, 33vw, 450px) minmax(0, 1fr);
+  gap: clamp(24px, 3.6vw, 56px);
   align-items: center;
   height: 100%;
   min-height: 0;
-  padding: 4px 16px 3.5vh;
+  padding: 6px 16px 16px;
 }
 
 .spin {
@@ -625,17 +897,23 @@ function closeWin() { appWindow.close().catch(() => {}) }
   justify-content: center;
   min-width: 0;
   min-height: 0;
-  width: min(100%, 490px);
+  width: 100%;
   justify-self: center;
 }
 
+@media (min-width: 821px) and (max-height: 760px) {
+  .spin {
+    padding-bottom: 48px;
+  }
+}
+
 .sleeve {
-  width: min(84%, 332px, 36vh);
+  width: min(88%, 400px, 42vh);
   aspect-ratio: 1;
   border-radius: clamp(12px, 2vh, 22px);
   overflow: hidden;
   background: rgba(255, 255, 255, 0.06);
-  box-shadow: 0 25px 58px rgba(16, 8, 3, 0.42), 0 3px 12px rgba(19, 9, 5, 0.18);
+  box-shadow: 0 25px 58px rgba(0, 0, 0, 0.44), 0 3px 12px rgba(0, 0, 0, 0.2);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -647,6 +925,23 @@ function closeWin() { appWindow.close().catch(() => {}) }
     height: 100%;
     object-fit: cover;
     display: block;
+  }
+
+  &.sleeve--full {
+    width: auto;
+    height: auto;
+    max-width: min(100%, 440px);
+    max-height: min(400px, 42vh);
+    aspect-ratio: auto;
+    background: transparent;
+
+    :deep(img) {
+      width: auto;
+      height: auto;
+      max-width: min(100%, 440px);
+      max-height: min(400px, 42vh);
+      object-fit: contain;
+    }
   }
 }
 
@@ -680,7 +975,7 @@ function closeWin() { appWindow.close().catch(() => {}) }
     letter-spacing: -0.3px;
     text-wrap: pretty;
     overflow-wrap: anywhere;
-    color: #fff5ea;
+    color: #f6f4f0;
     display: -webkit-box;
     -webkit-line-clamp: 4;
     -webkit-box-orient: vertical;
@@ -695,7 +990,7 @@ function closeWin() { appWindow.close().catch(() => {}) }
     min-width: 0;
     font-size: clamp(13.5px, 1.55vh, 16px);
     line-height: 1.38;
-    color: #ecdccc;
+    color: rgba(244, 242, 238, 0.88);
 
     &.clickable {
       cursor: pointer;
@@ -794,13 +1089,13 @@ function closeWin() { appWindow.close().catch(() => {}) }
     width: 2px;
     height: 8px;
     border-radius: 1px;
-    background: color-mix(in srgb, var(--mov-gold, #e5c38b) 72%, transparent);
+    background: color-mix(in srgb, var(--mov-gold) 72%, transparent);
     transform: translateX(-50%);
   }
 
   .time {
     font-size: 12px;
-    color: #dcc9b8;
+    color: rgba(244, 242, 238, 0.78);
     font-variant-numeric: tabular-nums;
     &.left { grid-column: 1; text-align: left; }
     &.right { grid-column: 3; text-align: right; }
@@ -812,7 +1107,7 @@ function closeWin() { appWindow.close().catch(() => {}) }
     max-width: 100%;
     text-align: center;
     font-size: 12px;
-    color: var(--mov-gold, #e5c38b);
+    color: var(--mov-gold);
     opacity: 0.92;
     background: none;
     border: 0;
@@ -878,10 +1173,11 @@ function closeWin() { appWindow.close().catch(() => {}) }
   width: 100%;
   gap: 8px;
   margin-top: clamp(12px, 2vh, 24px);
-  color: #e0cdbc;
+  color: rgba(244, 242, 238, 0.84);
 
   .vol-group,
   .tool-group {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -889,6 +1185,41 @@ function closeWin() { appWindow.close().catch(() => {}) }
 
   .vol-range {
     width: clamp(80px, 8.5vw, 140px);
+  }
+
+  .boost-pill {
+    min-width: 24px;
+    height: 22px;
+    padding: 0 6px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    background: transparent;
+    color: rgba(244, 242, 238, 0.78);
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex: none;
+
+    &:hover {
+      border-color: var(--mov-gold);
+      color: var(--mov-gold);
+    }
+
+    &.active {
+      border-color: color-mix(in srgb, var(--mov-gold) 55%, transparent);
+      background: color-mix(in srgb, var(--mov-gold) 14%, transparent);
+      color: var(--mov-gold);
+    }
+
+    &.warn {
+      border-color: rgba(232, 163, 70, 0.65);
+      color: #e8a346;
+    }
   }
 }
 
@@ -899,7 +1230,7 @@ function closeWin() { appWindow.close().catch(() => {}) }
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: #e8d8c8;
+  color: rgba(244, 242, 238, 0.86);
   background: none;
   border: 0;
   cursor: pointer;
@@ -924,9 +1255,9 @@ function closeWin() { appWindow.close().catch(() => {}) }
   height: 28px;
   padding: 0 10px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 228, 202, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.22);
   background: rgba(255, 255, 255, 0.05);
-  color: #e8d8c8;
+  color: rgba(244, 242, 238, 0.86);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
@@ -956,7 +1287,7 @@ function closeWin() { appWindow.close().catch(() => {}) }
   align-items: center;
   justify-content: center;
   gap: 5px;
-  color: #e8d8c8;
+  color: rgba(244, 242, 238, 0.86);
   background: none;
   border: 0;
   cursor: pointer;
@@ -981,12 +1312,13 @@ function closeWin() { appWindow.close().catch(() => {}) }
 }
 
 .np-right {
-  height: min(82vh, 920px);
+  height: 100%;
   min-height: 0;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  align-self: center;
+  align-self: stretch;
+  padding-top: 6px;
 
   :deep(.si) {
     padding-left: 0;
@@ -999,6 +1331,17 @@ function closeWin() { appWindow.close().catch(() => {}) }
 }
 
 @media (max-width: 820px) {
+  .back-btn {
+    position: static;
+    grid-column: 1;
+    justify-self: start;
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: none;
+    border: 0;
+    backdrop-filter: none;
+  }
+
   .listen-body {
     display: flex;
     flex-direction: column;
@@ -1025,6 +1368,22 @@ function closeWin() { appWindow.close().catch(() => {}) }
     grid-row: 1;
     grid-column: 1;
     border-radius: 10px;
+
+    &.sleeve--full {
+      width: 76px;
+      height: 76px;
+      max-width: 76px;
+      max-height: 76px;
+      background: rgba(255, 255, 255, 0.06);
+
+      :deep(img) {
+        width: 100%;
+        height: 100%;
+        max-width: 100%;
+        max-height: 100%;
+        object-fit: contain;
+      }
+    }
   }
 
   .np-meta {
@@ -1082,5 +1441,132 @@ function closeWin() { appWindow.close().catch(() => {}) }
     flex: 1 1 0%;
     min-height: 0;
   }
+}
+</style>
+
+<style lang="scss">
+.mov-cover-preview-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2600;
+  background: rgba(0, 0, 0, 0.88);
+  backdrop-filter: blur(18px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.mov-cover-preview-bar {
+  position: fixed;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(760px, calc(100vw - 40px));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px 8px 18px;
+  border-radius: 22px;
+  background: rgba(22, 22, 22, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #f4f2ee;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+}
+
+.mov-cover-preview-title {
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mov-cover-preview-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mov-cover-preview-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.12);
+  color: #f4f2ee;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.22);
+  }
+}
+
+.mov-cover-preview-menu-wrap {
+  position: relative;
+}
+
+.mov-cover-preview-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  min-width: 170px;
+  padding: 6px;
+  border-radius: 14px;
+  background: rgba(26, 26, 26, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mov-cover-preview-menu-label {
+  padding: 6px 10px 4px;
+  font-size: 11px;
+  color: rgba(244, 242, 238, 0.58);
+}
+
+.mov-cover-preview-menu-item {
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #f4f2ee;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+
+  .material-symbols-rounded {
+    width: 18px;
+    font-size: 17px;
+  }
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.12);
+  }
+}
+
+.mov-cover-preview-menu-sep {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.12);
+  margin: 4px 6px;
+}
+
+.mov-cover-preview-img {
+  max-width: min(88vw, 1080px);
+  max-height: calc(100vh - 120px);
+  border-radius: 18px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+  object-fit: contain;
 }
 </style>

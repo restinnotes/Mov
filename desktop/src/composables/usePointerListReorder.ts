@@ -5,8 +5,8 @@ import { onUnmounted, ref, type Ref } from 'vue'
 export interface PointerListReorderOptions {
   /** 列表容器（行的 offsetParent，需 position: relative） */
   listRef: Ref<HTMLElement | null>
-  /** 行元素选择器 */
-  itemSelector: string
+  /** 行元素选择器（可按当前拖拽 key 动态切换，如单行拖拽 vs 整组拖拽） */
+  itemSelector: string | ((dragKey: string | null) => string)
   /** 拖拽到边缘时自动滚动的容器；缺省回退到最近的 .content */
   getScrollContainer?: () => HTMLElement | null
   /** 是否允许开始拖拽 */
@@ -100,6 +100,12 @@ export function usePointerListReorder(options: PointerListReorderOptions) {
     })
   }
 
+  function resolveItemSelector(): string {
+    return typeof options.itemSelector === 'function'
+      ? options.itemSelector(dragKey.value)
+      : options.itemSelector
+  }
+
   function captureDragSnapshot() {
     const list = options.listRef.value
     const draggedKey = dragKey.value
@@ -110,7 +116,7 @@ export function usePointerListReorder(options: PointerListReorderOptions) {
 
     const listRect = list.getBoundingClientRect()
     const scrollTop = list.scrollTop
-    const rows = [...list.querySelectorAll<HTMLElement>(options.itemSelector)]
+    const rows = [...list.querySelectorAll<HTMLElement>(resolveItemSelector())]
     const draggedIndex = rows.findIndex(row => (row.dataset.dragKey || '') === draggedKey)
     dragPrevSiblingKey = draggedIndex > 0 ? rows[draggedIndex - 1].dataset.dragKey || null : null
     dragNextSiblingKey = draggedIndex >= 0 && draggedIndex < rows.length - 1
@@ -307,6 +313,21 @@ export function usePointerListReorder(options: PointerListReorderOptions) {
     options.onReorder(fromKey, toKey, insertPosition)
   }
 
+  function refreshSnapshot() {
+    const list = options.listRef.value
+    const draggedKey = dragKey.value
+    if (!list || !draggedKey) return
+    const rows = [...list.querySelectorAll<HTMLElement>(resolveItemSelector())]
+    const draggedRow = rows.find(row => (row.dataset.dragKey || '') === draggedKey)
+    if (draggedRow) {
+      const rect = draggedRow.getBoundingClientRect()
+      dragRowHeight = rect.height
+      dragStartRowTop = rect.top - dragOffsetY.value
+    }
+    captureDragSnapshot()
+    updateDragUnderGlassKeys()
+  }
+
   function startDrag(e: PointerEvent, key: string) {
     if (options.canDrag && !options.canDrag()) return
     if (e.pointerType === 'mouse' && e.button !== 0) return
@@ -316,7 +337,7 @@ export function usePointerListReorder(options: PointerListReorderOptions) {
     scheduleDragGlassActivation()
     dragPointerId = e.pointerId
     dragHandleElement = e.currentTarget as HTMLElement
-    const row = dragHandleElement.closest(options.itemSelector) as HTMLElement | null
+    const row = dragHandleElement.closest(resolveItemSelector()) as HTMLElement | null
     const rowRect = row?.getBoundingClientRect()
     dragStartPointerY = e.clientY
     dragStartRowTop = rowRect?.top ?? e.clientY
@@ -348,5 +369,6 @@ export function usePointerListReorder(options: PointerListReorderOptions) {
     dragItemStyle,
     startDrag,
     cancelDrag,
+    refreshSnapshot,
   }
 }

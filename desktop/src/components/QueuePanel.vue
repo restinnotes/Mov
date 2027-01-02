@@ -40,7 +40,10 @@ import {
   type BiliQueueRowSong,
   type BiliVideoPageItem,
 } from '@/modules/playback/biliParts'
-import { computeQueueReorderTargetIndex } from '@/modules/playback/playbackQueue'
+import {
+  computeQueueRangeReorderTargetIndex,
+  hasSplitBiliGroupRuns,
+} from '@/modules/playback/playbackQueue'
 import { usePointerListReorder } from '@/composables/usePointerListReorder'
 
 const props = defineProps<{
@@ -71,6 +74,8 @@ const canReorder = computed(() => !isFiltering.value && player.queue.length > 1)
 
 const collapsedGroups = ref<Set<string>>(new Set())
 const hiddenSearchGroups = ref<Set<string>>(new Set())
+let knownGroupKeys = new Set<string>()
+let lastAutoExpandedGroupKey: string | null = null
 
 const clearConfirmOpen = ref(false)
 
@@ -88,6 +93,29 @@ function isGroupCollapsed(groupKey: string): boolean {
 function groupHasCurrent(header: BiliQueueRowGroupHeader): boolean {
   return player.queueIndex >= header.firstQueueIndex
     && player.queueIndex < header.firstQueueIndex + header.count
+}
+
+const DESKTOP_QUEUE_WINDOW_THRESHOLD = 8
+const DESKTOP_QUEUE_WINDOW_BEFORE = 1
+const DESKTOP_QUEUE_WINDOW_AFTER = 4
+
+function visibleGroupItems(entry: { header: BiliQueueRowGroupHeader; items: BiliQueueRowSong[] }): BiliQueueRowSong[] {
+  const items = entry.items
+  // 搜索过滤中、短分组、或非当前播放分组均保持完整渲染；
+  // 超长活跃多 P 分组在队列里只展示当前附近的相邻分 P，完整列表直接点抬头「全部分 P」。
+  if (
+    isFiltering.value
+    || items.length <= DESKTOP_QUEUE_WINDOW_THRESHOLD
+    || !groupHasCurrent(entry.header)
+  ) {
+    return items
+  }
+  const activeOffset = items.findIndex(r => r.queueIndex === player.queueIndex)
+  const center = activeOffset >= 0 ? activeOffset : 0
+  const windowSize = Math.min(items.length, DESKTOP_QUEUE_WINDOW_BEFORE + 1 + DESKTOP_QUEUE_WINDOW_AFTER)
+  const maxStart = Math.max(0, items.length - windowSize)
+  const start = Math.max(0, Math.min(center - DESKTOP_QUEUE_WINDOW_BEFORE, maxStart))
+  return items.slice(start, start + windowSize)
 }
 
 function isGroupCollapsedCurrent(header: BiliQueueRowGroupHeader): boolean {
@@ -189,7 +217,7 @@ function computeQueueTrackDisplay(track: TrackInfo) {
   const performer = row.performer?.toLowerCase() === credit.uploader?.toLowerCase() ? null : row.performer
   const metaParts = [row.composer, performer, row.recordingInfo].filter((s): s is string => Boolean(s))
   return {
-    title: isBili ? track.title : (row.title || track.title),
+    title: isBili ? (fields.headline || track.title) : (row.title || track.title),
     meta: isBili ? '' : (metaParts.join(' · ') || credit.platform || ''),
     composer: row.composer || '',
     catalogue: fields.catalogue || '',
@@ -239,6 +267,16 @@ function queueRowDragKey(index: number): string {
   return queueDragKeys.value[index] ?? `q:idx:${index}`
 }
 
+function groupDragKey(groupKey: string): string {
+  return `g:${groupKey}`
+}
+
+function isGroupBeingDragged(groupKey: string): boolean {
+  return queueDragKey.value === groupDragKey(groupKey)
+}
+
+let pendingGroupExpansion: { index: number; expanded: boolean } | null = null
+
 const {
   dragKey: queueDragKey,
   dragOverKey: queueDragOverKey,
@@ -252,24 +290,55 @@ const {
   dragItemStyle: queueDragItemStyle,
   startDrag: startQueueDrag,
   cancelDrag: cancelQueueDrag,
+  refreshSnapshot: refreshQueueDrag,
 } = usePointerListReorder({
   listRef: queueListRef,
-  itemSelector: '.qi-item, .queue-item',
+  itemSelector: (key) =>
+    key?.startsWith('g:')
+      ? '.qi-group, .qi-list > .qi-item, .queue-list > .queue-item'
+      : '.qi-item, .queue-item, .qi-group-header.is-collapsed',
   getScrollContainer: () => queueListRef.value,
   canDrag: () => canReorder.value,
   onReorder: (fromKey, toKey, position) => {
-    const fromIndex = indexByDragKey.value.get(fromKey) ?? -1
-    const toIndex = indexByDragKey.value.get(toKey) ?? -1
-    const insertIndex = computeQueueReorderTargetIndex(
+    const resolveRange = (key: string): { start: number; count: number; groupKey?: string } | null => {
+      if (key.startsWith('g:')) {
+        const gKey = key.slice(2)
+        const header = groupHeaderByKey.value.get(gKey)
+        if (!header) return null
+        return { start: header.firstQueueIndex, count: header.count, groupKey: gKey }
+      }
+      const idx = indexByDragKey.value.get(key)
+      if (idx === undefined || idx < 0) return null
+      return { start: idx, count: 1 }
+    }
+    const fromRange = resolveRange(fromKey)
+    const toRange = resolveRange(toKey)
+    if (!fromRange || !toRange) return
+    const destStart = computeQueueRangeReorderTargetIndex(
       player.queue.length,
-      fromIndex,
-      toIndex,
+      fromRange.start,
+      fromRange.count,
+      toRange.start,
+      toRange.count,
       position,
     )
-    if (insertIndex === null) return
+    if (destStart === null) return
     suppressNextAutoScroll = true
-    const moved = player.moveQueueItem(fromIndex, insertIndex)
+    if (fromRange.groupKey) {
+      const wasExpanded = !isGroupCollapsed(fromRange.groupKey)
+      const targetGroupExpanded = toRange.groupKey ? !isGroupCollapsed(toRange.groupKey) : false
+      const fromHeader = groupHeaderByKey.value.get(fromRange.groupKey)
+      const toHeader = toRange.groupKey ? groupHeaderByKey.value.get(toRange.groupKey) : undefined
+      const mergedWithSameExpanded = Boolean(
+        fromHeader && toHeader && fromHeader.bvid === toHeader.bvid && targetGroupExpanded,
+      )
+      pendingGroupExpansion = { index: destStart, expanded: wasExpanded || mergedWithSameExpanded }
+    }
+    const moved = fromRange.count > 1
+      ? player.moveQueueRange(fromRange.start, fromRange.count, destStart)
+      : player.moveQueueItem(fromRange.start, destStart)
     if (!moved) {
+      pendingGroupExpansion = null
       suppressNextAutoScroll = false
       return
     }
@@ -278,6 +347,31 @@ const {
     })
   },
 })
+
+function startGroupDrag(event: PointerEvent, header: BiliQueueRowGroupHeader) {
+  if (!canReorder.value) return
+  closeQueueContextMenu()
+  const list = queueListRef.value
+  const triggerEl = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
+  const headerEl = triggerEl?.closest<HTMLElement>('.qi-group-header')
+    ?? list?.querySelector<HTMLElement>(`[data-group-key="${CSS.escape(header.groupKey)}"]`)
+  const prevTop = headerEl?.getBoundingClientRect().top
+  const key = groupDragKey(header.groupKey)
+  startQueueDrag(event, key)
+  void nextTick(() => {
+    if (queueDragKey.value !== key) return
+    if (list && prevTop !== undefined) {
+      const nextHeader = list.querySelector<HTMLElement>(`[data-group-key="${CSS.escape(header.groupKey)}"]`)
+      if (nextHeader) {
+        const delta = nextHeader.getBoundingClientRect().top - prevTop
+        if (Math.abs(delta) > 0.5) {
+          list.scrollTop += delta
+        }
+      }
+    }
+    refreshQueueDrag()
+  })
+}
 
 let suppressNextAutoScroll = false
 watch(
@@ -301,6 +395,78 @@ watch(query, () => {
 })
 
 const allRows = computed(() => groupConsecutiveBiliRuns(player.queue))
+
+watch(
+  [allRows, () => player.queueIndex],
+  ([rows, currentIdx]) => {
+    const validGroupKeys = new Set<string>()
+    let activeGroupKey: string | null = null
+    for (const row of rows) {
+      if (row.type === 'group') {
+        validGroupKeys.add(row.groupKey)
+      } else if (row.queueIndex === currentIdx && row.groupKey) {
+        activeGroupKey = row.groupKey
+      }
+    }
+    const next = new Set<string>()
+    for (const key of collapsedGroups.value) {
+      if (validGroupKeys.has(key)) next.add(key)
+    }
+    // 新增多 P 分组默认折叠，仅展开当前正在播放的那一组；保留用户手动展开/折叠状态。
+    for (const key of validGroupKeys) {
+      if (!knownGroupKeys.has(key) && key !== activeGroupKey) {
+        next.add(key)
+      }
+    }
+    // 切歌进入另一组时，自动展开新激活的组。
+    if (activeGroupKey && activeGroupKey !== lastAutoExpandedGroupKey) {
+      next.delete(activeGroupKey)
+    }
+    // 整组拖拽或合并后，继承原分组的展开/折叠状态（不因 groupKey 变化而意外折叠，也不折叠已展开的合并目标组）。
+    if (pendingGroupExpansion) {
+      const targetIdx = pendingGroupExpansion.index
+      const wantExpanded = pendingGroupExpansion.expanded
+      pendingGroupExpansion = null
+      const targetRow = rows.find(
+        (r): r is BiliQueueRowSong => r.type === 'song' && r.queueIndex === targetIdx,
+      )
+      if (targetRow?.groupKey) {
+        if (wantExpanded) next.delete(targetRow.groupKey)
+        else if (!knownGroupKeys.has(targetRow.groupKey)) next.add(targetRow.groupKey)
+      }
+    }
+    lastAutoExpandedGroupKey = activeGroupKey
+    knownGroupKeys = validGroupKeys
+    if (
+      next.size !== collapsedGroups.value.size
+      || [...next].some(k => !collapsedGroups.value.has(k))
+    ) {
+      collapsedGroups.value = next
+    }
+  },
+  { immediate: true },
+)
+const groupHeaderByKey = computed(() => {
+  const map = new Map<string, BiliQueueRowGroupHeader>()
+  for (const row of allRows.value) {
+    if (row.type === 'group') map.set(row.groupKey, row)
+  }
+  return map
+})
+
+const splitBiliBvids = computed(() => {
+  const split = new Set<string>()
+  const checked = new Set<string>()
+  for (const row of allRows.value) {
+    if (row.type !== 'group' || checked.has(row.bvid)) continue
+    checked.add(row.bvid)
+    if (hasSplitBiliGroupRuns(player.queue, row.bvid, extractTrackBvid)) {
+      split.add(row.bvid)
+    }
+  }
+  return split
+})
+
 const groupFirstIndexByKey = computed(() => {
   const map = new Map<string, number>()
   for (const row of allRows.value) {
@@ -381,11 +547,17 @@ function locate() {
   void nextTick(() => scrollToCurrent('smooth', true))
 }
 
+const partsDialogGroupRange = ref<{ start: number; end: number } | null>(null)
+
 function openGroupParts(header: BiliQueueRowGroupHeader) {
   closeQueueContextMenu()
   const firstTrack = player.queue[header.firstQueueIndex]
   if (!firstTrack) return
   partsDialogVideo.value = firstTrack
+  partsDialogGroupRange.value = {
+    start: header.firstQueueIndex,
+    end: header.firstQueueIndex + header.count,
+  }
   partsDialogOpen.value = true
 }
 
@@ -394,9 +566,24 @@ function onPartsPlayPart(page: BiliVideoPageItem, allPages: BiliVideoPageItem[])
   if (!video) return
   const bvid = extractTrackBvid(video)
   if (!bvid) return
-  const existingIdx = player.queue.findIndex(
-    track => extractTrackBvid(track) === bvid && extractTrackCid(track) === page.cid,
-  )
+  const range = partsDialogGroupRange.value
+  let existingIdx = -1
+  if (range) {
+    const start = Math.max(0, range.start)
+    const end = Math.min(player.queue.length, range.end)
+    for (let i = start; i < end; i += 1) {
+      const track = player.queue[i]
+      if (extractTrackBvid(track) === bvid && extractTrackCid(track) === page.cid) {
+        existingIdx = i
+        break
+      }
+    }
+  }
+  if (existingIdx < 0) {
+    existingIdx = player.queue.findIndex(
+      track => extractTrackBvid(track) === bvid && extractTrackCid(track) === page.cid,
+    )
+  }
   if (existingIdx >= 0) {
     expandGroupContaining(existingIdx)
     player.jumpTo(existingIdx)
@@ -460,11 +647,16 @@ onUnmounted(() => {
 
 const queueContextMenuOpen = ref(false)
 const queueContextMenuPosition = ref<ContextMenuPosition>({ x: 0, y: 0 })
+const queueContextMenuKind = ref<'track' | 'group'>('track')
 const queueContextMenuIndex = ref(-1)
 const menuTarget = ref<TrackInfo | null>(null)
+const menuGroupHeader = ref<BiliQueueRowGroupHeader | null>(null)
 const menuAnchorEl = ref<HTMLElement | null>(null)
 
 const queueContextMenuHeader = computed(() => {
+  if (queueContextMenuKind.value === 'group') {
+    return menuGroupHeader.value?.title ?? ''
+  }
   const idx = queueContextMenuIndex.value
   const targetTrack = idx >= 0 ? player.queue[idx] : null
   if (!targetTrack) return ''
@@ -477,12 +669,45 @@ const queueContextMenuHeader = computed(() => {
 })
 
 const queueContextMenuItems = computed<readonly ContextMenuItem[]>(() => {
+  if (queueContextMenuKind.value === 'group') {
+    const header = menuGroupHeader.value
+    if (!header) return []
+    const isSplit = splitBiliBvids.value.has(header.bvid)
+    const isAlreadyAtEnd = header.firstQueueIndex + header.count >= player.queue.length
+    return [
+      ...(isSplit
+        ? [
+            createContextMenuItem(t('player.merge_split_group'), {
+              id: 'merge-group',
+              icon: 'call_merge',
+            }),
+          ]
+        : []),
+      createContextMenuItem(t('player.all_parts'), {
+        id: 'all-parts',
+        icon: 'format_list_numbered',
+      }),
+      createContextMenuItem(t('player.move_to_queue_end'), {
+        id: 'group-to-end',
+        icon: 'playlist_play',
+        disabled: isAlreadyAtEnd,
+      }),
+      createContextMenuSeparator('group-actions'),
+      createContextMenuItem(t('mov.remove_group'), {
+        id: 'remove-group',
+        icon: 'remove',
+        danger: true,
+      }),
+    ]
+  }
   const idx = queueContextMenuIndex.value
   const targetTrack = idx >= 0 ? player.queue[idx] : null
   if (!targetTrack) return []
 
   const isCurrent = idx === player.queueIndex
-  const isAlreadyNext = idx === player.queueIndex + 1
+  const isAlreadyNext = player.shuffleEnabled
+    ? player.isScheduledNext(idx)
+    : idx === player.queueIndex + 1
   const isAlreadyLast = idx === player.queue.length - 1
 
   return [
@@ -551,11 +776,9 @@ function confirmClearQueue() {
 
 function moveTrackNext(index: number) {
   if (index < 0 || index >= player.queue.length) return
-  const current = player.queueIndex
-  if (index === current || index === current + 1) return
-  const target = current < 0 ? 0 : (index < current ? current : current + 1)
+  if (index === player.queueIndex) return
   suppressNextAutoScroll = true
-  player.moveQueueItem(index, target)
+  player.scheduleQueueItemNext(index)
   void nextTick(() => { suppressNextAutoScroll = false })
 }
 
@@ -567,10 +790,78 @@ function moveTrackToEnd(index: number) {
   void nextTick(() => { suppressNextAutoScroll = false })
 }
 
+function mergeGroup(header: BiliQueueRowGroupHeader) {
+  const wasExpanded = !isGroupCollapsed(header.groupKey)
+  suppressNextAutoScroll = true
+  const result = player.mergeSplitBiliGroup(header.bvid, header.firstQueueIndex)
+  if (!result) {
+    suppressNextAutoScroll = false
+    return
+  }
+  pendingGroupExpansion = { index: result.mergedStart, expanded: wasExpanded }
+  void nextTick(() => { suppressNextAutoScroll = false })
+}
+
+function moveGroupToEnd(header: BiliQueueRowGroupHeader) {
+  const destStart = player.queue.length - header.count
+  if (destStart <= header.firstQueueIndex) return
+  const wasExpanded = !isGroupCollapsed(header.groupKey)
+  suppressNextAutoScroll = true
+  pendingGroupExpansion = { index: destStart, expanded: wasExpanded }
+  const moved = player.moveQueueRange(header.firstQueueIndex, header.count, destStart)
+  if (!moved) {
+    pendingGroupExpansion = null
+    suppressNextAutoScroll = false
+    return
+  }
+  void nextTick(() => { suppressNextAutoScroll = false })
+}
+
+function requestRemoveGroup(header: BiliQueueRowGroupHeader) {
+  if (header.count >= player.queue.length) {
+    requestClearQueue()
+    return
+  }
+  player.removeQueueRange(header.firstQueueIndex, header.count)
+}
+
+function openGroupContextMenu(event: MouseEvent, header: BiliQueueRowGroupHeader) {
+  const target = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
+  const isMoreButton = event.type === 'click' && target !== null
+  if (
+    isMoreButton
+    && queueContextMenuOpen.value
+    && queueContextMenuKind.value === 'group'
+    && menuGroupHeader.value?.groupKey === header.groupKey
+  ) {
+    closeQueueContextMenu(true)
+    return
+  }
+
+  const headerEl = target?.closest<HTMLElement>('.qi-group-header') ?? null
+  const moreBtn = isMoreButton ? target : headerEl?.querySelector<HTMLElement>('.qi-more') ?? null
+  const rect = target?.getBoundingClientRect()
+
+  queueContextMenuKind.value = 'group'
+  queueContextMenuPosition.value = isMoreButton && rect
+    ? { x: rect.right, y: rect.bottom + 4 }
+    : { x: event.clientX, y: event.clientY }
+  menuGroupHeader.value = header
+  menuTarget.value = null
+  menuAnchorEl.value = moreBtn
+  queueContextMenuIndex.value = -1
+  queueContextMenuOpen.value = true
+}
+
 function openQueueContextMenu(event: MouseEvent, index: number) {
   const target = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
   const isMoreButton = event.type === 'click' && target !== null
-  if (isMoreButton && queueContextMenuOpen.value && queueContextMenuIndex.value === index) {
+  if (
+    isMoreButton
+    && queueContextMenuOpen.value
+    && queueContextMenuKind.value === 'track'
+    && queueContextMenuIndex.value === index
+  ) {
     closeQueueContextMenu(true)
     return
   }
@@ -579,9 +870,11 @@ function openQueueContextMenu(event: MouseEvent, index: number) {
   const moreBtn = isMoreButton ? target : rowEl?.querySelector<HTMLElement>('.qi-more') ?? null
   const rect = target?.getBoundingClientRect()
 
+  queueContextMenuKind.value = 'track'
   queueContextMenuPosition.value = isMoreButton && rect
     ? { x: rect.right, y: rect.bottom + 4 }
     : { x: event.clientX, y: event.clientY }
+  menuGroupHeader.value = null
   menuTarget.value = player.queue[index] ?? null
   menuAnchorEl.value = moreBtn
   queueContextMenuIndex.value = index
@@ -592,9 +885,11 @@ function openQueueContextMenuFromKeyboard(index: number, event: KeyboardEvent) {
   const rowEl = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
   const moreBtn = rowEl?.querySelector<HTMLElement>('.qi-more') ?? rowEl
   const rect = moreBtn?.getBoundingClientRect()
+  queueContextMenuKind.value = 'track'
   queueContextMenuPosition.value = rect
     ? { x: rect.right, y: rect.bottom + 4 }
     : { x: 16, y: 16 }
+  menuGroupHeader.value = null
   menuTarget.value = player.queue[index] ?? null
   menuAnchorEl.value = moreBtn
   queueContextMenuIndex.value = index
@@ -618,6 +913,7 @@ function closeQueueContextMenu(refocus = false) {
   const anchor = menuAnchorEl.value
   queueContextMenuOpen.value = false
   queueContextMenuIndex.value = -1
+  menuGroupHeader.value = null
   menuAnchorEl.value = null
   if (refocus && anchor?.isConnected) {
     void nextTick(() => anchor.focus({ preventScroll: true }))
@@ -625,6 +921,25 @@ function closeQueueContextMenu(refocus = false) {
 }
 
 function handleQueueContextMenuClick(item: ContextMenuActionItem) {
+  if (queueContextMenuKind.value === 'group') {
+    const header = menuGroupHeader.value
+    if (!header) return
+    switch (item.id) {
+      case 'merge-group':
+        mergeGroup(header)
+        break
+      case 'all-parts':
+        openGroupParts(header)
+        break
+      case 'group-to-end':
+        moveGroupToEnd(header)
+        break
+      case 'remove-group':
+        requestRemoveGroup(header)
+        break
+    }
+    return
+  }
   const track = menuTarget.value
   const index = queueContextMenuIndex.value >= 0 && player.queue[queueContextMenuIndex.value] === track
     ? queueContextMenuIndex.value
@@ -774,13 +1089,32 @@ function onListScroll() {
       />
       <template v-for="entry in displayEntries" :key="entry.type === 'group' ? entry.header.groupKey : queueRowDragKey(entry.row.queueIndex)">
         <!-- 多分 P 合集分组 -->
-        <section v-if="entry.type === 'group'" class="qi-group">
+        <section
+          v-if="entry.type === 'group'"
+          class="qi-group"
+          :class="{
+            dragging: isGroupBeingDragged(entry.header.groupKey),
+            'glass-active': queueDragGlassActive && isGroupBeingDragged(entry.header.groupKey),
+            landing: queueDragLandingKey === groupDragKey(entry.header.groupKey),
+            'drag-under-glass': queueDragUnderGlassKeys.has(groupDragKey(entry.header.groupKey)),
+            'drag-under-glass-active': queueDragGlassActive && queueDragUnderGlassKeys.has(groupDragKey(entry.header.groupKey)),
+            'drag-over-before': queueDragOverKey === groupDragKey(entry.header.groupKey) && queueDragInsertPosition === 'before',
+            'drag-over-after': queueDragOverKey === groupDragKey(entry.header.groupKey) && queueDragInsertPosition === 'after',
+          }"
+          :data-drag-key="groupDragKey(entry.header.groupKey)"
+          :style="queueDragItemStyle(groupDragKey(entry.header.groupKey))"
+        >
           <div
             class="qi-group-header"
-            :class="{ 'is-current': isGroupCollapsedCurrent(entry.header) }"
+            :class="{
+              'is-current': isGroupCollapsedCurrent(entry.header),
+              'is-collapsed': isGroupCollapsed(entry.header.groupKey),
+            }"
             :data-group-key="entry.header.groupKey"
+            :data-drag-key="isGroupCollapsed(entry.header.groupKey) ? groupDragKey(entry.header.groupKey) : undefined"
             :aria-current="isGroupCollapsedCurrent(entry.header) ? 'true' : undefined"
             @click="toggleGroup(entry.header.groupKey, $event)"
+            @contextmenu.prevent.stop="openGroupContextMenu($event, entry.header)"
           >
             <div class="qi-group-cover">
               <BilibiliCoverImage v-if="entry.header.coverUrl" :src="entry.header.coverUrl" loading="lazy">
@@ -803,6 +1137,29 @@ function onListScroll() {
                 </button>
               </div>
             </div>
+            <span
+              v-if="canReorder"
+              class="qi-drag-handle"
+              role="button"
+              tabindex="-1"
+              :aria-label="t('player.drag_group_to_reorder')"
+              :title="t('player.drag_group_to_reorder')"
+              @pointerdown.stop="startGroupDrag($event, entry.header)"
+              @click.stop
+            >
+              <MovIcon name="grip" :size="15" />
+            </span>
+            <button
+              type="button"
+              class="qi-more"
+              aria-haspopup="menu"
+              :aria-expanded="queueContextMenuOpen && queueContextMenuKind === 'group' && menuGroupHeader?.groupKey === entry.header.groupKey"
+              :aria-label="t('player.more_actions_for', { name: entry.header.title })"
+              :title="t('player.more_options')"
+              @click.stop="openGroupContextMenu($event, entry.header)"
+            >
+              <MovIcon name="dots" :size="15" class="qi-dots-vert" />
+            </button>
             <button
               type="button"
               class="qi-group-chevron"
@@ -814,9 +1171,9 @@ function onListScroll() {
             </button>
           </div>
 
-          <template v-if="!isGroupCollapsed(entry.header.groupKey)">
+          <template v-if="!isGroupCollapsed(entry.header.groupKey) && !isGroupBeingDragged(entry.header.groupKey)">
             <div
-              v-for="row in entry.items"
+              v-for="row in visibleGroupItems(entry)"
               :key="queueRowDragKey(row.queueIndex)"
               class="qi-item qi-item--grouped"
               :class="{
@@ -840,7 +1197,7 @@ function onListScroll() {
               <span class="qi-part-num">{{ queuePartLabel(row) }}</span>
               <div class="qi-info">
                 <div class="qi-title-row">
-                  <span class="qi-title" :title="row.track.title">{{ queueTrackDisplay(row.track).title }}</span>
+                  <span class="qi-title" :title="queueTrackDisplay(row.track).title">{{ queueTrackDisplay(row.track).title }}</span>
                   <NeteaseVipBadge :track="row.track" />
                 </div>
               </div>
@@ -911,7 +1268,7 @@ function onListScroll() {
           </div>
           <div class="qi-info">
             <div class="qi-title-row">
-              <span class="qi-title" :title="entry.row.track.title">{{ queueTrackDisplay(entry.row.track).title }}</span>
+              <span class="qi-title" :title="queueTrackDisplay(entry.row.track).title">{{ queueTrackDisplay(entry.row.track).title }}</span>
               <NeteaseVipBadge :track="entry.row.track" />
             </div>
             <div v-if="queueTrackDisplay(entry.row.track).meta || ungroupedPartLabel(entry.row.track)" class="qi-meta">
@@ -1011,13 +1368,32 @@ function onListScroll() {
           aria-hidden="true"
         />
         <template v-for="entry in displayEntries" :key="entry.type === 'group' ? entry.header.groupKey : queueRowDragKey(entry.row.queueIndex)">
-          <section v-if="entry.type === 'group'" class="qi-group">
+          <section
+            v-if="entry.type === 'group'"
+            class="qi-group"
+            :class="{
+              dragging: isGroupBeingDragged(entry.header.groupKey),
+              'glass-active': queueDragGlassActive && isGroupBeingDragged(entry.header.groupKey),
+              landing: queueDragLandingKey === groupDragKey(entry.header.groupKey),
+              'drag-under-glass': queueDragUnderGlassKeys.has(groupDragKey(entry.header.groupKey)),
+              'drag-under-glass-active': queueDragGlassActive && queueDragUnderGlassKeys.has(groupDragKey(entry.header.groupKey)),
+              'drag-over-before': queueDragOverKey === groupDragKey(entry.header.groupKey) && queueDragInsertPosition === 'before',
+              'drag-over-after': queueDragOverKey === groupDragKey(entry.header.groupKey) && queueDragInsertPosition === 'after',
+            }"
+            :data-drag-key="groupDragKey(entry.header.groupKey)"
+            :style="queueDragItemStyle(groupDragKey(entry.header.groupKey))"
+          >
             <div
               class="qi-group-header"
-              :class="{ 'is-current': isGroupCollapsedCurrent(entry.header) }"
+              :class="{
+                'is-current': isGroupCollapsedCurrent(entry.header),
+                'is-collapsed': isGroupCollapsed(entry.header.groupKey),
+              }"
               :data-group-key="entry.header.groupKey"
+              :data-drag-key="isGroupCollapsed(entry.header.groupKey) ? groupDragKey(entry.header.groupKey) : undefined"
               :aria-current="isGroupCollapsedCurrent(entry.header) ? 'true' : undefined"
               @click="toggleGroup(entry.header.groupKey, $event)"
+              @contextmenu.prevent.stop="openGroupContextMenu($event, entry.header)"
             >
               <div class="qi-group-cover">
                 <BilibiliCoverImage v-if="entry.header.coverUrl" :src="entry.header.coverUrl" loading="lazy">
@@ -1040,6 +1416,28 @@ function onListScroll() {
                   </button>
                 </div>
               </div>
+              <span
+                v-if="canReorder"
+                class="qi-drag-handle"
+                role="button"
+                tabindex="-1"
+                :aria-label="t('player.drag_group_to_reorder')"
+                :title="t('player.drag_group_to_reorder')"
+                @pointerdown.stop="startGroupDrag($event, entry.header)"
+                @click.stop
+              >
+                <MovIcon name="grip" :size="15" />
+              </span>
+              <button
+                type="button"
+                class="qi-more"
+                aria-haspopup="menu"
+                :aria-expanded="queueContextMenuOpen && queueContextMenuKind === 'group' && menuGroupHeader?.groupKey === entry.header.groupKey"
+                :title="t('player.more_options')"
+                @click.stop="openGroupContextMenu($event, entry.header)"
+              >
+                <MovIcon name="dots" :size="15" class="qi-dots-vert" />
+              </button>
               <button
                 type="button"
                 class="qi-group-chevron"
@@ -1051,9 +1449,9 @@ function onListScroll() {
               </button>
             </div>
 
-            <template v-if="!isGroupCollapsed(entry.header.groupKey)">
+            <template v-if="!isGroupCollapsed(entry.header.groupKey) && !isGroupBeingDragged(entry.header.groupKey)">
               <div
-                v-for="row in entry.items"
+                v-for="row in visibleGroupItems(entry)"
                 :key="queueRowDragKey(row.queueIndex)"
                 class="queue-item queue-item--grouped"
                 :class="{
@@ -1076,7 +1474,7 @@ function onListScroll() {
                 <span class="qi-part-num">{{ queuePartLabel(row) }}</span>
                 <div class="qi-info">
                   <div class="qi-title-row">
-                    <span class="qi-title" :title="row.track.title">{{ queueTrackDisplay(row.track).title }}</span>
+                    <span class="qi-title" :title="queueTrackDisplay(row.track).title">{{ queueTrackDisplay(row.track).title }}</span>
                     <NeteaseVipBadge :track="row.track" />
                   </div>
                 </div>
@@ -1144,7 +1542,7 @@ function onListScroll() {
             </div>
             <div class="qi-info">
               <div class="qi-title-row">
-                <span class="qi-title" :title="entry.row.track.title">{{ queueTrackDisplay(entry.row.track).title }}</span>
+                <span class="qi-title" :title="queueTrackDisplay(entry.row.track).title">{{ queueTrackDisplay(entry.row.track).title }}</span>
                 <NeteaseVipBadge :track="entry.row.track" />
               </div>
               <div v-if="queueTrackDisplay(entry.row.track).meta || ungroupedPartLabel(entry.row.track)" class="qi-meta">
@@ -1423,14 +1821,14 @@ function onListScroll() {
   padding: 7px 10px;
   cursor: pointer;
   border-radius: 7px;
-  background: var(--mov-listen-group-bg, color-mix(in srgb, var(--mov-gold, #ffc18c) 8%, var(--mov-surface, #201b17)));
+  background: var(--mov-listen-group-bg, color-mix(in srgb, var(--mov-gold, var(--mov-accent, #ffbc83)) 8%, var(--mov-surface, #222222)));
   user-select: none;
   width: 100%;
   box-sizing: border-box;
   transition: background 140ms;
 
   &:hover {
-    background: color-mix(in srgb, var(--mov-gold, #ffc18c) 12%, var(--mov-listen-group-bg, var(--mov-surface, #201b17)));
+    background: color-mix(in srgb, var(--mov-gold, var(--mov-accent, #ffbc83)) 12%, var(--mov-listen-group-bg, var(--mov-surface, #222222)));
   }
 
   &.is-current .qi-group-title {
@@ -1747,6 +2145,50 @@ function onListScroll() {
 }
 
 /* 拖拽动效与落点指示 */
+.qi-list.is-dragging .qi-group-header,
+.queue-list.is-dragging .qi-group-header {
+  position: relative;
+}
+
+.qi-group {
+  border-radius: 7px;
+  transition: transform 170ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.qi-group.dragging {
+  position: relative;
+  z-index: 6;
+  opacity: 0.96;
+  transform: translate3d(0, var(--drag-offset, 0px), 0) scale(1.012);
+  box-shadow:
+    0 14px 32px rgba(0, 0, 0, 0.24),
+    0 3px 10px color-mix(in srgb, var(--np-primary, var(--md-primary)) 14%, transparent);
+  transition:
+    box-shadow 180ms cubic-bezier(0.2, 0, 0, 1),
+    opacity 180ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.qi-group.drag-under-glass {
+  will-change: filter, opacity;
+}
+
+.qi-group.drag-under-glass-active {
+  filter: blur(2px) saturate(0.85);
+  opacity: 0.72;
+}
+
+.qi-group.landing {
+  animation: qi-drag-landing 320ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.qi-group.drag-over-before {
+  transform: translate3d(0, 5px, 0);
+}
+
+.qi-group.drag-over-after {
+  transform: translate3d(0, -5px, 0);
+}
+
 .qi-item.dragging,
 .queue-item.dragging {
   z-index: 6;
@@ -2100,15 +2542,15 @@ function onListScroll() {
   border: 1px solid color-mix(in srgb, var(--mov-text) 16%, transparent);
 
   &--dark {
-    --mov-surface: #2d2722;
-    --mov-text: #fff5ea;
-    --mov-sub: #c9b8a8;
+    --mov-surface: #242424;
+    --mov-text: #f4f2ee;
+    --mov-sub: rgba(244, 242, 238, 0.68);
     --mov-hover: rgba(255, 255, 255, 0.1);
-    --mov-gold: var(--mov-cover-primary, #ffc18c);
-    background: #2d2722;
-    color: #fff5ea;
-    border-color: rgba(252, 228, 202, 0.18);
-    box-shadow: 0 12px 38px rgba(13, 8, 7, 0.62);
+    --mov-gold: var(--mov-cover-primary, var(--mov-accent, #ffbc83));
+    background: #242424;
+    color: #f4f2ee;
+    border-color: rgba(255, 255, 255, 0.16);
+    box-shadow: 0 12px 38px rgba(0, 0, 0, 0.62);
   }
 
   h2 {

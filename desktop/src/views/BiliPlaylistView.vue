@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useTrackDownload } from '@/stores/trackDownload'
 import MovRowMenu from '@/components/mov/MovRowMenu.vue'
-import { extractTrackBvid, extractTrackCid } from '@/modules/playback/biliParts'
+import { extractTrackBvid, extractTrackCid, isSameTrackIdentity } from '@/modules/playback/biliParts'
 import { trackRowBindings } from '@/modules/playback/trackRow'
 import { hasOriginal, openOriginal } from '@/modules/sourceInspector/openOriginal'
 import { ref, computed, onMounted } from 'vue'
@@ -96,10 +96,11 @@ const filteredTracks = computed(() => {
 
 const {
   selectionMode,
-  selectedIds,
   selectedItems: selectedTracks,
   visibleSelectedCount,
   allVisibleSelected,
+  itemKey,
+  isSelected,
   enterSelectionMode,
   leaveSelectionMode,
   toggleSelected,
@@ -110,9 +111,10 @@ const {
 // 定位到当前播放
 const viewRef = ref<HTMLElement | null>(null)
 const currentRowKey = computed(() => {
-  const id = player.currentTrack?.id
-  if (!id) return null
-  return filteredTracks.value.some(item => item.id === id) ? id : null
+  const current = player.currentTrack
+  if (!current) return null
+  const hit = filteredTracks.value.find(item => isSameTrackIdentity(current, item))
+  return hit ? itemKey(hit) : null
 })
 const { fabVisible: locateFabVisible, locate: locateCurrentTrack } = useLocateCurrentTrack({
   containerRef: viewRef,
@@ -267,7 +269,7 @@ function playSingle(track: TrackInfo, parts?: TrackInfo[]) {
 
 function playTrack(track: TrackInfo) {
   if (selectionMode.value) {
-    toggleSelected(track.id)
+    toggleSelected(track)
     return
   }
   void recordingActions.value?.activate(track)
@@ -294,7 +296,7 @@ const addToPlaylistTargets = ref<TrackInfo[]>([])
 function openTrackMenu(e: MouseEvent, track: TrackInfo) {
   recordingActions.value?.cancel()
   if (selectionMode.value) {
-    toggleSelected(track.id)
+    toggleSelected(track)
     return
   }
   const btn = e.currentTarget as HTMLElement
@@ -307,7 +309,7 @@ function openTrackMenu(e: MouseEvent, track: TrackInfo) {
 function openTrackContextMenu(e: MouseEvent, track: TrackInfo) {
   recordingActions.value?.cancel()
   if (selectionMode.value) {
-    toggleSelected(track.id)
+    toggleSelected(track)
     return
   }
   trackMenu.value = { show: true, x: e.clientX, y: e.clientY, track }
@@ -466,16 +468,16 @@ onMounted(() => {
         <div class="track-list">
           <div
             v-for="(track, index) in filteredTracks"
-            :key="track.id"
+            :key="itemKey(track)"
             class="track-item"
-            :class="{ active: player.currentTrack?.id === track.id, selected: selectionMode && selectedIds.has(track.id), 'selection-mode': selectionMode }"
-            :data-track-key="track.id"
+            :class="{ active: isSameTrackIdentity(player.currentTrack, track), selected: selectionMode && isSelected(track), 'selection-mode': selectionMode }"
+            :data-track-key="itemKey(track)"
             v-bind="trackRowBindings(() => playTrack(track), selectionMode)"
             @pointerdown.left="!selectionMode && recordingActions?.prepare(extractTrackCid(track) ? null : extractTrackBvid(track))"
             @contextmenu.prevent.stop="openTrackContextMenu($event, track)"
           >
-            <button v-if="selectionMode" class="track-select" @click.stop="toggleSelected(track.id)">
-              <span class="material-symbols-rounded filled">{{ selectedIds.has(track.id) ? 'check_circle' : 'radio_button_unchecked' }}</span>
+            <button v-if="selectionMode" class="track-select" @click.stop="toggleSelected(track)">
+              <span class="material-symbols-rounded filled">{{ isSelected(track) ? 'check_circle' : 'radio_button_unchecked' }}</span>
             </button>
             <div class="track-cover-wide">
               <BilibiliCoverImage v-if="track.coverUrl" :src="toBiliThumbUrl(track.coverUrl)" loading="lazy">

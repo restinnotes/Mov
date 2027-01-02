@@ -2,6 +2,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { usePlayerStore } from '@/stores/player'
 import { useListenTogetherStore } from '@/stores/listenTogether'
+import { useClassicalCatalogStore } from '@/stores/classicalCatalog'
 import { externalVideoLabel, hasExternalVideo, openExternalVideo } from '@/modules/sourceInspector/openOriginal'
 import { useI18n } from 'vue-i18n'
 import ListenTogetherPanel from './ListenTogetherPanel.vue'
@@ -26,6 +27,9 @@ const props = withDefaults(defineProps<{
 })
 const player = usePlayerStore()
 const lt = useListenTogetherStore()
+const classical = useClassicalCatalogStore()
+
+const currentDisplayTitle = computed(() => classical.displayTitleForTrack(player.currentTrack))
 
 const { t } = useI18n()
 
@@ -225,7 +229,7 @@ defineExpose({
         <div class="mp-info">
           <transition name="mp-meta-swap" mode="out-in">
             <div :key="miniTrackKey" class="mp-meta">
-              <div class="mp-title">{{ player.currentTrack?.title || t('player.not_playing') }}</div>
+              <div class="mp-title">{{ currentDisplayTitle || t('player.not_playing') }}</div>
               <div class="mp-artist">{{ player.currentTrack?.artist || '' }}</div>
               <!-- 始终占位，避免切歌时时长行出现/消失导致上下跳动 -->
               <div class="mp-time">{{ player.durationMs > 0 ? `${currentTimeFormatted} / ${durationFormatted}` : ' ' }}</div>

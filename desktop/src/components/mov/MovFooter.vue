@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { usePlayerStore } from '@/stores/player'
 import { useLikedSongsStore } from '@/stores/likedSongs'
 import { useMovWorkspaceStore } from '@/stores/movWorkspace'
+import { useClassicalCatalogStore } from '@/stores/classicalCatalog'
+import { useTrackGainStore } from '@/stores/trackGain'
+import { gainToSliderPct, sliderPctToGain } from '@/utils/volumeCurve'
 import { classicalRecordingCredit } from '@/modules/classical/presentation'
 import { hasOriginal, openOriginal } from '@/modules/sourceInspector/openOriginal'
 import { getTrackCoverUrl } from '@/utils/trackCover'
@@ -14,6 +17,7 @@ import MovIcon from './MovIcon.vue'
 import MovPlaybackModeButton from './MovPlaybackModeButton.vue'
 import MovDownloadButton from './MovDownloadButton.vue'
 import MovSourceMark from './MovSourceMark.vue'
+import MovVolumePopover from './MovVolumePopover.vue'
 
 const emit = defineEmits<{ expand: [] }>()
 
@@ -21,9 +25,12 @@ const { t } = useI18n()
 const player = usePlayerStore()
 const liked = useLikedSongsStore()
 const ws = useMovWorkspaceStore()
+const classical = useClassicalCatalogStore()
+const trackGain = useTrackGainStore()
 
 const draggingSeek = ref<number | null>(null)
-const prevVolume = ref(0.68)
+const prevVolume = ref(0.46)
+const showVolumePopover = ref(false)
 
 const currentTrack = computed(() => player.hasPlaybackSession ? player.currentTrack : null)
 const coverUrl = computed(() => getTrackCoverUrl(currentTrack.value))
@@ -37,7 +44,7 @@ const footerDisplay = computed(() => {
   if (!track) return null
   const credit = classicalRecordingCredit(track)
   return {
-    title: track.title || '',
+    title: classical.displayTitleForTrack(track),
     subtitle: credit.uploader || track.artist || 'Mov.',
   }
 })
@@ -49,7 +56,8 @@ function openYouTubeOriginal() {
 const durationMs = computed(() => Math.max(0, player.durationMs || currentTrack.value?.durationMs || 0))
 const displayPosMs = computed(() => draggingSeek.value ?? player.interpolatedPositionMs)
 const progressPct = computed(() => durationMs.value > 0 ? Math.min(100, (displayPosMs.value / durationMs.value) * 100) : 0)
-const volumePct = computed(() => Math.round((player.volume || 0) * 100))
+const volumePct = computed(() => gainToSliderPct(player.volume || 0))
+const boostPct = computed(() => trackGain.currentTrackBoostPct)
 const footerSleepBadge = computed(() => {
   if (!player.isSleepTimerActive) return ''
   if (player.sleepTimerMode === 'end_of_track') return t('mov.sleep_end_of_track_short')
@@ -82,19 +90,30 @@ function onSeekCommit(e: Event) {
 }
 
 function onVolumeInput(e: Event) {
-  const v = Number((e.target as HTMLInputElement).value) / 100
+  const pct = Number((e.target as HTMLInputElement).value)
+  const v = sliderPctToGain(pct)
   if (v > 0) prevVolume.value = v
+  if (pct < 100) {
+    if (trackGain.currentTrackBoostPct > 100) trackGain.resetTrackBoost()
+    showVolumePopover.value = false
+  }
   void player.setVolume(v)
 }
 
 function toggleMute() {
   if (player.volume > 0) {
     prevVolume.value = player.volume
+    if (trackGain.currentTrackBoostPct > 100) trackGain.resetTrackBoost()
+    showVolumePopover.value = false
     void player.setVolume(0)
   } else {
-    void player.setVolume(prevVolume.value || 0.68)
+    void player.setVolume(prevVolume.value || 0.46)
   }
 }
+
+watch(() => trackGain.activeKey, () => {
+  showVolumePopover.value = false
+})
 </script>
 
 <template>
@@ -103,7 +122,7 @@ function toggleMute() {
     <button
       class="now-btn"
       :disabled="!currentTrack"
-      :title="currentTrack ? t('mov.expand_player_hint', { title: currentTrack.title }) : t('mov.nothing_playing_title')"
+      :title="currentTrack ? t('mov.expand_player_hint', { title: footerDisplay?.title || currentTrack.title }) : t('mov.nothing_playing_title')"
       @click="currentTrack && emit('expand')"
     >
       <span class="now-pic">
@@ -172,19 +191,37 @@ function toggleMute() {
       >
         <MovIcon name="heart" :filled="isLiked" :size="18" />
       </button>
-      <button class="icon-btn" :title="t('mov.mute')" @click="toggleMute">
-        <MovIcon :name="volumePct > 0 ? 'volume' : 'mute'" :size="18" />
-      </button>
-      <input
-        type="range"
-        class="mov-range vol-range"
-        :aria-label="t('mov.volume')"
-        min="0"
-        max="100"
-        :value="volumePct"
-        :style="{ '--p': `${volumePct}%` }"
-        @input="onVolumeInput"
-      />
+      <div class="vol-wrap">
+        <button class="icon-btn" :title="t('mov.mute')" @click="toggleMute">
+          <MovIcon :name="volumePct > 0 ? 'volume' : 'mute'" :size="18" />
+        </button>
+        <input
+          type="range"
+          class="mov-range vol-range"
+          :aria-label="t('mov.volume')"
+          min="0"
+          max="100"
+          :value="volumePct"
+          :style="{ '--p': `${volumePct}%` }"
+          @input="onVolumeInput"
+        />
+        <button
+          v-if="volumePct >= 100 || boostPct > 100 || showVolumePopover"
+          type="button"
+          class="boost-pill"
+          :class="{ active: boostPct > 100 || showVolumePopover }"
+          :title="t('mov.volume_boost_title')"
+          @click.stop="showVolumePopover = !showVolumePopover"
+        >
+          {{ boostPct > 100 ? `${boostPct}%` : '+' }}
+        </button>
+        <MovVolumePopover
+          v-if="showVolumePopover"
+          placement="above"
+          theme="surface"
+          @close="showVolumePopover = false"
+        />
+      </div>
       <span class="util-divider" />
       <button
         v-if="canOpenBili"
@@ -426,8 +463,51 @@ function toggleMute() {
   min-width: 0;
 }
 
+.vol-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
 .vol-range {
   width: clamp(64px, 6.2vw, 108px);
+}
+
+.boost-pill {
+  min-width: 24px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid var(--mov-line);
+  background: transparent;
+  color: var(--mov-sub);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex: none;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+
+  &:hover {
+    border-color: var(--mov-gold);
+    color: var(--mov-gold);
+  }
+
+  &.active {
+    border-color: color-mix(in srgb, var(--mov-gold) 45%, transparent);
+    background: var(--mov-tint);
+    color: var(--mov-gold);
+  }
+
+  &.warn {
+    border-color: rgba(232, 163, 70, 0.55);
+    color: #e8a346;
+  }
 }
 
 .util-divider {

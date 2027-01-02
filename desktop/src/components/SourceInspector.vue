@@ -49,13 +49,14 @@ const ws = useMovWorkspaceStore()
 const inspector = useSourceInspectorStore()
 const toast = useToastStore()
 
-const EST_ROW_HEIGHT = 148
+const EST_ROW_HEIGHT = 172
 const OVERSCAN_ROWS = 6
 const BOTTOM_PRELOAD_PX = 640
 
 const scrollEl = ref<HTMLElement | null>(null)
 const scrollTop = ref(0)
 const rowHeights = ref<number[]>([])
+const observedRowEls = new Map<number, HTMLElement>()
 let scrollRaf = 0
 
 const items = computed(() => inspector.commentList.items)
@@ -120,13 +121,23 @@ function onScroll() {
   })
 }
 
-// 行高测量：仅当变化 >1px 才更新
+function measureRowHeight(el: HTMLElement, entry?: ResizeObserverEntry): number {
+  const borderBox = entry?.borderBoxSize
+  if (borderBox && borderBox.length > 0 && borderBox[0].blockSize > 0) {
+    return Math.max(56, Math.ceil(borderBox[0].blockSize))
+  }
+  const rectHeight = el.getBoundingClientRect().height
+  return Math.max(56, Math.ceil(rectHeight || el.offsetHeight || EST_ROW_HEIGHT))
+}
+
+// 行高测量：按完整 border-box 高度（含 padding 与 border）测量，避免评论行重叠
 const rowObserver = new ResizeObserver(entries => {
   let changed = false
   for (const entry of entries) {
-    const index = Number((entry.target as HTMLElement).dataset.rowIndex || -1)
+    const el = entry.target as HTMLElement
+    const index = Number(el.dataset.rowIndex || -1)
     if (index < 0) continue
-    const height = Math.max(48, Math.round(entry.contentRect.height))
+    const height = measureRowHeight(el, entry)
     if (Math.abs((rowHeights.value[index] || EST_ROW_HEIGHT) - height) > 1) {
       rowHeights.value[index] = height
       changed = true
@@ -136,13 +147,20 @@ const rowObserver = new ResizeObserver(entries => {
 })
 
 function observeRow(el: Element | null, index: number) {
+  const prev = observedRowEls.get(index)
+  if (prev && prev !== el) {
+    rowObserver.unobserve(prev)
+    observedRowEls.delete(index)
+  }
   if (!(el instanceof HTMLElement)) return
   el.dataset.rowIndex = String(index)
+  observedRowEls.set(index, el)
   rowObserver.observe(el)
 }
 
 function unobserveAll() {
   rowObserver.disconnect()
+  observedRowEls.clear()
 }
 
 // 切歌或切换排序：释放旧测量与滚动位置
@@ -371,7 +389,7 @@ watch(() => player.currentTrack, async track => {
       if (bvid) {
         try {
           const pages = await fetchBiliVideoPages(bvid)
-          if (token === version && pages.length > 0) {
+          if (token === version && pages.length > 1) {
             const matched = (cid ? pages.find(p => p.cid === cid) : null)
               || (part.value ? pages.find(p => p.page === part.value) : null)
             if (matched?.originalPart?.trim()) {
@@ -406,7 +424,12 @@ function openNeteaseArtist(artist?: NeteaseArtistRef) {
 }
 function openComments() {
   commentsOpen.value = true
+  scrollTop.value = 0
   inspector.requestComments()
+  void nextTick(() => {
+    if (scrollEl.value) scrollEl.value.scrollTop = 0
+    scrollTop.value = scrollEl.value?.scrollTop ?? 0
+  })
 }
 const commentTotal = computed(() => inspector.commentList.total)
 const replyOf = (rpid: string) => inspector.replyThreads[rpid]
@@ -618,9 +641,9 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
             >{{ t('source.sortLatest') }}</button>
           </div>
         </div>
-        <button @click="commentsOpen=false" :aria-label="t('source.closeComments')">{{ t('common.close') }} ×</button>
+        <button type="button" class="comment-close-btn" @click="commentsOpen=false" :aria-label="t('source.closeComments')">{{ t('common.close') }} ×</button>
       </div>
-      <div ref="scrollEl" class="si-list" @scroll="onScroll">
+      <div ref="scrollEl" class="si-list mov-scroll" @scroll="onScroll">
       <!-- 2. 评论区 -->
       <div v-if="inspector.commentsStatus === 'INITIAL_LOADING'" class="si-empty">
         <span class="material-symbols-rounded spinning">progress_activity</span>
@@ -684,14 +707,14 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
                 {{ originalCommentIds.has(row.item.rpid) ? t('source.translated') : t('source.original') }}
               </button>
               <button
-                v-if="row.item.rcount > 0"
+                v-if="row.item.rcount > 0 || (row.item.repliesPreview?.length ?? 0) > 0"
                 class="si-reply-toggle"
                 @click="inspector.toggleReplies(row.item)"
               >
                 {{
                   replyOf(row.item.rpid) && replyOf(row.item.rpid)!.status !== 'collapsed'
                     ? t('source.hideReplies')
-                    : t('source.viewReplies', { count: row.item.rcount })
+                    : t('source.viewReplies', { count: Math.max(row.item.rcount, row.item.repliesPreview?.length ?? 0) })
                 }}
               </button>
               <button
@@ -700,9 +723,9 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
               >{{ t('source.reply') }}</button>
             </div>
 
-            <!-- 回复预览（QQ/网易云自带的前排回复或引用） -->
+            <!-- 回复预览（线程尚未建立时的前排回复兜底展示；用户手动收起后不再重复显示） -->
             <div
-              v-if="row.item.repliesPreview?.length && (!replyOf(row.item.rpid) || replyOf(row.item.rpid)!.status === 'collapsed')"
+              v-if="row.item.repliesPreview?.length && !replyOf(row.item.rpid)"
               class="si-replies"
             >
               <div
@@ -712,6 +735,7 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
               >
                 <div class="si-reply-head">
                   <span class="si-uname">{{ preview.uname || t('source.anonymous') }}</span>
+                  <span v-if="preview.ctime" class="si-ctime">{{ formatTime(preview.ctime) }}</span>
                   <button
                     v-if="hasOriginalComment(preview)"
                     type="button"
@@ -732,11 +756,37 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
               </div>
             </div>
 
-            <!-- 回复区（默认自动拉取并展开） -->
+            <!-- 回复区（默认自动展开，先展示自带预览再无缝补全楼中楼） -->
             <div
               v-if="replyOf(row.item.rpid) && replyOf(row.item.rpid)!.status !== 'collapsed'"
               class="si-replies"
             >
+              <div
+                v-for="reply in replyOf(row.item.rpid)!.items"
+                :key="reply.rpid"
+                class="si-reply"
+              >
+                <div class="si-reply-head">
+                  <span class="si-uname">{{ reply.uname || t('source.anonymous') }}</span>
+                  <span v-if="reply.ctime" class="si-ctime">{{ formatTime(reply.ctime) }}</span>
+                  <button
+                    v-if="hasOriginalComment(reply)"
+                    type="button"
+                    class="si-orig-toggle"
+                    @click="toggleOriginalComment(reply.rpid)"
+                  >{{ originalCommentIds.has(reply.rpid) ? t('source.translated') : t('source.original') }}</button>
+                </div>
+                <p class="si-message">
+                  <template v-for="(seg, i) in commentSegments(commentDisplayText(reply))" :key="i">
+                    <button
+                      v-if="seg.positionMs !== null"
+                      class="si-timestamp"
+                      @click="seekTo(seg.positionMs)"
+                    >{{ seg.text }}</button>
+                    <template v-else>{{ seg.text }}</template>
+                  </template>
+                </p>
+              </div>
               <div
                 v-if="replyOf(row.item.rpid)!.status === 'loading'"
                 class="si-reply-state"
@@ -745,51 +795,24 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
                 <span>{{ t('source.loadingReplies') }}</span>
               </div>
               <div
-                v-else-if="replyOf(row.item.rpid)!.status === 'error' && replyOf(row.item.rpid)!.items.length === 0"
+                v-else-if="replyOf(row.item.rpid)!.status === 'error'"
                 class="si-reply-state"
               >
                 <span>{{ t('source.loadFailed') }}</span>
-                <button class="si-retry-btn si-retry-btn--small" @click="inspector.toggleReplies(row.item); inspector.toggleReplies(row.item)">
+                <button class="si-retry-btn si-retry-btn--small" @click="inspector.retryReplies(row.item)">
                   {{ t('source.retry') }}
                 </button>
               </div>
-              <template v-else>
-                <div
-                  v-for="reply in replyOf(row.item.rpid)!.items"
-                  :key="reply.rpid"
-                  class="si-reply"
-                >
-                  <div class="si-reply-head">
-                    <span class="si-uname">{{ reply.uname || t('source.anonymous') }}</span>
-                    <button
-                      v-if="hasOriginalComment(reply)"
-                      type="button"
-                      class="si-orig-toggle"
-                      @click="toggleOriginalComment(reply.rpid)"
-                    >{{ originalCommentIds.has(reply.rpid) ? t('source.translated') : t('source.original') }}</button>
-                  </div>
-                  <p class="si-message">
-                    <template v-for="(seg, i) in commentSegments(commentDisplayText(reply))" :key="i">
-                      <button
-                        v-if="seg.positionMs !== null"
-                        class="si-timestamp"
-                        @click="seekTo(seg.positionMs)"
-                      >{{ seg.text }}</button>
-                      <template v-else>{{ seg.text }}</template>
-                    </template>
-                  </p>
-                </div>
-                <button
-                  v-if="replyOf(row.item.rpid)!.hasMore && (replyOf(row.item.rpid)!.status === 'ready' || replyOf(row.item.rpid)!.status === 'error')"
-                  class="si-reply-more"
-                  @click="inspector.loadMoreReplies(row.item.rpid)"
-                >
-                  {{ t('source.loadMoreReplies') }}
-                </button>
-                <div v-if="replyOf(row.item.rpid)!.status === 'loading_more'" class="si-reply-state">
-                  <span class="material-symbols-rounded spinning">progress_activity</span>
-                </div>
-              </template>
+              <button
+                v-if="replyOf(row.item.rpid)!.hasMore && replyOf(row.item.rpid)!.status === 'ready'"
+                class="si-reply-more"
+                @click="inspector.loadMoreReplies(row.item.rpid)"
+              >
+                {{ t('source.loadMoreReplies') }}
+              </button>
+              <div v-if="replyOf(row.item.rpid)!.status === 'loading_more'" class="si-reply-state">
+                <span class="material-symbols-rounded spinning">progress_activity</span>
+              </div>
             </div>
           </div>
         </article>
@@ -923,7 +946,7 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding-right: 8px;
+  padding: 4px 10px 4px 2px;
 }
 
 .si-intro-card {
@@ -1042,15 +1065,14 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
   top: 0;
   left: 0;
   right: 0;
+  box-sizing: border-box;
   display: flex;
-  gap: 10px;
-  padding: 10px 4px 10px 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-  content-visibility: auto;
-  contain-intrinsic-size: auto 148px;
+  gap: 12px;
+  padding: 16px 6px 16px 2px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
-.si-avatar { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
+.si-avatar { width: 36px; height: 36px; margin-top: 2px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
 .si-avatar--fallback {
   display: flex;
   align-items: center;
@@ -1061,16 +1083,16 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
 }
 
 .si-comment-body { flex: 1; min-width: 0; }
-.si-comment-head { display: flex; align-items: baseline; gap: 8px; }
-.si-uname { font-size: 13px; font-weight: 500; color: var(--md-on-surface); }
-.si-ctime { font-size: 11px; color: var(--md-on-surface-variant); opacity: 0.72; }
+.si-comment-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 10px; margin-bottom: 6px; }
+.si-uname { font-size: 13.5px; font-weight: 600; color: var(--mov-text, var(--md-on-surface)); }
+.si-ctime { font-size: 11.5px; color: var(--mov-sub, var(--md-on-surface-variant)); opacity: 0.76; }
 
 .si-message {
-  font-size: 13px;
-  line-height: 1.65;
-  color: var(--md-on-surface);
-  opacity: 0.9;
-  margin: 4px 0;
+  font-size: 13.5px;
+  line-height: 1.72;
+  color: var(--mov-text, var(--md-on-surface));
+  opacity: 0.92;
+  margin: 0 0 10px;
   word-break: break-word;
   white-space: pre-wrap;
 }
@@ -1088,31 +1110,38 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
 }
 .si-timestamp:hover { background: var(--mov-gold, var(--md-primary)); color: var(--mov-gold-ink, var(--md-on-primary)); }
 
-.si-comment-foot { display: flex; align-items: center; gap: 12px; }
-.si-like { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--md-on-surface-variant); }
+.si-comment-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
+.si-like { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--mov-sub, var(--md-on-surface-variant)); }
 .si-like .material-symbols-rounded { font-size: 14px; }
 
 .si-reply-toggle {
   border: none;
   background: transparent;
   color: var(--mov-gold, var(--md-primary));
-  font-size: 12px;
+  font-size: 12.5px;
   cursor: pointer;
-  padding: 0;
+  padding: 2px 0;
 }
-.si-reply-toggle:hover { text-decoration: underline; }
+.si-reply-toggle:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 .si-replies {
-  margin-top: 8px;
-  padding-left: 10px;
-  border-left: 2px solid var(--md-outline-variant);
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.038);
+  border-left: 2px solid color-mix(in srgb, var(--mov-gold, var(--md-primary)) 48%, transparent);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
-.si-reply .si-message { margin: 2px 0 0; font-size: 12px; }
-.si-reply-head { display: flex; align-items: center; gap: 8px; }
+.si-reply + .si-reply {
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+.si-reply .si-uname { font-size: 12.5px; }
+.si-reply .si-message { margin: 0; font-size: 13px; line-height: 1.62; }
+.si-reply-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; margin-bottom: 4px; }
 .si-orig-toggle {
   margin-left: 6px;
   border: 0;
@@ -1279,7 +1308,7 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
   overflow: hidden;
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 4;
 }
 .source-desc.expanded {
   display: block;
@@ -1350,7 +1379,42 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
   background:rgba(255,255,255,0.1);
   border-color:var(--mov-gold, var(--np-primary, var(--md-primary)));
 }
-.comment-overlay { position:absolute; inset:0; padding:12px; background:var(--mov-panel-bg,var(--md-surface-container)); z-index:10; display:flex; flex-direction:column; min-height:0; }
+.comment-overlay {
+  position: absolute;
+  inset: 0;
+  padding: 16px 18px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--mov-line, var(--md-outline-variant));
+  background: var(--mov-panel-bg, var(--md-surface-container));
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.comment-overlay > .source-heading {
+  justify-content: space-between;
+  padding-bottom: 12px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--mov-line, var(--md-outline-variant));
+}
+.comment-close-btn {
+  flex: none;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--mov-line, var(--md-outline-variant));
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--mov-low, var(--md-on-surface-variant));
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background 0.14s, color 0.14s, border-color 0.14s;
+}
+.comment-close-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: color-mix(in srgb, var(--mov-gold, var(--md-primary)) 45%, transparent);
+  color: var(--mov-gold, var(--md-primary));
+}
 .comment-overlay-title { display:flex; align-items:center; gap:10px; }
 .comment-sort-tabs { display:inline-flex; gap:4px; }
 .comment-sort-tab {
@@ -1358,7 +1422,7 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
   background:transparent;
   color:var(--np-on-surface-variant, var(--md-on-surface-variant));
   font-size:12.5px;
-  padding:2px 8px;
+  padding:3px 10px;
   border-radius:999px;
   cursor:pointer;
 }
@@ -1369,11 +1433,12 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
 }
 .comment-composer {
   flex:none;
-  padding-top:8px;
-  border-top:1px solid var(--md-outline-variant);
+  padding-top:12px;
+  margin-top:6px;
+  border-top:1px solid var(--mov-line, var(--md-outline-variant));
   display:flex;
   flex-direction:column;
-  gap:6px;
+  gap:8px;
 }
 .comment-reply-chip {
   display:flex;
@@ -1389,12 +1454,12 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
   cursor:pointer;
   font-size:12px;
 }
-.comment-composer-row { display:flex; gap:8px; align-items:center; }
+.comment-composer-row { display:flex; gap:10px; align-items:center; }
 .comment-composer-input {
   flex:1;
   min-width:0;
-  height:34px;
-  padding:0 12px;
+  height:36px;
+  padding:0 14px;
   border-radius:999px;
   border:1px solid var(--md-outline-variant);
   background:rgba(255,255,255,0.06);
@@ -1403,8 +1468,8 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
 }
 .comment-composer-send {
   flex:none;
-  height:34px;
-  padding:0 14px;
+  height:36px;
+  padding:0 16px;
   border-radius:999px;
   border:0;
   background:var(--mov-gold, var(--md-primary));
@@ -1473,7 +1538,7 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
   position: relative;
   display: flex;
   flex-direction: column;
-  max-height: clamp(66px, calc(82vh - 443px), 165px);
+  max-height: clamp(88px, 24vh, 240px);
   overflow-y: auto;
   min-height: 0;
 }

@@ -172,12 +172,15 @@ interface PartRow {
   searchText: string
 }
 
-// 07 方案 A：前台始终保留分 P 原始标题，后台识别仅用于搜索匹配
+// 07 方案 A：前台始终保留分 P 原始标题，单 P 展示稿件标题，后台识别仅用于搜索匹配
 const allRows = computed<PartRow[]>(() => {
+  const isSinglePart = pages.value.length === 1
   return pages.value.map((page, index) => {
     const pageNumber = page.page > 0 ? page.page : index + 1
-    const rawTitle = (page.part || '').trim() || t('bili_parts.part_fallback', { n: pageNumber })
-    const orig = (page.originalPart || '').trim()
+    const rawTitle = isSinglePart
+      ? (videoTitle.value || (page.part || '').trim() || t('bili_parts.part_fallback', { n: pageNumber }))
+      : ((page.part || '').trim() || t('bili_parts.part_fallback', { n: pageNumber }))
+    const orig = isSinglePart ? '' : (page.originalPart || '').trim()
     const originalTitle = orig && orig !== rawTitle ? orig : null
     return {
       page,
@@ -807,12 +810,12 @@ function close() {
   align-items: center;
   justify-content: center;
   flex: none;
-  color: var(--mov-gold-ink, #1b1613);
+  color: var(--mov-gold-ink, var(--mov-accent-ink, #351f0c));
   transition: background 120ms, border-color 120ms;
 
   &.checked {
-    background: var(--mov-gold, #e5c38b);
-    border-color: var(--mov-gold, #e5c38b);
+    background: var(--mov-gold, var(--mov-accent, #ffbc83));
+    border-color: var(--mov-gold, var(--mov-accent, #ffbc83));
   }
 }
 
@@ -893,14 +896,14 @@ function close() {
   }
 
   &--primary {
-    background: var(--mov-gold, #e5c38b);
-    color: var(--mov-gold-ink, #1b1613);
+    background: var(--mov-gold, var(--mov-accent, #ffbc83));
+    color: var(--mov-gold-ink, var(--mov-accent-ink, #351f0c));
     border-color: transparent;
     font-weight: 600;
 
     &:hover:not(:disabled) {
       filter: brightness(1.06);
-      background: var(--mov-gold, #e5c38b);
+      background: var(--mov-gold, var(--mov-accent, #ffbc83));
     }
   }
 

@@ -9,6 +9,7 @@ import { useSettingsStore } from '@/stores/settings'
 import { useToastStore } from '@/stores/toast'
 import { useDownloadStore } from '@/stores/download'
 import { useMovWorkspaceStore } from '@/stores/movWorkspace'
+import { useClassicalCatalogStore } from '@/stores/classicalCatalog'
 import {
   extractNeteaseSongId,
   isNeteaseTrack,
@@ -20,6 +21,14 @@ import { useRouter } from 'vue-router'
 import { invoke } from '@tauri-apps/api/core'
 import { extractPalette, type PaletteResult } from '@/utils/paletteExtractor'
 import { shouldShowDynamicBackground } from '@/utils/nowPlayingBackground'
+import { isCoverBlurBackgroundMode, isHyperBackgroundMode, resolveCoverBlurRadiusPx } from '@/modules/playback/nowPlayingVisual'
+import {
+  loadCoverAspectOverrides,
+  resolveEffectiveCoverFullMode,
+  saveCoverAspectOverrides,
+  updateCoverAspectOverride,
+  type CoverAspectMode,
+} from '@/modules/playback/coverAspect'
 import {
   normalizeCoverUrlForDisplay,
   normalizeProxiedCoverUrl,
@@ -96,18 +105,13 @@ const settings = useSettingsStore()
 const toast = useToastStore()
 const downloadStore = useDownloadStore()
 const lyricOffsetStore = useLyricOffsetStore()
+const classical = useClassicalCatalogStore()
+const currentDisplayTitle = computed(() => classical.displayTitleForTrack(player.currentTrack))
 const router = useRouter()
 const { t } = useI18n()
 const playViewMode = ref<'cover' | 'lyrics'>('cover')
 const isCoverCompact = ref(false)
-const COVER_FULL_KEYS_STORAGE = 'mov:cover-full-keys-v1'
-const coverFullKeys = ref<Set<string>>(new Set())
-try {
-  const saved = JSON.parse(localStorage.getItem(COVER_FULL_KEYS_STORAGE) || '[]')
-  if (Array.isArray(saved)) {
-    coverFullKeys.value = new Set(saved.filter((s): s is string => typeof s === 'string' && s.length > 0))
-  }
-} catch { /* ignore */ }
+const coverAspectOverrides = ref<Record<string, CoverAspectMode>>(loadCoverAspectOverrides())
 const showCoverPreview = ref(false)
 const showCoverPreviewMenu = ref(false)
 
@@ -124,21 +128,16 @@ const currentCoverModeKey = computed<string | null>(() => {
   return track.id || null
 })
 
-const coverFullMode = computed(() => {
-  const key = currentCoverModeKey.value
-  return Boolean(key && coverFullKeys.value.has(key))
-})
+const coverFullMode = computed(() =>
+  resolveEffectiveCoverFullMode(settings.coverAspectMode, currentCoverModeKey.value, coverAspectOverrides.value),
+)
 
 function setCurrentCoverFullMode(full: boolean) {
   const key = currentCoverModeKey.value
   if (!key) return
-  const next = new Set(coverFullKeys.value)
-  if (full) next.add(key)
-  else next.delete(key)
-  coverFullKeys.value = next
-  try {
-    localStorage.setItem(COVER_FULL_KEYS_STORAGE, JSON.stringify([...next]))
-  } catch { /* ignore */ }
+  const next = updateCoverAspectOverride(coverAspectOverrides.value, key, full, settings.coverAspectMode)
+  coverAspectOverrides.value = next
+  saveCoverAspectOverrides(next)
   showCoverPreviewMenu.value = false
   toast.show(full ? t('player.cover_full_set') : t('player.cover_square_set'), 'info')
 }
@@ -242,21 +241,12 @@ function selectBiliPart(page: BiliVideoPageItem) {
   if (!track) return
   const bvid = extractTrackBvid(track)
   if (!bvid) return
-  player.playPreservingQueue({
-    id: `bilibili:${bvid}`,
-    title: page.part.trim() || track.title,
-    artist: track.artist,
-    album: `Bilibili|${page.cid}|${bvid}|${track.title}`,
-    durationMs: (page.duration || 0) * 1000,
-    coverUrl: track.coverUrl,
-    audioUrl: '',
-    source: 'bilibili',
-    syncPayload: {
-      bvid,
-      avid: track.syncPayload?.avid,
-      subAudioId: String(page.cid),
-    },
-  })
+  const pages = currentBiliPages.value.length > 0 ? currentBiliPages.value : [page]
+  const parts = buildBiliPartTracks(bvid, track, pages)
+  const chosen = parts.find(item => extractTrackCid(item) === page.cid) ?? parts[0]
+  if (chosen) {
+    player.playPreservingQueue(chosen)
+  }
   showBiliPartsSheet.value = false
 }
 
@@ -1304,7 +1294,7 @@ const contextMenuItems = computed(() => {
   }
   return [
     { id: 'view-cover', label: t('player.view_cover'), icon: 'image' },
-    { id: 'toggle-cover-mode', label: coverFullMode.value ? t('player.cover_mode_to_square') : t('player.cover_mode_to_full'), icon: coverFullMode.value ? 'crop_square' : 'aspect_ratio' },
+    { id: 'toggle-cover-mode', label: coverFullMode.value ? t('player.cover_mode_to_square') : t('player.cover_mode_to_full'), icon: coverFullMode.value ? 'box' : 'aspect_ratio' },
     { id: 'save-cover', label: t('player.save_cover'), icon: 'save' },
   ]
 })
@@ -2054,11 +2044,15 @@ const accentBgStyle = computed(() => {
     background: `rgb(${Math.round(r * (1 - mix) + 18 * mix)}, ${Math.round(g * (1 - mix) + 18 * mix)}, ${Math.round(b * (1 - mix) + 18 * mix)})`,
   }
 })
-const shouldRenderDynamicBackground = computed(() => !ClassicalLowPower.dynamicBackgroundDisabled && shouldShowDynamicBackground(
+const shouldRenderDynamicBackground = computed(() => shouldShowDynamicBackground(
   player.hasPlaybackSession,
-  settings.dynamicBackground,
+  isHyperBackgroundMode(settings.nowPlayingBackgroundMode),
   paletteResult.value,
 ))
+const shouldRenderCoverBlurBackground = computed(() => (
+  player.hasPlaybackSession && isCoverBlurBackgroundMode(settings.nowPlayingBackgroundMode) && Boolean(coverUrl.value)
+))
+const coverBlurRadiusPx = computed(() => resolveCoverBlurRadiusPx(settings.coverBlurAmount))
 
 // 动态主题 CSS 变量（对齐 Android M3 动态配色）
 const dynamicColorVars = computed(() => {
@@ -2162,17 +2156,16 @@ const sliderActiveColor = computed(() => {
     <div class="np-bg-solid" :style="accentBgStyle" />
     <!-- 动态背景：封面模糊 OR WebGL 着色器，互斥 -->
     <CoverBlurBackground
-      v-if="!ClassicalLowPower.dynamicBackgroundDisabled && player.hasPlaybackSession && settings.coverBlurBg"
+      v-if="shouldRenderCoverBlurBackground"
       :cover-url="coverUrl"
-      :blur-amount="settings.coverBlurAmount * 30"
+      :blur-amount="coverBlurRadiusPx"
       :darken-alpha="Math.min(Math.max(settings.coverBlurDarken, 0), 0.8)"
     />
     <HyperBackground
       v-else-if="shouldRenderDynamicBackground"
-      :music-level="settings.audioReactive ? player.audioLevel : 0"
-      :beat-impulse="settings.audioReactive ? player.beatImpulse : 0"
+      :mode="settings.nowPlayingBackgroundMode"
+      :is-playing="player.isPlaying"
       :colors="extractedColors"
-      :is-dark="true"
       :light-offset="paletteResult?.lightOffset ?? 0"
       :saturate-offset="paletteResult?.saturateOffset ?? 0"
     />
@@ -2233,9 +2226,9 @@ const sliderActiveColor = computed(() => {
         <div
           class="cover-wrap"
           :class="{
-            'cover-wrap--card': settings.coverStyle === 'card' || coverFullMode,
-            'cover-wrap--disc': settings.coverStyle !== 'card' && !coverFullMode,
-            'cover-wrap--full': coverFullMode,
+            'cover-wrap--card': settings.coverStyle === 'card' || (coverFullMode && Boolean(coverUrl)),
+            'cover-wrap--disc': settings.coverStyle !== 'card' && !(coverFullMode && Boolean(coverUrl)),
+            'cover-wrap--full': coverFullMode && Boolean(coverUrl),
             'cover-wrap--switching': isTrackSwitchAnimating,
           }"
           @contextmenu="openContextMenu($event, 'cover')"
@@ -2301,7 +2294,7 @@ const sliderActiveColor = computed(() => {
         <div class="np-info">
           <transition :name="metaTransitionName">
             <div :key="nowPlayingTrackKey" class="np-meta">
-              <h2 class="np-title" @contextmenu="openContextMenu($event, 'title')">{{ player.currentTrack?.title || t('player.not_playing') }}</h2>
+              <h2 class="np-title" @contextmenu="openContextMenu($event, 'title')">{{ currentDisplayTitle || t('player.not_playing') }}</h2>
               <p
                 class="np-artist"
                 :class="{ 'np-artist--clickable': canViewNeteaseArtist }"
@@ -2690,7 +2683,7 @@ const sliderActiveColor = computed(() => {
           @keydown.esc="showCoverPreview = false"
         >
           <div class="np-cover-preview-bar" @click.stop>
-            <div class="np-cover-preview-title">{{ player.currentTrack?.title || t('player.view_cover') }}</div>
+            <div class="np-cover-preview-title">{{ currentDisplayTitle || t('player.view_cover') }}</div>
             <div class="np-cover-preview-actions">
               <div class="np-cover-preview-menu-wrap">
                 <button
@@ -3166,7 +3159,7 @@ const sliderActiveColor = computed(() => {
                   referrerpolicy="no-referrer"
                 />
                 <div class="np-track-detail-heading">
-                  <strong>{{ player.currentTrack?.title || '-' }}</strong>
+                  <strong>{{ currentDisplayTitle || '-' }}</strong>
                   <span>{{ player.currentTrack?.artist || '-' }}</span>
                 </div>
               </div>
@@ -3175,9 +3168,9 @@ const sliderActiveColor = computed(() => {
                 <span>{{ t('player.track_detail_id') }}</span>
                 <strong>{{ player.currentTrack?.id || '-' }}</strong>
               </button>
-              <button class="np-track-detail-row copyable" @click="copyText(player.currentTrack?.title || '')">
+              <button class="np-track-detail-row copyable" @click="copyText(currentDisplayTitle || '')">
                 <span>{{ t('player.track_detail_title') }}</span>
-                <strong>{{ player.currentTrack?.title || '-' }}</strong>
+                <strong>{{ currentDisplayTitle || '-' }}</strong>
               </button>
               <button class="np-track-detail-row copyable" @click="copyText(player.currentTrack?.artist || '')">
                 <span>{{ t('player.track_detail_artist') }}</span>

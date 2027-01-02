@@ -1,20 +1,47 @@
 import { computed, ref, type ComputedRef, type Ref } from 'vue'
+import { extractTrackCid } from '../modules/sourceInspector/identity.ts'
 
-export function useTrackSelection<T extends { id: string }>(
+export interface SelectableTrackItem {
+  id: string
+  playlistKey?: string
+  album?: string
+  syncPayload?: Record<string, unknown> | null
+}
+
+export function trackSelectionKey(item: SelectableTrackItem): string {
+  const playlistKey = item.playlistKey?.trim()
+  if (playlistKey) return playlistKey
+  const cid = extractTrackCid(item)
+  if (cid && cid > 0) return `${item.id}#cid:${cid}`
+  return item.id
+}
+
+export function useTrackSelection<T extends SelectableTrackItem>(
   allItems: Ref<T[]>,
   visibleItems: ComputedRef<T[]> | Ref<T[]>,
-  { keepModeWhenEmpty = false } = {},
+  {
+    keepModeWhenEmpty = false,
+    getKey = trackSelectionKey,
+  }: {
+    keepModeWhenEmpty?: boolean
+    getKey?: (item: T) => string
+  } = {},
 ) {
   const selectionMode = ref(false)
   const selectedIds = ref<Set<string>>(new Set())
-  const selectedItems = computed(() => allItems.value.filter(item => selectedIds.value.has(item.id)))
-  const visibleSelectedCount = computed(() => visibleItems.value.filter(item => selectedIds.value.has(item.id)).length)
+  const resolveKey = (target: string | T) => (typeof target === 'string' ? target : getKey(target))
+  const selectedItems = computed(() => allItems.value.filter(item => selectedIds.value.has(getKey(item))))
+  const visibleSelectedCount = computed(() => visibleItems.value.filter(item => selectedIds.value.has(getKey(item))).length)
   const allVisibleSelected = computed(() => visibleItems.value.length > 0 && visibleSelectedCount.value === visibleItems.value.length)
+
+  function isSelected(item: T): boolean {
+    return selectedIds.value.has(getKey(item))
+  }
 
   function enterSelectionMode(item?: T) {
     selectionMode.value = true
     if (item) {
-      selectedIds.value = new Set(selectedIds.value).add(item.id)
+      selectedIds.value = new Set(selectedIds.value).add(getKey(item))
     }
   }
 
@@ -23,10 +50,11 @@ export function useTrackSelection<T extends { id: string }>(
     selectedIds.value = new Set()
   }
 
-  function toggleSelected(id: string) {
+  function toggleSelected(target: string | T) {
+    const key = resolveKey(target)
     const next = new Set(selectedIds.value)
-    if (next.has(id)) next.delete(id)
-    else next.add(id)
+    if (next.has(key)) next.delete(key)
+    else next.add(key)
     selectedIds.value = next
     if (!keepModeWhenEmpty && selectionMode.value && next.size === 0) selectionMode.value = false
   }
@@ -34,9 +62,9 @@ export function useTrackSelection<T extends { id: string }>(
   function toggleSelectAllVisible() {
     const next = new Set(selectedIds.value)
     if (allVisibleSelected.value) {
-      for (const item of visibleItems.value) next.delete(item.id)
+      for (const item of visibleItems.value) next.delete(getKey(item))
     } else {
-      for (const item of visibleItems.value) next.add(item.id)
+      for (const item of visibleItems.value) next.add(getKey(item))
     }
     selectedIds.value = next
     if (next.size > 0) selectionMode.value = true
@@ -45,15 +73,16 @@ export function useTrackSelection<T extends { id: string }>(
   function invertSelectionVisible() {
     const next = new Set(selectedIds.value)
     for (const item of visibleItems.value) {
-      if (next.has(item.id)) next.delete(item.id)
-      else next.add(item.id)
+      const key = getKey(item)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
     }
     selectedIds.value = next
     selectionMode.value = next.size > 0 || (keepModeWhenEmpty && selectionMode.value)
   }
 
   function pruneSelection() {
-    const validIds = new Set(allItems.value.map(item => item.id))
+    const validIds = new Set(allItems.value.map(item => getKey(item)))
     selectedIds.value = new Set([...selectedIds.value].filter(id => validIds.has(id)))
     if ((!keepModeWhenEmpty || !validIds.size) && selectionMode.value && selectedIds.value.size === 0) selectionMode.value = false
   }
@@ -64,6 +93,8 @@ export function useTrackSelection<T extends { id: string }>(
     selectedItems,
     visibleSelectedCount,
     allVisibleSelected,
+    itemKey: getKey,
+    isSelected,
     enterSelectionMode,
     leaveSelectionMode,
     toggleSelected,

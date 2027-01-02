@@ -353,7 +353,7 @@ const { fabVisible: locateFabVisible, locate: locateCurrentTrack } = useLocateCu
   },
 })
 
-const selectedTracks = computed(() => tracks.value.filter(t => selectedIds.value.has(trackSelectionKey(t))))
+const selectedTracks = computed(() => sortedTracks.value.filter(t => selectedIds.value.has(trackSelectionKey(t))))
 const selectedCount = computed(() => selectedIds.value.size)
 // 选择操作仍基于完整过滤结果，不限于当前窗口
 const visibleSelectedCount = computed(() => filteredTracks.value.filter(t => selectedIds.value.has(trackSelectionKey(t))).length)
@@ -1300,7 +1300,7 @@ onUnmounted(() => {
               </div>
               <div class="track-info">
                 <div class="track-title-row">
-                  <span class="track-title" :title="row.track.title">{{ localTrackDisplay(row.track).title }}</span>
+                  <span class="track-title" :title="localTrackDisplay(row.track).title">{{ localTrackDisplay(row.track).title }}</span>
                   <NeteaseVipBadge :track="row.track" />
                 </div>
                 <div v-if="!row.groupKey" class="track-meta">{{ localTrackDisplay(row.track).meta }}</div>
@@ -1355,7 +1355,7 @@ onUnmounted(() => {
           </div>
           <div class="track-info">
             <div class="track-title-row">
-              <span class="track-title" :title="track.title">{{ localTrackDisplay(track).title }}</span>
+              <span class="track-title" :title="localTrackDisplay(track).title">{{ localTrackDisplay(track).title }}</span>
               <NeteaseVipBadge :track="track" />
             </div>
             <div class="track-meta">{{ localTrackDisplay(track).meta }}</div>
