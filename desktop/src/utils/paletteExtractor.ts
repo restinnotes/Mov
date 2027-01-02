@@ -1,25 +1,33 @@
 /**
- * 调色板提取器：完整移植 Android HyperBackground.kt 的 5 角色取色与 softenPaletteColor
- * 确保 shader 获得色彩多样性，避免"看起来像纯色"的问题
+ * 调色板提取器：精确对齐 Android CoverArtColorCache.kt 的 24 色相桶聚合、
+ * 黑白/低饱和防偏粉保护与 HSL 短弧桥接算法，输出 5 角色流光色板。
  */
 
 type RGB = [number, number, number] // 0-255
 
-interface ColorBucket {
-  pixels: RGB[]
-  average: RGB
-  population: number
+interface AnalyzedSwatch {
+  rgb: RGB
+  h: number
+  s: number
+  l: number
+  chroma: number
+  area: number
+  bin: number
 }
 
 export interface PaletteResult {
-  /** 5 个 shader 角色色 (Base, Accent, Light, Dark, Bridge)，已 soften 处理 */
+  /** 5 个 shader 角色色 (Base, Accent, Light, Dark, Bridge) */
   shaderColors: [RGB, RGB, RGB, RGB, RGB]
   lightOffset: number
   saturateOffset: number
   /** 底色 RGB (AccentBackdrop) */
   accentBg: RGB
-  /** 主色（未 soften 的 base 原色） */
+  /** 24 色相桶聚合主色种子（供前景动态强调色与背景共用单一来源） */
+  seedColor: RGB
+  /** 主色 */
   primaryColor: RGB
+  /** 是否为黑白/极低饱和中性封面 */
+  isMonochrome: boolean
   // 兼容旧接口
   dominant: RGB
   lightVibrant: RGB
@@ -27,69 +35,18 @@ export interface PaletteResult {
   darkMuted: RGB
 }
 
-// 常量（对齐 Android HyperBackground.kt）
-const STRONG_HUE_CONFLICT_DEGREES = 105
+const HUE_BIN_COUNT = 24
+const CHROMATIC_MIN_CHROMA = 0.10
+const CHROMATIC_MIN_SATURATION = 0.15
+const MONOCHROME_CHROMATIC_AREA_THRESHOLD = 0.06
 const FALLBACK_COLOR: RGB = [128, 128, 128]
 
-enum ColorRole {
-  Base = 'Base',
-  Accent = 'Accent',
-  Light = 'Light',
-  Dark = 'Dark',
-  Bridge = 'Bridge',
+function wrapHue(h: number): number {
+  return ((h % 360) + 360) % 360
 }
 
-// 色彩空间工具
-function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
-  const nr = r / 255, ng = g / 255, nb = b / 255
-  const max = Math.max(nr, ng, nb), min = Math.min(nr, ng, nb)
-  const l = (max + min) / 2
-  if (max === min) return [0, 0, l]
-  const d = max - min
-  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
-  let h = 0
-  if (max === nr) h = ((ng - nb) / d + (ng < nb ? 6 : 0)) / 6
-  else if (max === ng) h = ((nb - nr) / d + 2) / 6
-  else h = ((nr - ng) / d + 4) / 6
-  // h 为 0..1，转为 0..360 度（对齐 Android ColorUtils.colorToHSL 输出）
-  return [h * 360, s, l]
-}
-
-function hslToRgb(h: number, s: number, l: number): RGB {
-  // h: 0..360 度
-  const hNorm = ((h % 360) + 360) % 360 / 360
-  if (s === 0) {
-    const v = Math.round(l * 255)
-    return [v, v, v]
-  }
-  const hue2rgb = (p: number, q: number, t: number) => {
-    if (t < 0) t += 1
-    if (t > 1) t -= 1
-    if (t < 1 / 6) return p + (q - p) * 6 * t
-    if (t < 1 / 2) return q
-    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6
-    return p
-  }
-  const q = l < 0.5 ? l * (1 + s) : l + s - l * s
-  const p = 2 * l - q
-  return [
-    Math.round(hue2rgb(p, q, hNorm + 1 / 3) * 255),
-    Math.round(hue2rgb(p, q, hNorm) * 255),
-    Math.round(hue2rgb(p, q, hNorm - 1 / 3) * 255),
-  ]
-}
-
-/** BT.709 luma（对齐 Android colorLuma） */
-function colorLuma(c: RGB): number {
-  return 0.2126 * (c[0] / 255) + 0.7152 * (c[1] / 255) + 0.0722 * (c[2] / 255)
-}
-
-function blendRgb(c1: RGB, c2: RGB, ratio: number): RGB {
-  return [
-    Math.round(c1[0] + (c2[0] - c1[0]) * ratio),
-    Math.round(c1[1] + (c2[1] - c1[1]) * ratio),
-    Math.round(c1[2] + (c2[2] - c1[2]) * ratio),
-  ]
+function clamp(v: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, v))
 }
 
 function hueDistanceDegrees(h1: number, h2: number): number {
@@ -97,407 +54,353 @@ function hueDistanceDegrees(h1: number, h2: number): number {
   return Math.min(diff, 360 - diff)
 }
 
-function clamp(v: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, v))
+function lerpHueShortest(h1: number, h2: number, t: number): number {
+  const diff = (((h2 - h1) % 360) + 540) % 360 - 180
+  return wrapHue(h1 + diff * clamp(t, 0, 1))
 }
 
-// Median-Cut
-function channelRange(pixels: RGB[], ch: 0 | 1 | 2): number {
-  let min = 255, max = 0
-  for (const p of pixels) {
-    if (p[ch] < min) min = p[ch]
-    if (p[ch] > max) max = p[ch]
+function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
+  const rf = r / 255
+  const gf = g / 255
+  const bf = b / 255
+  const maxVal = Math.max(rf, gf, bf)
+  const minVal = Math.min(rf, gf, bf)
+  const l = (maxVal + minVal) * 0.5
+  const d = maxVal - minVal
+  if (d <= 1e-6) return [0, 0, l]
+  const s = l > 0.5 ? d / (2 - maxVal - minVal) : d / (maxVal + minVal)
+  let h = 0
+  if (maxVal === rf) h = ((gf - bf) / d + (gf < bf ? 6 : 0)) * 60
+  else if (maxVal === gf) h = ((bf - rf) / d + 2) * 60
+  else h = ((rf - gf) / d + 4) * 60
+  return [wrapHue(h), clamp(s, 0, 1), clamp(l, 0, 1)]
+}
+
+function hslToRgb(h: number, s: number, l: number): RGB {
+  const hn = wrapHue(h) / 360
+  const sc = clamp(s, 0, 1)
+  const lc = clamp(l, 0, 1)
+  if (sc <= 1e-5) {
+    const v = Math.round(lc * 255)
+    return [v, v, v]
   }
-  return max - min
+  const q = lc < 0.5 ? lc * (1 + sc) : lc + sc - lc * sc
+  const p = 2 * lc - q
+  const hue2rgb = (tRaw: number): number => {
+    let t = tRaw
+    if (t < 0) t += 1
+    if (t > 1) t -= 1
+    if (t < 1 / 6) return p + (q - p) * 6 * t
+    if (t < 0.5) return q
+    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6
+    return p
+  }
+  return [
+    Math.round(clamp(hue2rgb(hn + 1 / 3), 0, 1) * 255),
+    Math.round(clamp(hue2rgb(hn), 0, 1) * 255),
+    Math.round(clamp(hue2rgb(hn - 1 / 3), 0, 1) * 255),
+  ]
 }
 
-function widestChannel(pixels: RGB[]): 0 | 1 | 2 {
-  const rr = channelRange(pixels, 0)
-  const gr = channelRange(pixels, 1)
-  const br = channelRange(pixels, 2)
-  if (rr >= gr && rr >= br) return 0
-  if (gr >= rr && gr >= br) return 1
-  return 2
+function colorLuma(c: RGB): number {
+  return 0.2126 * (c[0] / 255) + 0.7152 * (c[1] / 255) + 0.0722 * (c[2] / 255)
 }
 
-function averageColor(pixels: RGB[]): RGB {
-  if (pixels.length === 0) return [128, 128, 128]
-  let tr = 0, tg = 0, tb = 0
-  for (const p of pixels) { tr += p[0]; tg += p[1]; tb += p[2] }
-  const n = pixels.length
-  return [Math.round(tr / n), Math.round(tg / n), Math.round(tb / n)]
+function blendRgb(c1: RGB, c2: RGB, ratio: number): RGB {
+  const f = clamp(ratio, 0, 1)
+  const inv = 1 - f
+  return [
+    Math.round(c1[0] * inv + c2[0] * f),
+    Math.round(c1[1] * inv + c2[1] * f),
+    Math.round(c1[2] * inv + c2[2] * f),
+  ]
 }
 
-function medianCut(pixels: RGB[], maxBuckets: number): ColorBucket[] {
-  if (pixels.length === 0) return []
-  const buckets: RGB[][] = [pixels]
-
-  while (buckets.length < maxBuckets) {
-    let maxIdx = 0, maxLen = 0
-    for (let i = 0; i < buckets.length; i++) {
-      if (buckets[i].length > maxLen) {
-        maxLen = buckets[i].length
-        maxIdx = i
-      }
+function buildMonochromePalette(subtleHue: number, subtleSat: number, isDark: boolean): {
+  shaderColors: [RGB, RGB, RGB, RGB, RGB]
+  lightOffset: number
+  saturateOffset: number
+} {
+  const sat = clamp(subtleSat, 0, 0.055)
+  if (isDark) {
+    return {
+      shaderColors: [
+        hslToRgb(subtleHue, sat, 0.21),
+        hslToRgb(subtleHue, sat * 0.85, 0.32),
+        hslToRgb(subtleHue, sat * 0.70, 0.44),
+        hslToRgb(subtleHue, sat * 0.60, 0.09),
+        hslToRgb(subtleHue, sat * 0.80, 0.26),
+      ],
+      lightOffset: 0.0,
+      saturateOffset: 0.0,
     }
-    if (maxLen <= 1) break
-
-    const bucket = buckets[maxIdx]
-    const ch = widestChannel(bucket)
-    bucket.sort((a, b) => a[ch] - b[ch])
-    const mid = Math.floor(bucket.length / 2)
-    buckets.splice(maxIdx, 1, bucket.slice(0, mid), bucket.slice(mid))
   }
-
-  return buckets.map(b => ({
-    pixels: b,
-    average: averageColor(b),
-    population: b.length,
-  }))
-}
-
-// Android 对齐：角色色选取（buildDynamicBackgroundPalette）
-/** 对齐 Android colorfulnessScore */
-function colorfulnessScore(c: RGB): number {
-  const [, s, l] = rgbToHsl(c[0], c[1], c[2])
-  return s * (0.45 + Math.min(Math.abs(l - 0.5), 0.5))
-}
-
-/** 对齐 Android pickPaletteColor：取第一个非黑非零色 */
-function pickColor(...candidates: (RGB | null)[]): RGB {
-  for (const c of candidates) {
-    if (c && (c[0] !== 0 || c[1] !== 0 || c[2] !== 0)) return c
+  return {
+    shaderColors: [
+      hslToRgb(subtleHue, sat, 0.76),
+      hslToRgb(subtleHue, sat * 0.85, 0.66),
+      hslToRgb(subtleHue, sat * 0.70, 0.88),
+      hslToRgb(subtleHue, sat * 0.60, 0.52),
+      hslToRgb(subtleHue, sat * 0.80, 0.72),
+    ],
+    lightOffset: 0.04,
+    saturateOffset: 0.0,
   }
-  return FALLBACK_COLOR
 }
 
-/** 对齐 Android pickAccentPaletteColor：选色彩最丰富的 */
-function pickAccentColor(fallback: RGB, ...candidates: (RGB | null)[]): RGB {
-  const validColors = candidates.filter(
-    (c): c is RGB => c != null && (c[0] !== 0 || c[1] !== 0 || c[2] !== 0)
-  )
-  const best = validColors.reduce<RGB | null>((best, c) => {
-    if (!best) return c
-    return colorfulnessScore(c) > colorfulnessScore(best) ? c : best
-  }, null)
-  const selected = best && colorfulnessScore(best) >= 0.10 ? best : fallback
-  return ensureAccentColor(selected, fallback)
-}
-
-/** 对齐 Android ensureAccentColor：保证 accent 有最低饱和度 */
-function ensureAccentColor(color: RGB, fallback: RGB): RGB {
-  const [h, s, l] = rgbToHsl(color[0], color[1], color[2])
-  if (s >= 0.24) return color
-
-  const [fh, fs] = rgbToHsl(fallback[0], fallback[1], fallback[2])
-  const resolvedHue = s > 0.04 ? h : (fs > 0.04 ? fh : 320)
-  return hslToRgb(resolvedHue, 0.48, clamp(l, 0.40, 0.68))
-}
-
-function darkenColor(color: RGB, targetLightness: number): RGB {
-  const [h, s, l] = rgbToHsl(color[0], color[1], color[2])
-  return hslToRgb(h, s, Math.min(l, targetLightness))
-}
-
-/** 对齐 Android softenPaletteColor：色彩散布逻辑 */
-function softenPaletteColor(
-  rawColor: RGB,
-  anchorColor: RGB,
+function buildChromaticPalette(
+  primary: AnalyzedSwatch,
+  vividPrimary: AnalyzedSwatch,
+  secondary: AnalyzedSwatch | null,
   isDark: boolean,
-  role: ColorRole
-): RGB {
-  const rawHsl = rgbToHsl(rawColor[0], rawColor[1], rawColor[2])
-  const anchorHsl = rgbToHsl(anchorColor[0], anchorColor[1], anchorColor[2])
+): {
+  shaderColors: [RGB, RGB, RGB, RGB, RGB]
+  lightOffset: number
+  saturateOffset: number
+} {
+  const pH = primary.h
+  const pS = primary.s
+  const vH = vividPrimary.h
+  const vS = vividPrimary.s
 
-  // 色相冲突检测
-  const hueConflict =
-    hueDistanceDegrees(rawHsl[0], anchorHsl[0]) > STRONG_HUE_CONFLICT_DEGREES &&
-    rawHsl[1] > 0.28 &&
-    anchorHsl[1] > 0.20
+  // Base: 沉稳厚实的丝绒底色
+  const c0 = hslToRgb(
+    pH,
+    clamp(pS * 0.92, 0.32, isDark ? 0.68 : 0.56),
+    isDark ? clamp(primary.l * 0.35 + 0.16, 0.20, 0.32) : 0.62,
+  )
+  // Accent: 主光云（最有视觉识别度的流光主团）
+  const c1 = hslToRgb(
+    vH,
+    clamp(vS * 1.05, 0.46, isDark ? 0.82 : 0.70),
+    isDark ? clamp(vividPrimary.l * 0.35 + 0.24, 0.34, 0.48) : 0.68,
+  )
+  // Light: 第二主题色（或同系 +24° 柔和邻近亮光），避免撞色发脏
+  const c2 = secondary
+    ? hslToRgb(
+      secondary.h,
+      clamp(secondary.s * 0.92, 0.34, isDark ? 0.72 : 0.62),
+      isDark ? clamp(secondary.l * 0.35 + 0.28, 0.40, 0.54) : 0.78,
+    )
+    : hslToRgb(
+      wrapHue(pH + 24),
+      clamp(vS * 0.90, 0.38, isDark ? 0.74 : 0.62),
+      isDark ? 0.46 : 0.80,
+    )
+  // Dark: 深邃基底阴影，撑起光影明暗对比
+  const c3 = hslToRgb(
+    wrapHue(pH - 12),
+    clamp(pS * 0.78, 0.28, isDark ? 0.58 : 0.48),
+    isDark ? 0.10 : 0.36,
+  )
+  // Bridge: 在 HSL 空间短弧过渡（若互补色距 > 125° 则取 -26° 邻近色，杜绝 sRGB 混出泥灰）
+  const bridgeHue = secondary && hueDistanceDegrees(pH, secondary.h) <= 125
+    ? lerpHueShortest(pH, secondary.h, 0.45)
+    : wrapHue(pH - 26)
+  const c4 = hslToRgb(
+    bridgeHue,
+    clamp(pS * 0.88, 0.36, isDark ? 0.72 : 0.60),
+    isDark ? 0.30 : 0.66,
+  )
 
-  // 对齐 Android anchorBlend 配置
-  const anchorBlend = (() => {
-    switch (role) {
-      case ColorRole.Base: return 0.08
-      case ColorRole.Accent: return hueConflict ? 0.18 : 0.04
-      case ColorRole.Light: return hueConflict ? 0.24 : 0.08
-      case ColorRole.Dark: return hueConflict ? 0.42 : 0.22
-      case ColorRole.Bridge: return 0.20
-    }
-  })()
+  const luma = colorLuma(c0)
+  const lightOffset = clamp(isDark ? -0.04 + 0.08 * (luma - 0.35) : 0.06, -0.08, 0.08)
+  const saturateOffset = isDark ? 0.18 : 0.12
 
-  const blended = blendRgb(rawColor, anchorColor, anchorBlend)
-  const hsl = rgbToHsl(blended[0], blended[1], blended[2])
-
-  // 饱和度调整（对齐 Android）
-  const saturationScale = (() => {
-    switch (role) {
-      case ColorRole.Base: return 0.94
-      case ColorRole.Accent: return 1.14
-      case ColorRole.Light: return 1.02
-      case ColorRole.Dark: return 0.76
-      case ColorRole.Bridge: return 0.96
-    }
-  })()
-
-  const saturationMax = role === ColorRole.Accent
-    ? (isDark ? 0.70 : 0.64)
-    : (isDark ? 0.64 : 0.56)
-
-  const saturationFloor = (() => {
-    if (hsl[1] < 0.05) {
-      return role === ColorRole.Accent ? 0.30 : 0
-    }
-    if (role === ColorRole.Dark) return 0.10
-    if (role === ColorRole.Accent) return 0.30
-    return 0.14
-  })()
-
-  hsl[1] = clamp(hsl[1] * saturationScale, saturationFloor, saturationMax)
-
-  // 亮度调整（对齐 Android targetLightness / lightnessBlend）
-  const targetLightnessMap = (() => {
-    switch (role) {
-      case ColorRole.Base: return isDark ? 0.34 : 0.58
-      case ColorRole.Accent: return isDark ? 0.48 : 0.66
-      case ColorRole.Light: return isDark ? 0.62 : 0.82
-      case ColorRole.Dark: return isDark ? 0.18 : 0.34
-      case ColorRole.Bridge: return isDark ? 0.46 : 0.66
-    }
-  })()
-
-  const lightnessBlend = (() => {
-    switch (role) {
-      case ColorRole.Base: return 0.18
-      case ColorRole.Accent: return 0.18
-      case ColorRole.Light: return 0.24
-      case ColorRole.Dark: return 0.34
-      case ColorRole.Bridge: return 0.20
-    }
-  })()
-
-  const minL = isDark ? 0.12 : 0.28
-  const maxL = isDark ? 0.66 : 0.86
-  hsl[2] = clamp(hsl[2] + (targetLightnessMap - hsl[2]) * lightnessBlend, minL, maxL)
-
-  return hslToRgb(hsl[0], hsl[1], hsl[2])
-}
-
-// 角色色提取（从 Median-Cut buckets 推导，模拟 AndroidX Palette swatch 分类）
-interface SwatchSet {
-  dominant: RGB | null
-  vibrant: RGB | null
-  lightVibrant: RGB | null
-  darkVibrant: RGB | null
-  muted: RGB | null
-  lightMuted: RGB | null
-  darkMuted: RGB | null
-}
-
-interface ScoredSwatch {
-  color: RGB
-  h: number
-  s: number
-  l: number
-  pop: number
-}
-
-interface SwatchTarget {
-  minS: number
-  targetS: number
-  maxS: number
-  minL: number
-  targetL: number
-  maxL: number
-}
-
-const TARGET_LIGHT_VIBRANT: SwatchTarget = {
-  minS: 0.35, targetS: 1.0, maxS: 1.0,
-  minL: 0.55, targetL: 0.74, maxL: 1.0,
-}
-const TARGET_VIBRANT: SwatchTarget = {
-  minS: 0.35, targetS: 1.0, maxS: 1.0,
-  minL: 0.30, targetL: 0.50, maxL: 0.70,
-}
-const TARGET_DARK_VIBRANT: SwatchTarget = {
-  minS: 0.35, targetS: 1.0, maxS: 1.0,
-  minL: 0.0, targetL: 0.26, maxL: 0.45,
-}
-const TARGET_LIGHT_MUTED: SwatchTarget = {
-  minS: 0.0, targetS: 0.30, maxS: 0.40,
-  minL: 0.55, targetL: 0.74, maxL: 1.0,
-}
-const TARGET_MUTED: SwatchTarget = {
-  minS: 0.0, targetS: 0.30, maxS: 0.40,
-  minL: 0.30, targetL: 0.50, maxL: 0.70,
-}
-const TARGET_DARK_MUTED: SwatchTarget = {
-  minS: 0.0, targetS: 0.30, maxS: 0.40,
-  minL: 0.0, targetL: 0.26, maxL: 0.45,
-}
-
-function classifySwatches(buckets: ColorBucket[]): SwatchSet {
-  if (buckets.length === 0) {
-    return { dominant: null, vibrant: null, lightVibrant: null, darkVibrant: null, muted: null, lightMuted: null, darkMuted: null }
+  return {
+    shaderColors: [c0, c1, c2, c3, c4],
+    lightOffset,
+    saturateOffset,
   }
-
-  const sorted = [...buckets].sort((a, b) => b.population - a.population)
-  const dominant = sorted[0].average
-  const maxPopulation = sorted[0].population
-
-  const withHsl: ScoredSwatch[] = buckets.map(b => {
-    const [h, s, l] = rgbToHsl(b.average[0], b.average[1], b.average[2])
-    return { color: b.average, h, s, l, pop: b.population }
-  })
-
-  const used = new Set<string>()
-  const lightVibrant = selectTargetSwatch(withHsl, TARGET_LIGHT_VIBRANT, maxPopulation, used)
-  const vibrant = selectTargetSwatch(withHsl, TARGET_VIBRANT, maxPopulation, used)
-  const darkVibrant = selectTargetSwatch(withHsl, TARGET_DARK_VIBRANT, maxPopulation, used)
-  const lightMuted = selectTargetSwatch(withHsl, TARGET_LIGHT_MUTED, maxPopulation, used)
-  const muted = selectTargetSwatch(withHsl, TARGET_MUTED, maxPopulation, used)
-  const darkMuted = selectTargetSwatch(withHsl, TARGET_DARK_MUTED, maxPopulation, used)
-
-  return { dominant, vibrant, lightVibrant, darkVibrant, muted, lightMuted, darkMuted }
 }
 
-function selectTargetSwatch(
-  swatches: ScoredSwatch[],
-  target: SwatchTarget,
-  maxPopulation: number,
-  used: Set<string>,
-): RGB | null {
-  const candidates = swatches
-    .filter(s =>
-      s.s >= target.minS && s.s <= target.maxS &&
-      s.l >= target.minL && s.l <= target.maxL &&
-      !used.has(colorKey(s.color))
-    )
-    .sort((a, b) =>
-      targetScore(b, target, maxPopulation) - targetScore(a, target, maxPopulation)
-    )
-
-  const selected = candidates[0]?.color ?? null
-  if (selected) used.add(colorKey(selected))
-  return selected
+function computeAccentBg(base: RGB, isDark: boolean): RGB {
+  const [h, s, l] = rgbToHsl(base[0], base[1], base[2])
+  const chroma = (Math.max(base[0], base[1], base[2]) - Math.min(base[0], base[1], base[2])) / 255
+  const isNeutral = chroma < 0.06 || s < 0.08
+  const targetS = isNeutral
+    ? Math.min(s * 0.35, 0.03)
+    : (isDark ? Math.min(s * 0.42, 0.34) : Math.min(s * 0.32, 0.24))
+  const targetL = isDark
+    ? (isNeutral ? 0.14 : clamp(l, 0.16, 0.24))
+    : 0.90
+  const adjusted = hslToRgb(h, targetS, targetL)
+  const neutral: RGB = isDark ? [18, 18, 18] : [255, 255, 255]
+  return blendRgb(adjusted, neutral, isDark ? 0.20 : 0.28)
 }
 
-function targetScore(swatch: ScoredSwatch, target: SwatchTarget, maxPopulation: number): number {
-  const saturationScore = 1 - Math.abs(swatch.s - target.targetS)
-  const lightnessScore = 1 - Math.abs(swatch.l - target.targetL)
-  const populationScore = maxPopulation > 0 ? swatch.pop / maxPopulation : 0
-  return 0.24 * saturationScore + 0.52 * lightnessScore + 0.24 * populationScore
-}
-
-function colorKey(c: RGB): string {
-  return `${c[0]},${c[1]},${c[2]}`
-}
-
-// 主入口（对齐 Android buildDynamicBackgroundPalette）
+/**
+ * 主入口：按 5-bit 量化统计像素分布，再用 24 色相桶聚合主色相族（对齐 Android CoverArtColorCache）。
+ */
 export function extractPalette(
-  imageData: ImageData,
-  maxColors = 16,
+  imageData: { data: Uint8ClampedArray | number[]; width: number; height: number },
+  _maxColors = 16,
   isDark = true,
 ): PaletteResult {
   const { data, width, height } = imageData
-  const pixels: RGB[] = []
+  const buckets = new Map<number, { r: number; g: number; b: number; count: number }>()
+  let totalPixels = 0
 
-  for (let i = 0; i < width * height; i++) {
+  const count = width * height
+  for (let i = 0; i < count; i++) {
     const idx = i * 4
     const alpha = data[idx + 3] ?? 255
-    if (alpha < 8) continue
-    pixels.push([data[idx], data[idx + 1], data[idx + 2]])
+    if (alpha < 128) continue
+    const r = data[idx]
+    const g = data[idx + 1]
+    const b = data[idx + 2]
+    const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3)
+    const entry = buckets.get(key)
+    if (entry) {
+      entry.r += r
+      entry.g += g
+      entry.b += b
+      entry.count += 1
+    } else {
+      buckets.set(key, { r, g, b, count: 1 })
+    }
+    totalPixels += 1
   }
 
-  const buckets = medianCut(pixels, maxColors)
-  const swatches = classifySwatches(buckets)
+  if (totalPixels === 0) {
+    const mono = buildMonochromePalette(215, 0.01, isDark)
+    const bg = computeAccentBg(FALLBACK_COLOR, isDark)
+    return {
+      shaderColors: mono.shaderColors,
+      lightOffset: mono.lightOffset,
+      saturateOffset: mono.saturateOffset,
+      accentBg: bg,
+      seedColor: FALLBACK_COLOR,
+      primaryColor: mono.shaderColors[0],
+      isMonochrome: true,
+      dominant: mono.shaderColors[0],
+      lightVibrant: mono.shaderColors[1],
+      muted: mono.shaderColors[2],
+      darkMuted: mono.shaderColors[3],
+    }
+  }
 
-  // 主色优先 dominant/vibrant，避免线稿黄封面被 muted 粉灰抢走
-  // Android 虽先 muted，但桌面端大面积纯色封面用 dominant 更稳
-  const baseColor = pickColor(
-    swatches.dominant,
-    swatches.vibrant,
-    swatches.muted,
-    swatches.darkMuted,
-    swatches.lightMuted,
+  const analyzed: AnalyzedSwatch[] = []
+  for (const b of buckets.values()) {
+    const rgb: RGB = [
+      Math.round(b.r / b.count),
+      Math.round(b.g / b.count),
+      Math.round(b.b / b.count),
+    ]
+    const [h, s, l] = rgbToHsl(rgb[0], rgb[1], rgb[2])
+    const chroma = (Math.max(rgb[0], rgb[1], rgb[2]) - Math.min(rgb[0], rgb[1], rgb[2])) / 255
+    const bin = ((Math.floor(h / (360 / HUE_BIN_COUNT)) % HUE_BIN_COUNT) + HUE_BIN_COUNT) % HUE_BIN_COUNT
+    analyzed.push({ rgb, h, s, l, chroma, area: b.count / totalPixels, bin })
+  }
+
+  const chromatic = analyzed.filter(
+    sw => sw.chroma >= CHROMATIC_MIN_CHROMA && sw.s >= CHROMATIC_MIN_SATURATION && sw.l >= 0.08 && sw.l <= 0.92,
   )
-  const accentColor = pickAccentColor(
-    baseColor,
-    swatches.vibrant,
-    swatches.lightVibrant,
-    swatches.darkVibrant,
-    swatches.dominant,
-    swatches.muted,
+  const chromaticArea = chromatic.reduce((acc, sw) => acc + sw.area, 0)
+
+  // 黑白 / 极低饱和老唱片封面：保持克制炭灰/暖银阶，严禁强行染粉或硬塞色相
+  if (chromatic.length === 0 || chromaticArea < MONOCHROME_CHROMATIC_AREA_THRESHOLD) {
+    const subtle = analyzed
+      .filter(sw => sw.l >= 0.14 && sw.l <= 0.84 && sw.chroma >= 0.02)
+      .sort((a, b) => b.area - a.area)[0]
+    const subtleHue = subtle?.h ?? 215
+    const subtleSat = clamp((subtle?.s ?? 0) * 0.45, 0, 0.055)
+    const neutralSeed = hslToRgb(subtleHue, Math.min(subtleSat, 0.03), 0.50)
+    const mono = buildMonochromePalette(subtleHue, subtleSat, isDark)
+    return {
+      shaderColors: mono.shaderColors,
+      lightOffset: mono.lightOffset,
+      saturateOffset: mono.saturateOffset,
+      accentBg: computeAccentBg(neutralSeed, isDark),
+      seedColor: neutralSeed,
+      primaryColor: mono.shaderColors[0],
+      isMonochrome: true,
+      dominant: mono.shaderColors[0],
+      lightVibrant: mono.shaderColors[1],
+      muted: mono.shaderColors[2],
+      darkMuted: mono.shaderColors[3],
+    }
+  }
+
+  // 24 色相桶聚合面积，防止摄影渐变主色被拆散后输给 3% 边角红条/黄标
+  const binArea = new Float64Array(HUE_BIN_COUNT)
+  for (const sw of chromatic) binArea[sw.bin] += sw.area
+  const smoothedShare = new Float64Array(HUE_BIN_COUNT)
+  for (let i = 0; i < HUE_BIN_COUNT; i++) {
+    const prev = binArea[(i - 1 + HUE_BIN_COUNT) % HUE_BIN_COUNT]
+    const next = binArea[(i + 1) % HUE_BIN_COUNT]
+    smoothedShare[i] = (prev * 0.5 + binArea[i] + next * 0.5) / chromaticArea
+  }
+
+  const swatchScore = (sw: AnalyzedSwatch): number => {
+    const familyShare = clamp(smoothedShare[sw.bin], 0, 1)
+    const midtone = clamp(1 - Math.abs(sw.l - 0.46) * 1.55, 0.12, 1)
+    const sat = 0.35 + 0.65 * Math.min(sw.s, 0.88)
+    const smallClusterPenalty = familyShare < 0.10 ? 0.28 : (familyShare < 0.16 ? 0.58 : 1)
+    return (0.60 * familyShare + 0.22 * sat + 0.18 * midtone) * smallClusterPenalty
+  }
+
+  let primary = chromatic[0]
+  let bestScore = -1
+  for (const sw of chromatic) {
+    const score = swatchScore(sw)
+    if (score > bestScore) {
+      bestScore = score
+      primary = sw
+    }
+  }
+
+  const primaryFamily = chromatic.filter(sw => hueDistanceDegrees(sw.h, primary.h) <= 26)
+  let seedSwatch = primary
+  let bestSeedScore = -1
+  for (const sw of primaryFamily) {
+    const cleanMid = clamp(1 - Math.abs(sw.l - 0.48) * 1.8, 0.1, 1)
+    const cleanSat = clamp(sw.s, 0.20, 0.85)
+    const score = 0.45 * (sw.area / chromaticArea) + 0.35 * cleanMid + 0.20 * cleanSat
+    if (score > bestSeedScore) {
+      bestSeedScore = score
+      seedSwatch = sw
+    }
+  }
+
+  const secondaryCandidates = chromatic.filter(
+    sw => hueDistanceDegrees(sw.h, primary.h) >= 32 && smoothedShare[sw.bin] >= 0.12,
   )
-  const lightColor = pickColor(swatches.lightVibrant, swatches.lightMuted, accentColor, baseColor)
-  const darkColor = pickColor(
-    swatches.darkVibrant,
-    swatches.darkMuted,
-    darkenColor(accentColor, isDark ? 0.44 : 0.34),
-    swatches.muted,
-    baseColor,
-  )
-  const bridgeColor = blendRgb(blendRgb(accentColor, lightColor, 0.50), baseColor, 0.24)
+  let secondary: AnalyzedSwatch | null = null
+  let bestSecScore = -1
+  for (const sw of secondaryCandidates) {
+    const familyShare = clamp(smoothedShare[sw.bin], 0, 1)
+    const midtone = clamp(1 - Math.abs(sw.l - 0.50) * 1.4, 0.15, 1)
+    const score = 0.55 * familyShare + 0.25 * Math.min(sw.s, 0.85) + 0.20 * midtone
+    if (score > bestSecScore) {
+      bestSecScore = score
+      secondary = sw
+    }
+  }
 
-  // softenPaletteColor 对每个角色做色彩散布
-  const softenedBase = softenPaletteColor(baseColor, baseColor, isDark, ColorRole.Base)
-  const softenedAccent = softenPaletteColor(accentColor, baseColor, isDark, ColorRole.Accent)
-  const softenedLight = softenPaletteColor(lightColor, baseColor, isDark, ColorRole.Light)
-  const softenedDark = softenPaletteColor(darkColor, baseColor, isDark, ColorRole.Dark)
-  const softenedBridge = softenPaletteColor(bridgeColor, baseColor, isDark, ColorRole.Bridge)
+  let vividPrimary = primary
+  let bestVividScore = -1
+  for (const sw of primaryFamily) {
+    const vividness = sw.s * clamp(1 - Math.abs(sw.l - 0.48) * 1.5, 0.15, 1)
+    const score = vividness * (0.4 + sw.area / chromaticArea)
+    if (score > bestVividScore) {
+      bestVividScore = score
+      vividPrimary = sw
+    }
+  }
 
-  const shaderColors: [RGB, RGB, RGB, RGB, RGB] = [
-    softenedBase,
-    softenedAccent,
-    softenedLight,
-    softenedDark,
-    softenedBridge,
-  ]
-
-  // 计算 shader 偏移（对齐 Android buildDynamicBackgroundShaderPalette）
-  const lumaValue = colorLuma(softenedBase)
-  const lightOffset = clamp(
-    isDark
-      ? -0.06 + 0.12 * (lumaValue - 0.5)
-      : 0.08 + 0.10 * (0.5 - lumaValue),
-    -0.12,
-    0.12,
-  )
-  const saturateOffset = isDark ? 0.24 : 0.16
-
-  const accentBg = computeAccentBg(baseColor, isDark)
-
+  const built = buildChromaticPalette(primary, vividPrimary, secondary, isDark)
   return {
-    shaderColors,
-    lightOffset,
-    saturateOffset,
-    accentBg,
-    primaryColor: softenedBase,
-    // 兼容旧接口
-    dominant: softenedBase,
-    lightVibrant: softenedAccent,
-    muted: softenedLight,
-    darkMuted: softenedDark,
+    shaderColors: built.shaderColors,
+    lightOffset: built.lightOffset,
+    saturateOffset: built.saturateOffset,
+    accentBg: computeAccentBg(seedSwatch.rgb, isDark),
+    seedColor: seedSwatch.rgb,
+    primaryColor: built.shaderColors[0],
+    isMonochrome: false,
+    dominant: built.shaderColors[0],
+    lightVibrant: built.shaderColors[1],
+    muted: built.shaderColors[2],
+    darkMuted: built.shaderColors[3],
   }
-}
-
-function computeAccentBg(dominant: RGB, isDark: boolean): RGB {
-  let [h, s, l] = rgbToHsl(dominant[0], dominant[1], dominant[2])
-  // 抑制无意义的低饱和粉偏（常见于线稿/皮肤噪点），保留高饱和主色
-  if (s < 0.18 && (h < 0.05 || h > 0.90 || (h > 0.85 && h < 0.98))) {
-    s = 0
-  }
-  // 提升主色饱和参与度，让黄封面更接近黄色而不是粉紫
-  const targetS = isDark
-    ? Math.min(Math.max(s, 0.12) * 0.55, 0.42)
-    : Math.min(Math.max(s, 0.10) * 0.42, 0.32)
-  const targetL = isDark ? clamp(l * 0.55 + 0.12, 0.18, 0.32) : 0.90
-  const adjusted = hslToRgb(h, targetS, targetL)
-  const neutral: RGB = isDark ? [18, 18, 18] : [255, 255, 255]
-  const blend = isDark ? 0.18 : 0.28
-  return [
-    Math.round(adjusted[0] * (1 - blend) + neutral[0] * blend),
-    Math.round(adjusted[1] * (1 - blend) + neutral[1] * blend),
-    Math.round(adjusted[2] * (1 - blend) + neutral[2] * blend),
-  ]
 }

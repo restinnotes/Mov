@@ -23,6 +23,7 @@ import { usePlayerStore } from '@/stores/player'
 import { useToastStore } from '@/stores/toast'
 import { useMovWorkspaceStore } from '@/stores/movWorkspace'
 import { ClassicalLowPower } from '@/classical'
+import type { NowPlayingBackgroundMode } from '@/modules/playback/nowPlayingVisual'
 import BilibiliCoverImage from '@/components/BilibiliCoverImage.vue'
 import MovSourceMark from '@/components/mov/MovSourceMark.vue'
 import MovIcon from '@/components/mov/MovIcon.vue'
@@ -56,7 +57,7 @@ const downloadStore = useDownloadStore()
 const player = usePlayerStore()
 const toast = useToastStore()
 const {
-  darkMode, themeColor: selectedColor, locale, coverStyle,
+  darkMode, themeColor: selectedColor, locale, coverStyle, coverAspectMode,
   defaultScreen, showCoverBadge, showNowPlayingTitle, showToolbarDock,
   showQualitySwitch, showAudioCodec, showAudioSpec, lyricFontScale,
   crossfade, normalizeVolume,
@@ -65,8 +66,8 @@ const {
   keepProgress, keepPlaybackMode, trackClickMode,
   showTranslation, lyricBlur, lyricBlurAmount,
   cloudMusicOffset, qqMusicOffset,
-  advancedLyrics, dynamicBackground, dynamicColor, audioReactive,
-  coverBlurBg, coverBlurAmount, coverBlurDarken,
+  advancedLyrics, nowPlayingBackgroundMode, dynamicColor,
+  coverBlurAmount, coverBlurDarken,
   neteaseQuality, qqMusicQuality, youtubeQuality, biliQuality,
   bypassProxy, internationalizationEnabled, biliTranslateEnabled,
   bilibiliEnabled, neteaseEnabled, qqEnabled, youtubeEnabled,
@@ -164,14 +165,28 @@ watch(selectedColor, value => {
   activeColorKey.value = value
 })
 
-// 动态背景与封面模糊互斥（对齐 Android effectiveDynamicBackgroundEnabled = dynamic && !coverBlur）:
-// 启用一方即关闭另一方，避免 coverBlurBg 残留导致动态背景开关看似失效
-watch(dynamicBackground, on => {
-  if (on && coverBlurBg.value) coverBlurBg.value = false
-})
-watch(coverBlurBg, on => {
-  if (on && dynamicBackground.value) dynamicBackground.value = false
-})
+const nowPlayingBgModeOptions = computed<Array<{ value: NowPlayingBackgroundMode; title: string; desc: string }>>(() => [
+  {
+    value: 'solid_accent',
+    title: t('settings.np_bg_solid_title'),
+    desc: t('settings.np_bg_solid_desc'),
+  },
+  {
+    value: 'cover_blur',
+    title: t('settings.np_bg_cover_blur_title'),
+    desc: t('settings.np_bg_cover_blur_desc'),
+  },
+  {
+    value: 'hyper_balanced',
+    title: t('settings.np_bg_hyper_balanced_title'),
+    desc: t('settings.np_bg_hyper_balanced_desc'),
+  },
+  {
+    value: 'hyper_full',
+    title: t('settings.np_bg_hyper_full_title'),
+    desc: t('settings.np_bg_hyper_full_desc'),
+  },
+])
 
 // 文件日志开关仅在下次启动生效（受插件限制）：用户切换时提示需重启。
 // 用 @change 而非 watch，避免启动 hydrate 时误触发提示
@@ -752,6 +767,12 @@ const trackClickModeOptions = computed(() => [
 const coverStyleOptions = computed(() => [
   { value: 'disc', label: t('settings.cover_style_disc') },
   { value: 'card', label: t('settings.cover_style_card') },
+])
+
+// 封面比例选项
+const coverAspectOptions = computed(() => [
+  { value: 'square' as const, label: t('settings.cover_aspect_square') },
+  { value: 'platform' as const, label: t('settings.cover_aspect_platform') },
 ])
 
 // 背景图片选择
@@ -1774,6 +1795,7 @@ function confirmDataSaverChange() {
             </div>
             <div class="setting-info">
               <div class="setting-title">{{ t('settings.theme_color') }}</div>
+              <div class="setting-desc">{{ t('settings.theme_color_static_desc') }}</div>
               <div class="color-row" :style="dynamicColor ? { opacity: 0.4, pointerEvents: 'none' } : undefined">
                 <button
                   v-for="c in presetColors" :key="c.key"
@@ -1795,6 +1817,78 @@ function confirmDataSaverChange() {
               <div class="setting-desc">{{ t('settings.dynamic_color_desc') }}</div>
             </div>
             <label class="m3-switch"><input type="checkbox" v-model="dynamicColor" /><span class="track"><span class="thumb"><span v-if="dynamicColor" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
+          </div>
+
+          <div class="setting-card np-bg-mode-card">
+            <div class="setting-icon-wrap"><span class="material-symbols-rounded">wallpaper</span></div>
+            <div class="setting-info">
+              <div class="setting-title">{{ t('settings.np_visual_section') }}</div>
+              <div class="setting-desc">{{ t('settings.np_visual_section_desc') }}</div>
+              <div class="np-bg-mode-list">
+                <button
+                  v-for="opt in nowPlayingBgModeOptions"
+                  :key="opt.value"
+                  type="button"
+                  class="np-bg-mode-option"
+                  :class="{ active: nowPlayingBackgroundMode === opt.value }"
+                  @click="settings.setNowPlayingBackgroundMode(opt.value)"
+                >
+                  <div class="np-bg-mode-option__text">
+                    <span class="np-bg-mode-option__title">{{ opt.title }}</span>
+                    <span class="np-bg-mode-option__desc">{{ opt.desc }}</span>
+                  </div>
+                  <span v-if="nowPlayingBackgroundMode === opt.value" class="material-symbols-rounded np-bg-mode-option__check">check_circle</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <template v-if="nowPlayingBackgroundMode === 'cover_blur'">
+            <div class="setting-card sub-card">
+              <div class="setting-info">
+                <div class="setting-title">{{ t('settings.blur_amount') }}</div>
+                <EditableRangeValue
+                  v-model="coverBlurAmount"
+                  class="setting-desc"
+                  :min="0"
+                  :max="500"
+                  :step="5"
+                  :display-value="coverBlurAmount.toFixed(0)"
+                  :aria-label="t('settings.blur_amount')"
+                />
+              </div>
+              <input type="range" class="m3-slider" v-model.number="coverBlurAmount" min="0" max="500" step="5" />
+            </div>
+            <div class="setting-card sub-card">
+              <div class="setting-info">
+                <div class="setting-title">{{ t('settings.bg_darken') }}</div>
+                <EditableRangeValue
+                  v-model="coverBlurDarken"
+                  class="setting-desc"
+                  :min="0"
+                  :max="0.8"
+                  :step="0.05"
+                  :inputScale="100"
+                  :display-value="`${(coverBlurDarken * 100).toFixed(0)}%`"
+                  input-suffix="%"
+                  :aria-label="t('settings.bg_darken')"
+                />
+              </div>
+              <input type="range" class="m3-slider" v-model.number="coverBlurDarken" min="0" max="0.8" step="0.05" />
+            </div>
+          </template>
+
+          <div class="setting-card">
+            <div class="setting-icon-wrap"><span class="material-symbols-rounded">aspect_ratio</span></div>
+            <div class="setting-info">
+              <div class="setting-title">{{ t('settings.cover_aspect_mode') }}</div>
+              <div class="setting-desc">
+                {{ coverAspectMode === 'platform' ? t('settings.cover_aspect_platform_desc') : t('settings.cover_aspect_square_desc') }}
+              </div>
+            </div>
+            <div class="chip-row">
+              <button v-for="o in coverAspectOptions" :key="o.value" class="m3-chip" :class="{ active: coverAspectMode === o.value }" @click="coverAspectMode = o.value">{{ o.label }}</button>
+            </div>
           </div>
 
           <div class="setting-card">
@@ -1944,70 +2038,6 @@ function confirmDataSaverChange() {
                 </div>
                 <input type="range" class="m3-slider" v-model.number="backgroundImageAlpha" min="0" max="1" step="0.05" />
               </div>
-            </template>
-
-            <template v-if="!ClassicalLowPower.enabled">
-              <div class="setting-card">
-                <div class="setting-icon-wrap"><span class="material-symbols-rounded">wallpaper</span></div>
-                <div class="setting-info">
-                  <div class="setting-title">{{ t('settings.dynamic_bg') }}</div>
-                  <div class="setting-desc">{{ t('settings.dynamic_bg_desc') }}</div>
-                </div>
-                <label class="m3-switch"><input type="checkbox" v-model="dynamicBackground" /><span class="track"><span class="thumb"><span v-if="dynamicBackground" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-              </div>
-
-              <div v-if="dynamicBackground" class="setting-card sub-card">
-                <div class="setting-icon-wrap"><span class="material-symbols-rounded">graphic_eq</span></div>
-                <div class="setting-info">
-                  <div class="setting-title">{{ t('settings.audio_reactive') }}</div>
-                  <div class="setting-desc">{{ t('settings.audio_reactive_desc') }}</div>
-                </div>
-                <label class="m3-switch"><input type="checkbox" v-model="audioReactive" /><span class="track"><span class="thumb"><span v-if="audioReactive" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-              </div>
-
-              <div class="setting-card">
-                <div class="setting-icon-wrap"><span class="material-symbols-rounded">blur_circular</span></div>
-                <div class="setting-info">
-                  <div class="setting-title">{{ t('settings.cover_blur') }}</div>
-                  <div class="setting-desc">{{ t('settings.cover_blur_desc') }}</div>
-                </div>
-                <label class="m3-switch"><input type="checkbox" v-model="coverBlurBg" /><span class="track"><span class="thumb"><span v-if="coverBlurBg" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
-              </div>
-
-              <template v-if="coverBlurBg">
-                <div class="setting-card sub-card">
-                  <div class="setting-info">
-                    <div class="setting-title">{{ t('settings.blur_amount') }}</div>
-                    <EditableRangeValue
-                      v-model="coverBlurAmount"
-                      class="setting-desc"
-                      :min="0"
-                      :max="500"
-                      :step="10"
-                      :display-value="coverBlurAmount.toFixed(1)"
-                      :aria-label="t('settings.blur_amount')"
-                    />
-                  </div>
-                  <input type="range" class="m3-slider" v-model.number="coverBlurAmount" min="0" max="500" step="10" />
-                </div>
-                <div class="setting-card sub-card">
-                  <div class="setting-info">
-                    <div class="setting-title">{{ t('settings.bg_darken') }}</div>
-                    <EditableRangeValue
-                      v-model="coverBlurDarken"
-                      class="setting-desc"
-                      :min="0"
-                      :max="0.8"
-                      :step="0.05"
-                      :inputScale="100"
-                      :display-value="`${(coverBlurDarken * 100).toFixed(0)}%`"
-                      input-suffix="%"
-                      :aria-label="t('settings.bg_darken')"
-                    />
-                  </div>
-                  <input type="range" class="m3-slider" v-model.number="coverBlurDarken" min="0" max="0.8" step="0.05" />
-                </div>
-              </template>
             </template>
 
             <template v-if="!ClassicalLowPower.lyricsDisabled">
@@ -2194,24 +2224,33 @@ function confirmDataSaverChange() {
             </div>
           </div>
 
-          <template v-if="!ClassicalLowPower.enabled">
-          <div class="section-label clickable" @click="toggleSection('playback_advanced')">
-            <span class="material-symbols-rounded" style="font-size: 18px">graphic_eq</span>
-            <span>{{ t('settings.playback_advanced') }}</span>
-            <span class="material-symbols-rounded section-arrow" :class="{ expanded: isExpanded('playback_advanced') }">expand_more</span>
+          <!-- 古典模式已禁用交叉淡入淡出，直接平铺「自动音量均衡」，不套误导性的「淡入淡出（进阶）」折叠壳 -->
+          <div v-if="ClassicalLowPower.enabled" class="setting-card">
+            <div class="setting-icon-wrap"><span class="material-symbols-rounded">graphic_eq</span></div>
+            <div class="setting-info">
+              <div class="setting-title">{{ t('settings.normalize') }}</div>
+              <div class="setting-desc">{{ t('settings.normalize_desc') }}</div>
+            </div>
+            <label class="m3-switch"><input type="checkbox" v-model="normalizeVolume" /><span class="track"><span class="thumb"><span v-if="normalizeVolume" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
           </div>
 
-          <Transition @enter="onExpandEnter" @after-enter="onExpandAfterEnter" @leave="onExpandLeave" @after-leave="onExpandAfterLeave"><div v-if="isExpanded('playback_advanced')">
-            <div class="setting-card">
-              <div class="setting-icon-wrap"><span class="material-symbols-rounded">graphic_eq</span></div>
-              <div class="setting-info">
-                <div class="setting-title">{{ t('settings.normalize') }}</div>
-                <div class="setting-desc">{{ t('settings.normalize_desc') }}</div>
-              </div>
-              <label class="m3-switch"><input type="checkbox" v-model="normalizeVolume" /><span class="track"><span class="thumb"><span v-if="normalizeVolume" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
+          <template v-else>
+            <div class="section-label clickable" @click="toggleSection('playback_advanced')">
+              <span class="material-symbols-rounded" style="font-size: 18px">graphic_eq</span>
+              <span>{{ t('settings.playback_advanced') }}</span>
+              <span class="material-symbols-rounded section-arrow" :class="{ expanded: isExpanded('playback_advanced') }">expand_more</span>
             </div>
 
-            <template v-if="!ClassicalLowPower.enabled">
+            <Transition @enter="onExpandEnter" @after-enter="onExpandAfterEnter" @leave="onExpandLeave" @after-leave="onExpandAfterLeave"><div v-if="isExpanded('playback_advanced')">
+              <div class="setting-card">
+                <div class="setting-icon-wrap"><span class="material-symbols-rounded">graphic_eq</span></div>
+                <div class="setting-info">
+                  <div class="setting-title">{{ t('settings.normalize') }}</div>
+                  <div class="setting-desc">{{ t('settings.normalize_desc') }}</div>
+                </div>
+                <label class="m3-switch"><input type="checkbox" v-model="normalizeVolume" /><span class="track"><span class="thumb"><span v-if="normalizeVolume" class="material-symbols-rounded" style="font-size: 14px">check</span></span></span></label>
+              </div>
+
               <div class="setting-card">
                 <div class="setting-icon-wrap"><span class="material-symbols-rounded">swap_horiz</span></div>
                 <div class="setting-info">
@@ -2308,8 +2347,7 @@ function confirmDataSaverChange() {
                   <input type="range" class="m3-slider" v-model.number="crossfadeOutDuration" min="0" max="3000" step="100" />
                 </div>
               </template>
-            </template>
-          </div></Transition>
+            </div></Transition>
           </template>
         </div>
 
@@ -3973,5 +4011,73 @@ function confirmDataSaverChange() {
   border-radius: 8px;
   background: var(--md-surface-container-high);
   border: 1px solid var(--md-outline-variant);
+}
+
+.np-bg-mode-card {
+  align-items: flex-start;
+}
+
+.np-bg-mode-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+@media (max-width: 720px) {
+  .np-bg-mode-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.np-bg-mode-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--md-outline-variant);
+  background: var(--md-surface-container-high);
+  color: var(--md-on-surface);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease;
+
+  &:hover {
+    border-color: color-mix(in srgb, var(--md-primary) 42%, var(--md-outline-variant));
+    background: color-mix(in srgb, var(--md-primary) 8%, var(--md-surface-container-high));
+  }
+
+  &.active {
+    border-color: var(--md-primary);
+    background: color-mix(in srgb, var(--md-primary) 14%, var(--md-surface-container-high));
+  }
+}
+
+.np-bg-mode-option__text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.np-bg-mode-option__title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--md-on-surface);
+}
+
+.np-bg-mode-option__desc {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--md-on-surface-variant);
+}
+
+.np-bg-mode-option__check {
+  flex: none;
+  font-size: 18px;
+  color: var(--md-primary);
 }
 </style>

@@ -2,12 +2,23 @@ import { defineStore } from 'pinia'
 import { ref, watch, type Ref } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { clearBiliVideoPagesCache } from '@/modules/playback/biliParts'
+import {
+  isCoverBlurBackgroundMode,
+  isHyperBackgroundMode,
+  normalizeNowPlayingBackgroundMode,
+  type NowPlayingBackgroundMode,
+} from '@/modules/playback/nowPlayingVisual'
+import {
+  normalizeCoverAspectMode,
+  type CoverAspectMode,
+} from '@/modules/playback/coverAspect'
 import { ClassicalLowPower } from '@/classical'
 
 export type ThemeMode = 'system' | 'dark' | 'light'
 export type CoverStyle = 'disc' | 'card'
 export type ClassicalMetadataLanguage = 'en' | 'zh'
 export type TrackClickMode = 'double' | 'single'
+export type { NowPlayingBackgroundMode, CoverAspectMode }
 
 export interface AppSettings {
   formatVersion: number
@@ -40,7 +51,9 @@ export interface AppSettings {
   cloudMusicOffset: number
   qqMusicOffset: number
   coverStyle: CoverStyle
+  coverAspectMode: CoverAspectMode
   advancedLyrics: boolean
+  nowPlayingBackgroundMode: NowPlayingBackgroundMode
   dynamicBackground: boolean
   dynamicColor: boolean
   audioReactive: boolean
@@ -97,8 +110,8 @@ export const MAX_MEDIA_CACHE_SIZE_MB = 512 * 1024
 
 const DEFAULT_SETTINGS: AppSettings = {
   formatVersion: SETTINGS_FORMAT_VERSION,
-  darkMode: 'dark',
-  themeColor: 'purple',
+  darkMode: 'system',
+  themeColor: 'gold',
   locale: detectLocale(),
   classicalMetadataLanguage: 'en',
   defaultScreen: 'home',
@@ -126,13 +139,15 @@ const DEFAULT_SETTINGS: AppSettings = {
   cloudMusicOffset: 500,
   qqMusicOffset: 500,
   coverStyle: 'card',
+  coverAspectMode: 'square',
   advancedLyrics: true,
-  dynamicBackground: true,
-  dynamicColor: ClassicalLowPower.enabled,
-  audioReactive: true,
+  nowPlayingBackgroundMode: 'solid_accent',
+  dynamicBackground: false,
+  dynamicColor: true,
+  audioReactive: false,
   coverBlurBg: false,
-  coverBlurAmount: 1.5,
-  coverBlurDarken: 0.2,
+  coverBlurAmount: 120,
+  coverBlurDarken: 0.35,
   neteaseQuality: 'exhigh',
   qqMusicQuality: 'high',
   youtubeQuality: 'very_high',
@@ -195,6 +210,7 @@ const LEGACY_KEYS: Partial<Record<SettingKey, string>> = {
   cloudMusicOffset: 'cloud_offset',
   qqMusicOffset: 'qq_offset',
   coverStyle: 'cover_style',
+  coverAspectMode: 'cover_aspect_mode',
   advancedLyrics: 'advanced_lyrics',
   dynamicBackground: 'dynamic_bg',
   audioReactive: 'audio_reactive',
@@ -304,6 +320,7 @@ function normalizeSnapshot(input: unknown): AppSettings {
 
   if (!['system', 'dark', 'light'].includes(result.darkMode)) result.darkMode = DEFAULT_SETTINGS.darkMode
   if (!['disc', 'card'].includes(result.coverStyle)) result.coverStyle = DEFAULT_SETTINGS.coverStyle
+  result.coverAspectMode = normalizeCoverAspectMode(result.coverAspectMode)
   if (!['double', 'single'].includes(result.trackClickMode)) result.trackClickMode = DEFAULT_SETTINGS.trackClickMode
   if (!['home', 'explore', 'library'].includes(result.defaultScreen)) result.defaultScreen = DEFAULT_SETTINGS.defaultScreen
   if (!['zh-CN', 'zh-TW', 'en', 'ja'].includes(result.locale)) result.locale = DEFAULT_SETTINGS.locale
@@ -322,7 +339,10 @@ function normalizeSnapshot(input: unknown): AppSettings {
   result.cloudMusicOffset = clamp(result.cloudMusicOffset, -30000, 30000)
   result.qqMusicOffset = clamp(result.qqMusicOffset, -30000, 30000)
   result.coverBlurAmount = clamp(result.coverBlurAmount, 0, 500)
-  result.coverBlurDarken = clamp(result.coverBlurDarken, 0, 1)
+  if (result.coverBlurAmount > 0 && result.coverBlurAmount <= 12) {
+    result.coverBlurAmount = 120
+  }
+  result.coverBlurDarken = clamp(result.coverBlurDarken, 0, 0.8)
   result.backgroundImageBlur = clamp(result.backgroundImageBlur, 0, 100)
   result.backgroundImageAlpha = clamp(result.backgroundImageAlpha, 0, 1)
   result.maxCacheSize = clamp(
@@ -335,9 +355,14 @@ function normalizeSnapshot(input: unknown): AppSettings {
   result.loudnessGainMb = clamp(Math.round(result.loudnessGainMb), 0, 1500)
   result.equalizerBands = result.equalizerBands.slice(0, 5).map(value => clamp(Math.round(value), -1500, 1500))
   while (result.equalizerBands.length < 5) result.equalizerBands.push(0)
+  result.nowPlayingBackgroundMode = normalizeNowPlayingBackgroundMode(
+    source.nowPlayingBackgroundMode,
+    Boolean(source.coverBlurBg),
+  )
+  result.coverBlurBg = isCoverBlurBackgroundMode(result.nowPlayingBackgroundMode)
+  result.dynamicBackground = isHyperBackgroundMode(result.nowPlayingBackgroundMode)
   if (ClassicalLowPower.enabled) {
     result.crossfade = false
-    result.normalizeVolume = false
     result.fadeIn = false
     result.crossfadeNext = false
     result.internationalizationEnabled = false
@@ -347,9 +372,6 @@ function normalizeSnapshot(input: unknown): AppSettings {
     result.showQualitySwitch = false
     result.showAudioCodec = false
     result.showAudioSpec = false
-    result.dynamicBackground = false
-    result.audioReactive = false
-    result.coverBlurBg = false
     result.loudnessGainMb = 0
     result.equalizerEnabled = false
     result.equalizerPresetId = 'flat'
@@ -404,7 +426,9 @@ export const useSettingsStore = defineStore('settings', () => {
   const cloudMusicOffset = ref(initial.cloudMusicOffset)
   const qqMusicOffset = ref(initial.qqMusicOffset)
   const coverStyle = ref<CoverStyle>(initial.coverStyle)
+  const coverAspectMode = ref<CoverAspectMode>(initial.coverAspectMode)
   const advancedLyrics = ref(initial.advancedLyrics)
+  const nowPlayingBackgroundMode = ref<NowPlayingBackgroundMode>(initial.nowPlayingBackgroundMode)
   const dynamicBackground = ref(initial.dynamicBackground)
   const dynamicColor = ref(initial.dynamicColor)
   const audioReactive = ref(initial.audioReactive)
@@ -449,8 +473,8 @@ export const useSettingsStore = defineStore('settings', () => {
     showAudioSpec, lyricFontScale, crossfade, normalizeVolume, fadeIn,
     fadeInDuration, fadeOutDuration, crossfadeNext, crossfadeInDuration,
     crossfadeOutDuration, keepProgress, keepPlaybackMode, trackClickMode, showTranslation,
-    lyricBlur, lyricBlurAmount, cloudMusicOffset, qqMusicOffset, coverStyle,
-    advancedLyrics, dynamicBackground, dynamicColor, audioReactive, coverBlurBg,
+    lyricBlur, lyricBlurAmount, cloudMusicOffset, qqMusicOffset, coverStyle, coverAspectMode,
+    advancedLyrics, nowPlayingBackgroundMode, dynamicBackground, dynamicColor, audioReactive, coverBlurBg,
     coverBlurAmount, coverBlurDarken, neteaseQuality, qqMusicQuality,
     youtubeQuality, biliQuality, bypassProxy, internationalizationEnabled,
     biliTranslateEnabled,
@@ -565,16 +589,23 @@ export const useSettingsStore = defineStore('settings', () => {
     return true
   }
 
+  function setNowPlayingBackgroundMode(mode: NowPlayingBackgroundMode) {
+    nowPlayingBackgroundMode.value = mode
+    coverBlurBg.value = isCoverBlurBackgroundMode(mode)
+    dynamicBackground.value = isHyperBackgroundMode(mode)
+  }
+
   return {
     isHydrated, hydrate, persistNow, snapshot, applySnapshot,
     isSourceEnabled, setSourceEnabled, enabledSourceCount,
-    darkMode, themeColor, locale, classicalMetadataLanguage, coverStyle,
+    setNowPlayingBackgroundMode,
+    darkMode, themeColor, locale, classicalMetadataLanguage, coverStyle, coverAspectMode,
     defaultScreen, showCoverBadge, showNowPlayingTitle, showToolbarDock,
     showQualitySwitch, showAudioCodec, showAudioSpec, lyricFontScale,
     crossfade, normalizeVolume, fadeIn, fadeInDuration, fadeOutDuration,
     crossfadeNext, crossfadeInDuration, crossfadeOutDuration,
     keepProgress, keepPlaybackMode, trackClickMode, showTranslation, lyricBlur, lyricBlurAmount,
-    cloudMusicOffset, qqMusicOffset, advancedLyrics, dynamicBackground,
+    cloudMusicOffset, qqMusicOffset, advancedLyrics, nowPlayingBackgroundMode, dynamicBackground,
     dynamicColor, audioReactive, coverBlurBg, coverBlurAmount, coverBlurDarken,
     neteaseQuality, qqMusicQuality, youtubeQuality, biliQuality, bypassProxy,
     internationalizationEnabled, biliTranslateEnabled, bilibiliEnabled, neteaseEnabled, qqEnabled, youtubeEnabled,

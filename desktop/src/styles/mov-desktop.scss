@@ -1,18 +1,20 @@
 /* Mov. Desktop 视觉规范（对齐 D:\mov\docs\Mov-desktop.html） */
 :root {
-  --mov-base: #171513;
-  --mov-rail-bg: #1e1b18;
-  --mov-surface: #26211d;
-  --mov-footer-bg: #28231f;
-  --mov-side-bg: #201d19;
-  --mov-gold: #ffbc83;
-  --mov-gold-ink: #351f0c;
-  --mov-text: #f2ede6;
-  --mov-low: #dbd1c7;
-  --mov-sub: #ac9f92;
-  --mov-line: rgba(234, 215, 188, 0.09);
-  --mov-tint: rgba(255, 179, 107, 0.11);
-  --mov-hover: rgba(255, 255, 255, 0.045);
+  --mov-base: #161616;
+  --mov-rail-bg: #1d1d1d;
+  --mov-surface: #242424;
+  --mov-footer-bg: #262626;
+  --mov-side-bg: #1f1f1f;
+  --mov-accent: #ffbc83;
+  --mov-accent-ink: #351f0c;
+  --mov-gold: var(--mov-accent, #ffbc83);
+  --mov-gold-ink: var(--mov-accent-ink, #351f0c);
+  --mov-text: #f0ece6;
+  --mov-low: #d6d0c8;
+  --mov-sub: #a6a098;
+  --mov-line: rgba(255, 255, 255, 0.09);
+  --mov-tint: color-mix(in srgb, var(--mov-gold) 13%, transparent);
+  --mov-hover: rgba(255, 255, 255, 0.048);
   --mov-serif: Georgia, "Times New Roman", "Noto Serif CJK SC", "Songti SC", "STSong", serif;
   --mov-page-top: clamp(22px, 3vh, 36px);
   --mov-page-title-size: clamp(24px, 2vw, 28px);
@@ -53,21 +55,23 @@ html.light-theme {
   --mov-surface: #ece4d9;
   --mov-footer-bg: #eae2d6;
   --mov-side-bg: #f1ebe2;
-  --mov-gold: #9a5b22;
-  --mov-gold-ink: #fffaf5;
+  --mov-accent: #9a5b22;
+  --mov-accent-ink: #fffaf5;
+  --mov-gold: var(--mov-accent, #9a5b22);
+  --mov-gold-ink: var(--mov-accent-ink, #fffaf5);
   --mov-text: #221c17;
   --mov-low: #4b4036;
   --mov-sub: #74675b;
-  --mov-line: rgba(58, 42, 26, 0.11);
-  --mov-tint: rgba(154, 91, 34, 0.11);
-  --mov-hover: rgba(58, 42, 26, 0.055);
+  --mov-line: rgba(0, 0, 0, 0.11);
+  --mov-tint: color-mix(in srgb, var(--mov-gold) 13%, transparent);
+  --mov-hover: rgba(0, 0, 0, 0.05);
 }
 
-/* 当封面动态取色生效时，--mov-gold 和 --mov-tint 跟随封面主色平滑过渡（避免与 #mov-shell 的 --md-primary 形成循环依赖） */
+/* 当封面动态取色生效时，--mov-gold 和 --mov-tint 跟随封面主色平滑过渡（含黑白封面中性银灰） */
 html.mov-dynamic-active {
-  --mov-gold: var(--mov-dynamic-gold, #ffbc83);
-  --mov-gold-ink: var(--mov-dynamic-gold-ink, #351f0c);
-  --mov-tint: color-mix(in srgb, var(--mov-dynamic-gold, #ffbc83) 13%, transparent);
+  --mov-gold: var(--mov-dynamic-gold, var(--mov-accent, #ffbc83));
+  --mov-gold-ink: var(--mov-dynamic-gold-ink, var(--mov-accent-ink, #351f0c));
+  --mov-tint: color-mix(in srgb, var(--mov-dynamic-gold, var(--mov-accent, #ffbc83)) 13%, transparent);
 }
 
 /* Mov. 五线谱 M + 音符 + 播放三角品牌图形（精确来自 Mov-desktop.html 原稿） */

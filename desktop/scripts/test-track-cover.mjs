@@ -72,4 +72,30 @@ assert.equal(
   'https://lh3.googleusercontent.com/cover=w1200-h1200',
 )
 
+// Cover aspect mode: global default (square vs follow platform) + per-track overrides + legacy migration
+const aspectModule = await import('../src/modules/playback/coverAspect.ts')
+assert.equal(aspectModule.normalizeCoverAspectMode('platform'), 'platform')
+assert.equal(aspectModule.normalizeCoverAspectMode('square'), 'square')
+assert.equal(aspectModule.normalizeCoverAspectMode('unknown'), 'square')
+
+const mem = new Map([
+  [aspectModule.LEGACY_COVER_FULL_KEYS_STORAGE, JSON.stringify(['bilibili:BV1legacy'])],
+])
+const fakeStorage = {
+  getItem: k => mem.get(k) ?? null,
+  setItem: (k, v) => mem.set(k, v),
+}
+const migrated = aspectModule.loadCoverAspectOverrides(fakeStorage)
+assert.deepEqual(migrated, { 'bilibili:BV1legacy': 'platform' })
+assert.equal(aspectModule.resolveEffectiveCoverFullMode('square', 'bilibili:BV1other', migrated), false)
+assert.equal(aspectModule.resolveEffectiveCoverFullMode('square', 'bilibili:BV1legacy', migrated), true)
+assert.equal(aspectModule.resolveEffectiveCoverFullMode('platform', 'bilibili:BV1other', migrated), true)
+
+// Overriding a single track to square while global is platform
+const forcedSquare = aspectModule.updateCoverAspectOverride(migrated, 'bilibili:BV1other', false, 'platform')
+assert.equal(aspectModule.resolveEffectiveCoverFullMode('platform', 'bilibili:BV1other', forcedSquare), false)
+// Switching it back to platform removes the redundant override
+const backToGlobal = aspectModule.updateCoverAspectOverride(forcedSquare, 'bilibili:BV1other', true, 'platform')
+assert.equal('bilibili:BV1other' in backToGlobal, false)
+
 console.log('track cover tests passed')

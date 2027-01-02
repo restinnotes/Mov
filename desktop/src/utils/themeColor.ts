@@ -11,6 +11,32 @@ export interface ThemeColorScheme {
 // 预设主题色：light palette 使用 M3 标准淡色调
 export const THEME_COLORS: ThemeColorScheme[] = [
   {
+    key: 'gold',
+    seed: '255, 188, 131',
+    dark: {
+      '--md-primary': 'rgb(255, 188, 131)',
+      '--md-on-primary': 'rgb(53, 31, 12)',
+      '--md-primary-container': 'rgb(92, 54, 18)',
+      '--md-on-primary-container': 'rgb(255, 224, 194)',
+      '--md-secondary': 'rgb(219, 194, 170)',
+      '--md-secondary-container': 'rgb(74, 58, 44)',
+      '--md-tertiary': 'rgb(198, 204, 152)',
+      '--md-tertiary-container': 'rgb(64, 68, 32)',
+      '--md-inverse-primary': 'rgb(154, 91, 34)',
+    },
+    light: {
+      '--md-primary': 'rgb(154, 91, 34)',
+      '--md-on-primary': 'rgb(255, 250, 245)',
+      '--md-primary-container': 'rgb(255, 224, 194)',
+      '--md-on-primary-container': 'rgb(53, 31, 12)',
+      '--md-secondary': 'rgb(112, 89, 68)',
+      '--md-secondary-container': 'rgb(246, 226, 208)',
+      '--md-tertiary': 'rgb(88, 95, 48)',
+      '--md-tertiary-container': 'rgb(230, 236, 190)',
+      '--md-inverse-primary': 'rgb(255, 188, 131)',
+    },
+  },
+  {
     key: 'purple',
     seed: '103, 80, 164',
     dark: {
@@ -252,7 +278,7 @@ export function cancelSmoothThemeTransition() {
 /** 获取色块的展示色 */
 export function getSwatchColor(key: string): string {
   const scheme = THEME_COLORS.find(c => c.key === key)
-  return scheme?.dark['--md-primary'] || 'rgb(208, 188, 255)'
+  return scheme?.dark['--md-primary'] || 'rgb(255, 188, 131)'
 }
 
 // 深浅色模式下会通过行内样式更新的 surface/outline 变量列表（杜绝 global.scss 紫色残留）
@@ -311,6 +337,21 @@ export function applyThemeVars(vars: Record<string, string>, seed: string, dark:
     root.setProperty('--md-on-surface-variant', mixNeutral(198, sr, sg, sb, 0.08))
     root.setProperty('--md-outline', mixNeutral(142, sr, sg, sb, 0.07))
     root.setProperty('--md-outline-variant', mixNeutral(68, sr, sg, sb, 0.07))
+    // 同步更新 Mov. 壳层中性底色与边框（无循环依赖；黑白种子自动纯中性灰）
+    const isMono = Math.max(sr, sg, sb) - Math.min(sr, sg, sb) <= 14
+    const tint = isMono ? 0 : 1
+    root.setProperty('--mov-base', mixNeutral(20, sr, sg, sb, 0.035 * tint))
+    root.setProperty('--mov-rail-bg', mixNeutral(27, sr, sg, sb, 0.04 * tint))
+    root.setProperty('--mov-side-bg', mixNeutral(29, sr, sg, sb, 0.04 * tint))
+    root.setProperty('--mov-surface', mixNeutral(34, sr, sg, sb, 0.045 * tint))
+    root.setProperty('--mov-footer-bg', mixNeutral(36, sr, sg, sb, 0.045 * tint))
+    root.setProperty('--mov-text', mixNeutral(238, sr, sg, sb, isMono ? 0 : 0.04))
+    root.setProperty('--mov-low', mixNeutral(212, sr, sg, sb, isMono ? 0 : 0.05))
+    root.setProperty('--mov-sub', mixNeutral(164, sr, sg, sb, isMono ? 0 : 0.05))
+    root.setProperty('--mov-line', isMono ? 'rgba(255, 255, 255, 0.095)' : `rgba(${mixChannel(230, sr, 0.16)}, ${mixChannel(230, sg, 0.16)}, ${mixChannel(230, sb, 0.16)}, 0.095)`)
+    root.setProperty('--mov-hover', 'rgba(255, 255, 255, 0.048)')
+    root.setProperty('--mov-accent', vars['--md-primary'])
+    root.setProperty('--mov-accent-ink', vars['--md-on-primary'])
     if (!vars['--md-on-secondary-container']) {
       root.setProperty('--md-on-secondary-container', mixNeutral(232, sr, sg, sb, 0.14))
     }
@@ -330,6 +371,20 @@ export function applyThemeVars(vars: Record<string, string>, seed: string, dark:
     root.setProperty('--md-on-surface-variant', mixNeutral(72, sr, sg, sb, 0.08))
     root.setProperty('--md-outline', mixNeutral(118, sr, sg, sb, 0.07))
     root.setProperty('--md-outline-variant', mixNeutral(198, sr, sg, sb, 0.07))
+    const isMono = Math.max(sr, sg, sb) - Math.min(sr, sg, sb) <= 14
+    const tint = isMono ? 0 : 1
+    root.setProperty('--mov-base', mixNeutral(247, sr, sg, sb, 0.025 * tint))
+    root.setProperty('--mov-rail-bg', mixNeutral(239, sr, sg, sb, 0.03 * tint))
+    root.setProperty('--mov-side-bg', mixNeutral(242, sr, sg, sb, 0.028 * tint))
+    root.setProperty('--mov-surface', mixNeutral(235, sr, sg, sb, 0.035 * tint))
+    root.setProperty('--mov-footer-bg', mixNeutral(233, sr, sg, sb, 0.038 * tint))
+    root.setProperty('--mov-text', mixNeutral(28, sr, sg, sb, isMono ? 0 : 0.06))
+    root.setProperty('--mov-low', mixNeutral(64, sr, sg, sb, isMono ? 0 : 0.06))
+    root.setProperty('--mov-sub', mixNeutral(108, sr, sg, sb, isMono ? 0 : 0.05))
+    root.setProperty('--mov-line', isMono ? 'rgba(0, 0, 0, 0.11)' : `rgba(${mixChannel(42, sr, 0.18)}, ${mixChannel(42, sg, 0.18)}, ${mixChannel(42, sb, 0.18)}, 0.11)`)
+    root.setProperty('--mov-hover', 'rgba(0, 0, 0, 0.05)')
+    root.setProperty('--mov-accent', vars['--md-primary'])
+    root.setProperty('--mov-accent-ink', vars['--md-on-primary'])
     if (!vars['--md-on-secondary-container']) {
       root.setProperty('--md-on-secondary-container', mixNeutral(28, sr, sg, sb, 0.18))
     }
@@ -416,7 +471,7 @@ export async function switchThemeColorWithRipple(key: string, x: number, y: numb
 
 /** 获取已保存的主题色 */
 export function getSavedThemeColor(): string {
-  return localStorage.getItem('theme-color') || 'purple'
+  return localStorage.getItem('theme-color') || 'gold'
 }
 
 /** 关闭动态取色时恢复到已保存的预设主题色（仅视觉，不持久化） */
