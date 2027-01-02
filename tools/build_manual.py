@@ -34,21 +34,22 @@ ANDROID_OUT = ROOT / "app/src/main/assets/manual"
 SITE_ORIGIN = "https://mov-download.pages.dev/"
 SITE_ORIGIN_EN = "https://mov-download.pages.dev/en/"
 
-CONTENT_PAGES = ("guide", "advanced", "faq", "privacy")
+CONTENT_PAGES = ("guide", "features", "advanced", "faq", "privacy")
 
 LOCALES = {
     "zh": {
         "html_lang": "zh-CN",
         "site_origin": SITE_ORIGIN,
         "pages": {
-            "guide": ("MOV_GUIDE.md", "功能与操作"),
+            "guide": ("MOV_GUIDE.md", "使用指南"),
+            "features": ("MOV_FEATURES.md", "功能一览"),
             "advanced": ("MOV_ADVANCED.md", "账号与同步"),
             "faq": ("MOV_FAQ.md", "常见问题"),
-            "features": ("MOV_FEATURES.md", "功能与操作"),
             "privacy": ("MOV_DISCLOSURE.md", "隐私与联网"),
         },
         "nav_tabs": [
-            ("guide", "功能与操作"),
+            ("guide", "使用指南"),
+            ("features", "功能一览"),
             ("advanced", "账号与同步"),
             ("faq", "常见问题"),
             ("privacy", "隐私与联网"),
@@ -64,15 +65,13 @@ LOCALES = {
         "back_top": "回到顶部 ↑",
         "site_link": "Mov. 官网 ↗",
         "next_map": {
-            "guide": '<a href="advanced.html">下一篇：账号与同步 →</a>',
+            "guide": '<a href="features.html">下一篇：功能一览 →</a>',
+            "features": '<a href="advanced.html">下一篇：账号与同步 →</a>',
             "advanced": '<a href="faq.html">下一篇：常见问题 →</a>',
             "faq": '<a href="privacy.html">下一篇：隐私与联网 →</a>',
-            "privacy": '<a href="guide.html">返回：功能与操作 →</a>',
+            "privacy": '<a href="guide.html">返回：使用指南 →</a>',
         },
         "privacy_default_lead": "<p>直连各音乐平台，无第三方统计 SDK。</p>",
-        "features_heading": "功能说明已并入「功能与操作」",
-        "features_body": "帮助文档已按功能与操作、账号与同步、常见问题、隐私与联网整理。",
-        "features_button": "进入功能与操作 →",
         "web_lang_switch": lambda page: (
             f'<a class="manual-lang" href="en/{page}.html" lang="en" aria-label="Switch to English">EN</a>'
         ),
@@ -81,14 +80,15 @@ LOCALES = {
         "html_lang": "en",
         "site_origin": SITE_ORIGIN_EN,
         "pages": {
-            "guide": ("MOV_GUIDE_EN.md", "Features & Guide"),
+            "guide": ("MOV_GUIDE_EN.md", "User Guide"),
+            "features": ("MOV_FEATURES_EN.md", "All Features"),
             "advanced": ("MOV_ADVANCED_EN.md", "Accounts & Sync"),
             "faq": ("MOV_FAQ_EN.md", "FAQ"),
-            "features": ("MOV_FEATURES_EN.md", "Features & Guide"),
             "privacy": ("MOV_DISCLOSURE_EN.md", "Privacy & Network"),
         },
         "nav_tabs": [
-            ("guide", "Features & Guide"),
+            ("guide", "User Guide"),
+            ("features", "All Features"),
             ("advanced", "Accounts & Sync"),
             ("faq", "FAQ"),
             ("privacy", "Privacy & Network"),
@@ -104,15 +104,13 @@ LOCALES = {
         "back_top": "Back to top ↑",
         "site_link": "Mov. Website ↗",
         "next_map": {
-            "guide": '<a href="advanced.html">Next: Accounts &amp; Sync →</a>',
+            "guide": '<a href="features.html">Next: All Features →</a>',
+            "features": '<a href="advanced.html">Next: Accounts &amp; Sync →</a>',
             "advanced": '<a href="faq.html">Next: FAQ →</a>',
             "faq": '<a href="privacy.html">Next: Privacy &amp; Network →</a>',
-            "privacy": '<a href="guide.html">Back to: Features &amp; Guide →</a>',
+            "privacy": '<a href="guide.html">Back to: User Guide →</a>',
         },
         "privacy_default_lead": "<p>Connects directly to each music platform with zero third-party analytics SDKs.</p>",
-        "features_heading": "Features Have Moved to Features &amp; Guide",
-        "features_body": "The help documentation is now organized into Features &amp; Guide, Accounts &amp; Sync, FAQ, and Privacy &amp; Network.",
-        "features_button": "Go to Features &amp; Guide →",
         "web_lang_switch": lambda page: (
             f'<a class="manual-lang" href="../{page}.html" lang="zh-CN" aria-label="Switch to Chinese">中文</a>'
         ),
@@ -345,7 +343,7 @@ def build_doc_layout(
     toc_blocks = []
     for idx, (anchor, heading, subs) in enumerate(toc_items, 1):
         sub_html = ""
-        if subs and page in ("guide", "advanced"):
+        if subs and page in ("guide", "features", "advanced"):
             sub_links = "".join(f'<a class="toc-sub" href="#{sid}">{stitle}</a>' for sid, stitle in subs)
             sub_html = f'<div class="toc-sublist">{sub_links}</div>'
         toc_blocks.append(
@@ -474,37 +472,22 @@ def build_privacy_page(body: str, locale: str) -> str:
     return build_doc_layout("privacy", cfg["pages"]["privacy"][1], lead, toc_items, sections_html, locale)
 
 
-def build_features_redirect(locale: str) -> str:
-    cfg = LOCALES[locale]
-    return (
-        '<div class="redirect-shell">'
-        f'<h1>{cfg["features_heading"]}</h1>'
-        f'<p>{cfg["features_body"]}</p>'
-        f'<p><a class="btn-primary" href="guide.html">{cfg["features_button"]}</a></p>'
-        "</div>"
-    )
-
-
 def render_html_page(page: str, target: str, used_shots: set[str], locale: str = "zh") -> str:
     cfg = LOCALES[locale]
     filename, title = cfg["pages"][page]
     css_href = "../manual.css" if locale == "en" else "manual.css"
     img_prefix = "../" if (locale == "en" and target == "web") else ""
 
-    if page == "features":
-        body = build_features_redirect(locale)
-        extra_head = '<meta http-equiv="refresh" content="0; url=guide.html">\n<link rel="canonical" href="guide.html">\n'
+    raw = (DOCS_DIR / filename).read_text(encoding="utf-8")
+    filtered = filter_for_target(raw, target, filename)
+    rendered = render_markdown_html(filtered, filename, used_shots, locale, img_prefix)
+    if page in ("guide", "features", "advanced", "faq"):
+        body = build_guide_page(page, rendered, locale)
     else:
-        raw = (DOCS_DIR / filename).read_text(encoding="utf-8")
-        filtered = filter_for_target(raw, target, filename)
-        rendered = render_markdown_html(filtered, filename, used_shots, locale, img_prefix)
-        if page in ("guide", "advanced", "faq"):
-            body = build_guide_page(page, rendered, locale)
-        else:
-            body = build_privacy_page(rendered, locale)
-        extra_head = ""
+        body = build_privacy_page(rendered, locale)
+    extra_head = ""
 
-    active_key = "guide" if page == "features" else page
+    active_key = page
     links = []
     for key, label in cfg["nav_tabs"]:
         current = ' aria-current="page"' if key == active_key else ""

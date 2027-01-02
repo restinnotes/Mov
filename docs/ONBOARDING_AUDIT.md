@@ -11,10 +11,11 @@ Android 使用独立的 `.classical.demo` 包，Windows 使用桌面前端 Stub�
 | 两步欢迎页 | 跳过后还能听什么，平台登录与同步的区别，开放统计上传范围 | [手机](../.tmp/demo_videos_preview/00_android_onboarding_audit.mp4) · [桌面](../.tmp/demo_videos_preview/00_desktop_onboarding_hints_audit.mp4) |
 | 探索 | 中文名能找到外文版本，手机还可以贴链接 | [手机](../.tmp/demo_shots_preview/audit_03_explore_hint.png) · [桌面](../.tmp/demo_shots_preview/audit_desktop_03_explore_hint.png) |
 | 媒体库 | 不同平台与本地文件可以混排。桌面支持拖入左侧歌单 | [手机](../.tmp/demo_shots_preview/audit_04_library_hint.png) · [桌面](../.tmp/demo_shots_preview/audit_desktop_04_library_hint.png) |
+| 首页为你推荐（桌面） | 说明「为你推荐」来自 B 站首页推荐并自动筛选音乐内容（`radar_coach`） | 待补录 |
 | 智能歌单 | 演奏者分错了可以用 AI 整理。手机在首页智能歌单点「全部」后出现，详情页不再重复介绍分类和保存按钮 | [手机](../.tmp/demo_shots_preview/audit_05_smart_full.png) · [桌面](../.tmp/demo_shots_preview/audit_desktop_05_smart_hint.png) |
-| 普通歌单 | 当前列表至少两首时，长按进入多选 | [手机](../.tmp/demo_shots_preview/audit_09_playlist.png) |
+| 普通歌单 / 列表 | 手机当前列表至少两首时，长按进入多选；桌面在双击播放模式下提示可切为单击（`track_dblclick_v1`） | [手机](../.tmp/demo_shots_preview/audit_09_playlist.png) |
 | 播放统计 | 有统计记录时说明实听时长与合演计算规则 | [手机](../.tmp/demo_shots_preview/audit_08_stats.png) · [桌面](../.tmp/demo_shots_preview/review_pc_hint.png) |
-| 播放页 | 手机左右滑、长按红心选歌单、多 P 长按封面。桌面提示 Q 键，未录该快捷键 | [手机](../.tmp/demo_shots_preview/audit_06_player_gesture_guide.png) |
+| 播放页 | 手机左右滑、右上角 `⋮` 气泡（音效、下载与自定义按钮）、长按红心选歌单（仅在红心位于标题右侧时显示气泡）、多 P 长按封面（若首开不是多 P，之后首次遇多 P 单独补弹封面底部胶囊）；桌面已移除 Q 键，快捷键以 `globalShortcuts.ts` 为准 | [手机](../.tmp/demo_shots_preview/audit_06_player_gesture_guide.png) |
 | 多 P 选集 | 手机提示长按乐章进入多选。桌面移除了重复「多选」按钮和点击播放的说明 | [手机](../.tmp/demo_shots_preview/audit_07_multip_multiselect_hint.png) |
 
 ## AI 整理
@@ -37,4 +38,4 @@ adb push .tmp/review-seed.json /sdcard/Android/data/moe.ouom.neriplayer.classica
 
 重新打开隔离包中的「AI 整理」即可。使用隔离包重新导出的清单生成回复，原账号的批次号不能复用。删除隔离包目录中的 `review-seed.json` 后，整理页恢复使用内置的少量演示数据。
 
-[本地素材总览](../.tmp/demo_videos_preview/all_demos.html)
+[新手引导与页内提示总览（HTML 图集）](../.tmp/onboarding_atlas/index.html)（由 `python tools/build_onboarding_atlas.py [--capture-desktop]` 生成） · [本地素材总览](../.tmp/demo_videos_preview/all_demos.html)

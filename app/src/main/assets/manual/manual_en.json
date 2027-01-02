@@ -2,8 +2,8 @@
   "pages": [
     {
       "id": "guide",
-      "title": "Features & Guide",
-      "lead": "Visual guide to Now Playing gestures, multi-part selection, mixed playlists, and AI Organize.",
+      "title": "User Guide",
+      "lead": "Visual guide to Now Playing gestures, multi-part selection, mixed playlists, and AI Organize. For the full feature and settings reference, see All Features.",
       "layout": "cards",
       "sections": [
         {
@@ -78,16 +78,40 @@
               "title": "Now Playing & Queue",
               "blocks": [
                 {
-                  "type": "paragraph",
-                  "spans": [
-                    {
-                      "t": "bold",
-                      "v": "Long-press a track"
-                    },
-                    {
-                      "t": "text",
-                      "v": " in the Queue to multi-select or drag to reorder (also available from the top-right menu). View full-resolution cover art from the top-right menu in Now Playing."
-                    }
+                  "type": "bullets",
+                  "items": [
+                    [
+                      {
+                        "t": "bold",
+                        "v": "Long-press a track"
+                      },
+                      {
+                        "t": "text",
+                        "v": " in the Queue to multi-select or drag to reorder (also available from the top-right menu). Multi-part groups from the same upload can be dragged as a group, merged back together if split, or moved to the end."
+                      }
+                    ],
+                    [
+                      {
+                        "t": "text",
+                        "v": "Open the top-right "
+                      },
+                      {
+                        "t": "bold",
+                        "v": "More"
+                      },
+                      {
+                        "t": "text",
+                        "v": " menu in Now Playing to view full-resolution cover art, or tap "
+                      },
+                      {
+                        "t": "bold",
+                        "v": "Customize player buttons"
+                      },
+                      {
+                        "t": "text",
+                        "v": " at the bottom to pick 0–7 quick buttons on the player face (the rest stay neatly in the menu)."
+                      }
+                    ]
                   ]
                 },
                 {
@@ -173,6 +197,129 @@
                       "caption": "Android · Stop after current track",
                       "width": 640,
                       "height": 1386
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "loudness",
+              "title": "Auto Normalization & Per-Track Boost",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "bold",
+                      "v": "Auto volume normalization"
+                    },
+                    {
+                      "t": "text",
+                      "v": " aligns each track to "
+                    },
+                    {
+                      "t": "code",
+                      "v": "-18 LUFS"
+                    },
+                    {
+                      "t": "text",
+                      "v": " with a "
+                    },
+                    {
+                      "t": "code",
+                      "v": "-1 dBTP"
+                    },
+                    {
+                      "t": "text",
+                      "v": " peak ceiling and "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "no dynamic compression"
+                    },
+                    {
+                      "t": "text",
+                      "v": ", keeping symphonic peaks intact."
+                    }
+                  ]
+                },
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "For unusually quiet historical recordings, open "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Sound"
+                    },
+                    {
+                      "t": "text",
+                      "v": " in Now Playing to toggle Auto volume normalization or raise "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Current track boost"
+                    },
+                    {
+                      "t": "text",
+                      "v": ". Mov. shows a lossless headroom limit based on Bilibili/YouTube loudness metadata or local peak scans, and warns if you push past it."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "visuals",
+              "title": "Now Playing Backdrop & Cover Ratio",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "Choose from four Now Playing backdrops under "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Settings → Appearance"
+                    },
+                    {
+                      "t": "text",
+                      "v": ": "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Solid accent"
+                    },
+                    {
+                      "t": "text",
+                      "v": " (default, low power), "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Cover blur"
+                    },
+                    {
+                      "t": "text",
+                      "v": " (low power, Android 12+), "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Soft flow"
+                    },
+                    {
+                      "t": "text",
+                      "v": " (24 fps balanced), and "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Full flow"
+                    },
+                    {
+                      "t": "text",
+                      "v": " (60 fps). Animated rendering pauses automatically when playback pauses, the window is hidden, or the screen turns off."
                     }
                   ]
                 }
@@ -411,6 +558,1304 @@
                       "width": 720,
                       "height": 1559
                     }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "features",
+      "title": "All Features",
+      "lead": "Complete feature and menu-path reference for Mov. on Android, organized by module for quick lookup.",
+      "layout": "cards",
+      "sections": [
+        {
+          "id": "sources",
+          "index": "01",
+          "title": "Sources & Search",
+          "intro": [],
+          "topics": [
+            {
+              "id": "sec-1-1",
+              "title": "Platform Integration & Unified Search",
+              "blocks": [
+                {
+                  "type": "table",
+                  "headers": [
+                    "Feature",
+                    "Description",
+                    "Where to find it"
+                  ],
+                  "rows": [
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Five sources in one"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Combines local audio, Bilibili, NetEase Cloud Music, QQ Music, and YouTube; public tracks and local files play without a Mov. account"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Home / Explore / Library"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Enabled sources"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Turn off unused platforms (keep at least one) to declutter navigation and skip them in search"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Settings → Sources / Accounts"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Bilingual alias search"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Searching a composer, work, or performer in Chinese or English automatically includes cross-language aliases; sort by relevance or group by platform"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Explore search bar"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Collapsed restricted results"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Tracks requiring a membership or unavailable in your region are collapsed at the bottom of search results"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Bottom of search results"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Automatic failure skip"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "If a platform fails several times in a row, unified search temporarily skips it; tap Retry or search that platform directly"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Top banner in search results"
+                        }
+                      ]
+                    ]
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sec-1-2",
+              "title": "Direct Links, Imports & Discovery",
+              "blocks": [
+                {
+                  "type": "table",
+                  "headers": [
+                    "Feature",
+                    "Description",
+                    "Where to find it"
+                  ],
+                  "rows": [
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Direct link paste (Android)"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Paste a Bilibili, NetEase, or YouTube URL straight into Explore to open it"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Explore search bar"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "YouTube channel browser (Android)"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Tap a creator's name to browse their full upload history"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Creator name in Now Playing"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "External playlist import"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Import public YouTube playlists, NetEase playlists, or Bilibili collections by pasting a link"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Link icon in Library"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Multi-creator feed filter"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Select multiple followed Bilibili creators at once in Home updates"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Home → Updates"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Bilibili music feed filter"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Recommended feed draws from your Bilibili home feed and filters for music and classical uploads"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Home → For You"
+                        }
+                      ]
+                    ]
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "playback",
+          "index": "02",
+          "title": "Playback & Queue",
+          "intro": [],
+          "topics": [
+            {
+              "id": "sec-2-1",
+              "title": "Queue Rules & Multi-Part Grouping",
+              "blocks": [
+                {
+                  "type": "table",
+                  "headers": [
+                    "Feature",
+                    "Description",
+                    "Where to find it"
+                  ],
+                  "rows": [
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Temporary search insert"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Playing a track from search inserts it temporarily and returns to your original queue once finished"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Tap/play from search results"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Play Next ordering"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Adding one track at a time puts the newest pick first; multi-selecting preserves original order"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Track menu / multi-select bar"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Undo switch / restore queue"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Undo an accidental playlist switch immediately, or restore the most recent previous queue"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Toast banner / Queue menu"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Queue search & locate"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Filter a long queue by keyword and jump straight to the currently playing track"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Queue search / locate button"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Auto-queue remaining parts"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Opening any part of a multi-part upload queues the rest of that upload in order"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Play any multi-part item"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Multi-part group controls"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Consecutive parts from the same upload collapse into a group; drag a whole group to reorder, merge split parts, move group to end, or remove group"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Queue group menu / drag handle"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Parts picker multi-select"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Open a concert's parts list to pick specific movements to play, save to a playlist, or download"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Android long-press cover / Windows parts badge"
+                        }
+                      ]
+                    ]
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sec-2-2",
+              "title": "Controls, Chapters & Shared Listening",
+              "blocks": [
+                {
+                  "type": "table",
+                  "headers": [
+                    "Feature",
+                    "Description",
+                    "Where to find it"
+                  ],
+                  "rows": [
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Chapter markers & timestamps"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Uploads with chapters show movement ticks on the progress bar; blue timestamps in descriptions and comments jump directly"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Progress bar / info & comments"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Sleep timer"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Minute countdown plus End of current track or End of queue so movements are never cut off"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Timer icon in Now Playing"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Listen Together"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Create or join a 6-character room to sync playback, position, queue, and loop/shuffle modes in real time"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Now Playing menu / Settings"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Now Playing gestures (Android)"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Swipe left for Queue, swipe right for comments, long-press Heart to pick playlists, long-press cover for multi-part uploads"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Now Playing screen"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Lock screen & widgets (Android)"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "System media notification, Bluetooth controls, and home-screen widgets"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Android widgets / notification"
+                        }
+                      ]
+                    ]
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "audio",
+          "index": "03",
+          "title": "Audio & Output",
+          "intro": [],
+          "topics": [
+            {
+              "id": "sec-3-1",
+              "title": "Loudness, Boost & Equalizer",
+              "blocks": [
+                {
+                  "type": "table",
+                  "headers": [
+                    "Feature",
+                    "Description",
+                    "Where to find it"
+                  ],
+                  "rows": [
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Soft opening preservation"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Crossfade and fade-in are off by default in classical mode so quiet openings are never clipped"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Default (adjustable in Settings)"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Auto volume normalization"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Aligns each track to "
+                        },
+                        {
+                          "t": "code",
+                          "v": "-18 LUFS"
+                        },
+                        {
+                          "t": "text",
+                          "v": " with a "
+                        },
+                        {
+                          "t": "code",
+                          "v": "-1 dBTP"
+                        },
+                        {
+                          "t": "text",
+                          "v": " true-peak ceiling and "
+                        },
+                        {
+                          "t": "bold",
+                          "v": "no dynamic range compression"
+                        },
+                        {
+                          "t": "text",
+                          "v": ", using Bilibili/YouTube loudness metadata or local peak scan"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Android Sound sheet / Windows volume boost popover or Settings → Playback"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Per-track boost & safe limit"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Boost quiet recordings individually with a lossless headroom limit indicator and clipping warning"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Now Playing → Sound"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "5-band equalizer & presets"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Original, Soft Treble, and Less Bass presets plus expandable 5-band manual sliders"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Now Playing → Sound"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Playback speed"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Adjust playback speed with quick presets"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Now Playing → Sound"
+                        }
+                      ]
+                    ]
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sec-3-2",
+              "title": "Output Hardware",
+              "blocks": [
+                {
+                  "type": "table",
+                  "headers": [
+                    "Feature",
+                    "Description",
+                    "Where to find it"
+                  ],
+                  "rows": [
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "USB DAC exclusive output (Android)"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Bypasses Android system resampling for USB dongles/DACs; supports bit-perfect mode, adaptive hardware volume steps, and safe fallback to system USB playback when non-bit-perfect exclusive mode is unavailable"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Settings → Playback & Quality"
+                        }
+                      ]
+                    ]
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "appearance",
+          "index": "04",
+          "title": "Appearance & Customization",
+          "intro": [],
+          "topics": [
+            {
+              "id": "sec-4-1",
+              "title": "Now Playing Backdrop & Theme",
+              "blocks": [
+                {
+                  "type": "table",
+                  "headers": [
+                    "Feature",
+                    "Description",
+                    "Where to find it"
+                  ],
+                  "rows": [
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "4 backdrop tiers"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Solid accent (default, low power), Cover blur (low power, Android 12+), Soft flow (24 fps balanced), Full flow (60 fps); pauses rendering when paused, hidden, or screen off"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Settings → Appearance → Now Playing backdrop"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Dynamic cover color"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Adapts the interface accent to the current album cover, or stays locked to a chosen fixed color"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Settings → Appearance"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Theme mode & custom wallpaper"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "System / Light / Dark mode plus optional custom background image with blur and darken controls"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Settings → Appearance"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Customize player buttons (Android)"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Pick 0–7 quick buttons on Now Playing from 10 actions (presets: Minimal 0, Heart only 1, Classic 3); unselected actions move neatly into the More menu"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Now Playing top-right More → Customize player buttons"
+                        }
+                      ]
+                    ]
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sec-4-2",
+              "title": "Language & Translation",
+              "blocks": [
+                {
+                  "type": "table",
+                  "headers": [
+                    "Feature",
+                    "Description",
+                    "Where to find it"
+                  ],
+                  "rows": [
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "App & classical work language"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Switch app and classical work title language (restart to apply); in English mode, Bilibili titles and comments support automatic English translation while keeping originals accessible"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Settings → General → Language"
+                        }
+                      ]
+                    ]
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "library",
+          "index": "05",
+          "title": "Classical Recognition, Library & Stats",
+          "intro": [],
+          "topics": [
+            {
+              "id": "sec-5-1",
+              "title": "Offline Recognition & Playlists",
+              "blocks": [
+                {
+                  "type": "table",
+                  "headers": [
+                    "Feature",
+                    "Description",
+                    "Where to find it"
+                  ],
+                  "rows": [
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Offline classical recognition"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Identifies composer, work, and performers offline in the background to power Smart Lists, listening stats, and bilingual search"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Automatic"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Original titles & track details"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Lists and Now Playing always show raw titles verbatim without rewriting; inspect and copy full truncated titles or parent Bilibili upload titles anytime"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Android track menu / Windows right-click title"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Cross-platform mixed playlists"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Mix local audio and all four streaming platforms inside a single playlist"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Library → Playlists"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Batch edit & drag reorder"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Multi-select to move, save, download, or remove tracks, and drag to reorder"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Android long-press / Windows multi-select & drag"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Classical playlist sorting (Android)"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Sort tracks in a playlist by composer, work, and classical metadata"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Playlist top-right menu"
+                        }
+                      ]
+                    ]
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sec-5-2",
+              "title": "Smart Lists, Listening Stats & AI Organize",
+              "blocks": [
+                {
+                  "type": "table",
+                  "headers": [
+                    "Feature",
+                    "Description",
+                    "Where to find it"
+                  ],
+                  "rows": [
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Smart Lists"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Groups recordings you have played by composer, work, and performer so you can find versions without remembering titles; completes multi-part concerts automatically"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Home / Smart Lists"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Actual listening time stats"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Counts only time actually listened, crediting every performer on joint recordings; local recording can be disabled anytime"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Playback Stats"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "AI Organize"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Copy or export your catalog for review in any AI tool, then paste or import changes with diff preview, manual opt-in for out-of-catalog names, and one-step undo—never changes raw titles or playlist order, and never uploads automatically"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Smart Lists / Stats → AI Organize"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Listening history"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Browse, filter, and delete recently played tracks with tombstone-aware sync across devices"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Home / Recent"
+                        }
+                      ]
+                    ]
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "sync-local",
+          "index": "06",
+          "title": "Accounts, Sync & Local Files",
+          "intro": [],
+          "topics": [
+            {
+              "id": "sec-6-1",
+              "title": "Cloud Sync & Privacy",
+              "blocks": [
+                {
+                  "type": "table",
+                  "headers": [
+                    "Feature",
+                    "Description",
+                    "Where to find it"
+                  ],
+                  "rows": [
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Password-derived E2EE"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "New Mov. accounts enable local key derivation ("
+                        },
+                        {
+                          "t": "code",
+                          "v": "Argon2id"
+                        },
+                        {
+                          "t": "text",
+                          "v": " + "
+                        },
+                        {
+                          "t": "code",
+                          "v": "HKDF-SHA256"
+                        },
+                        {
+                          "t": "text",
+                          "v": ") by default; sign in on a new device with username and password, plus a 64-character emergency recovery code"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "See "
+                        },
+                        {
+                          "t": "link",
+                          "v": "Accounts & Sync · E2EE",
+                          "href": "advanced.html#e2ee"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Encrypted platform session sync"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Opt in to sync Bilibili, NetEase, QQ Music, and YouTube (off by default) sign-ins encrypted end to end, and revoke old devices anytime"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "See "
+                        },
+                        {
+                          "t": "link",
+                          "v": "Accounts & Sync · Session Sync",
+                          "href": "advanced.html#binding"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Cross-device handoff"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Sign in to the same Mov. account on phone and PC, then click Continue here on Home to resume 3 seconds earlier"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Home handoff card"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Self-hosted sync (WebDAV / GitHub)"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Three-way merged sync via Jianguoyun/Alist WebDAV or a private GitHub repository, cross-compatible between Android and Windows"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Sync settings"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Anonymous community stats"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Opt-out anytime, preview the exact JSON payload, or withdraw all uploaded records in one tap; excludes local files and account names"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Android Open Stats / Windows Community Listening Stats"
+                        }
+                      ]
+                    ]
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sec-6-2",
+              "title": "Local Audio, Downloads & Backups",
+              "blocks": [
+                {
+                  "type": "table",
+                  "headers": [
+                    "Feature",
+                    "Description",
+                    "Where to find it"
+                  ],
+                  "rows": [
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Local audio & offline downloads"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Import audio from your phone and filter downloaded vs. local tracks by source; removing an imported local file never deletes the file on disk; preview downloads are blocked automatically"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Library → Offline"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Playlist & full config backups"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Export Playlists (JSON) saves track lists only for archiving; Export Full Config includes sessions and sync keys for personal migration only"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Sync & backup settings"
+                        }
+                      ]
+                    ],
+                    [
+                      [
+                        {
+                          "t": "text",
+                          "v": "Onboarding replay & local logs"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Replay first-run setup and one-shot hints anytime; crash logs stay on device unless exported manually"
+                        }
+                      ],
+                      [
+                        {
+                          "t": "text",
+                          "v": "Settings → About"
+                        }
+                      ]
+                    ]
                   ]
                 }
               ]
@@ -896,7 +2341,7 @@
                       },
                       {
                         "t": "text",
-                        "v": " to bypass Android system resampling."
+                        "v": " to bypass Android system resampling. Supports bit-perfect mode, adaptive hardware volume steps, and safe fallback to system USB audio when non-bit-perfect exclusive mode is temporarily unavailable."
                       }
                     ],
                     [
@@ -1142,6 +2587,172 @@
                     {
                       "t": "text",
                       "v": " for the full workflow."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sec-2-4",
+              "title": "What if some classical recordings are much quieter than others?",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "Turn on "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Auto volume normalization"
+                    },
+                    {
+                      "t": "text",
+                      "v": ". Mov. applies a flat per-track gain aligned to "
+                    },
+                    {
+                      "t": "code",
+                      "v": "-18 LUFS"
+                    },
+                    {
+                      "t": "text",
+                      "v": " with a "
+                    },
+                    {
+                      "t": "code",
+                      "v": "-1 dBTP"
+                    },
+                    {
+                      "t": "text",
+                      "v": " peak ceiling and "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "no dynamic compression"
+                    },
+                    {
+                      "t": "text",
+                      "v": ", preserving full symphonic range."
+                    }
+                  ]
+                },
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "If a historical recording is still too quiet, open "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Sound"
+                    },
+                    {
+                      "t": "text",
+                      "v": " in Now Playing and raise "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Current track boost"
+                    },
+                    {
+                      "t": "text",
+                      "v": "—it shows a lossless headroom limit from loudness metadata or local peak scans so you can avoid clipping."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sec-2-5",
+              "title": "Does the animated Now Playing backdrop drain battery?",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "The default "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Solid accent"
+                    },
+                    {
+                      "t": "text",
+                      "v": " mode uses zero continuous GPU work. Under "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Settings → Appearance"
+                    },
+                    {
+                      "t": "text",
+                      "v": ", you can switch to "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Cover blur"
+                    },
+                    {
+                      "t": "text",
+                      "v": " (static, low power), "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Soft flow"
+                    },
+                    {
+                      "t": "text",
+                      "v": " (capped at 24 fps), or "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Full flow"
+                    },
+                    {
+                      "t": "text",
+                      "v": " (60 fps). Animation stops automatically whenever playback is paused, the app is hidden, or the screen turns off."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sec-2-6",
+              "title": "How do I change which buttons appear on the Android Now Playing screen?",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "spans": [
+                    {
+                      "t": "text",
+                      "v": "Open top-right "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "More"
+                    },
+                    {
+                      "t": "text",
+                      "v": " in Now Playing and tap "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "Customize player buttons"
+                    },
+                    {
+                      "t": "text",
+                      "v": " at the bottom. Pick 0–7 buttons from 10 actions (or pick Minimal 0, Heart only 1, or Classic 3 presets); unselected actions stay neatly inside the "
+                    },
+                    {
+                      "t": "bold",
+                      "v": "More"
+                    },
+                    {
+                      "t": "text",
+                      "v": " menu."
                     }
                   ]
                 }
@@ -1721,7 +3332,7 @@
                   [
                     {
                       "t": "text",
-                      "v": "Online track ID, position, speed, random device & session IDs"
+                      "v": "Online track ID, cover URL, position, speed, random device & session IDs"
                     }
                   ]
                 ],

@@ -11,7 +11,7 @@
 <body class="manual-page">
 <main class="mov-manual" id="manual-top">
 <header class="manual-topbar">
-  <nav class="manual-nav" aria-label="帮助文档"><a class="manual-brand" href="https://mov-download.pages.dev/" aria-label="Mov. 官网">Mov.</a><div class="manual-nav-links"><a href="guide.html">功能与操作</a><a href="advanced.html">账号与同步</a><a href="faq.html">常见问题</a><a href="privacy.html" aria-current="page">隐私与联网</a></div><a class="manual-lang" href="en/privacy.html" lang="en" aria-label="Switch to English">EN</a></nav>
+  <nav class="manual-nav" aria-label="帮助文档"><a class="manual-brand" href="https://mov-download.pages.dev/" aria-label="Mov. 官网">Mov.</a><div class="manual-nav-links"><a href="guide.html">使用指南</a><a href="features.html">功能一览</a><a href="advanced.html">账号与同步</a><a href="faq.html">常见问题</a><a href="privacy.html" aria-current="page">隐私与联网</a></div><a class="manual-lang" href="en/privacy.html" lang="en" aria-label="Switch to English">EN</a></nav>
 </header>
 <header class="doc-hero"><div class="doc-hero-inner"><div class="doc-kicker">Mov. 帮助文档</div><h1>隐私与联网</h1><div class="doc-lead"><p>Mov. 直接连接各音乐平台，没有接入任何第三方统计或崩溃上报 SDK；云同步和匿名统计都可以各自关闭。安装包校验值与源码见 <a href="https://mov-download.pages.dev/license.html">版本与源代码</a>。</p></div><nav class="doc-jump-bar" aria-label="本页章节"><a href="#questions"><span>01</span>常见问题</a><a href="#network"><span>02</span>联网清单</a><a href="#permissions"><span>03</span>Android 权限</a><a href="#verify"><span>04</span>自行核验</a></nav></div></header><div class="doc-shell"><aside class="doc-toc" aria-label="本页目录"><div class="toc-label">本页目录</div><nav><div class="toc-group"><a class="toc-h2" href="#questions"><span class="toc-num">01</span><span>常见问题</span></a></div><div class="toc-group"><a class="toc-h2" href="#network"><span class="toc-num">02</span><span>联网清单</span></a></div><div class="toc-group"><a class="toc-h2" href="#permissions"><span class="toc-num">03</span><span>Android 权限</span></a></div><div class="toc-group"><a class="toc-h2" href="#verify"><span class="toc-num">04</span><span>自行核验</span></a></div></nav></aside><article class="doc-article"><section class="doc-section" id="questions"><div class="sec-head"><span class="sec-num">01</span><h2>常见问题</h2></div><div class="fold-list"><details class="fold-item" id="sec-1-1"><summary>我的音乐平台登录态会上传吗？</summary><div class="fold-body"><p>普通云同步<strong>不会</strong>上传任何音乐平台的 Cookie 或登录凭据，它们只留在你当前设备上。</p>
 <p>如果你开启了端到端加密，并<strong>主动勾选</strong>了平台登录态同步（YouTube 默认不勾），凭据会先在本机用 <code>AES-256-GCM</code> 加密，再传到 <code>/v1/credentials/{provider}</code>，服务端无法解密；旧设备不用了，可以在「已登录设备」里随时撤销。</p>
@@ -60,7 +60,7 @@
 <tr>
 <td data-label="操作">跨设备续听</td>
 <td data-label="目标"><code>.../v1/playback</code></td>
-<td data-label="内容">在线曲目、进度、倍速、随机设备与会话号</td>
+<td data-label="内容">在线曲目、封面链接、进度、倍速、随机设备与会话号</td>
 </tr>
 <tr>
 <td data-label="操作">加密绑定登录态</td>
@@ -164,7 +164,7 @@ aapt dump permissions Mov.apk
 </tbody>
 </table>
 <pre><code class="language-text">git grep -inE &quot;firebase|crashlytics|sentry|appcenter|umeng|bugly|posthog|matomo|mixpanel|appsflyer|plausible|amplitude|telemetry|flurry|google-analytics&quot; -- app/build.gradle.kts gradle/libs.versions.toml desktop/package.json desktop/pnpm-lock.yaml desktop/src-tauri/Cargo.toml desktop/src-tauri/Cargo.lock
-</code></pre></div></details></div></section><footer class="manual-foot"><a href="#manual-top">回到顶部 ↑</a><a href="guide.html">返回：功能与操作 →</a><a href="https://mov-download.pages.dev/">Mov. 官网 ↗</a></footer></article></div>
+</code></pre></div></details></div></section><footer class="manual-foot"><a href="#manual-top">回到顶部 ↑</a><a href="guide.html">返回：使用指南 →</a><a href="https://mov-download.pages.dev/">Mov. 官网 ↗</a></footer></article></div>
 </main>
 </body>
 </html>

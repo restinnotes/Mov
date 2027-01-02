@@ -42,7 +42,7 @@ Mov. 直接连接各音乐平台，没有接入任何第三方统计或崩溃上
 | 查询会员状态 | QQ、网易云 | 用于折叠受限结果 |
 | 登录 Mov. 账号 | `mov-cloud-sync.restinnotes.workers.dev` | 用户名、认证派生密钥（新版原始密码不上传）、通用设备类型 |
 | 同步歌单与记录 | `mov-cloud-sync.restinnotes.workers.dev` | 歌单、记录、统计、随机设备号（不含音频与 Cookie） |
-| 跨设备续听 | `.../v1/playback` | 在线曲目、进度、倍速、随机设备与会话号 |
+| 跨设备续听 | `.../v1/playback` | 在线曲目、封面链接、进度、倍速、随机设备与会话号 |
 | 加密绑定登录态 | `.../v1/credentials`、`/v1/devices` | 凭据密文、密钥指纹、设备列表与临时公钥 |
 | WebDAV / GitHub 同步 | 用户自填 | 同歌单数据（仓库请设私有） |
 | 检查更新 | `mov-download.pages.dev/update.json` | 公开版本清单（可关） |

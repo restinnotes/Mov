@@ -1,15 +1,15 @@
-# Features & Guide
+# User Guide
 
 ::: only android
-Visual guide to Now Playing gestures, multi-part selection, mixed playlists, and AI Organize.
+Visual guide to Now Playing gestures, multi-part selection, mixed playlists, and AI Organize. For the full feature and settings reference, see [All Features](MOV_FEATURES_EN.md).
 :::
 
 ::: only windows
-Visual guide to the side panel, multi-part selection, mixed playlists, AI Organize, and keyboard shortcuts.
+Visual guide to the side panel, multi-part selection, mixed playlists, AI Organize, and keyboard shortcuts. For the full feature and settings reference, see [All Features](MOV_FEATURES_EN.md).
 :::
 
 ::: web
-Visual guide to playback gestures, multi-part selection, mixed playlists, AI Organize, and keyboard shortcuts.
+Visual guide to playback gestures, multi-part selection, mixed playlists, AI Organize, and keyboard shortcuts. For the complete feature reference and platform comparison, see [All Features](MOV_FEATURES_EN.md).
 :::
 
 ## Playback & Multi-Part Uploads {#playback}
@@ -23,20 +23,23 @@ Visual guide to playback gestures, multi-part selection, mixed playlists, AI Org
 ### Now Playing & Queue
 
 ::: only android
-**Long-press a track** in the Queue to multi-select or drag to reorder (also available from the top-right menu). View full-resolution cover art from the top-right menu in Now Playing.
+- **Long-press a track** in the Queue to multi-select or drag to reorder (also available from the top-right menu). Multi-part groups from the same upload can be dragged as a group, merged back together if split, or moved to the end.
+- Open the top-right **More** menu in Now Playing to view full-resolution cover art, or tap **Customize player buttons** at the bottom to pick 0–7 quick buttons on the player face (the rest stay neatly in the menu).
 
 ![Android · Now Playing gestures](../website/help/player.webp)
 :::
 
 ::: only windows
-**Right-click** any track title to choose **View original title**.
+- **Right-click** any track title to inspect and copy the full title (plus the parent upload title for multi-part Bilibili tracks).
+- Multi-part groups in the Queue can be dragged as a group, merged back together if split, moved to the end, or removed together.
 
 ![Windows · Queue and side panel](../website/help/queue.webp)
 :::
 
 ::: web
-- **Android**: Long-press a track in the Queue to multi-select or drag to reorder; view full-resolution cover art from the top-right menu in Now Playing.
-- **Windows**: **Right-click** a track title to choose **View original title**.
+- **Android**: Long-press a track in the Queue to multi-select or drag to reorder; open top-right **More** in Now Playing for full-resolution cover art or **Customize player buttons** (0–7 buttons on the player face).
+- **Windows**: **Right-click** a track title to inspect and copy the full title (plus the parent upload title on multi-part Bilibili tracks).
+- **Queue on both**: Multi-part groups from the same upload can be dragged as a group, merged back together if split, moved to the end, or removed together.
 
 ![Android · Now Playing gestures](../website/help/player.webp)
 
@@ -97,6 +100,37 @@ In addition to a minute countdown, you can choose **End of current track** or **
 
 ::: web
 ![Android · Stop after current track](../website/help/timer.webp)
+:::
+
+### Auto Normalization & Per-Track Boost {#loudness}
+
+**Auto volume normalization** aligns each track to `-18 LUFS` with a `-1 dBTP` peak ceiling and **no dynamic compression**, keeping symphonic peaks intact.
+
+::: only android
+For unusually quiet historical recordings, open **Sound** in Now Playing to toggle Auto volume normalization or raise **Current track boost**. Mov. shows a lossless headroom limit based on Bilibili/YouTube loudness metadata or local peak scans, and warns if you push past it.
+:::
+
+::: only windows
+When global volume reaches 100%, a **`+` boost button** appears to the right of the volume slider. Click it to boost the active track (with a lossless headroom limit indicator) and toggle Auto volume normalization.
+:::
+
+::: web
+For unusually quiet recordings, turn on Auto volume normalization or boost the active track individually (with a lossless headroom indicator from platform loudness metadata or local peak scans):
+
+- **Android**: Adjust inside Now Playing → **Sound**.
+- **Windows**: Raise global volume to 100% and click the **`+`** button that appears beside the slider.
+:::
+
+### Now Playing Backdrop & Cover Ratio {#visuals}
+
+Choose from four Now Playing backdrops under **Settings → Appearance**: **Solid accent** (default, low power), **Cover blur** (low power, Android 12+), **Soft flow** (24 fps balanced), and **Full flow** (60 fps). Animated rendering pauses automatically when playback pauses, the window is hidden, or the screen turns off.
+
+::: only windows
+On Windows, **Settings → Appearance** also lets you switch cover ratio between **Square (1:1)** and **Follow platform** (preserving native aspect ratios such as Bilibili 4:3 / 16:10).
+:::
+
+::: web
+Windows also supports switching cover ratio between Square (1:1) and Follow platform under **Settings → Appearance**.
 :::
 
 ## Finding Music & Playlists {#library}
@@ -224,15 +258,9 @@ On Android, you can disable local listening stats in **Settings → About → Re
 ![Windows · Playback stats and AI Organize](../website/help/reviewpc.webp)
 :::
 
-::: web
-## Shortcuts & Platform Differences {#reference}
-:::
-
-::: only windows
-## Keyboard Shortcuts {#reference}
-:::
-
 ::: windows
+## Keyboard Shortcuts {#reference}
+
 ### Windows Keyboard Shortcuts
 
 Shortcuts automatically stand down whenever a text field, IME candidate window, or modal dialog is active.
@@ -249,12 +277,5 @@ Shortcuts automatically stand down whenever a text field, IME candidate window, 
 :::
 
 ::: web
-### Android vs. Windows
-
-| Area | Android | Windows |
-| --- | --- | --- |
-| Search & Import | Paste links directly in Explore, tap creator to open YouTube channel | Toggle platforms per search, import QQ Music playlists |
-| Playback & Library | Now Playing gestures, long-press cover/heart, classical playlist sorting, home widgets | Persistent side panel, global keyboard shortcuts, drag-and-drop into playlists |
-| Audio & Downloads | USB DAC exclusive output, equalizer, playback speed | Automatic output device hot-switching, custom download folder & naming rules |
-| Stats Setting | Settings → About → Open Stats | Settings → About → Community Listening Stats |
+For the complete feature reference, settings locations, and platform comparison, see [All Features](MOV_FEATURES_EN.md#platform-diff).
 :::

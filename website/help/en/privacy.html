@@ -11,7 +11,7 @@
 <body class="manual-page">
 <main class="mov-manual" id="manual-top">
 <header class="manual-topbar">
-  <nav class="manual-nav" aria-label="Help documentation"><a class="manual-brand" href="https://mov-download.pages.dev/en/" aria-label="Mov. Website">Mov.</a><div class="manual-nav-links"><a href="guide.html">Features &amp; Guide</a><a href="advanced.html">Accounts &amp; Sync</a><a href="faq.html">FAQ</a><a href="privacy.html" aria-current="page">Privacy &amp; Network</a></div><a class="manual-lang" href="../privacy.html" lang="zh-CN" aria-label="Switch to Chinese">中文</a></nav>
+  <nav class="manual-nav" aria-label="Help documentation"><a class="manual-brand" href="https://mov-download.pages.dev/en/" aria-label="Mov. Website">Mov.</a><div class="manual-nav-links"><a href="guide.html">User Guide</a><a href="features.html">All Features</a><a href="advanced.html">Accounts &amp; Sync</a><a href="faq.html">FAQ</a><a href="privacy.html" aria-current="page">Privacy &amp; Network</a></div><a class="manual-lang" href="../privacy.html" lang="zh-CN" aria-label="Switch to Chinese">中文</a></nav>
 </header>
 <header class="doc-hero"><div class="doc-hero-inner"><div class="doc-kicker">Mov. Help</div><h1>Privacy &amp; Network</h1><div class="doc-lead"><p>Mov. connects directly to each music platform with zero third-party analytics or crash-reporting SDKs. Cloud sync and anonymous statistics can each be turned off independently. See <a href="https://mov-download.pages.dev/en/license.html">Release &amp; Source Code</a> for installer checksums and source code.</p></div><nav class="doc-jump-bar" aria-label="Sections on this page"><a href="#questions"><span>01</span>Frequently Asked Questions</a><a href="#network"><span>02</span>Network Activity</a><a href="#permissions"><span>03</span>Android Permissions</a><a href="#verify"><span>04</span>Self-Verification</a></nav></div></header><div class="doc-shell"><aside class="doc-toc" aria-label="Table of contents"><div class="toc-label">On this page</div><nav><div class="toc-group"><a class="toc-h2" href="#questions"><span class="toc-num">01</span><span>Frequently Asked Questions</span></a></div><div class="toc-group"><a class="toc-h2" href="#network"><span class="toc-num">02</span><span>Network Activity</span></a></div><div class="toc-group"><a class="toc-h2" href="#permissions"><span class="toc-num">03</span><span>Android Permissions</span></a></div><div class="toc-group"><a class="toc-h2" href="#verify"><span class="toc-num">04</span><span>Self-Verification</span></a></div></nav></aside><article class="doc-article"><section class="doc-section" id="questions"><div class="sec-head"><span class="sec-num">01</span><h2>Frequently Asked Questions</h2></div><div class="fold-list"><details class="fold-item" id="sec-1-1"><summary>Are my music platform sign-ins uploaded?</summary><div class="fold-body"><p>Standard cloud sync <strong>never</strong> uploads cookies or credentials for any music platform—they stay on your device.</p>
 <p>If you enable End-to-End Encryption and <strong>explicitly opt in</strong> to platform session sync (YouTube is unchecked by default), credentials are encrypted locally with <code>AES-256-GCM</code> before being sent to <code>/v1/credentials/{provider}</code>. The server cannot decrypt them, and old devices can be revoked anytime under <strong>Signed-in devices</strong>.</p>
@@ -60,7 +60,7 @@
 <tr>
 <td data-label="Action">Cross-device handoff</td>
 <td data-label="Destination"><code>.../v1/playback</code></td>
-<td data-label="Data Sent">Online track ID, position, speed, random device &amp; session IDs</td>
+<td data-label="Data Sent">Online track ID, cover URL, position, speed, random device &amp; session IDs</td>
 </tr>
 <tr>
 <td data-label="Action">Encrypted session sync</td>
@@ -164,7 +164,7 @@ aapt dump permissions Mov.apk
 </tbody>
 </table>
 <pre><code class="language-text">git grep -inE &quot;firebase|crashlytics|sentry|appcenter|umeng|bugly|posthog|matomo|mixpanel|appsflyer|plausible|amplitude|telemetry|flurry|google-analytics&quot; -- app/build.gradle.kts gradle/libs.versions.toml desktop/package.json desktop/pnpm-lock.yaml desktop/src-tauri/Cargo.toml desktop/src-tauri/Cargo.lock
-</code></pre></div></details></div></section><footer class="manual-foot"><a href="#manual-top">Back to top ↑</a><a href="guide.html">Back to: Features &amp; Guide →</a><a href="https://mov-download.pages.dev/en/">Mov. Website ↗</a></footer></article></div>
+</code></pre></div></details></div></section><footer class="manual-foot"><a href="#manual-top">Back to top ↑</a><a href="guide.html">Back to: User Guide →</a><a href="https://mov-download.pages.dev/en/">Mov. Website ↗</a></footer></article></div>
 </main>
 </body>
 </html>

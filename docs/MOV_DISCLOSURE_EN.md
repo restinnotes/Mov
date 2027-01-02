@@ -42,7 +42,7 @@ Your playlists and listening records are stored locally, and you can export JSON
 | Membership check | QQ Music, NetEase | Used to collapse restricted search results |
 | Sign in to Mov. account | `mov-cloud-sync.restinnotes.workers.dev` | Username, derived auth key (raw password not sent on new accounts), generic device type |
 | Sync playlists & history | `mov-cloud-sync.restinnotes.workers.dev` | Playlists, history, stats, random device ID (no audio files or cookies) |
-| Cross-device handoff | `.../v1/playback` | Online track ID, position, speed, random device & session IDs |
+| Cross-device handoff | `.../v1/playback` | Online track ID, cover URL, position, speed, random device & session IDs |
 | Encrypted session sync | `.../v1/credentials`, `/v1/devices` | Ciphertext credentials, key fingerprint, device list & ephemeral public key |
 | WebDAV / GitHub sync | User-configured | Same playlist sync payload (keep GitHub repo private) |
 | Check for updates | `mov-download.pages.dev/update.json` | Public release manifest (can be disabled) |

@@ -18,6 +18,7 @@
   <a href="https://mov-download.pages.dev/">官网</a> ·
   <a href="https://mov-download.pages.dev/#film">演示视频</a> ·
   <a href="https://mov-download.pages.dev/help/guide.html">使用指南</a> ·
+  <a href="https://mov-download.pages.dev/help/features.html">功能一览</a> ·
   <a href="https://mov-download.pages.dev/help/faq.html">常见问题</a> ·
   <a href="README_EN.md">English</a>
 </p>

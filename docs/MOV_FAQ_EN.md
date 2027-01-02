@@ -71,6 +71,32 @@ Open **Downloads** in the left sidebar and click to reveal the local folder in F
 
 Open **Smart Lists** or **Playback Stats**, click **AI Organize**, send the exported list to your preferred AI to review, and paste or import the corrected result back. See [Actual Listening Time & AI Organize](MOV_GUIDE_EN.md#review) for the full workflow.
 
+### What if some classical recordings are much quieter than others?
+
+Turn on **Auto volume normalization**. Mov. applies a flat per-track gain aligned to `-18 LUFS` with a `-1 dBTP` peak ceiling and **no dynamic compression**, preserving full symphonic range.
+
+::: only android
+If a historical recording is still too quiet, open **Sound** in Now Playing and raise **Current track boost**—it shows a lossless headroom limit from loudness metadata or local peak scans so you can avoid clipping.
+:::
+
+::: only windows
+If a historical recording is still too quiet, raise the volume slider to 100% to reveal the **`+` boost button** on the right. Click it to boost the active track (with a lossless headroom limit) or toggle Auto volume normalization.
+:::
+
+::: web
+If a specific recording is still too quiet, raise **Current track boost** (with a lossless headroom limit): inside Now Playing → **Sound** on Android, or via the **`+`** button that appears beside the volume slider at 100% on Windows.
+:::
+
+### Does the animated Now Playing backdrop drain battery?
+
+The default **Solid accent** mode uses zero continuous GPU work. Under **Settings → Appearance**, you can switch to **Cover blur** (static, low power), **Soft flow** (capped at 24 fps), or **Full flow** (60 fps). Animation stops automatically whenever playback is paused, the app is hidden, or the screen turns off.
+
+::: android
+### How do I change which buttons appear on the Android Now Playing screen?
+
+Open top-right **More** in Now Playing and tap **Customize player buttons** at the bottom. Pick 0–7 buttons from 10 actions (or pick Minimal 0, Heart only 1, or Classic 3 presets); unselected actions stay neatly inside the **More** menu.
+:::
+
 ## Sync & Network {#faq-sync}
 
 ### Why didn't playlists sync between my phone and PC?

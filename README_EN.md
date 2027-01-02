@@ -18,6 +18,7 @@
   <a href="https://mov-download.pages.dev/en/">Website</a> ·
   <a href="https://mov-download.pages.dev/en/#film">Video tour</a> ·
   <a href="https://mov-download.pages.dev/help/en/guide.html">User guide</a> ·
+  <a href="https://mov-download.pages.dev/help/en/features.html">All features</a> ·
   <a href="https://mov-download.pages.dev/help/en/faq.html">FAQ</a> ·
   <a href="README.md">中文</a>
 </p>

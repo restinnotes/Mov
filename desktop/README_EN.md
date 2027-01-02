@@ -4,590 +4,84 @@
 
 <p align="center"><img src="app-icon.png" width="128" alt="Mov."></p>
 
-Mov. Desktop is a classical music player for Windows built with Tauri 2, Vue 3 and Rust. It shares playlists and listening history with Mov. for Android.
+<p align="center">
+  Mov. Desktop is a classical music player for Windows (with an experimental macOS preview) built with Tauri 2, Vue 3, and Rust. Playlists, listening stats, and cross-device handoff stay in sync with Mov. for Android.
+</p>
 
-> [!CAUTION]
-> **Project & documentation status (read this first)**
->
-> - The desktop port is at an early stage of development. A significant
->   part of this document is currently **placeholder text**: the
->   described features may be unimplemented, only partially implemented,
->   or diverge from actual behavior.
-> - Some implementations are not yet solid and may, in the worst case,
->   **corrupt or lose data**. Do not treat this app as the only copy of
->   your data; export and back up important playlists and configs first.
-> - Maintainer capacity is limited, and this repository **may become
->   unmaintained** in the future. The desktop port is meant to be
->   community-driven — please pick up issues, send PRs, or fork and
->   carry it forward if maintenance stalls.
-> - When the documentation and actual behavior disagree, the source code
->   is the truth; documentation fixes are welcome.
-
----
-
-> [!WARNING]
-> This project is for learning and research purposes only. Do not use it
-> for illegal purposes.
->
-> This project and its maintainer do not accept any form of sponsorship,
-> donation, or commercial funding.
-
----
+<p align="center">
+  <strong><a href="https://mov-download.pages.dev/Mov-Setup.exe">Download for Windows</a></strong> ·
+  <a href="https://github.com/restinnotes/Mov/releases/latest">GitHub Releases</a> ·
+  <a href="https://mov-download.pages.dev/help/en/guide.html">User Guide</a> ·
+  <a href="https://mov-download.pages.dev/help/en/features.html">All Features</a> ·
+  <a href="https://mov-download.pages.dev/help/en/privacy.html">Privacy &amp; Network</a>
+</p>
 
 > [!NOTE]
-> Mov. Desktop does not provide a public cloud music library or media
-> distribution service. Online audio capabilities depend on your
-> authorization on third-party platforms. VIP or restricted content still
-> follows the original platform rules.
+> Mov. Desktop does not host music or distribute media files. Online search, streaming, and downloads connect directly to each music platform under your own platform permissions. See the [User Guide](../docs/MOV_GUIDE_EN.md) and [All Features](../docs/MOV_FEATURES_EN.md) for full documentation.
 
----
-
-## Start here
-
-If you only want to try the app, start with
-[Getting Started](#getting-started).
-If you want to understand what makes the project different, read
-[Why it stands out](#why-it-stands-out) and [Key Features](#key-features).
-If you plan to contribute, read [CONTRIBUTING_EN.md](./CONTRIBUTING_EN.md).
-If you care about how this relates to the Android app, jump to
-[Relationship with the Android app](#relationship-with-the-android-app).
+## Architecture
 
 ```text
-Mov. Desktop
-├── Multi-source playback: NetEase / QQ Music / Bilibili / YouTube Music + local files
-├── Local-first data: playlists, favorites, recent plays, stats, downloads, settings
-├── User-owned sync: GitHub / WebDAV metadata sync (interoperable with Android)
-├── Playback: Rust audio engine, queue, system media keys
-└── Listen Together: real-time rooms on the same protocol as Android
+Mov. Desktop (Tauri 2)
+├── Frontend (Vue 3 + Pinia + TypeScript + Vite)
+│   └── UI, classical catalog views & AI Organize, persistent Queue/Info side panel, global shortcuts
+└── Backend (Rust)
+    ├── Audio engine: cpal output + symphonia decode + auto loudness normalization / per-track boost + output hot-switching
+    ├── Sources: Bilibili / NetEase Cloud Music / QQ Music / YouTube + local folder scanning
+    ├── Sync & security: Mov. Cloud (password-derived E2EE), encrypted platform session sync, cross-device handoff, WebDAV / GitHub 3-way merge
+    └── OS integration: SMTC / MPRIS media session, media keys, single-instance lock, local logs & crash reports
 ```
 
----
+The frontend never calls music platforms directly—all network requests, request signing, local storage, and encrypted sync run in the Rust process.
 
-## About
+## Keyboard Shortcuts
 
-Mov. Desktop is a **Tauri 2** application: a **Vue 3** frontend and a
-**Rust** backend communicate over the IPC bridge. The Rust side owns audio
-playback, all platform network requests, request signing/crypto, the
-filesystem, and cloud sync; the frontend never talks to music platforms
-directly.
+Shortcuts automatically stand down while typing, during IME composition, or when a modal dialog is open (replace `Ctrl` with `⌘` on macOS).
 
-Current positioning:
+| Shortcut | Action |
+| --- | --- |
+| `Space` | Play / pause |
+| `↑` / `↓` | Expand / collapse Now Playing |
+| `Ctrl` + `←` / `→` | Previous / next track |
+| `Alt` + `←` / `→` | Navigate back / forward |
+| `Ctrl` + `F` | Filter current page / search Queue |
+| `Ctrl` + `K` | Global search |
+| `Esc` | Exit input / close dialogs or Now Playing |
 
-- **Account as capability**: third-party platform authorization enables
-  search, playback, playlists, and favorites. Login uses a built-in WebView
-  window that captures cookies automatically (including HttpOnly); manual
-  cookie import is also supported.
-- **Local-first**: playlists, favorites, recent plays, playback stats,
-  downloads, settings, and auth data are stored locally by default.
-- **Optional sync**: playlists, favorites, recent plays, and playback stats
-  can be synced to your own GitHub repository or a WebDAV remote file — in
-  a format fully interoperable with the Android app.
-- **Privacy and account safety first**: sync is intentionally
-  decentralized; nothing is written back to third-party music platforms,
-  avoiding their risk-control systems.
-- **Aligned with Android**: features, interactions, sync data models, the
-  Listen Together protocol, and the version-name format all track the
-  Android app.
+## Android Interoperability
 
----
+- **Mov. Cloud Sync**: Newly registered accounts enable password-derived end-to-end encryption (`Argon2id` + `HKDF-SHA256`) by default, syncing playlists, history, cross-device handoff, and optional encrypted platform sign-ins.
+- **Self-Hosted Sync**: WebDAV (Jianguoyun, Alist, etc.) and private GitHub repository sync use three-way merge with ProtoBuf fields aligned 1:1 with Android's `SyncDataModels.kt`.
+- **Listen Together**: Connects to the same Cloudflare Workers backend ([np-submodule/NeriPlayer-LTW](../np-submodule/NeriPlayer-LTW)) for real-time shared rooms with Android.
+- **Platform Differences**: Android includes mobile-specific features such as USB DAC exclusive output and home widgets; Windows adds the persistent side panel, global shortcuts, drag-and-drop to playlists, output device hot-switching, and customizable download folders/naming. See [All Features](../docs/MOV_FEATURES_EN.md) for the full comparison.
 
-## Why it stands out
+## Building from Source
 
-- **A real Rust playback engine, not a wrapper around a system player**:
-  `PlayerEngine` uses **cpal** for output and **symphonia** for decoding
-  (MP3 / AAC / FLAC / OGG Vorbis / WAV / PCM / ADPCM / MP4 containers),
-  with three playback paths: local file, in-memory bytes, and network
-  streams. Streams use progressive (growing) buffering and adaptive Range
-  fetching, so playback survives slow networks; fragmented audio supports
-  fast seeks and silent paused scrubbing.
-- **Tunable sound**: fade on pause/resume, crossfade on track change
-  (durations configurable), playback speed, loudness gain, per-track
-  real-time loudness normalization, and a 5-band equalizer
-  (60 / 230 / 910 / 3600 / 14000 Hz, presets + manual, ±15 dB).
-- **Cross-device sync is field-level interop, not just "both speak
-  WebDAV"**: the Rust ProtoBuf models align tag-by-tag with the Android
-  app's `SyncDataModels.kt` `@ProtoNumber`s, merging is three-way against
-  a base snapshot, and the data-saver format is ProtoBuf + GZIP + Base64.
-  The same remote can be read and written alternately by both apps.
-- **Listen Together speaks the Android protocol**: the desktop client
-  connects to the same Cloudflare Workers server, with rooms, roles,
-  queue sync, repeat/shuffle sync, member-control requests, and a
-  stream-link sharing switch.
-- **Desktop-grade, not a webpage in a box**: frameless custom title bar
-  (native unified-toolbar traffic lights on macOS), full keyboard
-  shortcuts, pointer drag reordering, multi-select toolbar, context
-  menus, system media keys with SMTC / MPRIS integration, and
-  single-instance protection.
-- **Credential storage designed for the desktop threat model**: release
-  builds keep platform cookies, the GitHub token, and the WebDAV password
-  in app-side encrypted files (mirroring Android's
-  EncryptedSharedPreferences) instead of triggering keychain prompts for
-  an unsigned app; logs are sanitized.
-- **A diagnostics loop**: the Debug page ships connectivity probes, a
-  live log viewer, crash-report management, and debug-report export;
-  persistent file logging and log levels are configurable.
+Prerequisites: **Node.js 20+**, **pnpm 9.15.9**, **Rust 1.95.0** (pinned in `rust-toolchain.toml`):
 
----
-
-## Getting Started
-
-### Windows installer
-
-Download the x64 installer from the [Mov. download page](https://mov-download.pages.dev/). Windows 10 and 11 require the WebView2 runtime.
-
-### Build locally
-
-Prerequisites: **Node.js 20+**, **pnpm 9.15.9** (`corepack enable`),
-**Rust 1.95.0** (pinned by `rust-toolchain.toml`), plus platform deps:
-
-- **Windows**: Visual Studio C++ Build Tools, WebView2 runtime
-- **macOS**: Xcode Command Line Tools
-- **Linux** (Debian/Ubuntu example):
+- **Windows**: Visual Studio C++ Build Tools and WebView2 Runtime
+- **macOS**: Xcode Command Line Tools (experimental build, ad-hoc signed, untested on real hardware)
+- **Linux** (Debian / Ubuntu):
   ```bash
   sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev \
     librsvg2-dev patchelf libasound2-dev
   ```
 
-Build steps:
-
 ```bash
-git clone --recursive https://github.com/restinnotes/Mov.git
+git clone --recurse-submodules https://github.com/restinnotes/Mov.git
 cd Mov/desktop
-pnpm install
-pnpm tauri dev      # development run (Vite :1420 + Rust shell)
-pnpm tauri build    # production bundle -> src-tauri/target/release/bundle/
+pnpm install --frozen-lockfile
+pnpm tauri dev      # Development mode (Vite + Rust)
+pnpm tauri build    # Production bundle in src-tauri/target/release/bundle/
 ```
 
-The repo depends on a Git submodule (`vendor/applemusic-like-lyrics`);
-clone with `--recursive` or run
-`git submodule update --init --recursive`.
+Before contributing, please read [CONTRIBUTING_EN.md](./CONTRIBUTING_EN.md) and [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md).
 
-After the first launch, sign in to platforms under Settings. Tapping the
-version number **7 times** unlocks developer mode and a `Debug` page in
-the sidebar.
+## Bug Reports & Diagnostics
 
----
+- Open **Settings → About** to view build info and export local diagnostics; click the version number **7 times** to unlock Developer Mode.
+- Please include OS version, app version, reproduction steps, and relevant logs when filing [GitHub Issues](https://github.com/restinnotes/Mov/issues).
 
-## Key Features
+## Acknowledgements & License
 
-- 🎧 **Multi-source playback**:
-  NetEase Cloud Music, QQ Music, Bilibili, YouTube Music, and local audio.
-- 🏠 **Home with recommendations and continue-listening**:
-  recent plays, NetEase daily/curated/high-quality playlists, hot and
-  radar songs, cross-platform playlist entries; with internationalization
-  mode on and YouTube signed in, YouTube Music home shelves come first.
-- 🔍 **Combined search** — Search NetEase Cloud Music, QQ Music, Bilibili, and YouTube Music in Explore. Sort by relevance or group results by platform.
-- 🗂️ **Library browsing by category**:
-  Local / Favorites (playlists + followed artists) / Downloads / NetEase
-  (playlists + albums) / Bilibili favorite folders / YouTube Music
-  playlists — each tab has its own search box that survives switching.
-- 🧠 **Playback core**:
-  queue management, shuffle/repeat, generation-guarded playback requests,
-  failure recovery, and optional progress/mode restore.
-- 🌊 **Streaming**:
-  progressive buffering, adaptive Range fetching, fast fragmented seeks,
-  silent paused scrubbing, in-flight request dedup, and prefetch.
-- 🎚️ **Audio effects**:
-  playback speed, loudness gain, per-track loudness normalization, and a
-  5-band EQ (presets + manual).
-- ⬇️ **In-app downloads**:
-  multi-platform audio downloads with cover
-  sidecars, filename templates, a custom download directory, progress
-  events, bulk cancel, corruption validation, and reveal-in-file-manager.
-- 🩷 **Local playlists and favorites**:
-  create/rename/delete/reorder, multi-select bulk actions, pointer drag
-  reordering, NetEase like/unlike, and favorites that open via their
-  source-platform routes.
-- 🧑‍🎤 **NetEase artists**:
-  artist detail with paged top songs and albums, plus an artists category
-  on the favorites tab.
-- 📊 **Playback stats**:
-  play counts, listening time, and daily buckets keyed by stable song
-  identity, with an overview view; stats participate in cloud sync.
-- 🕘 **Recent plays**:
-  a dedicated page; deletions sync across devices without resurrection.
-- ☁️ **GitHub / WebDAV sync**:
-  playlists, favorites, recent plays, and stats with three-way merging
-  and a data-saver format; playlist JSON and full-config import/export.
-- 🎧 **Listen Together**:
-  create or join rooms with real-time WebSocket sync, member-control
-  switch, auto-pause on member changes, repeat/shuffle sync, stream-link
-  sharing switch, and a custom server URL.
-- 🌈 **Personalization**:
-  theme color and dynamic color, smooth theme transitions, custom
-  background image (blur/opacity), UI display toggles, default start
-  page; UI languages: 简体中文, 繁體中文, English, 日本語.
-- 🪟 **Desktop integration**:
-  system media keys with SMTC / MPRIS sessions, single instance, and a
-  frameless custom title bar (native traffic lights on macOS).
-- ⌨️ **Keyboard shortcuts**: see
-  [Keyboard Shortcuts](#keyboard-shortcuts).
-- 🧾 **Friendly login**:
-  built-in WebView login windows capture cookies automatically
-  (including HttpOnly); manual cookie import and status checks included.
-- 🧯 **Storage management**:
-  grouped usage stats and cache cleanup that never touches your
-  downloads.
-- 🛠️ **Developer mode and diagnostics**:
-  connectivity probes, live logs, crash reports, and debug-report
-  export.
-
----
-
-## Platform Status
-
-- **NetEase Cloud Music**:
-  WebView login, search, daily/curated/high-quality playlists, user
-  playlists and starred albums, playlist/album detail, artist detail
-  (paged top songs/albums), like/unlike, multi-quality streaming, downloads.
-- **QQ Music**:
-  sign-in, search, multi-quality streaming, and track metadata lookup.
-- **Bilibili**:
-  WebView login, video search, created/subscribed favorite folders, DASH
-  audio streaming, cover proxying (Referer handling), downloads,
-  discovery shelves.
-- **YouTube Music**:
-  WebView login, home feed, playlist browsing and detail, search,
-  streaming, downloads, account profile refresh.
-- **Local audio**:
-  directory scanning and import, local playlists, local artist grouping
-  with detail pages.
-
----
-
-## Relationship with the Android app
-
-The desktop app deliberately mirrors
-[Mov. Android](../app):
-
-- **Sync interop**: ProtoBuf tags align one-to-one with Android's
-  `SyncDataModels.kt` `@ProtoNumber`s; the same GitHub repo / WebDAV
-  remote can be read and written alternately by both apps with identical
-  three-way merge semantics (including deletions and membership tokens).
-- **Listen Together interop**: both clients connect to the same
-  Cloudflare Workers server and can share a room.
-
-Mobile-only capabilities of the Android app (USB exclusive output,
-SAF directories, safe mode, etc.) are out of
-scope on desktop. The desktop app keeps catching up elsewhere — please
-file an issue when the two apps disagree.
-
----
-
-## Implementation Notes
-
-### Build and versioning
-
-- Frontend: Vue 3.5 + Pinia + Vue Router + vue-i18n + Vite 6 +
-  TypeScript 5.8
-- Backend: Rust 2021 (toolchain pinned to `1.95.0`) + Tauri 2
-- Package manager: pnpm `9.15.9` (pinned); CI uses Node 20
-- Version name: `<git-short-hash>.<MMddHHmm>` (Asia/Taipei), injected by
-  `src-tauri/build.rs` as `BUILD_UUID / BUILD_TIMESTAMP / BUILD_VERSION`
-  and surfaced via the `get_build_info` command
-- CI (GitHub Actions):
-  - `CI`: frontend `vue-tsc + vite build`; backend
-    `cargo check --locked` across Windows / macOS (arm64+x64) / Linux
-  - `Artifacts`: four-platform bundles on every push to main
-  - `Release`: pushing a `v*` tag builds and publishes a GitHub Release
-- Bundles: Windows MSI + NSIS; macOS DMG (Intel 10.15+ / arm64 11.0+,
-  ad-hoc signed); Linux deb + rpm + AppImage
-
-### Processes and IPC
-
-- The frontend never calls music platforms; every platform request goes
-  through a Rust `#[tauri::command]`. All commands are registered in a
-  single `generate_handler![...]` block in `src-tauri/src/main.rs`
-  (~140 commands across player / library / search / lyrics / settings /
-  auth / recommend / sync / download / listen_together / stats /
-  storage / debug).
-- The backend pushes state via events: `player:position`,
-  `player:audio-level`, `player:track-ended`, `download-progress`,
-  `playlists-changed`, `playback-stats-changed`, `lt:*`, `media:*`;
-  a background ticker thread polls the player for progress/ended.
-- `AppState` is the single managed state: player engine, play queue, a
-  rebuildable shared `reqwest` client (proxy-bypass toggle), a shared
-  cookie jar, per-platform auth, the Listen Together session, and the
-  download-task registry.
-
-### Audio engine
-
-- `cpal` output + `symphonia` decoding, `lofty` for tags; playback paths
-  cover local files, in-memory bytes, and network streams (progressive
-  buffering + adaptive Range).
-- Fades and crossfades are implemented in the engine; EQ, loudness
-  normalization, loudness gain, and speed run in the decode pipeline.
-- Playback requests carry a generation so stale requests can never
-  clobber newer ones; seek results are adopted by generation, too.
-- System media sessions go through `souvlaki` (SMTC on Windows, MPRIS on
-  Linux, Now Playing on macOS), with media-key actions relayed to the
-  frontend.
-
-### Platform APIs and request signing
-
-- One module per platform (`api/netease`, `api/qq`, `api/bilibili`,
-  `api/youtube`) plus `api/lrclib`, with signing isolated:
-  - `netease/crypto.rs` — WEAPI / EAPI / linuxapi AES + RSA
-  - `bilibili/wbi.rs` — WBI mixin-key signing
-  - `auth/youtube_hash.rs` — SAPISIDHASH header generation
-- Login opens the platform page in a built-in WebView window and polls
-  cookies (including HttpOnly), closing automatically once the session
-  cookie appears.
-
-### Cloud sync
-
-- Synced objects: local playlists, favorite playlists, recent plays
-  (with deletions), playback stats (with daily buckets and clear
-  markers), playlist-song deletions, and the sync log.
-- `merge.rs` performs a three-way merge against a base snapshot (never
-  last-write-wins); songs carry causal membership tokens so deletions
-  and restores don't cancel each other across devices.
-- Data-saver format is ProtoBuf + GZIP + Base64; JSON otherwise. Both
-  interoperate with Android.
-- The GitHub token and WebDAV password live in app-side encrypted
-  storage (below), never in plaintext config.
-
-### Credentials and local data
-
-- Release builds store credentials (cookies, GitHub token, WebDAV
-  password) in app-side encrypted files, matching the Android
-  EncryptedSharedPreferences threat model; legacy keychain entries are
-  migrated on first read.
-- Local data is JSON on disk, always written through an atomic-write
-  helper (temp file + rename) to survive crashes.
-- Logs are sanitized before hitting the file log (level and switch
-  configurable); crash reports are stored separately.
-
----
-
-## Keyboard Shortcuts
-
-| Shortcut | Action |
-| --- | --- |
-| `Space` | Play / pause |
-| `Ctrl/Cmd + →` / `Ctrl/Cmd + ←` | Next / previous track |
-| `→` / `←` | Seek forward / back (`Shift` for a larger step) |
-| `↑` / `↓` | Volume up / down |
-| `M` | Mute |
-| `S` | Shuffle |
-| `R` | Repeat mode |
-| `Ctrl/Cmd + P` | Toggle Now Playing |
-| `Ctrl/Cmd + F` | Search |
-| `Esc` | Close overlays, Now Playing, and panels in order |
-
----
-
-## Cloud Sync (GitHub / WebDAV)
-
-Mov. Desktop syncs local metadata to **your own GitHub repository**
-or a WebDAV remote file. Configure it under Settings → Backup & Sync.
-
-Synced objects:
-
-- Local playlists (including custom track names/artists/covers, matched
-  lyrics, and per-track lyric offsets)
-- Favorite playlists
-- Recent plays and their deletion records
-- Playback stats (including daily buckets)
-
-Details:
-
-- 🔒 **Local secure storage**: the GitHub token and WebDAV password are
-  kept in app-side encrypted storage.
-- 🧩 **Conflict handling**: three-way merging against a base snapshot for
-  playlists, favorites, history, deletions, and stats; songs carry causal
-  tokens so restored content is not re-deleted by stale records.
-- 🪶 **Data-saver mode**: ProtoBuf + GZIP `backup.bin`; JSON when off.
-- 🔄 **Cross-device interop**: the same remote can be read and written
-  alternately by the desktop and Android apps.
-- 🚫 **Sync boundary**: audio files, downloads, cookies, and playback
-  tokens are never uploaded.
-- 📦 **Remote format**: GitHub repos / WebDAV files are not end-to-end
-  encrypted backups; you are responsible for the remote.
-
-Usage (GitHub):
-
-1. Create a GitHub Personal Access Token with `repo` scope.
-2. Validate the token in-app, then create a default private repository or
-   attach an existing one.
-3. Sync manually, or let local changes trigger a sync.
-
-Playlist JSON import/export and full-config import/export (settings,
-authorization, and sync config — for personal migration only, do not
-share publicly) are also available.
-
----
-
-## Listen Together
-
-- Create or join rooms; playback, pause, progress, track changes, and
-  repeat/shuffle modes sync in real time over WebSocket. Member-control
-  switch, auto-pause on member changes, stream-link sharing switch, and a
-  custom server URL are supported.
-- The server is shared with the Android app and runs on
-  **Cloudflare Workers + Durable Objects**:
-  - In-repo source:
-    [np-submodule/NeriPlayer-LTW](../np-submodule/NeriPlayer-LTW)
-  - Public deployment template:
-    [TheSmallHanCat/NeriPlayer-LTW](https://github.com/TheSmallHanCat/NeriPlayer-LTW)
-- Room codes are 6 readable characters; nicknames are 1-24 characters of
-  Chinese, letters, or digits (matching the server constraints).
-
----
-
-## Roadmap
-
-### Directions
-
-Adjusted by maintenance capacity, platform availability, and community
-feedback; no fixed schedule is promised.
-
-- [ ] QQ Music account login and library pages
-- [ ] System tray and OS-level global shortcuts
-- [ ] In-app auto-update channel
-- [ ] Resumable downloads with queue recovery
-- [ ] Continuous parity with new Android features
-
-### Recently landed
-
-- [x] NetEase artist detail page and a favorites artists category
-- [x] YouTube Music home shelves first in internationalization mode
-- [x] Layered ESC close, cursor-anchored menus, and menu polish
-- [x] Pointer drag reordering, multi-select toolbar, stable drop indicator
-- [x] Adaptive Range streaming, fast fragmented seeks, silent scrubbing
-- [x] Smooth theme-color transitions and settings animations
-- [x] Native unified-toolbar traffic lights on macOS
-- [x] Merge semantics aligned with Android; data-loss paths closed
-- [x] Atomic file persistence and corrupt-store protection
-- [x] Encrypted credential storage and log redaction
-- [x] Debug console aligned with the Android debug home
-- [x] Single-instance protection and Linux dependency fixes
-- [x] Listen Together repeat/shuffle sync and session guards
-
----
-
-## Bug Report
-
-- Enable developer mode first (tap the **version number** 7 times in
-  Settings); a `Debug` page appears in the sidebar.
-- The Debug page shows live logs and crash reports and can export a
-  debug report; Settings → Logs enables persistent file logging.
-- File an [Issue](https://github.com/restinnotes/Mov/issues)
-  with your OS and version, the app version (copyable from Settings),
-  reproduction steps, and key logs.
-
----
-
-## Known Issues
-
-### Installation and signing
-
-- macOS builds are ad-hoc signed; see
-  [Getting Started](#getting-started) if Gatekeeper blocks the first
-  launch.
-- Windows installers are unsigned; SmartScreen prompts are expected.
-- Linux requires the WebKitGTK 4.1 runtime.
-
-### Network
-
-- Configure proxy rules carefully; a global proxy may cause some
-  third-party APIs to return abnormal data. A "bypass system proxy"
-  switch is available in Settings.
-
-### Capability boundaries
-
-- QQ Music has no account login yet; guest APIs limit its capabilities.
-- Downloads are not resumable yet; cancelling cleans up.
-- Android-only mobile capabilities (USB exclusive output,
-  SAF, safe mode) are out of scope.
-- GitHub / WebDAV sync is not end-to-end encrypted; full-config exports
-  contain authorization data — keep them private.
-
----
-
-## Privacy
-
-- No public cloud media service, no ad SDKs, no third-party analytics or
-  crash-reporting SDKs.
-- Playlists, favorites, recent plays, stats, downloads, settings, and
-  auth data stay on your machine by default.
-- If you enable GitHub / WebDAV sync, only metadata (playlists,
-  favorites, history, stats) is synced to a remote you choose and own.
-- Audio files, downloads, cookies, and playback tokens are never
-  uploaded to the developer.
-- For account safety, local playback history and stats are never written
-  back to third-party music platforms.
-- Full-config exports contain settings, authorization, and sync config —
-  suitable for personal migration, not for public sharing.
-- Third-party platforms handle their own access logs and risk control
-  under their own privacy policies.
-
----
-
-## Reference
-
-<table>
-<tr>
-  <td><a href="https://github.com/cwuom/NeriPlayer-Desktop">NeriPlayer Desktop</a></td>
-  <td>Upstream desktop project</td>
-</tr>
-<tr>
-  <td><a href="https://github.com/cwuom/NeriPlayer">NeriPlayer (Android)</a></td>
-  <td>✨ A native Android audio player that combines multi-source streaming, local control, rich lyrics, and self-hosted sync 🎵</td>
-</tr>
-<tr>
-  <td><a href="https://github.com/amll-dev/applemusic-like-lyrics">applemusic-like-lyrics</a></td>
-  <td>An Apple Music style lyric player component, with React &amp; Vue support</td>
-</tr>
-<tr>
-  <td><a href="https://github.com/chaunsin/netease-cloud-music">netease-cloud-music</a></td>
-  <td>✨ NetEase Cloud Music implementation in Golang 🎵</td>
-</tr>
-<tr>
-  <td><a href="https://github.com/SocialSisterYi/bilibili-API-collect">bilibili-API-collect</a></td>
-  <td>Bilibili API collection and documentation</td>
-</tr>
-<tr>
-  <td><a href="https://lrclib.net">LRCLIB</a></td>
-  <td>An open lyrics database service</td>
-</tr>
-</table>
-
----
-
-## Update Cycle
-
-- Work in progress; releases ship manually per feature batch.
-- Playback, local data, and sync paths are maintained first.
-- Third-party capabilities may be affected by platform policy changes;
-  issues, PRs, and reproduction logs are welcome.
-
----
-
-## Support
-
-- Due to the nature of the project, donations are not accepted in any
-  form.
-- Support the project by filing issues, sending PRs, or sharing your
-  experience.
-
----
-
-## License
-
-Mov. Desktop is released under the **MIT** license. See
-[LICENSE](./LICENSE) for the full terms.
-
-> The Android app is licensed under GPL-3.0; the two repositories are
-> licensed independently. The `vendor/applemusic-like-lyrics` submodule
-> follows its own license.
-
----
-
-# Contributing
-
-Please read [CONTRIBUTING_EN.md](./CONTRIBUTING_EN.md) and
-[CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md) before contributing.
-
-
-
+Mov. Desktop is derived from [NeriPlayer-Desktop](https://github.com/cwuom/NeriPlayer-Desktop) and is licensed under the **MIT** License (see [LICENSE](./LICENSE)). The Android app in the root repository is licensed under GPL-3.0; submodules keep their respective licenses.

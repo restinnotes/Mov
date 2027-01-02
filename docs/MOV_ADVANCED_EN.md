@@ -129,7 +129,7 @@ Cloud sync **never uploads audio files themselves** (only playlists and listenin
 ### Audio Output & Community Stats
 
 ::: only android
-- **USB Exclusive Playback**: When using an external dongle or USB DAC, enable exclusive mode in **Settings → Playback & Quality** to bypass Android system resampling.
+- **USB Exclusive Playback**: When using an external dongle or USB DAC, enable exclusive mode in **Settings → Playback & Quality** to bypass Android system resampling. Supports bit-perfect mode, adaptive hardware volume steps, and safe fallback to system USB audio when non-bit-perfect exclusive mode is temporarily unavailable.
 - **Open Stats**: View, disable, or withdraw your anonymous listening contributions anytime under **Settings → About → Open Stats**. See [Privacy & Network](MOV_DISCLOSURE_EN.md) for the exact payload.
 :::
 
@@ -139,7 +139,7 @@ Cloud sync **never uploads audio files themselves** (only playlists and listenin
 :::
 
 ::: web
-- **Android**: Enable **USB Exclusive Playback** in **Settings → Playback & Quality** for external USB DACs; toggle or withdraw anonymous stats under **Settings → About → Open Stats**.
+- **Android**: Enable **USB Exclusive Playback** in **Settings → Playback & Quality** for external USB DACs (supports bit-perfect mode and safe fallback to system USB playback when non-bit-perfect exclusive mode is unavailable); toggle or withdraw anonymous stats under **Settings → About → Open Stats**.
 - **Windows**: Switching the default Windows audio device hot-switches playback automatically; toggle or withdraw anonymous stats under **Settings → About → Community Listening Stats**.
 
 For full details on anonymous stats payloads and privacy boundaries, see [Privacy & Network](MOV_DISCLOSURE_EN.md).
