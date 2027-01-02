@@ -45,6 +45,10 @@ pub struct YtAudioStream {
     pub bitrate: u64,
     pub mime_type: String,
     pub content_length: u64,
+    #[serde(default)]
+    pub is_drc: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loudness_db: Option<f64>,
 }
 
 impl YouTubeClient {

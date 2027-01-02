@@ -45,6 +45,59 @@ pub struct BiliAudioStream {
     pub quality_id: u32,
 }
 
+/// B 站 `voice_balance=1` 返回的响度元数据（部分投稿存在）
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BiliLoudnessInfo {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub measured_i: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub measured_lra: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub measured_tp: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_tp: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub normal_target_i: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub high_dynamic_target_i: Option<f64>,
+}
+
+fn parse_optional_f64(value: Option<&Value>) -> Option<f64> {
+    let val = value?;
+    val.as_f64()
+        .or_else(|| val.as_str().and_then(|s| s.trim().parse::<f64>().ok()))
+        .filter(|v| v.is_finite())
+}
+
+fn is_bili_placeholder_value(v: f64) -> bool {
+    !v.is_finite() || (v - 0.001).abs() < 1e-6
+}
+
+fn parse_bili_loudness(resp: &Value) -> Option<BiliLoudnessInfo> {
+    let vol = resp
+        .pointer("/data/volume")
+        .or_else(|| resp.pointer("/data/dash/volume"))
+        .or_else(|| resp.pointer("/data/volume_info"))
+        .or_else(|| resp.pointer("/data/dash/volume_info"))?;
+    let info = BiliLoudnessInfo {
+        measured_i: parse_optional_f64(vol.get("measured_i"))
+            .filter(|&v| !is_bili_placeholder_value(v) && v < 0.0),
+        measured_lra: parse_optional_f64(vol.get("measured_lra"))
+            .filter(|&v| !is_bili_placeholder_value(v) && v >= 0.0),
+        measured_tp: parse_optional_f64(vol.get("measured_tp"))
+            .filter(|&v| !is_bili_placeholder_value(v)),
+        target_tp: parse_optional_f64(vol.get("target_tp")),
+        normal_target_i: parse_optional_f64(vol.get("normal_target_i")),
+        high_dynamic_target_i: parse_optional_f64(vol.get("high_dynamic_target_i")),
+    };
+    if info.measured_i.is_some() || info.measured_tp.is_some() || info.measured_lra.is_some() {
+        Some(info)
+    } else {
+        None
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BiliVideoInfo {
     pub bvid: String,
@@ -112,9 +165,13 @@ pub struct BiliSourceInfo {
     pub stat_like: u64,
     #[serde(default)]
     pub is_translated: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_title: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pages: Vec<BiliVideoPageItem>,
 }
 
-/// Source Inspector 用：单条评论（楼中楼只按需拉取，不在此嵌套）。
+/// Source Inspector 用：单条评论（主楼附带接口自带的前排回复预览，完整楼中楼按需分页）。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BiliCommentItem {
@@ -126,6 +183,8 @@ pub struct BiliCommentItem {
     pub message: String,
     pub like: u64,
     pub rcount: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub replies_preview: Vec<BiliCommentItem>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original_message: Option<String>,
 }
@@ -144,12 +203,30 @@ pub struct BiliCommentPage {
 }
 
 fn parse_comment_item(item: &Value) -> Option<BiliCommentItem> {
-    let rpid_num = item.get("rpid").and_then(|v| v.as_u64()).unwrap_or(0);
-    let rpid = if rpid_num > 0 {
-        rpid_num.to_string()
-    } else {
-        item.get("rpid").and_then(|v| v.as_str()).unwrap_or("").trim().to_string()
-    };
+    parse_comment_item_with_depth(item, 0)
+}
+
+fn parse_comment_item_with_depth(item: &Value, depth: u8) -> Option<BiliCommentItem> {
+    let rpid = item
+        .get("rpid_str")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != "0")
+        .map(str::to_string)
+        .or_else(|| {
+            item.get("rpid")
+                .and_then(|v| v.as_u64())
+                .filter(|id| *id > 0)
+                .map(|id| id.to_string())
+        })
+        .or_else(|| {
+            item.get("rpid")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && *s != "0")
+                .map(str::to_string)
+        })
+        .unwrap_or_default();
     let raw_message = item
         .get("content")
         .and_then(|c| c.get("message"))
@@ -163,6 +240,30 @@ fn parse_comment_item(item: &Value) -> Option<BiliCommentItem> {
     if rpid.is_empty() || message.is_empty() {
         return None;
     }
+    let raw_avatar = item
+        .get("member")
+        .and_then(|m| m.get("avatar").or_else(|| m.get("face")))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
+    let avatar = if let Some(rest) = raw_avatar.strip_prefix("http://") {
+        format!("https://{rest}")
+    } else {
+        raw_avatar.to_string()
+    };
+    let replies_preview = if depth == 0 {
+        item.get("replies")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .take(3)
+                    .filter_map(|child| parse_comment_item_with_depth(child, depth + 1))
+                    .collect()
+            })
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     Some(BiliCommentItem {
         rpid,
         mid: item.get("mid").and_then(|v| v.as_u64()).unwrap_or(0),
@@ -172,16 +273,12 @@ fn parse_comment_item(item: &Value) -> Option<BiliCommentItem> {
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_string(),
-        avatar: item
-            .get("member")
-            .and_then(|m| m.get("avatar"))
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string(),
+        avatar,
         ctime: item.get("ctime").and_then(|v| v.as_i64()).unwrap_or(0),
         message,
         like: item.get("like").and_then(|v| v.as_u64()).unwrap_or(0),
         rcount: item.get("rcount").and_then(|v| v.as_u64()).unwrap_or(0),
+        replies_preview,
         original_message,
     })
 }
@@ -286,6 +383,7 @@ fn parse_send_comment_response(resp: &Value, fallback_message: &str) -> BiliComm
         message: fallback_message.to_string(),
         like: 0,
         rcount: 0,
+        replies_preview: Vec::new(),
         original_message: None,
     }
 }
@@ -647,6 +745,16 @@ impl BiliClient {
 
     /// 获取音频流 URL（DASH 模式）
     pub async fn get_audio_url(&self, bvid: &str, cid: u64) -> AppResult<Vec<BiliAudioStream>> {
+        let (streams, _) = self.get_audio_url_with_loudness(bvid, cid).await?;
+        Ok(streams)
+    }
+
+    /// 获取音频流 URL 及 B 站返回的响度元数据（`voice_balance=1`）
+    pub async fn get_audio_url_with_loudness(
+        &self,
+        bvid: &str,
+        cid: u64,
+    ) -> AppResult<(Vec<BiliAudioStream>, Option<BiliLoudnessInfo>)> {
         let mut params = BTreeMap::new();
         params.insert("bvid".into(), bvid.into());
         params.insert("cid".into(), cid.to_string());
@@ -655,8 +763,10 @@ impl BiliClient {
         params.insert("fourk".into(), "0".into());
         params.insert("otype".into(), "json".into());
         params.insert("platform".into(), "pc".into());
+        params.insert("voice_balance".into(), "1".into());
 
         let resp = self.wbi_get("https://api.bilibili.com/x/player/wbi/playurl", params).await?;
+        let loudness = parse_bili_loudness(&resp);
         let dash = &resp["data"]["dash"];
 
         let mut streams = Vec::new();
@@ -728,7 +838,7 @@ impl BiliClient {
 
         // 按码率降序
         streams.sort_by_key(|stream| std::cmp::Reverse(stream.bandwidth));
-        Ok(streams)
+        Ok((streams, loudness))
     }
 
     pub async fn get_view_points(&self, bvid: &str, cid: u64) -> AppResult<Vec<BiliViewPoint>> {
@@ -951,20 +1061,33 @@ impl BiliClient {
             return Err(AppError::Api("Missing bvid/avid for source info".into()));
         }
 
-        let resp = self
+        let resp = match self
             .wbi_get_with_locale(
                 "https://api.bilibili.com/x/web-interface/wbi/view",
-                params,
+                params.clone(),
                 !bypass_translation,
             )
-            .await?;
+            .await
+        {
+            Ok(resp) => resp,
+            Err(_) => {
+                // WBI 接口遇风控或临时失败时，回退到无需签名的公开 view 接口避免简介加载失败
+                self.plain_get(
+                    "https://api.bilibili.com/x/web-interface/view",
+                    &params,
+                    "https://www.bilibili.com/",
+                )
+                .await?
+            }
+        };
         let data = &resp["data"];
         let stat = &data["stat"];
         let translated_title = data["translated_title"].as_str();
-        let (title, _) = locale::prefer_translated(
+        let (title, original_title) = locale::prefer_translated(
             translated_title,
             data["title"].as_str().unwrap_or(""),
         );
+        let pages = parse_video_pages_value(&resp);
         let is_translated = !bypass_translation
             && (data["translate_status"].as_str() == Some("translated")
                 || translated_title.is_some_and(|t| !t.trim().is_empty()));
@@ -988,6 +1111,8 @@ impl BiliClient {
             stat_share: stat["share"].as_u64().unwrap_or(0),
             stat_like: stat["like"].as_u64().unwrap_or(0),
             is_translated,
+            original_title,
+            pages,
         })
     }
 

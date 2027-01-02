@@ -1,5 +1,9 @@
 use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+
+/// 运行时音频律动开关：仅当用户开启流光音频律动且停留在播放页时置 true。
+static RUNTIME_ANALYSIS_ENABLED: AtomicBool = AtomicBool::new(false);
 
 /// 音频电平分析数据，推送到前端用于可视化
 #[derive(Debug, Clone, Serialize)]
@@ -17,6 +21,15 @@ pub struct SharedAudioLevel {
 }
 
 impl SharedAudioLevel {
+    pub fn set_runtime_enabled(enabled: bool) {
+        RUNTIME_ANALYSIS_ENABLED.store(enabled, Ordering::Release);
+    }
+
+    #[inline]
+    pub fn is_runtime_enabled() -> bool {
+        RUNTIME_ANALYSIS_ENABLED.load(Ordering::Acquire)
+    }
+
     pub fn new() -> Arc<Mutex<Self>> {
         Arc::new(Mutex::new(Self {
             level: 0.0,

@@ -53,8 +53,10 @@ pub struct AppSettings {
     pub cloud_music_offset: i32,
     pub qq_music_offset: i32,
     pub cover_style: String,
+    pub cover_aspect_mode: String,
     pub advanced_lyrics: bool,
     pub dynamic_color: bool,
+    pub now_playing_background_mode: String,
     pub dynamic_background: bool,
     pub audio_reactive: bool,
     pub cover_blur_bg: bool,
@@ -93,7 +95,7 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             format_version: SETTINGS_FORMAT_VERSION,
-            dark_mode: "dark".into(),
+            dark_mode: "system".into(),
             theme_color: "purple".into(),
             locale: "zh-CN".into(),
             classical_metadata_language: "en".into(),
@@ -122,13 +124,15 @@ impl Default for AppSettings {
             cloud_music_offset: 500,
             qq_music_offset: 500,
             cover_style: "card".into(),
+            cover_aspect_mode: "square".into(),
             advanced_lyrics: true,
-            dynamic_color: cfg!(feature = "classical-low-power"),
-            dynamic_background: true,
-            audio_reactive: true,
+            dynamic_color: true,
+            now_playing_background_mode: "solid_accent".into(),
+            dynamic_background: false,
+            audio_reactive: false,
             cover_blur_bg: false,
-            cover_blur_amount: 1.5,
-            cover_blur_darken: 0.2,
+            cover_blur_amount: 120.0,
+            cover_blur_darken: 0.35,
             netease_quality: "exhigh".into(),
             qq_music_quality: "high".into(),
             youtube_quality: "very_high".into(),
@@ -166,7 +170,7 @@ impl AppSettings {
         self.dark_mode = normalize_choice(
             &self.dark_mode,
             &["system", "dark", "light"],
-            "dark",
+            "system",
         );
         self.theme_color = normalize_theme_color(&self.theme_color);
         self.locale = normalize_choice(
@@ -185,7 +189,19 @@ impl AppSettings {
             "home",
         );
         self.cover_style = normalize_choice(&self.cover_style, &["disc", "card"], "card");
+        self.cover_aspect_mode = normalize_choice(&self.cover_aspect_mode, &["square", "platform"], "square");
         self.track_click_mode = normalize_choice(&self.track_click_mode, &["double", "single"], "double");
+        let legacy_mode_fallback = if self.cover_blur_bg { "cover_blur" } else { "solid_accent" };
+        self.now_playing_background_mode = normalize_choice(
+            &self.now_playing_background_mode,
+            &["solid_accent", "cover_blur", "hyper_balanced", "hyper_full"],
+            legacy_mode_fallback,
+        );
+        self.cover_blur_bg = self.now_playing_background_mode == "cover_blur";
+        self.dynamic_background = matches!(
+            self.now_playing_background_mode.as_str(),
+            "hyper_balanced" | "hyper_full"
+        );
 
         self.lyric_font_scale = clamp_f32(self.lyric_font_scale, 0.5, 1.5, 1.0);
         self.fade_in_duration = self.fade_in_duration.clamp(0, 10_000);
@@ -195,8 +211,11 @@ impl AppSettings {
         self.lyric_blur_amount = clamp_f32(self.lyric_blur_amount, 0.0, 8.0, 1.5);
         self.cloud_music_offset = self.cloud_music_offset.clamp(-30_000, 30_000);
         self.qq_music_offset = self.qq_music_offset.clamp(-30_000, 30_000);
-        self.cover_blur_amount = clamp_f32(self.cover_blur_amount, 0.0, 500.0, 1.5);
-        self.cover_blur_darken = clamp_f32(self.cover_blur_darken, 0.0, 1.0, 0.2);
+        self.cover_blur_amount = clamp_f32(self.cover_blur_amount, 0.0, 500.0, 120.0);
+        if self.cover_blur_amount > 0.0 && self.cover_blur_amount <= 12.0 {
+            self.cover_blur_amount = 120.0;
+        }
+        self.cover_blur_darken = clamp_f32(self.cover_blur_darken, 0.0, 0.8, 0.35);
         self.background_image_blur = clamp_f32(self.background_image_blur, 0.0, 100.0, 20.0);
         self.background_image_alpha = clamp_f32(self.background_image_alpha, 0.0, 1.0, 0.3);
         self.max_cache_size = self

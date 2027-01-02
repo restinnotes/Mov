@@ -1,4 +1,4 @@
-use crate::api::bilibili::client::{BiliAudioStream, BiliClient};
+use crate::api::bilibili::client::{BiliAudioStream, BiliClient, BiliLoudnessInfo};
 use crate::api::netease::client::NeteasePlaybackUnavailableReason;
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
@@ -48,6 +48,11 @@ pub async fn save_settings(app: AppHandle, settings: AppSettings) -> AppResult<A
     let saved = store::save_settings(&app, settings)?;
     apply_runtime_settings(&saved);
     Ok(saved)
+}
+
+#[tauri::command]
+pub fn set_audio_reactive_active(active: bool) {
+    crate::audio::analyzer::SharedAudioLevel::set_runtime_enabled(active);
 }
 
 /// 把需要后端立即生效的设置推到各子系统
@@ -150,6 +155,8 @@ pub struct BiliAudioResult {
     pub part_title: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cid: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loudness: Option<BiliLoudnessInfo>,
 }
 
 #[derive(Serialize)]
@@ -193,13 +200,19 @@ pub async fn get_bili_audio_url(
             let info = client.get_video_info(trimmed_bvid).await?;
             (trimmed_bvid.to_string(), info.cid)
         }
-    } else if let Some(aid) = avid {
+    } else if let Some(aid) = avid.filter(|&v| v > 0) {
         resolve_bili_numeric_source(&client, aid, cid_known).await?
+    } else if let Some(target_cid) = cid_known {
+        if let Some(recovered_bvid) = recover_bili_bvid_by_cid(target_cid) {
+            (recovered_bvid, target_cid)
+        } else {
+            return Err(AppError::Api("Missing bvid/avid for Bilibili playback".into()));
+        }
     } else {
         return Err(AppError::Api("Missing bvid/avid for Bilibili playback".into()));
     };
 
-    let streams = client.get_audio_url(&real_bvid, real_cid).await?;
+    let (streams, loudness) = client.get_audio_url_with_loudness(&real_bvid, real_cid).await?;
     let candidates = build_bili_audio_candidates(&streams);
     let best = select_bili_audio_stream(streams, quality.as_deref())
         .ok_or_else(|| AppError::Api("No audio stream found".into()))?;
@@ -233,7 +246,79 @@ pub async fn get_bili_audio_url(
         duration_ms,
         part_title,
         cid: Some(real_cid),
+        loudness,
     })
+}
+
+fn recover_bili_bvid_by_cid(target_cid: u64) -> Option<String> {
+    let cid_token = format!("Bilibili|{target_cid}|");
+    let cid_str = target_cid.to_string();
+    let user_dir = crate::fsutil::user_data_dir();
+    for file_name in ["playlists.json", "recent-play-history.json", "playback-stats.json"] {
+        let Ok(raw) = std::fs::read_to_string(user_dir.join(file_name)) else { continue };
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) else { continue };
+        if let Some(bvid) = find_bvid_for_cid_in_json(&value, &cid_token, &cid_str) {
+            log::info!(target: "player", "Recovered Bilibili bvid={bvid} for cid={target_cid} from {file_name}");
+            return Some(bvid);
+        }
+    }
+    None
+}
+
+fn find_bvid_for_cid_in_json(value: &serde_json::Value, cid_token: &str, cid_str: &str) -> Option<String> {
+    match value {
+        serde_json::Value::Object(map) => {
+            if let Some(album) = map.get("album").and_then(|v| v.as_str()) {
+                if album.starts_with(cid_token) {
+                    if let Some(bv) = album.split('|').nth(2).and_then(extract_valid_bvid) {
+                        return Some(bv);
+                    }
+                } else if album.ends_with(&format!("|{cid_str}")) {
+                    if let Some(bv) = album.split('|').nth(2).and_then(extract_valid_bvid) {
+                        return Some(bv);
+                    }
+                }
+            }
+            let sub_cid = map
+                .get("subAudioId")
+                .or_else(|| map.get("sub_audio_id"))
+                .and_then(|v| v.as_str())
+                .map(str::trim);
+            if sub_cid == Some(cid_str) {
+                for key in ["audioId", "audio_id", "bvid", "album"] {
+                    if let Some(s) = map.get(key).and_then(|v| v.as_str()) {
+                        if let Some(bv) = extract_valid_bvid(s) {
+                            return Some(bv);
+                        }
+                    }
+                }
+            }
+            for child in map.values() {
+                if let Some(found) = find_bvid_for_cid_in_json(child, cid_token, cid_str) {
+                    return Some(found);
+                }
+            }
+            None
+        }
+        serde_json::Value::Array(items) => {
+            for child in items {
+                if let Some(found) = find_bvid_for_cid_in_json(child, cid_token, cid_str) {
+                    return Some(found);
+                }
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+fn extract_valid_bvid(input: &str) -> Option<String> {
+    for part in input.split(|c: char| !c.is_ascii_alphanumeric()) {
+        if part.len() == 12 && part.starts_with("BV") {
+            return Some(part.to_string());
+        }
+    }
+    None
 }
 
 async fn resolve_bili_numeric_source(
@@ -318,6 +403,10 @@ pub struct YtAudioResult {
     pub bitrate: u64,
     pub mime_type: String,
     pub content_length: u64,
+    #[serde(default)]
+    pub is_drc: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loudness_db: Option<f64>,
 }
 
 #[tauri::command]
@@ -356,6 +445,8 @@ pub async fn get_youtube_audio_url(
             bitrate: s.bitrate,
             mime_type: s.mime_type,
             content_length: s.content_length,
+            is_drc: s.is_drc,
+            loudness_db: s.loudness_db,
         })
         .collect())
 }

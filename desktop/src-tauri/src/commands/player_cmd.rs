@@ -1006,6 +1006,98 @@ pub async fn set_volume(level: f32, state: State<'_, AppState>) -> AppResult<()>
 }
 
 #[tauri::command]
+pub async fn set_track_gain(gain: f32, state: State<'_, AppState>) -> AppResult<()> {
+    state.player.lock().set_track_gain(gain);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn set_normalization_gain(gain: f32, state: State<'_, AppState>) -> AppResult<()> {
+    state.player.lock().set_normalization_gain(gain);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn get_cached_loudness(
+    track_key: String,
+    app: AppHandle,
+) -> AppResult<Option<crate::audio::loudness::TrackLoudnessInfo>> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| AppError::Other(e.to_string()))?;
+    let path = crate::audio::loudness::cache_path_for_dir(&dir);
+    Ok(crate::audio::loudness::get_cached_loudness(&path, &track_key))
+}
+
+#[tauri::command]
+pub async fn save_loudness_metadata(
+    track_key: String,
+    info: crate::audio::loudness::TrackLoudnessInfo,
+    app: AppHandle,
+) -> AppResult<crate::audio::loudness::TrackLoudnessInfo> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| AppError::Other(e.to_string()))?;
+    let path = crate::audio::loudness::cache_path_for_dir(&dir);
+    crate::audio::loudness::put_cached_loudness(&path, &track_key, info)
+}
+
+#[tauri::command]
+pub async fn analyze_track_loudness(
+    track_key: String,
+    file_path: Option<String>,
+    cache_keys: Option<Vec<String>>,
+    duration_hint_ms: Option<u64>,
+    app: AppHandle,
+) -> AppResult<Option<crate::audio::loudness::TrackLoudnessInfo>> {
+    let data_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| AppError::Other(e.to_string()))?;
+    let cache_file = crate::audio::loudness::cache_path_for_dir(&data_dir);
+    if let Some(existing) = crate::audio::loudness::get_cached_loudness(&cache_file, &track_key) {
+        if existing.integrated_lufs.is_some() && existing.true_peak_db.is_some() {
+            return Ok(Some(existing));
+        }
+    }
+
+    let mut target_path: Option<PathBuf> = file_path
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .filter(|p| p.is_file());
+
+    if target_path.is_none() {
+        if let Some(keys) = cache_keys {
+            let hint_ms = duration_hint_ms.unwrap_or(0);
+            for key in keys.into_iter().take(MAX_CACHE_LOOKUP_CANDIDATES) {
+                if let Some(cache) = playback_cache(&app, Some(&key), None, None, hint_ms) {
+                    if let Some(path) = cache.ready_path() {
+                        target_path = Some(path);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    let Some(audio_path) = target_path else {
+        return Ok(crate::audio::loudness::get_cached_loudness(&cache_file, &track_key));
+    };
+
+    let scanned = tokio::task::spawn_blocking(move || {
+        crate::audio::loudness::analyze_audio_file(&audio_path)
+    })
+    .await
+    .map_err(|e| AppError::Other(e.to_string()))??;
+
+    let saved = crate::audio::loudness::put_cached_loudness(&cache_file, &track_key, scanned)?;
+    Ok(Some(saved))
+}
+
+#[tauri::command]
 pub async fn seek(
     position_ms: u64,
     request_generation: u64,

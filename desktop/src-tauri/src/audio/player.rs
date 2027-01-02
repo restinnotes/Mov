@@ -349,6 +349,21 @@ impl AtomicF32 {
     }
 }
 
+#[derive(Clone)]
+struct GainControls {
+    track_gain: Arc<AtomicF32>,
+    normalization_gain: Arc<AtomicF32>,
+}
+
+impl GainControls {
+    fn new() -> Self {
+        Self {
+            track_gain: Arc::new(AtomicF32::new(1.0)),
+            normalization_gain: Arc::new(AtomicF32::new(1.0)),
+        }
+    }
+}
+
 struct PlaybackShared {
     ring: Arc<PcmRing>,
     channels: usize,
@@ -358,6 +373,8 @@ struct PlaybackShared {
     finished: AtomicBool,
     cancelled: Arc<AtomicBool>,
     volume: AtomicF32,
+    track_gain: Arc<AtomicF32>,
+    normalization_gain: Arc<AtomicF32>,
     fade_gain: AtomicF32,
     speed: AtomicF32,
     buffer_target_frames: AtomicUsize,
@@ -928,11 +945,14 @@ pub struct PlayerEngine {
     thread_alive: Arc<AtomicBool>,
     pub is_playing: bool,
     pub volume: f32,
+    pub track_gain: f32,
+    pub normalization_gain: f32,
     pub speed: f32,
     pub current_path: Option<String>,
     pub duration_ms: u64,
     pub shared_audio_level: Arc<Mutex<SharedAudioLevel>>,
     pub effects_params: Arc<Mutex<AudioEffectsParams>>,
+    gain_controls: GainControls,
     playback_generation: Arc<AtomicU64>,
     seek_generation: Arc<AtomicU64>,
     transition_generation: Arc<AtomicU64>,
@@ -954,11 +974,13 @@ impl PlayerEngine {
     pub fn with_playback_generation(playback_generation: Arc<AtomicU64>) -> Self {
         let shared_audio_level = SharedAudioLevel::new();
         let effects_params = AudioEffectsParams::new_shared();
+        let gain_controls = GainControls::new();
         let seek_generation = Arc::new(AtomicU64::new(0));
         let transition_generation = Arc::new(AtomicU64::new(0));
         let (cmd_tx, thread_alive) = spawn_audio_thread(
             Arc::clone(&shared_audio_level),
             Arc::clone(&effects_params),
+            gain_controls.clone(),
             Arc::clone(&playback_generation),
             Arc::clone(&seek_generation),
             Arc::clone(&transition_generation),
@@ -968,11 +990,14 @@ impl PlayerEngine {
             thread_alive,
             is_playing: false,
             volume: 1.0,
+            track_gain: 1.0,
+            normalization_gain: 1.0,
             speed: 1.0,
             current_path: None,
             duration_ms: 0,
             shared_audio_level,
             effects_params,
+            gain_controls,
             playback_generation,
             seek_generation,
             transition_generation,
@@ -989,6 +1014,7 @@ impl PlayerEngine {
         let (cmd_tx, thread_alive) = spawn_audio_thread(
             Arc::clone(&self.shared_audio_level),
             Arc::clone(&self.effects_params),
+            self.gain_controls.clone(),
             Arc::clone(&self.playback_generation),
             Arc::clone(&self.seek_generation),
             Arc::clone(&self.transition_generation),
@@ -1222,8 +1248,34 @@ impl PlayerEngine {
     }
 
     pub fn set_volume(&mut self, volume: f32) {
-        self.volume = volume.clamp(0.0, 1.0);
+        self.volume = if volume.is_finite() {
+            volume.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
         let _ = self.cmd_tx.send(AudioCmd::SetVolume(self.volume));
+    }
+
+    /// 设置当前音频的等比增强增益（实时无锁生效，不重建解码会话）
+    pub fn set_track_gain(&mut self, gain: f32) {
+        let clamped = if gain.is_finite() {
+            gain.clamp(0.25, 4.0)
+        } else {
+            1.0
+        };
+        self.track_gain = clamped;
+        self.gain_controls.track_gain.store(clamped);
+    }
+
+    /// 设置当前音频的静态响度均衡增益（实时无锁生效，不重建解码会话）
+    pub fn set_normalization_gain(&mut self, gain: f32) {
+        let clamped = if gain.is_finite() {
+            gain.clamp(0.25, 4.0)
+        } else {
+            1.0
+        };
+        self.normalization_gain = clamped;
+        self.gain_controls.normalization_gain.store(clamped);
     }
 
     pub fn set_speed(&mut self, speed: f32) {
@@ -1644,6 +1696,7 @@ impl PlayerEngine {
 fn spawn_audio_thread(
     shared_level: Arc<Mutex<SharedAudioLevel>>,
     effects_params: Arc<Mutex<AudioEffectsParams>>,
+    gain_controls: GainControls,
     playback_generation: Arc<AtomicU64>,
     seek_generation: Arc<AtomicU64>,
     transition_generation: Arc<AtomicU64>,
@@ -1662,6 +1715,7 @@ fn spawn_audio_thread(
                     loopback_tx,
                     shared_level,
                     effects_params,
+                    gain_controls,
                     playback_generation,
                     seek_generation,
                     transition_generation,
@@ -1681,6 +1735,7 @@ fn audio_control_loop(
     loopback_tx: mpsc::Sender<AudioCmd>,
     shared_level: Arc<Mutex<SharedAudioLevel>>,
     effects_params: Arc<Mutex<AudioEffectsParams>>,
+    gain_controls: GainControls,
     playback_generation: Arc<AtomicU64>,
     seek_generation: Arc<AtomicU64>,
     transition_generation: Arc<AtomicU64>,
@@ -1722,6 +1777,7 @@ fn audio_control_loop(
                 speed,
                 &shared_level,
                 &effects_params,
+                &gain_controls,
                 &playback_generation,
                 &mut output_profile,
                 &loopback_tx,
@@ -1786,6 +1842,7 @@ fn audio_control_loop(
                         speed,
                         Arc::clone(&shared_level),
                         Arc::clone(&effects_params),
+                        gain_controls.clone(),
                         Arc::clone(&playback_generation),
                         expected,
                         Some(play_operation_guard),
@@ -1905,6 +1962,7 @@ fn audio_control_loop(
                     speed,
                     &shared_level,
                     &effects_params,
+                    &gain_controls,
                     &playback_generation,
                     &mut output_profile,
                     &loopback_tx,
@@ -1938,6 +1996,7 @@ fn audio_control_loop(
                     speed,
                     &shared_level,
                     &effects_params,
+                    &gain_controls,
                     &playback_generation,
                     &mut output_profile,
                     &loopback_tx,
@@ -2038,6 +2097,7 @@ fn audio_control_loop(
                             speed,
                             &shared_level,
                             &effects_params,
+                            &gain_controls,
                             &playback_generation,
                             latest_generation,
                             &clock,
@@ -2062,6 +2122,7 @@ fn audio_control_loop(
                             speed,
                             Arc::clone(&shared_level),
                             Arc::clone(&effects_params),
+                            gain_controls.clone(),
                             Arc::clone(&playback_generation),
                             latest_generation,
                             Some(seek_token.clone()),
@@ -2111,6 +2172,7 @@ fn audio_control_loop(
                                         speed,
                                         &shared_level,
                                         &effects_params,
+                                        &gain_controls,
                                         &playback_generation,
                                         latest_generation,
                                         &clock,
@@ -2153,6 +2215,7 @@ fn audio_control_loop(
                                 speed,
                                 &shared_level,
                                 &effects_params,
+                                &gain_controls,
                                 &playback_generation,
                                 latest_generation,
                                 &clock,
@@ -2179,6 +2242,7 @@ fn audio_control_loop(
                     speed,
                     &shared_level,
                     &effects_params,
+                    &gain_controls,
                     &playback_generation,
                     &mut output_profile,
                     &loopback_tx,
@@ -2218,6 +2282,7 @@ fn audio_control_loop(
                     speed,
                     &shared_level,
                     &effects_params,
+                    &gain_controls,
                     &playback_generation,
                     &mut output_profile,
                     &loopback_tx,
@@ -2268,6 +2333,7 @@ fn audio_control_loop(
                     speed,
                     &shared_level,
                     &effects_params,
+                    &gain_controls,
                     &playback_generation,
                     &mut output_profile,
                     &loopback_tx,
@@ -2302,6 +2368,7 @@ fn rebuild_session_in_place(
     speed: f32,
     shared_level: &Arc<Mutex<SharedAudioLevel>>,
     effects_params: &Arc<Mutex<AudioEffectsParams>>,
+    gain_controls: &GainControls,
     playback_generation: &Arc<AtomicU64>,
     output_profile: &mut Option<OutputDeviceProfile>,
     loopback_tx: &mpsc::Sender<AudioCmd>,
@@ -2334,6 +2401,7 @@ fn rebuild_session_in_place(
             speed,
             Arc::clone(shared_level),
             Arc::clone(effects_params),
+            gain_controls.clone(),
             Arc::clone(playback_generation),
             latest_generation,
             None,
@@ -2378,6 +2446,7 @@ fn sync_output_device_if_changed(
     speed: f32,
     shared_level: &Arc<Mutex<SharedAudioLevel>>,
     effects_params: &Arc<Mutex<AudioEffectsParams>>,
+    gain_controls: &GainControls,
     playback_generation: &Arc<AtomicU64>,
     output_profile: &mut Option<OutputDeviceProfile>,
     loopback_tx: &mpsc::Sender<AudioCmd>,
@@ -2418,6 +2487,7 @@ fn sync_output_device_if_changed(
             speed,
             shared_level,
             effects_params,
+            gain_controls,
             playback_generation,
             output_profile,
             loopback_tx,
@@ -2480,6 +2550,7 @@ fn rebuild_after_failed_seek(
     speed: f32,
     shared_level: &Arc<Mutex<SharedAudioLevel>>,
     effects_params: &Arc<Mutex<AudioEffectsParams>>,
+    gain_controls: &GainControls,
     playback_generation: &Arc<AtomicU64>,
     expected_generation: u64,
     clock: &Arc<PlaybackClock>,
@@ -2496,6 +2567,7 @@ fn rebuild_after_failed_seek(
             speed,
             Arc::clone(shared_level),
             Arc::clone(effects_params),
+            gain_controls.clone(),
             Arc::clone(playback_generation),
             expected_generation,
             None,
@@ -2540,6 +2612,7 @@ fn prepare_session(
     speed: f32,
     shared_level: Arc<Mutex<SharedAudioLevel>>,
     effects_params: Arc<Mutex<AudioEffectsParams>>,
+    gain_controls: GainControls,
     playback_generation: Arc<AtomicU64>,
     expected_generation: u64,
     operation_generation: Option<GenerationToken>,
@@ -2673,6 +2746,8 @@ fn prepare_session(
         finished: AtomicBool::new(false),
         cancelled: Arc::clone(&session_cancelled),
         volume: AtomicF32::new(volume),
+        track_gain: Arc::clone(&gain_controls.track_gain),
+        normalization_gain: Arc::clone(&gain_controls.normalization_gain),
         fade_gain: AtomicF32::new(1.0),
         speed: AtomicF32::new(speed),
         buffer_target_frames: AtomicUsize::new(initial_target),
@@ -2821,7 +2896,7 @@ fn spawn_decode_worker(
             let mut analyzer = AudioAnalyzer::new();
             analyzer.configure(shared.sample_rate, ANALYSIS_FRAME_SIZE);
             let mut analysis = Vec::with_capacity(ANALYSIS_FRAME_SIZE);
-            let analysis_enabled = !crate::classical::ClassicalLowPower::is_audio_level_disabled();
+            let mut last_analysis_enabled = false;
 
             let mut frames_pushed = 0u64;
             let mut exit_reason = "source_eof";
@@ -2850,6 +2925,15 @@ fn spawn_decode_worker(
                 }
 
                 let target_frames = writable_frames.min(DECODE_BATCH_FRAMES);
+                let analysis_enabled = SharedAudioLevel::is_runtime_enabled();
+                if analysis_enabled != last_analysis_enabled {
+                    last_analysis_enabled = analysis_enabled;
+                    analysis.clear();
+                    analyzer.reset();
+                    if !analysis_enabled {
+                        SharedAudioLevel::reset(&shared_level);
+                    }
+                }
                 let speed = shared.speed.load();
                 let mut produced_frames = 0usize;
                 let mut exhausted = false;
@@ -3144,8 +3228,11 @@ where
                     return;
                 }
 
-                let target_gain =
-                    callback_shared.volume.load() * callback_shared.fade_gain.load();
+                let target_gain = callback_shared.volume.load()
+                    * callback_shared.fade_gain.load()
+                    * callback_shared.track_gain.load()
+                    * callback_shared.normalization_gain.load();
+                let adaptive_max_step = max_gain_step * target_gain.max(1.0);
                 let mut rendered_frames = 0usize;
                 let mut out_offset = 0usize;
                 let total_samples = output_frames * channels;
@@ -3157,12 +3244,12 @@ where
                     let popped_frames = popped / channels;
 
                     for f in 0..popped_frames {
-                        // 逐样本平滑增益：起播/恢复微淡入，音量变化/交叉淡化无阶梯噪点
+                        // 逐样本平滑增益：起播/恢复微淡入，音量变化/增强/交叉淡化无阶梯噪点
                         let diff = target_gain - smoothed_gain;
-                        if diff.abs() <= max_gain_step {
+                        if diff.abs() <= adaptive_max_step {
                             smoothed_gain = target_gain;
                         } else {
-                            smoothed_gain += diff.signum() * max_gain_step;
+                            smoothed_gain += diff.signum() * adaptive_max_step;
                         }
                         let src_base = f * channels;
                         let dst_base = out_offset + src_base;

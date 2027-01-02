@@ -102,14 +102,18 @@ pub async fn get_bili_comments(
 #[tauri::command]
 pub async fn get_bili_comment_replies(
     oid: u64,
-    root: u64,
+    root: serde_json::Value,
     pn: u64,
     ps: u64,
     state: State<'_, AppState>,
 ) -> AppResult<BiliCommentPage> {
+    let root_id = root
+        .as_u64()
+        .or_else(|| root.as_str().and_then(|s| s.trim().parse::<u64>().ok()))
+        .unwrap_or(0);
     state
         .bilibili()
-        .get_comment_replies(oid, root, pn, ps)
+        .get_comment_replies(oid, root_id, pn, ps)
         .await
 }
 

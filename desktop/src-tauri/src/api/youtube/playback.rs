@@ -476,8 +476,28 @@ fn is_audio_like(format: &Value) -> bool {
     false
 }
 
-fn format_to_stream(format: &Value) -> Option<YtAudioStream> {
+fn format_is_drc(format: &Value) -> bool {
+    if format.get("isDrc").and_then(|v| v.as_bool()).unwrap_or(false) {
+        return true;
+    }
+    if format
+        .get("xtags")
+        .and_then(|v| v.as_str())
+        .is_some_and(|s| s.to_ascii_lowercase().contains("drc"))
+    {
+        return true;
+    }
+    false
+}
+
+fn format_to_stream(format: &Value, default_loudness_db: Option<f64>) -> Option<YtAudioStream> {
     let url = resolve_format_url(format)?;
+    let is_drc = format_is_drc(format);
+    let loudness_db = format
+        .get("loudnessDb")
+        .and_then(|v| v.as_f64())
+        .filter(|v| v.is_finite())
+        .or(default_loudness_db);
     Some(YtAudioStream {
         url,
         bitrate: format.get("bitrate").and_then(|v| v.as_u64()).unwrap_or(0),
@@ -492,16 +512,22 @@ fn format_to_stream(format: &Value) -> Option<YtAudioStream> {
             .and_then(|s| s.parse().ok())
             .or_else(|| format.get("contentLength").and_then(|v| v.as_u64()))
             .unwrap_or(0),
+        is_drc,
+        loudness_db,
     })
 }
 
 fn extract_audio_streams(resp: &Value) -> Vec<YtAudioStream> {
     let formats = collect_format_arrays(resp);
+    let default_loudness_db = resp
+        .pointer("/playerConfig/audioConfig/loudnessDb")
+        .and_then(|v| v.as_f64())
+        .filter(|v| v.is_finite());
 
     let mut streams: Vec<YtAudioStream> = formats
         .iter()
         .filter(|f| is_audio_like(f))
-        .filter_map(format_to_stream)
+        .filter_map(|f| format_to_stream(f, default_loudness_db))
         .collect();
 
     // 若完全没有 audio/* 直链, 尝试 progressive muxed 里可解析 url 的条目
@@ -515,17 +541,18 @@ fn extract_audio_streams(resp: &Value) -> Vec<YtAudioStream> {
                     .map(|m| m.starts_with("video/") || m.starts_with("audio/"))
                     .unwrap_or(false)
             })
-            .filter_map(format_to_stream)
+            .filter_map(|f| format_to_stream(f, default_loudness_db))
             .collect();
     }
 
     streams.sort_by(|a, b| {
-        // 优先 audio/mp4 (AAC, symphonia 可解) > 其它 audio/* > muxed
-        // webm/opus 当前未启 symphonia opus feature, 会 unsupported codec
+        // 优先 audio/mp4 (AAC, symphonia 可解) > 其它 audio/* > muxed，
+        // 且同格式下优先非 DRC（未压缩动态）音轨
         let a_score = mime_playback_score(&a.mime_type);
         let b_score = mime_playback_score(&b.mime_type);
         b_score
             .cmp(&a_score)
+            .then(a.is_drc.cmp(&b.is_drc))
             .then(b.bitrate.cmp(&a.bitrate))
             .then(b.content_length.cmp(&a.content_length))
     });

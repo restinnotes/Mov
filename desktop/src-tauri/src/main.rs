@@ -346,7 +346,7 @@ fn main() {
                         }
                     }
 
-                    if !ClassicalLowPower::is_audio_level_disabled() && snap_playing {
+                    if SharedAudioLevel::is_runtime_enabled() && snap_playing {
                         if let Some((level, beat)) = SharedAudioLevel::try_snapshot(&shared_level) {
                             let _ = handle_ticker.emit(
                                 "player:audio-level",
@@ -475,6 +475,11 @@ fn main() {
             player_cmd::resume,
             player_cmd::toggle_play_pause,
             player_cmd::set_volume,
+            player_cmd::set_track_gain,
+            player_cmd::set_normalization_gain,
+            player_cmd::get_cached_loudness,
+            player_cmd::save_loudness_metadata,
+            player_cmd::analyze_track_loudness,
             player_cmd::seek,
             player_cmd::stop,
             player_cmd::set_speed,
@@ -541,6 +546,7 @@ fn main() {
              source_cmd::get_bili_video_pages,
             settings_cmd::get_settings,
             settings_cmd::save_settings,
+            settings_cmd::set_audio_reactive_active,
             settings_cmd::get_app_data_dir,
             settings_cmd::get_log_dir,
             settings_cmd::get_netease_song_url,
