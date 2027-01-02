@@ -11,9 +11,7 @@
 ### 项目定位 / Scope
 
 - Mov. 是一个**面向古典乐迷的原生 Android / Windows 音频播放器**（基于 [NeriPlayer](https://github.com/cwuom/NeriPlayer) 与 [NeriPlayer-Desktop](https://github.com/cwuom/NeriPlayer-Desktop) 衍生开发），不是公共云端曲库服务。
-- 在线内容能力主要来自 **网易云音乐**、**Bilibili** 与 **YouTube Music**。
-- 播放页元数据/歌词补全链路目前使用 **网易云 + QQ 音乐**，
-  并接入 LRCLIB 外部歌词来源。
+- 在线音源包括 **网易云音乐**、**QQ 音乐**、**Bilibili** 和 **YouTube Music**。
 - 数据默认保存在本地；GitHub / WebDAV 同步是**可选能力**，
   同步对象是歌单、收藏、最近播放、播放统计等元数据，不是媒体文件本身。
 - 一起听服务端在 `np-submodule/NeriPlayer-LTW`，基于 Cloudflare Workers
@@ -83,8 +81,7 @@
   缺字段快照清洗、JSON/ProtoBuf/Base64 格式兼容和 WebDAV 并发保护。
 - **本地数据**：歌单 JSON 原子写入、本地元信息补全、配置导入导出、
   授权加密存储和 DataStore 设置。
-- **歌词与播放页 UI**：`AdvancedLyricsView`、`SyncedLyricsView`、
-  `LyricShareSheet`、歌词音译显示、日语歌词翻译间距、歌词长按分享和 Lyrics 全屏页。
+- **播放页**：检查队列排序、重复曲目选择、当前曲目定位和横竖屏切换。
 - **导航与玻璃 UI**：`MainTabLayerHost`、详情页抽屉/连贯反馈、
   可打断主标签切换、页面状态保留、标准化 Snackbar 覆盖层和 Advanced Glass owner 接力。
 - **系统入口与桌面外壳**：`LauncherShortcuts`、桌面小组件、
@@ -174,22 +171,18 @@
   - Android 主应用。
 - `:ksp-annotations` / `:ksp-processor`
   - 设置项 schema、key、备份白名单和设置 UI 元数据的 KSP 生成链路。
-- `:accompanist-lyrics-core` / `:accompanist-lyrics-ui`
-  - 歌词解析和 Compose 歌词 UI 子模块。
 - `build-logic`
   - Android/Kotlin/Compose convention plugins。
 - `buildSrc`
   - 保留的辅助 Gradle 构建逻辑模块。
 - `np-submodule/NeriPlayer-LTW`
   - 一起听 Cloudflare Workers 服务端。
-- `np-submodule/miuix`
-  - 仓库内附带的上游 Miuix 源码/文档树，当前不参与主应用模块构建。
 
 #### Android 客户端关键路径
 
 - `app/src/main/java/moe/ouom/neriplayer/NeriPlayerApplication.kt`
   - 应用初始化入口，负责语言、异常处理、`AppContainer`、
-    Lyricon、全局下载管理和共享图片加载器。
+    全局下载管理和共享图片加载器。
 
 - `app/src/main/java/moe/ouom/neriplayer/activity/`
   - `MainActivity.kt` 是唯一对外入口，负责安全模式、启动流程、免责声明、
@@ -210,18 +203,11 @@
   - `ui/feedback/` 承载应用级 Snackbar/Toast 反馈策略；新增全局反馈前先确认
     `AppFeedback` 与 `ViewSnackbar` 是否已经覆盖所需场景。
 
-- `app/src/main/java/moe/ouom/neriplayer/ui/component/lyrics/`
-  - `AdvancedLyricsView.kt` 与 `SyncedLyricsView.kt` 负责高级歌词排版、
-    逐字/逐词高亮、翻译/音译显示、点击跳转和长按回调。
-  - `LyricShareSheet.kt` 负责歌词行选择、复制、歌曲分享和歌词卡片生成。
-  - 旧 `AppleMusicLyric` 名称只存在于 `ui/component/LyricsCompatibility.kt`
-    的 `@Deprecated` 包装中，新代码统一使用 `SyncedLyricsView`。
-
 - `app/src/main/java/moe/ouom/neriplayer/ui/component/playback/`
   - `NeriMiniPlayer.kt` 负责底部迷你播放器、播放暂停和横向滑动切歌；
     播放音效与睡眠定时器面板也在该目录。
   - `ui/component/` 根目录中的同名文件主要是旧包兼容入口，新增实现应放入
-    `lyrics/`、`playback/`、`download/`、`navigation/` 等职责子包。
+    `playback/`、`download/`、`navigation/` 等职责子包。
 
 - `app/src/main/java/moe/ouom/neriplayer/ui/screen/tab/`
   - `LibraryScreen.kt` 负责媒体库顶层分类，本地内容可在歌单/歌手之间切换，
@@ -248,9 +234,7 @@
     改动时同步检查 `ExploreLinkRecognizer` 与 `ExploreViewModel`。
   - `youtube/`：YouTube Music 客户端（NewPipe Extractor）、
     首页/歌单/搜索/播放、PoToken 和 JS Challenge 支持。
-  - `search/`：播放页元数据/歌词补全接口，
-    当前实现为 `CloudMusicSearchApi` 与 `QQMusicSearchApi`。
-  - `lyrics/`：外部歌词来源，当前实现为 `LrcLibClient`。
+  - `search/` 通过 `CloudMusicSearchApi` 和 `QQMusicSearchApi` 补全曲目信息。
 
 - `app/src/main/java/moe/ouom/neriplayer/core/player/`
   - `PlayerManager.kt`：Media3 ExoPlayer 的统一管理层，
@@ -271,7 +255,7 @@
     无可用播放结果或试听片段时的 Bilibili 播放兜底。
   - `resolver/youtube/YouTubeGoogleVideoRangeSupport.kt`、`YouTubeSeekRefreshPolicy.kt`、
     `prefetch/YouTubePrefetchRunner.kt`：YouTube Music 播放兼容策略。
-  - `metadata/`：歌词、元数据、外部蓝牙歌词等播放页数据处理。
+  - `metadata/` 负责播放页元数据处理和请求协调。
   - `model/`：播放器专用状态模型；跨数据层共享的歌曲模型不在此处。
     随机播放展示状态通过 `PlayerQueueDisplayState` 表达；不要把乱序显示队列退回
     只靠索引重映射的隐式语义。
@@ -328,10 +312,6 @@
     `usb/feedback/`、`usb/iso/`、`usb/pcm/`、`usb/uac1/`、`usb/uac2/`
     拆分，对应 host 测试位于 `tests/usb/`。
 
-- `app/src/main/java/moe/ouom/neriplayer/core/lyricon/`
-  - 词幕适配（Lyricon Provider）与 SuperLyric 输出，
-    同步歌曲、播放状态、进度、逐字歌词和翻译。
-
 - `app/src/main/java/moe/ouom/neriplayer/navigation/`
   - `LauncherShortcuts.kt` 负责桌面图标快捷方式到导航/播放请求的映射。
 
@@ -358,15 +338,7 @@
   结果缓存，签名或播放候选失败时可回退 EJS/HLS，
   不能把缓存命中或本地单测当作真实账号/网络稳定性证明；长音频大幅 Seek 会走
   更短的启动恢复窗口，仍需验证真实网络下的体验。
-- 状态栏歌词依赖厂商私有能力，当前仅适用于部分支持设备。
-- `RuntimeShader` 流体/音频响应背景只在 Android 13+ 启用；封面模糊与高级模糊
-  只在 Android 12+ 启用，修改动效时必须保留低版本降级路径。
-- 歌词音译显示依赖平台返回的音译歌词或内嵌逐字歌词的 phonetic 字段；
-  当前没有音译数据时，不应强行合成或展示空的第二行。
-- 歌词分享会通过 `FileProvider` 分享缓存目录中的歌词卡片文件；
-  这类分享产物属于可清理缓存，不是用户下载内容。
-- Lyricon/SuperLyric 的位置 feed 独立按 200 ms 推送并使用 elapsed realtime 锚点；
-  修改播放器进度刷新间隔时，必须同时检查前后台歌词时序和 SuperLyric 对齐。
+- 修改封面模糊和高级模糊时，保留低版本 Android 的降级路径。
 - 网易云播放会在当前音质不可用时自动尝试更低音质；
   Bilibili 和本地音频兜底默认关闭，只有用户在引导或设置中主动开启后，才会在无权限、无可用播放结果或仅返回试听片段时尝试。
 - 网易云歌单详情缓存只服务歌单详情页快速展示和失败回退；
@@ -463,7 +435,7 @@
 
 #### 2. 新增播放页元数据补全源
 
-适用于补封面、歌词、曲目信息，而不是扩展 `Explore` 页。
+此处只处理封面和曲目信息。探索页搜索见上一节。
 
 1. 在 `core/api/search/` 下实现新的 `SearchApi`。
 2. 在 `AppContainer` 中注册单例。
@@ -508,9 +480,6 @@
 9. 探索页搜索历史由 `ExploreSearchHistoryRepository` 保存；
    `explore_search_history_enabled` 关闭时，探索页必须隐藏历史并停止新增记录，
    不要在开关切换时静默删除已有记录。
-10. 歌词字号现在分成封面页和歌词页两组，且歌词和翻译各自独立；
-   修改相关 UI 时同时更新 `SettingsRepository.lyricFontScalesFlow`、
-   `setLyricFontScale(target, scale)` 和对应的预览/播放调用点。
 
 #### 6. 修改 USB 独占播放
 
@@ -581,23 +550,7 @@
 5. 修改目录迁移、删除语义、续传检查点或 sidecar 写入时，
    必须补充/更新对应单元测试。
 
-#### 9. 修改歌词显示、分享或音译
-
-1. 播放页歌词主要在 `ui/component/lyrics/AdvancedLyricsView.kt`、
-   `ui/component/lyrics/SyncedLyricsView.kt`
-   和 `NowPlayingScreen.kt`。
-2. 全屏歌词页在 `LyricsScreen.kt`，歌词分享入口复用 `LyricShareSheet.kt`。
-3. 音译显示通过 `lyric_translation_use_phonetic` 设置控制，
-   需要先开启翻译且当前歌词存在音译数据。
-4. 日语歌词翻译间距需要区分假名和普通 CJK 文本；修改时同时检查
-   app 侧 `resolveLyricTranslationExtraGap` 与 `:accompanist-lyrics-ui`
-   子模块的 `resolveJapaneseLyricTranslationTopPadding`。
-5. 长按歌词用于打开分享面板；修改手势时要同时检查点击跳转、
-   手动歌词偏移和高级歌词视口滚动。
-6. 歌词卡片通过 `FileProvider` 分享缓存文件；
-   修改输出位置时要同步检查 `file_paths.xml` 和缓存清理。
-
-#### 10. 修改存储占用与缓存清理
+#### 9. 修改存储占用与缓存清理
 
 1. 入口在 `data/storage/StorageUsageAnalyzer.kt`
    和 `SettingsStorageCacheSection.kt`。
@@ -607,7 +560,7 @@
 4. 如果清理下载暂存，要尊重当前下载任务状态；
    活跃任务的暂存文件应等任务结束后再处理。
 
-#### 11. 修改网易云歌单详情缓存
+#### 10. 修改网易云歌单详情缓存
 
 1. 缓存入口是 `NeteasePlaylistCacheRepository.kt`，
    页面状态在 `NeteaseCollectionDetailViewModel.kt`。
@@ -615,20 +568,7 @@
 3. 网络失败或解析失败可以回退缓存，但手动刷新应保留强制刷新语义。
 4. 专辑详情不使用这套歌单缓存，避免不同数据模型互相污染。
 
-#### 12. 修改词幕适配
-
-1. 词幕适配入口在 `core/lyricon/LyriconManager.kt`。
-2. 开关状态由设置项 `lyricon_enabled` 控制，并由播放器生命周期同步。
-3. 歌词数据使用 `LyricEntry`，逐字信息来自 `WordTiming`；
-   翻译行按时间容差匹配到原文行。
-4. Lyricon/SuperLyric 位置 feed 独立按 200 ms 推送，使用 elapsed realtime
-   做死区重算；修改进度节奏时，必须保持前后台时序一致。
-5. 修改时要保持 Lyricon、SuperLyric、状态栏歌词、播放页高级歌词
-   和外部蓝牙歌词的歌词结构兼容。
-6. 蓝牙歌词的原文与翻译是独立开关；同时输出时必须通过同一个原子快照更新
-   标题/艺术家字段，并保留曲目信息、字段长度限制、空白清洗和重复提交去重测试。
-
-#### 13. 修改一起听
+#### 11. 修改一起听
 
 1. Android 客户端逻辑在 `listentogether/`。
 2. 服务端逻辑在 `np-submodule/NeriPlayer-LTW`。
@@ -652,7 +592,7 @@
    不要只改 UI 校验而忘记服务端约束。
 11. 设置页支持自定义服务端地址和可用性测试，不要硬编码单一地址。
 
-#### 14. 修改主导航与玻璃转场
+#### 12. 修改主导航与玻璃转场
 
 1. 主标签生产路径由 `NeriApp.kt` 与 `MainTabLayerHost.kt` 共同承载；
    标签顺序与方向统一通过 `resolveMainTabTransitionDirection` 决定。
@@ -668,7 +608,7 @@
    `AdvancedGlassNavigationTransitionTest`、`NeriAppNavigationTransitionTest`
    和 `HostNavigationTransitionGeometryTest`。
 
-#### 15. 修改桌面小组件、启动器快捷方式或全局反馈
+#### 13. 修改桌面小组件、启动器快捷方式或全局反馈
 
 1. 桌面小组件入口在 `widget/PlaybackWidgetProviders.kt`，
    状态和取色策略在 `PlaybackWidgetState.kt` 与 `PlaybackWidgetVisuals.kt`。
@@ -769,7 +709,7 @@ adb logcat | grep NeriPlayer
 
 - YouTube 登录、Cookie 轮换、匿名会话、挑战解析、PoToken、播放解析、Range/Seek 策略与预取
   （含长音频大幅 Seek 的快速恢复）
-- 网易云歌词、本地 smoke test、播放兜底和播放响应解析
+- 网易云本地冒烟测试、播放兜底和播放响应解析
 - USB 独占 keep-alive、启动看门狗、前后台恢复、32-bit/float 输出、
   UAC2 显式反馈、长调度间隙重捕获、协调式重配置、Runtime Report v2、
   背压恢复、延迟 runtime 刷新重试、比特完美音量、USB 插入响应开关和音频焦点策略
@@ -785,7 +725,7 @@ adb logcat | grep NeriPlayer
 - 长音频进度阈值、显式位置优先、BilibiliSponsorBlock 本地跳转与一起听禁用策略
 - 一起听地址校验、版本门控、循环/随机模式、stable track key 目标校验、
   播放同步规划、会话候选回退、邀请/成员密钥、显式离开/重连、事件排序、Session 控制/取消与协议兼容
-- 歌词视图、日语假名翻译间距、逐词时间、外部蓝牙歌词、播放音效和播放策略
+- 播放音效和播放策略
 - 配置备份、设置生成、安全守卫、崩溃日志文件和安全模式相关逻辑
 
 PR 建议包含：

@@ -18,14 +18,13 @@
 
 - Mov. 桌面端基于 **Tauri 2**，与 Mov. 安卓端共用同步协议。
 - 在线内容能力来自 **网易云音乐**、**QQ 音乐**、**Bilibili** 与
-  **YouTube Music**；歌词补全额外接入 **LRCLIB**。
+  **YouTube Music**。
 - 数据默认保存在本地；GitHub / WebDAV 同步是**可选能力**，
   同步对象是歌单、收藏、最近播放、播放统计等元数据，
   不是媒体文件本身。
 - 云同步数据模型与一起听协议**必须与 Android 端保持兼容**，
   这是本仓库最重要的外部约束。
-- 一起听服务端在 Android 仓库的 `np-submodule/NeriPlayer-LTW`，
-  基于 Cloudflare Workers 与 Durable Objects；桌面端只实现客户端。
+- 一起听服务端在仓库根目录的 `np-submodule/NeriPlayer-LTW`，使用 Cloudflare Workers 和 Durable Objects。
 
 ---
 
@@ -38,8 +37,6 @@
   - 面向开发者，说明真实模块边界、扩展路径、测试和提交要求。
 - `CODE_OF_CONDUCT.md`
   - 社区行为准则。
-- `CLAUDE.md` / `AGENTS.md`
-  - 面向 AI 编码代理的仓库说明，人类贡献者可当作架构速览。
 - `.github/ISSUE_TEMPLATE/`、`.github/PULL_REQUEST_TEMPLATE.md`
   - Issue 与 PR 模板。
 
@@ -136,37 +133,23 @@ cargo clippy         # lint（交付要求零警告）
   - 应用入口与路由表（页面全部懒加载）；主窗口初始隐藏，
     Vue 挂载后再显示以避免闪白。
 - `stores/`
-  - Pinia store 是 IPC 的唯一入口。`player.ts` 是播放中枢
-    （播放控制、淡入淡出/交叉淡入淡出编排、队列、进度）；
-    `settings.ts` 持久化全部设置项；
-    `listenTogether/` 内含协议/映射子模块，镜像 Rust 侧协议；
-    其余 store 覆盖 auth / library / likedSongs / history /
-    playbackStats / download / recommend / search / sync / toast /
-    lyricOffset。
+  - `player.ts` 管理播放控制、队列和进度，`movWorkspace.ts` 管理播放页和侧栏的显示状态。
+    `settings.ts` 持久化设置，`listenTogether/` 处理一起听协议和数据映射。
 - `views/`
   - 路由级页面：Home / Explore / Library / Settings / Downloads /
     Recent / PlaybackStats / Debug，以及各平台歌单、专辑、
     艺术家详情页。
 - `components/`
-  - `NowPlaying`、`LyricsView`（AMLL）、`MiniPlayer`、`QueuePanel`、
-    `SideNav`、`TitleBar`（自绘窗口控制）、`HyperBackground`
-    （WebGL 流体背景）、`CoverBlurBackground`、`ListenTogetherPanel`、
-    `TrackSelectionToolbar`（多选）、`LocateTrackFab`、
-    `WaveformSlider`、`StorageManagementDialog` 等；
-    `ui/` 存放 Material 3 风格基础组件
-    （M3Dialog / M3Input / ContextMenu / CustomSelect 等）。
+  - `App.vue` 挂载 `mov/MovFooter.vue`。展开底部播放器时，应用按需加载 `mov/MovListenView.vue`。
+  - `mov/MovRail.vue`、`mov/MovTopBar.vue` 和 `mov/MovSidePanel.vue` 分别负责导航、顶栏和侧栏。
+    播放队列见 `QueuePanel.vue`。
 - `modules/`
-  - 按域拆分的纯逻辑模块：`playback/`（队列、请求、策略、预取、
-    状态、统计采集）、`lyrics/`（格式、缓存、偏移、逐字行、
-    同步载荷）、`library/`、`shortcuts/`（全局快捷键）、`youtube/`。
-    这些模块大多有对应的 `scripts/test-*.mjs` 纯逻辑测试。
-- `shaders/`
-  - `hyperBackground.vert/.frag` 以字符串导入（见 `shaders.d.ts`）。
+  - `playback/` 处理队列和播放请求，`classical/` 负责古典音乐检索与识别，`shortcuts/` 管理快捷键。
+    对应测试见 `scripts/test-*.mjs`。
 - `i18n/`
   - `zh-CN`（回退语言）/ `zh-TW` / `en` / `ja`。
 - `utils/`、`composables/`
-  - 封面缓存、取色、日志（含脱敏）、持久化缓存、弹簧动画、
-    多选/拖拽排序/定位当前曲目等组合式函数。
+  - 封面缓存、日志脱敏、多选、拖拽排序和当前曲目定位。
 
 #### 后端（`src-tauri/src/`）
 
@@ -293,17 +276,12 @@ cargo clippy         # lint（交付要求零警告）
    （如 `set_bypass_proxy`），不要另起持久化通道。
 4. 注意 `formatVersion` 迁移逻辑，旧配置必须能无损升级。
 
-#### 4. 修改歌词链路
+#### 4. 修改播放页
 
-1. 来源优先级在 `src-tauri/src/lyrics/manager.rs`：
-   QQ（有 song_mid 时）→ 网易云（有 id 时）→ LRCLIB →
-   按曲名/歌手/时长搜索兜底；改动时保持时长匹配打分。
-2. 前端格式解析与缓存在 `src/modules/lyrics/`；
-   同步载荷中的匹配歌词（`syncPayload`）优先于重新请求。
-3. YRC 逐字歌词与翻译行的结构要与 AMLL 渲染层约定一致。
-4. 相关纯逻辑测试：`pnpm test:lyrics-format`、
-   `pnpm test:lyric-offset`、`pnpm test:lyrics-request`。
-
+1. 从 `src/App.vue` 的 `openNowPlaying` 和 `closeNowPlaying` 跟踪展开与收起。
+2. 在 `src/components/mov/MovListenView.vue` 修改展开后的界面，在 `MovFooter.vue` 修改底栏。
+3. 验证展开、收起和切歌时，底栏与播放页的曲目、进度及播放状态一致。
+4. 修改播放状态或请求处理时，运行 `pnpm test:player-state` 和 `pnpm test:playback-request`。
 #### 5. 修改 GitHub / WebDAV 同步
 
 1. 先理解 `sync/models.rs` 与 `sync/proto_models.rs`；

@@ -57,7 +57,7 @@ Mov. Desktop
 ├── Multi-source playback: NetEase / QQ Music / Bilibili / YouTube Music + local files
 ├── Local-first data: playlists, favorites, recent plays, stats, downloads, settings
 ├── User-owned sync: GitHub / WebDAV metadata sync (interoperable with Android)
-├── Rich playback: Rust audio engine, AMLL word-synced lyrics, fluid shader background
+├── Playback: Rust audio engine, queue, system media keys
 └── Listen Together: real-time rooms on the same protocol as Android
 ```
 
@@ -104,18 +104,6 @@ Current positioning:
   (durations configurable), playback speed, loudness gain, per-track
   real-time loudness normalization, and a 5-band equalizer
   (60 / 230 / 910 / 3600 / 14000 Hz, presets + manual, ±15 dB).
-- **Apple Music-style lyrics**: rendering is built on
-  [applemusic-like-lyrics](https://github.com/amll-dev/applemusic-like-lyrics)
-  (embedded as a submodule), with word-by-word highlighting, translated
-  lyrics, lyric blur, font scaling, per-source global offsets plus a
-  per-track offset; NetEase YRC word-synced lyrics are wired end to end.
-- **Lyrics come from more than one source**: QQ Music → NetEase → LRCLIB,
-  preferring platform track IDs and falling back to title/artist/duration
-  matching with duration-error scoring.
-- **GLSL fluid background**: the Now Playing page renders a WebGL
-  `HyperBackground` shader driven by cover colors and the live audio
-  level; cover-blur backgrounds and custom background images
-  (blur/opacity adjustable) are also supported.
 - **Cross-device sync is field-level interop, not just "both speak
   WebDAV"**: the Rust ProtoBuf models align tag-by-tag with the Android
   app's `SyncDataModels.kt` `@ProtoNumber`s, merging is three-way against
@@ -188,11 +176,7 @@ the sidebar.
   recent plays, NetEase daily/curated/high-quality playlists, hot and
   radar songs, cross-platform playlist entries; with internationalization
   mode on and YouTube signed in, YouTube Music home shelves come first.
-- 🔍 **Layered search**:
-  per-platform search in Explore (NetEase / Bilibili / YouTube Music)
-  plus Bilibili and YouTube discovery shelves; Now Playing metadata and
-  lyric completion use NetEase + QQ Music with LRCLIB as an external
-  source.
+- 🔍 **Combined search** — Search NetEase Cloud Music, QQ Music, Bilibili, and YouTube Music in Explore. Sort by relevance or group results by platform.
 - 🗂️ **Library browsing by category**:
   Local / Favorites (playlists + followed artists) / Downloads / NetEase
   (playlists + albums) / Bilibili favorite folders / YouTube Music
@@ -207,7 +191,7 @@ the sidebar.
   playback speed, loudness gain, per-track loudness normalization, and a
   5-band EQ (presets + manual).
 - ⬇️ **In-app downloads**:
-  multi-platform audio downloads with lyric / translated-lyric / cover
+  multi-platform audio downloads with cover
   sidecars, filename templates, a custom download directory, progress
   events, bulk cancel, corruption validation, and reveal-in-file-manager.
 - 🩷 **Local playlists and favorites**:
@@ -233,10 +217,6 @@ the sidebar.
   theme color and dynamic color, smooth theme transitions, custom
   background image (blur/opacity), UI display toggles, default start
   page; UI languages: 简体中文, 繁體中文, English, 日本語.
-- ✨ **Now Playing effects and lyrics**:
-  WebGL fluid background (audio-reactive), cover-blur background, AMLL
-  word-synced lyrics, translations, lyric blur and font scale,
-  per-source + per-track lyric offsets.
 - 🪟 **Desktop integration**:
   system media keys with SMTC / MPRIS sessions, single instance, and a
   frameless custom title bar (native traffic lights on macOS).
@@ -259,11 +239,9 @@ the sidebar.
 - **NetEase Cloud Music**:
   WebView login, search, daily/curated/high-quality playlists, user
   playlists and starred albums, playlist/album detail, artist detail
-  (paged top songs/albums), like/unlike, multi-quality streaming, lyrics
-  (including word-synced YRC and translations), downloads.
+  (paged top songs/albums), like/unlike, multi-quality streaming, downloads.
 - **QQ Music**:
-  search, multi-quality streaming, lyric and metadata completion; no
-  account login yet, so capabilities are limited to guest APIs.
+  sign-in, search, multi-quality streaming, and track metadata lookup.
 - **Bilibili**:
   WebView login, video search, created/subscribed favorite folders, DASH
   audio streaming, cover proxying (Referer handling), downloads,
@@ -274,8 +252,6 @@ the sidebar.
 - **Local audio**:
   directory scanning and import, local playlists, local artist grouping
   with detail pages.
-- **LRCLIB**:
-  external lyric source with duration-precise matching.
 
 ---
 
@@ -290,12 +266,9 @@ The desktop app deliberately mirrors
   three-way merge semantics (including deletions and membership tokens).
 - **Listen Together interop**: both clients connect to the same
   Cloudflare Workers server and can share a room.
-- **Interaction parity**: library categories, settings, the debug page,
-  and lyric behavior are ported with Android as the reference.
-- **Same version format**: `<git-short-hash>.<MMddHHmm>`.
 
 Mobile-only capabilities of the Android app (USB exclusive output,
-floating/status-bar lyrics, SAF directories, safe mode, etc.) are out of
+SAF directories, safe mode, etc.) are out of
 scope on desktop. The desktop app keeps catching up elsewhere — please
 file an issue when the two apps disagree.
 
@@ -400,7 +373,7 @@ file an issue when the two apps disagree.
 | `R` | Repeat mode |
 | `Ctrl/Cmd + P` | Toggle Now Playing |
 | `Ctrl/Cmd + F` | Search |
-| `Esc` | Layered close (lyrics → Now Playing → panels) |
+| `Esc` | Close overlays, Now Playing, and panels in order |
 
 ---
 
@@ -489,7 +462,6 @@ feedback; no fixed schedule is promised.
 - [x] Encrypted credential storage and log redaction
 - [x] Debug console aligned with the Android debug home
 - [x] Single-instance protection and Linux dependency fixes
-- [x] AMLL word-synced lyrics, YRC wiring, and lyric context menus
 - [x] Listen Together repeat/shuffle sync and session guards
 
 ---
@@ -527,7 +499,7 @@ feedback; no fixed schedule is promised.
 - QQ Music has no account login yet; guest APIs limit its capabilities.
 - Downloads are not resumable yet; cancelling cleans up.
 - Android-only mobile capabilities (USB exclusive output,
-  floating/status-bar lyrics, SAF, safe mode) are out of scope.
+  SAF, safe mode) are out of scope.
 - GitHub / WebDAV sync is not end-to-end encrypted; full-config exports
   contain authorization data — keep them private.
 

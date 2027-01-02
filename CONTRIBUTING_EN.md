@@ -11,10 +11,7 @@ implementation**. Keep documentation aligned with the source code and runtime be
 ### Scope
 
 - Mov. is a **native Android / Windows audio player for classical listeners** (derived from [NeriPlayer](https://github.com/cwuom/NeriPlayer) and [NeriPlayer-Desktop](https://github.com/cwuom/NeriPlayer-Desktop)), not a public cloud music service.
-- Online source capabilities mainly come from **NetEase Cloud Music**,
-  **Bilibili**, and **YouTube Music**.
-- Playback metadata and lyrics completion currently use **NetEase + QQ Music**,
-  with LRCLIB available as an external lyrics source.
+- Online sources include **NetEase Cloud Music**, **QQ Music**, **Bilibili**, and **YouTube Music**.
 - Data is local by default. GitHub / WebDAV sync is **optional** and syncs
   metadata such as playlists, favorites, recent plays, and playback stats,
   not media files.
@@ -94,9 +91,7 @@ NeriPlayer covers a broad product surface. Protect these paths first:
   concurrency protection.
 - **Local data**: atomic playlist JSON writes, local metadata hydration,
   config import/export, encrypted auth storage, and DataStore settings.
-- **Lyrics and Now Playing UI**: `AdvancedLyricsView`, `SyncedLyricsView`,
-  `LyricShareSheet`, phonetic lyric display, Japanese lyric translation spacing,
-  long-press lyric sharing, and the full-screen Lyrics page.
+- **Now Playing** — Check queue reordering, selecting duplicate tracks, locating the current track, and rotating the screen.
 - **Navigation and glass UI**: `MainTabLayerHost`, drawer/coherent detail feedback,
   interruptible main-tab switching, page-state retention, standardized Snackbar
   overlays, and Advanced Glass owner handoff.
@@ -194,22 +189,18 @@ Security reminders:
   - Main Android application.
 - `:ksp-annotations` / `:ksp-processor`
   - KSP-generated settings schema, keys, backup allowlists, and UI metadata.
-- `:accompanist-lyrics-core` / `:accompanist-lyrics-ui`
-  - Lyrics parsing and Compose lyrics UI submodules.
 - `build-logic`
   - Android/Kotlin/Compose convention plugins.
 - `buildSrc`
   - Retained auxiliary Gradle build logic.
 - `np-submodule/NeriPlayer-LTW`
   - Listen Together Cloudflare Workers server.
-- `np-submodule/miuix`
-  - Vendored upstream Miuix source/docs tree, not part of the current app module graph.
 
 #### Android client key paths
 
 - `app/src/main/java/moe/ouom/neriplayer/NeriPlayerApplication.kt`
   - Application initialization. Handles language, crash handling, `AppContainer`,
-    Lyricon, global downloads, and the shared image loader.
+    global downloads, and the shared image loader.
 
 - `app/src/main/java/moe/ouom/neriplayer/activity/`
   - `MainActivity.kt`: the only external entry point. Handles safe mode, startup, disclaimer,
@@ -233,20 +224,12 @@ Security reminders:
   - `ui/feedback/` owns app-wide Snackbar/Toast feedback policy. Before adding a
     new global feedback surface, check `AppFeedback` and `ViewSnackbar` first.
 
-- `app/src/main/java/moe/ouom/neriplayer/ui/component/lyrics/`
-  - `AdvancedLyricsView.kt` and `SyncedLyricsView.kt`: advanced lyric layout,
-    word/character highlighting, translation/phonetic display, click-to-seek,
-    and long-press callbacks.
-  - `LyricShareSheet.kt`: lyric-line selection, copy, song sharing, and lyric card generation.
-  - The old `AppleMusicLyric` name exists only as an `@Deprecated` wrapper in
-    `ui/component/LyricsCompatibility.kt`. New code should use `SyncedLyricsView`.
-
 - `app/src/main/java/moe/ouom/neriplayer/ui/component/playback/`
   - `NeriMiniPlayer.kt`: bottom Mini Player, play/pause, and horizontal swipe for previous/next.
     Playback sound and sleep-timer sheets also live here.
   - Same-named files in the `ui/component/` root are primarily legacy package
     compatibility entry points. New implementations belong in responsibility-based
-    subpackages such as `lyrics/`, `playback/`, `download/`, and `navigation/`.
+    subpackages such as `playback/`, `download/`, and `navigation/`.
 
 - `app/src/main/java/moe/ouom/neriplayer/ui/screen/tab/`
   - `LibraryScreen.kt`: top-level Library categories. Local content can switch
@@ -277,9 +260,7 @@ Security reminders:
     `ExploreViewModel`.
   - `youtube/`: YouTube Music client based on NewPipe Extractor, home/playlist/search/playback,
     PoToken, and JS Challenge support.
-  - `search/`: playback metadata/lyrics completion APIs. Current implementations:
-    `CloudMusicSearchApi` and `QQMusicSearchApi`.
-  - `lyrics/`: external lyrics sources. Current implementation: `LrcLibClient`.
+  - `search/` uses `CloudMusicSearchApi` and `QQMusicSearchApi` to fill in track metadata.
 
 - `app/src/main/java/moe/ouom/neriplayer/core/player/`
   - `PlayerManager.kt`: unified Media3 ExoPlayer management, playback resolution, queue,
@@ -303,7 +284,7 @@ Security reminders:
     tracks that are restricted, have no playable result, or only return previews.
   - `resolver/youtube/YouTubeGoogleVideoRangeSupport.kt`, `YouTubeSeekRefreshPolicy.kt`, and
     `prefetch/YouTubePrefetchRunner.kt`: YouTube Music playback compatibility policies.
-  - `metadata/`: lyrics, metadata, and external Bluetooth lyrics handling.
+  - `metadata/` handles track metadata and coordinates requests for Now Playing.
   - `model/`: player-specific state models. Cross-layer song models do not live here.
     Shuffle display state is represented by `PlayerQueueDisplayState`; avoid
     returning to implicit index-remapping semantics for a shuffled queue.
@@ -366,10 +347,6 @@ Security reminders:
     `usb/exclusive/`, `usb/feedback/`, `usb/iso/`, `usb/pcm/`, `usb/uac1/`,
     and `usb/uac2/`, with matching host tests under `tests/usb/`.
 
-- `app/src/main/java/moe/ouom/neriplayer/core/lyricon/`
-  - Lyricon integration and SuperLyric output for current song, playback state, position,
-    word-level lyrics, and translations.
-
 - `app/src/main/java/moe/ouom/neriplayer/navigation/`
   - `LauncherShortcuts.kt` maps app-icon shortcuts to navigation or playback requests.
 
@@ -403,18 +380,7 @@ Security reminders:
   Cache hits and local tests are not proof of real-account or network stability.
   Large seeks in long audio use an expedited startup-recovery window and still
   need real-network qualification.
-- Status-bar lyrics depend on private vendor support and only work on select devices.
-- The RuntimeShader fluid/audio-reactive background is enabled only on Android 13+.
-  Cover blur and advanced blur require Android 12+, so animation changes must
-  preserve the fallback path for older versions.
-- Phonetic lyric display depends on phonetic lyrics returned by the platform or
-  phonetic fields embedded in word-level lyrics. When no phonetic data exists,
-  do not synthesize it or render an empty second line.
-- Lyric sharing uses `FileProvider` to share lyric card files from the app cache.
-  These generated share files are cleanable cache, not user-downloaded content.
-- Lyricon/SuperLyric position updates use an independent 200 ms feed anchored to
-  elapsed realtime. Changes to playback progress intervals must preserve foreground
-  and background lyric timing.
+- Preserve fallbacks for older Android versions when changing cover blur or advanced blur.
 - NetEase playback tries lower qualities when the current quality is unavailable.
   For restricted, missing-URL, or preview-only tracks, it can auto-match a
   Bilibili or local-audio fallback source only when the user enables it; both
@@ -535,7 +501,7 @@ Use this when integrating a new platform into `Explore` search or discovery.
 
 #### 2. Add a playback metadata completion source
 
-Use this for cover, lyrics, and track metadata completion, not for `Explore`.
+This section covers artwork and track metadata. For Explore search, see the previous section.
 
 1. Implement a new `SearchApi` under `core/api/search/`.
 2. Register the singleton in `AppContainer`.
@@ -587,10 +553,6 @@ Use this for cover, lyrics, and track metadata completion, not for `Explore`.
 9. Explore search history is stored by `ExploreSearchHistoryRepository`. When
    `explore_search_history_enabled` is off, Explore must hide the history and stop
    new records without silently deleting existing entries on toggle.
-10. Lyrics font size is now split between cover and lyrics pages, with separate
-   lyric and translation scales. When touching related UI, update
-   `SettingsRepository.lyricFontScalesFlow`, `setLyricFontScale(target, scale)`,
-   and the matching preview/playback call sites together.
 
 #### 6. Modify USB exclusive playback
 
@@ -678,24 +640,7 @@ Use this for cover, lyrics, and track metadata completion, not for `Explore`.
 5. Changes to migration, delete semantics, resume checkpoints, or sidecar writes
    must update or add unit tests.
 
-#### 9. Modify lyrics display, sharing, or phonetics
-
-1. Now Playing lyrics mainly live in `ui/component/lyrics/AdvancedLyricsView.kt`,
-   `ui/component/lyrics/SyncedLyricsView.kt`, and `NowPlayingScreen.kt`.
-2. The full-screen Lyrics page lives in `LyricsScreen.kt`, and lyric sharing reuses
-   `LyricShareSheet.kt`.
-3. Phonetic display is controlled by the `lyric_translation_use_phonetic` setting,
-   requires lyric translation to be enabled, and only works when the current lyrics
-   include phonetic data.
-4. Japanese lyric translation spacing must distinguish kana from ordinary CJK text.
-   When changing it, check both app-side `resolveLyricTranslationExtraGap` and the
-   `:accompanist-lyrics-ui` submodule's `resolveJapaneseLyricTranslationTopPadding`.
-5. Long-press opens the lyric sharing sheet. When changing gestures, also check
-   click-to-seek, manual lyric offset, and advanced lyric viewport scrolling.
-6. Lyric cards are shared through `FileProvider` cache files. If the output location
-   changes, update `file_paths.xml` and cache cleanup behavior as well.
-
-#### 10. Modify storage usage and cache cleanup
+#### 9. Modify storage usage and cache cleanup
 
 1. Entry points are `data/storage/StorageUsageAnalyzer.kt` and
    `SettingsStorageCacheSection.kt`.
@@ -707,7 +652,7 @@ Use this for cover, lyrics, and track metadata completion, not for `Explore`.
 4. When clearing download staging, respect current download task state. Staging
    files for active tasks should wait until the task ends.
 
-#### 11. Modify NetEase playlist detail cache
+#### 10. Modify NetEase playlist detail cache
 
 1. The cache entry point is `NeteasePlaylistCacheRepository.kt`; page state is in
    `NeteaseCollectionDetailViewModel.kt`.
@@ -717,21 +662,7 @@ Use this for cover, lyrics, and track metadata completion, not for `Explore`.
    force-refresh semantics.
 4. Album details do not use this playlist cache, so keep the data models separated.
 
-#### 12. Modify Lyricon integration
-
-1. The integration entry point is `core/lyricon/LyriconManager.kt`.
-2. The setting key is `lyricon_enabled`, and playback lifecycle keeps it in sync.
-3. Lyrics use `LyricEntry`; word-level data comes from `WordTiming`, and
-   translations are matched to original lines by timestamp tolerance.
-4. Lyricon/SuperLyric position updates use an independent 200 ms feed anchored to
-   elapsed realtime; preserve foreground/background timing when changing progress.
-5. Keep Lyricon, SuperLyric, status-bar lyrics, advanced Now Playing lyrics,
-   and external Bluetooth lyrics compatible when changing lyric structures.
-6. Original and translated Bluetooth lyrics are independent switches. When both
-   are active, update title/artist through one atomic snapshot and keep tests for
-   track identity, field bounds, whitespace normalization, and duplicate suppression.
-
-#### 13. Modify Listen Together
+#### 11. Modify Listen Together
 
 1. Android client logic is under `listentogether/`.
 2. Server logic is under `np-submodule/NeriPlayer-LTW`.
@@ -760,7 +691,7 @@ Use this for cover, lyrics, and track metadata completion, not for `Explore`.
    and request de-duplication as protocol boundaries, not just UI validation details.
 11. Settings support custom server URLs and availability tests. Do not hard-code a single server.
 
-#### 14. Modify main navigation and glass transitions
+#### 12. Modify main navigation and glass transitions
 
 1. The production main-tab path is shared by `NeriApp.kt` and
    `MainTabLayerHost.kt`; tab order and direction come from
@@ -781,7 +712,7 @@ Use this for cover, lyrics, and track metadata completion, not for `Explore`.
    `AdvancedGlassNavigationTransitionTest`, `NeriAppNavigationTransitionTest`,
    and `HostNavigationTransitionGeometryTest`.
 
-#### 15. Modify home-screen widgets, launcher shortcuts, or global feedback
+#### 13. Modify home-screen widgets, launcher shortcuts, or global feedback
 
 1. Widget entry points live in `widget/PlaybackWidgetProviders.kt`; state and
    color extraction live in `PlaybackWidgetState.kt` and `PlaybackWidgetVisuals.kt`.
@@ -889,7 +820,7 @@ Existing focused tests cover areas such as:
 
 - YouTube login, cookie rotation, anonymous sessions, challenge parsing, PoToken,
   playback, Range/Seek policy, expedited long-seek recovery, and prefetching
-- NetEase lyrics, local smoke tests, playback fallback, and playback response parsing
+- NetEase local smoke tests, playback fallback, and playback response parsing
 - USB-exclusive keep-alive, startup watchdogs, foreground/background recovery,
   32-bit/float output, UAC2 explicit feedback, long-gap clock reacquisition,
   coordinated reconfiguration, Runtime Report v2, deferred-refresh retry,
@@ -912,8 +843,7 @@ Existing focused tests cover areas such as:
   stable-track-key target validation, session-only playback candidates, invite/member secrets,
   explicit leave/reconnect behavior, event ordering, playback sync planning,
   session control/cancellation, and protocol compatibility
-- Lyrics UI, Japanese kana translation spacing, word timing, external Bluetooth lyrics,
-  playback sound controls, and playback policies
+- Playback sound controls and playback policies
 - Config backup, generated settings, security guards, crash log files, and safe-mode behavior
 
 PRs should include:

@@ -20,17 +20,14 @@ sync with the source code and runtime behavior.
 
 - Mov. Desktop uses **Tauri 2** and shares its sync protocol with Mov. for Android.
 - Online content comes from **NetEase Cloud Music**, **QQ Music**,
-  **Bilibili**, and **YouTube Music**; lyric completion also uses
-  **LRCLIB**.
+  **Bilibili**, and **YouTube Music**.
 - Data stays local by default; GitHub / WebDAV sync is **optional** and
   covers metadata (playlists, favorites, recent plays, stats), not media
   files.
 - The cloud-sync data model and the Listen Together protocol **must stay
   compatible with the Android app** — this is the most important external
   constraint of this repository.
-- The Listen Together server lives in the Android repo's
-  `np-submodule/NeriPlayer-LTW` (Cloudflare Workers + Durable Objects);
-  this repo only implements the client.
+- The Listen Together server lives in `np-submodule/NeriPlayer-LTW` at the repository root and uses Cloudflare Workers and Durable Objects.
 
 ---
 
@@ -41,8 +38,6 @@ sync with the source code and runtime behavior.
 - `CONTRIBUTING.md` / `CONTRIBUTING_EN.md` — for developers: real module
   boundaries, extension paths, testing, and PR requirements.
 - `CODE_OF_CONDUCT.md` — community standards.
-- `CLAUDE.md` / `AGENTS.md` — repo guides for AI coding agents; human
-  contributors can use them as an architecture primer.
 - `.github/ISSUE_TEMPLATE/`, `.github/PULL_REQUEST_TEMPLATE.md` —
   issue and PR templates.
 
@@ -141,33 +136,22 @@ talks to music platforms directly.
 - `main.ts` — app entry and the route table (all pages lazy-loaded); the
   main window starts hidden and is shown after Vue mounts to avoid a
   white flash.
-- `stores/` — Pinia stores are the only place IPC lives. `player.ts` is
-  the playback hub (control, fade/crossfade orchestration, queue,
-  progress); `settings.ts` persists all settings;
-  `listenTogether/` mirrors the Rust protocol with protocol/mapper
-  submodules; other stores cover auth / library / likedSongs / history /
-  playbackStats / download / recommend / search / sync / toast /
-  lyricOffset.
+- `stores/` — `player.ts` manages playback, queue, and progress. `movWorkspace.ts`
+  controls the player and side panel. `settings.ts` persists preferences.
+  `listenTogether/` handles the Listen Together protocol and data mapping.
 - `views/` — route-level pages: Home / Explore / Library / Settings /
   Downloads / Recent / PlaybackStats / Debug, plus per-platform
   playlist, album, and artist detail pages.
-- `components/` — `NowPlaying`, `LyricsView` (AMLL), `MiniPlayer`,
-  `QueuePanel`, `SideNav`, `TitleBar` (custom window controls),
-  `HyperBackground` (WebGL fluid background), `CoverBlurBackground`,
-  `ListenTogetherPanel`, `TrackSelectionToolbar`, `LocateTrackFab`,
-  `WaveformSlider`, `StorageManagementDialog`; `ui/` holds Material 3
-  primitives (M3Dialog / M3Input / ContextMenu / CustomSelect, etc.).
-- `modules/` — pure-logic modules by domain: `playback/` (queue,
-  requests, policy, prefetch, state, stats tracking), `lyrics/`
-  (format, cache, offsets, karaoke lines, sync payload), `library/`,
-  `shortcuts/` (global shortcuts), `youtube/`. Most have matching
-  `scripts/test-*.mjs` pure-logic tests.
-- `shaders/` — `hyperBackground.vert/.frag` imported as strings (see
-  `shaders.d.ts`).
+- `components/` — `App.vue` mounts `mov/MovFooter.vue` and loads
+  `mov/MovListenView.vue` when the user expands the player.
+  `mov/MovRail.vue`, `mov/MovTopBar.vue`, and `mov/MovSidePanel.vue` provide
+  navigation, the top bar, and the side panel. See `QueuePanel.vue` for the queue.
+- `modules/` — `playback/` handles the queue and playback requests.
+  `classical/` handles classical search and recognition. `shortcuts/` manages
+  keyboard shortcuts. See `scripts/test-*.mjs` for related tests.
 - `i18n/` — `zh-CN` (fallback) / `zh-TW` / `en` / `ja`.
-- `utils/`, `composables/` — cover caching, color extraction, logging
-  (with sanitizer), persistent cache, spring animation, multi-select /
-  pointer reorder / locate-current-track composables.
+- `utils/`, `composables/` — cover caching, log redaction, multi-select,
+  drag reordering, and locating the current track.
 
 #### Backend (`src-tauri/src/`)
 
@@ -296,18 +280,12 @@ Protect these paths before submitting:
 4. Mind the `formatVersion` migration logic; old configs must upgrade
    losslessly.
 
-#### 4. Changing the lyrics pipeline
+#### 4. Changing Now Playing
 
-1. Source priority lives in `src-tauri/src/lyrics/manager.rs`:
-   QQ (with song_mid) → NetEase (with id) → LRCLIB → title/artist/
-   duration search fallback; keep duration-error scoring intact.
-2. Frontend parsing and caching live in `src/modules/lyrics/`; matched
-   lyrics from the sync payload take priority over re-fetching.
-3. Keep YRC word-synced structures and translation lines compatible with
-   the AMLL rendering layer.
-4. Related tests: `pnpm test:lyrics-format`, `pnpm test:lyric-offset`,
-   `pnpm test:lyrics-request`.
-
+1. Trace opening and closing through `openNowPlaying` and `closeNowPlaying` in `src/App.vue`.
+2. Edit the expanded player in `src/components/mov/MovListenView.vue` and the bottom bar in `MovFooter.vue`.
+3. Check that both views show the same track, position, and playback state when expanding, collapsing, and changing tracks.
+4. Run `pnpm test:player-state` and `pnpm test:playback-request` after changing playback state or request handling.
 #### 5. Changing GitHub / WebDAV sync
 
 1. Understand `sync/models.rs` and `sync/proto_models.rs` first;
