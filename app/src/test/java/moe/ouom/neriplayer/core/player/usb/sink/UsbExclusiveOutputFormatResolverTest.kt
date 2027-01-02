@@ -400,4 +400,89 @@ class UsbExclusiveOutputFormatResolverTest {
             )
         )
     }
+
+    @Test
+    fun `extracts hardware reported sample rate from uac1 and uac2 negotiation mismatches`() {
+        assertEquals(
+            48_000,
+            UsbExclusiveOutputFormatResolver.extractHardwareReportedSampleRate(
+                "sample_rate_negotiation_failed:sample_rate_verify_mismatch_requested=44100/actual=48000"
+            )
+        )
+        assertEquals(
+            48_000,
+            UsbExclusiveOutputFormatResolver.extractHardwareReportedSampleRate(
+                "sample_rate_negotiation_failed:uac2_fixed_sample_rate_mismatch_requested=44100/actual=48000"
+            )
+        )
+        assertEquals(
+            96_000,
+            UsbExclusiveOutputFormatResolver.extractHardwareReportedSampleRate(
+                "reconfigure_sample_rate_failed:uac2_sample_rate_verify_mismatch_requested=44100/actual=96000"
+            )
+        )
+        assertNull(
+            UsbExclusiveOutputFormatResolver.extractHardwareReportedSampleRate(
+                "sample_rate_negotiation_failed:sample_rate_verify_mismatch_requested=48000/actual=48000"
+            )
+        )
+        assertNull(
+            UsbExclusiveOutputFormatResolver.extractHardwareReportedSampleRate(
+                "no_compatible_usb_audio_format:uac1={iface=1/alt=1:subslot_mismatch_2}"
+            )
+        )
+    }
+
+    @Test
+    fun `hardware reported sample rate fallback honors system fallback policy`() {
+        val closestSupported = ResolvedUsbOutputFormat(
+            sampleRate = 44_100,
+            channelCount = 2,
+            bitDepth = 16,
+            subslotBytes = 2,
+            bufferDurationMs = 250,
+            description = "rate=44100 channels=2 bits=16 subslot=2 " +
+                "rateMode=follow_source bitMode=auto policy=closest_supported"
+        )
+        val systemFallback = closestSupported.copy(
+            description = "rate=44100 channels=2 bits=16 subslot=2 " +
+                "rateMode=follow_source bitMode=auto policy=system_fallback"
+        )
+
+        assertTrue(
+            UsbExclusiveOutputFormatResolver.canFallbackToHardwareReportedSampleRate(
+                closestSupported
+            )
+        )
+        assertFalse(
+            UsbExclusiveOutputFormatResolver.canFallbackToHardwareReportedSampleRate(
+                systemFallback
+            )
+        )
+
+        val fallback = UsbExclusiveOutputFormatResolver.candidateWithSampleRate(
+            candidate = closestSupported,
+            sampleRate = 48_000
+        )
+        assertEquals(48_000, fallback.sampleRate)
+        assertEquals(16, fallback.bitDepth)
+        assertEquals(2, fallback.subslotBytes)
+        assertEquals(
+            "rate=48000 channels=2 bits=16 subslot=2 " +
+                "rateMode=follow_source bitMode=auto policy=closest_supported",
+            fallback.description
+        )
+        assertTrue(
+            UsbExclusiveOutputFormatResolver.isCompatibleHardwareSampleRateFallback(
+                currentDescription = fallback.description,
+                preferredDescription = closestSupported.description
+            )
+        )
+        assertFalse(
+            UsbExclusiveOutputFormatResolver.isCompatibleHardwareSampleRateFallback(
+                currentDescription = fallback.description,
+                preferredDescription = systemFallback.description
+            )
+        )
+    }
 }

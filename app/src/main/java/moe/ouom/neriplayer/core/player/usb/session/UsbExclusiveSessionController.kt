@@ -34,6 +34,7 @@ import moe.ouom.neriplayer.core.player.usb.sink.ResolvedUsbOutputFormat
 import moe.ouom.neriplayer.core.player.usb.sink.UsbExclusiveOutputFormatResolver
 import moe.ouom.neriplayer.core.player.usb.sink.describeUsbInputFormat
 import moe.ouom.neriplayer.core.player.usb.system.UsbExclusiveSystemSoundGuard
+import moe.ouom.neriplayer.core.player.usb.transport.UsbExclusiveErrorCode
 import moe.ouom.neriplayer.core.player.usb.transport.UsbExclusiveIoGate
 import moe.ouom.neriplayer.core.player.usb.transport.UsbExclusiveNativeBridge
 import moe.ouom.neriplayer.core.player.usb.transport.UsbExclusiveNativeState
@@ -164,12 +165,35 @@ object UsbExclusiveSessionController {
         preferredOutputFormat: String,
         candidateDescriptions: Set<String>
     ): Boolean {
-        if (currentOutputFormat !in candidateDescriptions) return false
-        if (currentRequestedOutputFormat == preferredOutputFormat) return true
-        return canReusePlayerPcmOutput(
-            currentOutputFormat = currentOutputFormat,
-            preferredOutputFormat = preferredOutputFormat
-        )
+        if (currentOutputFormat in candidateDescriptions) {
+            if (currentRequestedOutputFormat == preferredOutputFormat) return true
+            return canReusePlayerPcmOutput(
+                currentOutputFormat = currentOutputFormat,
+                preferredOutputFormat = preferredOutputFormat
+            )
+        }
+        return currentRequestedOutputFormat == preferredOutputFormat &&
+            UsbExclusiveOutputFormatResolver.isCompatibleHardwareSampleRateFallback(
+                currentDescription = currentOutputFormat,
+                preferredDescription = preferredOutputFormat
+            )
+    }
+
+    internal fun selectPrimaryOpenError(
+        previousError: String?,
+        latestError: String
+    ): String {
+        val current = previousError?.takeIf { it.isNotBlank() } ?: return latestError
+        if (latestError.isBlank()) return current
+        val previousCode = current.usbExclusiveErrorCode()
+        val latestCode = latestError.usbExclusiveErrorCode()
+        if (
+            latestCode == UsbExclusiveErrorCode.NoCompatibleFormat &&
+            previousCode != UsbExclusiveErrorCode.NoCompatibleFormat
+        ) {
+            return current
+        }
+        return latestError
     }
 
     internal fun canReconfigurePlayerPcmOutputInPlace(
@@ -865,8 +889,15 @@ object UsbExclusiveSessionController {
                 }
                 var openedOutput: ResolvedUsbOutputFormat? = null
                 var openError = "nativeOpen failed"
+                var primaryOpenError: String? = null
                 var handle: Long = 0L
-                for (candidate in outputCandidates) {
+                val pendingCandidates = ArrayDeque(outputCandidates)
+                val attemptedDescriptions = HashSet<String>()
+                while (pendingCandidates.isNotEmpty()) {
+                    val candidate = pendingCandidates.removeFirst()
+                    if (!attemptedDescriptions.add(candidate.description)) {
+                        continue
+                    }
                     NPLogger.i(
                         TAG,
                         "openPlayerPcm(): opening device=" +
@@ -893,6 +924,7 @@ object UsbExclusiveSessionController {
                     openError = runCatching {
                         UsbExclusiveNativeBridge.lastOpenError()
                     }.getOrDefault("nativeOpen failed")
+                    primaryOpenError = selectPrimaryOpenError(primaryOpenError, openError)
                     NPLogger.w(
                         TAG,
                         "openPlayerPcm(): candidate open failed output=${candidate.description} " +
@@ -901,12 +933,33 @@ object UsbExclusiveSessionController {
                     if (!openError.supportsAlternativeOutputRetry()) {
                         break
                     }
+                    val reportedRate = UsbExclusiveOutputFormatResolver
+                        .extractHardwareReportedSampleRate(openError)
+                    if (
+                        reportedRate != null &&
+                        UsbExclusiveOutputFormatResolver.canFallbackToHardwareReportedSampleRate(
+                            preferredOutput
+                        )
+                    ) {
+                        val fallbackCandidate = UsbExclusiveOutputFormatResolver
+                            .candidateWithSampleRate(candidate, reportedRate)
+                        if (fallbackCandidate.description !in attemptedDescriptions) {
+                            NPLogger.i(
+                                TAG,
+                                "openPlayerPcm(): prioritize hardware-reported sample rate " +
+                                    "${reportedRate}Hz after mismatch on ${candidate.sampleRate}Hz " +
+                                    "output=${fallbackCandidate.description}"
+                            )
+                            pendingCandidates.addFirst(fallbackCandidate)
+                        }
+                    }
                 }
+                val finalOpenError = primaryOpenError ?: openError
                 if (handle == 0L) {
                     NPLogger.e(
                         TAG,
                         "openPlayerPcm(): native open failed device=" +
-                            "${targetDevice.productName ?: targetDevice.deviceName} error=$openError"
+                            "${targetDevice.productName ?: targetDevice.deviceName} error=$finalOpenError"
                     )
                     runCatching { connection.close() }
                     endDeviceSession()
@@ -918,10 +971,10 @@ object UsbExclusiveSessionController {
                         available = UsbExclusiveNativeBridge.ensureLoaded(),
                         source = "idle",
                         selectedDeviceName = targetDevice.productName,
-                        runtimeReport = openError,
-                        lastError = openError
+                        runtimeReport = finalOpenError,
+                        lastError = finalOpenError
                     )
-                    recordNativeOpenFailureLocked(openError)
+                    recordNativeOpenFailureLocked(finalOpenError)
                     return 0L
                 }
                 val activeOutput: ResolvedUsbOutputFormat = openedOutput ?: preferredOutput
@@ -1836,18 +1889,32 @@ object UsbExclusiveSessionController {
                 "requested=${preferredOutput.description}"
         )
         var lastFailureReport: String? = null
-        for (candidate in reconfigureCandidates) {
-            val reconfigured = UsbExclusiveNativeBridge.reconfigurePlayerPcmOutput(
-                handle = current.handle,
-                sampleRate = candidate.sampleRate,
-                channelCount = candidate.channelCount,
-                bitsPerSample = candidate.bitDepth,
-                subslotBytes = candidate.subslotBytes
+        val pendingCandidates = ArrayDeque(reconfigureCandidates)
+        val attemptedDescriptions = HashSet<String>()
+        while (pendingCandidates.isNotEmpty()) {
+            val candidate = pendingCandidates.removeFirst()
+            if (!attemptedDescriptions.add(candidate.description)) {
+                continue
+            }
+            val matchesCurrentOutput = UsbExclusiveOutputFormatResolver.canReuseEquivalentOutput(
+                currentDescription = current.outputFormat,
+                preferredDescription = candidate.description
             )
+            val reconfigured = if (matchesCurrentOutput) {
+                true
+            } else {
+                UsbExclusiveNativeBridge.reconfigurePlayerPcmOutput(
+                    handle = current.handle,
+                    sampleRate = candidate.sampleRate,
+                    channelCount = candidate.channelCount,
+                    bitsPerSample = candidate.bitDepth,
+                    subslotBytes = candidate.subslotBytes
+                )
+            }
             val reconfigureReport = UsbExclusiveNativeBridge.runtimeReport(current.handle)
             rememberPlayerPcmRuntimeReport(current.handle, reconfigureReport)
             if (!reconfigured) {
-                lastFailureReport = reconfigureReport
+                lastFailureReport = selectPrimaryOpenError(lastFailureReport, reconfigureReport)
                 NPLogger.w(
                     TAG,
                     "openPlayerPcm(): in-place output reconfigure failed " +
@@ -1856,6 +1923,26 @@ object UsbExclusiveSessionController {
                 )
                 if (!shouldRetryAlternativePlayerPcmReconfigure(reconfigureReport)) {
                     break
+                }
+                val reportedRate = UsbExclusiveOutputFormatResolver
+                    .extractHardwareReportedSampleRate(reconfigureReport)
+                if (
+                    reportedRate != null &&
+                    UsbExclusiveOutputFormatResolver.canFallbackToHardwareReportedSampleRate(
+                        preferredOutput
+                    )
+                ) {
+                    val fallbackCandidate = UsbExclusiveOutputFormatResolver
+                        .candidateWithSampleRate(candidate, reportedRate)
+                    if (fallbackCandidate.description !in attemptedDescriptions) {
+                        NPLogger.i(
+                            TAG,
+                            "openPlayerPcm(): prioritize hardware-reported sample rate " +
+                                "${reportedRate}Hz during in-place reconfigure " +
+                                "output=${fallbackCandidate.description}"
+                        )
+                        pendingCandidates.addFirst(fallbackCandidate)
+                    }
                 }
                 continue
             }

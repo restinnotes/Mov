@@ -43,6 +43,12 @@ internal fun describeUsbInputFormat(
 internal object UsbExclusiveOutputFormatResolver {
     private const val DEFAULT_USB_EXCLUSIVE_DEVICE_KEY = "auto"
     private const val MAX_COMPATIBLE_FALLBACK_SAMPLE_RATES = 12
+    private const val MIN_NATIVE_SAMPLE_RATE_HZ = 8_000
+    private const val MAX_NATIVE_SAMPLE_RATE_HZ = 768_000
+    private val HARDWARE_REPORTED_SAMPLE_RATE_REGEX = Regex(
+        "sample_rate_(?:verify_)?mismatch_requested=(\\d+)/actual=(\\d+)",
+        RegexOption.IGNORE_CASE
+    )
     private data class OutputDescription(
         val sampleRate: Int,
         val channelCount: Int,
@@ -400,6 +406,59 @@ internal object UsbExclusiveOutputFormatResolver {
             }
         }
         return candidates.values.toList()
+    }
+
+    internal fun extractHardwareReportedSampleRate(error: String): Int? {
+        if (error.isBlank()) return null
+        val match = HARDWARE_REPORTED_SAMPLE_RATE_REGEX.find(error) ?: return null
+        val requested = match.groupValues.getOrNull(1)?.toIntOrNull()
+        val actual = match.groupValues.getOrNull(2)?.toIntOrNull() ?: return null
+        if (actual !in MIN_NATIVE_SAMPLE_RATE_HZ..MAX_NATIVE_SAMPLE_RATE_HZ) return null
+        if (requested != null && actual == requested) return null
+        return actual
+    }
+
+    internal fun canFallbackToHardwareReportedSampleRate(
+        preferred: ResolvedUsbOutputFormat
+    ): Boolean {
+        return candidatePolicy(preferred.description) != "system_fallback"
+    }
+
+    internal fun candidateWithSampleRate(
+        candidate: ResolvedUsbOutputFormat,
+        sampleRate: Int
+    ): ResolvedUsbOutputFormat {
+        val rateMode = candidateRateMode(candidate.description)
+        val bitMode = candidateBitMode(candidate.description)
+        val policy = candidatePolicy(candidate.description)
+        return candidate.copy(
+            sampleRate = sampleRate,
+            description = buildDescription(
+                sampleRate = sampleRate,
+                channelCount = candidate.channelCount,
+                bitDepth = candidate.bitDepth,
+                subslotBytes = candidate.subslotBytes,
+                rateMode = rateMode,
+                bitMode = bitMode,
+                policy = policy
+            )
+        )
+    }
+
+    internal fun isCompatibleHardwareSampleRateFallback(
+        currentDescription: String,
+        preferredDescription: String
+    ): Boolean {
+        if (candidatePolicy(preferredDescription) == "system_fallback") return false
+        val current = parseOutputDescription(currentDescription) ?: return false
+        val preferred = parseOutputDescription(preferredDescription) ?: return false
+        if (current.sampleRate == preferred.sampleRate) return false
+        return current.channelCount == preferred.channelCount &&
+            current.bitDepth == preferred.bitDepth &&
+            current.subslotBytes == preferred.subslotBytes &&
+            candidateRateMode(currentDescription) == candidateRateMode(preferredDescription) &&
+            candidateBitMode(currentDescription) == candidateBitMode(preferredDescription) &&
+            candidatePolicy(currentDescription) == candidatePolicy(preferredDescription)
     }
 
     private fun candidateRateMode(description: String): String {

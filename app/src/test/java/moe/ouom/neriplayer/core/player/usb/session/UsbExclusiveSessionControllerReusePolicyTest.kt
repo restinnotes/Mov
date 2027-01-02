@@ -79,6 +79,46 @@ class UsbExclusiveSessionControllerReusePolicyTest {
     }
 
     @Test
+    fun `hardware negotiated sample rate fallback can be reused for the same requested format`() {
+        val requested = "rate=44100 channels=2 bits=16 subslot=2 " +
+            "rateMode=follow_source bitMode=auto policy=closest_supported"
+        val hardwareFallback = "rate=48000 channels=2 bits=16 subslot=2 " +
+            "rateMode=follow_source bitMode=auto policy=closest_supported"
+
+        assertTrue(
+            UsbExclusiveSessionController.canReuseResolvedPlayerPcmOutput(
+                currentOutputFormat = hardwareFallback,
+                currentRequestedOutputFormat = requested,
+                preferredOutputFormat = requested,
+                candidateDescriptions = setOf(requested)
+            )
+        )
+    }
+
+    @Test
+    fun `generic subslot mismatch does not overwrite sample rate negotiation failure`() {
+        val negotiationError =
+            "sample_rate_negotiation_failed:sample_rate_verify_mismatch_requested=44100/actual=48000"
+        val subslotError =
+            "no_compatible_usb_audio_format:uac1={iface=1/alt=1:subslot_mismatch_2}"
+
+        org.junit.Assert.assertEquals(
+            negotiationError,
+            UsbExclusiveSessionController.selectPrimaryOpenError(
+                previousError = negotiationError,
+                latestError = subslotError
+            )
+        )
+        org.junit.Assert.assertEquals(
+            negotiationError,
+            UsbExclusiveSessionController.selectPrimaryOpenError(
+                previousError = subslotError,
+                latestError = negotiationError
+            )
+        )
+    }
+
+    @Test
     fun `idle healthy player session can reconfigure output in place`() {
         assertTrue(
             UsbExclusiveSessionController.canReconfigurePlayerPcmOutputInPlace(

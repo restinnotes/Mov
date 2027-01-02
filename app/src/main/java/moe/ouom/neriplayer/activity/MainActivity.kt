@@ -689,6 +689,14 @@ class MainActivity : ComponentActivity() {
                                                 dialogMessage = event.message
                                                 showDialog = true
                                             }
+
+                                            is PlayerEvent.ShowNotice -> {
+                                                android.widget.Toast.makeText(
+                                                    this@MainActivity,
+                                                    event.message,
+                                                    android.widget.Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
                                         }
                                     }
                                 }

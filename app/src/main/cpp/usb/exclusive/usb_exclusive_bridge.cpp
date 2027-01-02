@@ -2058,84 +2058,107 @@ bool negotiateUac1SampleRate(
     constexpr uint8_t kGetCurRequest = 0x81;
     constexpr uint16_t kSamplingFrequencyControl = 0x0100;
     constexpr unsigned int kControlTimeoutMs = 1000;
+    constexpr int kUac1SampleRateSettleRetryDelayMs = 50;
     uint8_t sampleRateBytes[3] = {
         static_cast<uint8_t>(sampleRate & 0xFF),
         static_cast<uint8_t>((sampleRate >> 8) & 0xFF),
         static_cast<uint8_t>((sampleRate >> 16) & 0xFF)
     };
     const auto outRequestType = makeClassEndpointRequestType(kLibusbEndpointOut);
-    const int setResult = libusb_control_transfer(
-        deviceHandle,
-        outRequestType,
-        kSetCurRequest,
-        kSamplingFrequencyControl,
-        endpointAddress,
-        sampleRateBytes,
-        sizeof(sampleRateBytes),
-        kControlTimeoutMs
-    );
-    if (setResult == LIBUSB_ERROR_NO_DEVICE) {
-        if (error != nullptr) {
-            *error = "sample_rate_set_cur_failed:LIBUSB_ERROR_NO_DEVICE";
-        }
-        return false;
-    }
-    if (setResult != static_cast<int>(sizeof(sampleRateBytes))) {
-        const bool unsupportedControl = setResult == LIBUSB_ERROR_PIPE ||
-            setResult == LIBUSB_ERROR_NOT_SUPPORTED;
-        if (fixedRate && unsupportedControl) {
-            *negotiatedSampleRate = sampleRate;
-            *status = std::string("fixed_descriptor_set_cur_unsupported:") +
-                libusbErrName(setResult);
-            return true;
-        }
-        if (error != nullptr) {
-            *error = setResult < 0
-                ? std::string("sample_rate_set_cur_failed:") + libusbErrName(setResult)
-                : "sample_rate_set_cur_short";
-        }
-        return false;
-    }
-
-    uint8_t verifiedBytes[3] = { 0, 0, 0 };
     const auto inRequestType = makeClassEndpointRequestType(kLibusbEndpointIn);
-    const int getResult = libusb_control_transfer(
-        deviceHandle,
-        inRequestType,
-        kGetCurRequest,
-        kSamplingFrequencyControl,
-        endpointAddress,
-        verifiedBytes,
-        sizeof(verifiedBytes),
-        kControlTimeoutMs
-    );
-    if (getResult == LIBUSB_ERROR_NO_DEVICE) {
-        if (error != nullptr) {
-            *error = "sample_rate_get_cur_failed:LIBUSB_ERROR_NO_DEVICE";
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        if (attempt > 0) {
+            std::this_thread::sleep_for(
+                std::chrono::milliseconds(kUac1SampleRateSettleRetryDelayMs)
+            );
         }
-        return false;
-    }
-    if (getResult == static_cast<int>(sizeof(verifiedBytes))) {
-        const int verifiedRate = static_cast<int>(verifiedBytes[0]) |
-            (static_cast<int>(verifiedBytes[1]) << 8) |
-            (static_cast<int>(verifiedBytes[2]) << 16);
-        if (verifiedRate != sampleRate) {
+        const int setResult = libusb_control_transfer(
+            deviceHandle,
+            outRequestType,
+            kSetCurRequest,
+            kSamplingFrequencyControl,
+            endpointAddress,
+            sampleRateBytes,
+            sizeof(sampleRateBytes),
+            kControlTimeoutMs
+        );
+        if (setResult == LIBUSB_ERROR_NO_DEVICE) {
             if (error != nullptr) {
-                *error = "sample_rate_verify_mismatch_requested=" +
-                    std::to_string(sampleRate) + "/actual=" + std::to_string(verifiedRate);
+                *error = "sample_rate_set_cur_failed:LIBUSB_ERROR_NO_DEVICE";
             }
             return false;
         }
-        *negotiatedSampleRate = verifiedRate;
-        *status = "set_cur_verified";
+        if (setResult != static_cast<int>(sizeof(sampleRateBytes))) {
+            const bool unsupportedControl = setResult == LIBUSB_ERROR_PIPE ||
+                setResult == LIBUSB_ERROR_NOT_SUPPORTED;
+            if (fixedRate && unsupportedControl) {
+                *negotiatedSampleRate = sampleRate;
+                *status = std::string("fixed_descriptor_set_cur_unsupported:") +
+                    libusbErrName(setResult);
+                return true;
+            }
+            if (error != nullptr) {
+                *error = setResult < 0
+                    ? std::string("sample_rate_set_cur_failed:") + libusbErrName(setResult)
+                    : "sample_rate_set_cur_short";
+            }
+            return false;
+        }
+
+        uint8_t verifiedBytes[3] = { 0, 0, 0 };
+        const int getResult = libusb_control_transfer(
+            deviceHandle,
+            inRequestType,
+            kGetCurRequest,
+            kSamplingFrequencyControl,
+            endpointAddress,
+            verifiedBytes,
+            sizeof(verifiedBytes),
+            kControlTimeoutMs
+        );
+        if (getResult == LIBUSB_ERROR_NO_DEVICE) {
+            if (error != nullptr) {
+                *error = "sample_rate_get_cur_failed:LIBUSB_ERROR_NO_DEVICE";
+            }
+            return false;
+        }
+        if (getResult == static_cast<int>(sizeof(verifiedBytes))) {
+            const int verifiedRate = static_cast<int>(verifiedBytes[0]) |
+                (static_cast<int>(verifiedBytes[1]) << 8) |
+                (static_cast<int>(verifiedBytes[2]) << 16);
+            if (verifiedRate != sampleRate) {
+                if (attempt == 0) {
+                    LOGW(
+                        "UAC1 sample rate verify mismatch on attempt 1: ep=0x%02X requested=%d "
+                        "actual=%d, retrying after %dms settle delay",
+                        endpointAddress,
+                        sampleRate,
+                        verifiedRate,
+                        kUac1SampleRateSettleRetryDelayMs
+                    );
+                    continue;
+                }
+                if (error != nullptr) {
+                    *error = "sample_rate_verify_mismatch_requested=" +
+                        std::to_string(sampleRate) + "/actual=" + std::to_string(verifiedRate);
+                }
+                return false;
+            }
+            *negotiatedSampleRate = verifiedRate;
+            *status = attempt == 0 ? "set_cur_verified" : "set_cur_verified_after_retry";
+            return true;
+        }
+
+        *negotiatedSampleRate = sampleRate;
+        *status = getResult < 0
+            ? std::string("set_cur_unverified:") + libusbErrName(getResult)
+            : "set_cur_unverified_short_get";
         return true;
     }
-
-    *negotiatedSampleRate = sampleRate;
-    *status = getResult < 0
-        ? std::string("set_cur_unverified:") + libusbErrName(getResult)
-        : "set_cur_unverified_short_get";
-    return true;
+    if (error != nullptr && error->empty()) {
+        *error = "sample_rate_negotiation_exhausted";
+    }
+    return false;
 }
 
 bool readUac2CurrentSampleRate(

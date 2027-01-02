@@ -120,4 +120,64 @@ class UsbExclusiveFallbackPolicyTest {
             )
         )
     }
+
+    @Test
+    fun `no usb device connected allows normal speaker and bluetooth playback`() {
+        assertFalse(
+            shouldSuppressSystemFallbackForUsbExclusiveFailure(
+                usbExclusivePlaybackEnabled = true,
+                reason = "no_usb_device_connected",
+                bitPerfect = true,
+                usbOutputStillActive = false
+            )
+        )
+    }
+
+    @Test
+    fun `active usb output allows safe system usb fallback when bit perfect is off`() {
+        assertFalse(
+            shouldSuppressSystemFallbackForUsbExclusiveFailure(
+                usbExclusivePlaybackEnabled = true,
+                reason = "sample_rate_negotiation_failed:sample_rate_verify_mismatch_requested=44100/actual=48000",
+                bitPerfect = false,
+                usbOutputStillActive = true
+            )
+        )
+        assertFalse(
+            shouldSuppressSystemFallbackForUsbExclusiveFailure(
+                usbExclusivePlaybackEnabled = true,
+                reason = "claim_audio_function_failed",
+                bitPerfect = false,
+                usbOutputStillActive = true
+            )
+        )
+    }
+
+    @Test
+    fun `bit perfect mode and physical disconnects still suppress system fallback`() {
+        assertTrue(
+            shouldSuppressSystemFallbackForUsbExclusiveFailure(
+                usbExclusivePlaybackEnabled = true,
+                reason = "claim_audio_function_failed",
+                bitPerfect = true,
+                usbOutputStillActive = true
+            )
+        )
+        assertTrue(
+            shouldSuppressSystemFallbackForUsbExclusiveFailure(
+                usbExclusivePlaybackEnabled = true,
+                reason = "usb_device_detached",
+                bitPerfect = false,
+                usbOutputStillActive = true
+            )
+        )
+        assertTrue(
+            shouldSuppressSystemFallbackForUsbExclusiveFailure(
+                usbExclusivePlaybackEnabled = true,
+                reason = "usb_audio_route_noisy",
+                bitPerfect = false,
+                usbOutputStillActive = true
+            )
+        )
+    }
 }

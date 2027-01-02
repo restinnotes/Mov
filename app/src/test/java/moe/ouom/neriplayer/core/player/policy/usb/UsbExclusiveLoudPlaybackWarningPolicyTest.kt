@@ -170,20 +170,32 @@ class UsbExclusiveLoudPlaybackWarningPolicyTest {
 
     @Test
     fun `warns before a foreground local USB start when estimate is risky`() {
+        val riskyEstimate = estimateUsbExclusiveLoudness(
+            systemVolumePercent = 85,
+            playerVolume = 1f,
+            uacVersion = "2.0",
+            outputSampleRate = 192_000,
+            outputBitDepth = 32,
+            observedOutputPeak = null
+        )
         assertTrue(
             shouldRequestUsbExclusiveLoudPlaybackWarning(
                 usbExclusiveEnabled = true,
                 appInForeground = true,
                 commandSource = PlaybackCommandSource.LOCAL,
                 playbackAlreadyAudible = false,
-                loudnessEstimate = estimateUsbExclusiveLoudness(
-                    systemVolumePercent = 85,
-                    playerVolume = 1f,
-                    uacVersion = "2.0",
-                    outputSampleRate = 192_000,
-                    outputBitDepth = 32,
-                    observedOutputPeak = null
-                )
+                loudnessEstimate = riskyEstimate,
+                bitPerfect = true
+            )
+        )
+        assertFalse(
+            shouldRequestUsbExclusiveLoudPlaybackWarning(
+                usbExclusiveEnabled = true,
+                appInForeground = true,
+                commandSource = PlaybackCommandSource.LOCAL,
+                playbackAlreadyAudible = false,
+                loudnessEstimate = riskyEstimate,
+                bitPerfect = false
             )
         )
     }

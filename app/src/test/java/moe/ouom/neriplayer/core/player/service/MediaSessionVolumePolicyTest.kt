@@ -90,4 +90,37 @@ class MediaSessionVolumePolicyTest {
             )
         )
     }
+
+    @Test
+    fun `fine-grained system volume ranges scale hardware volume button steps`() {
+        assertEquals(1, usbExclusiveVolumeAdjustStep(providerMaxIndex = 15))
+        assertEquals(1, usbExclusiveVolumeAdjustStep(providerMaxIndex = 25))
+        assertEquals(10, usbExclusiveVolumeAdjustStep(providerMaxIndex = 150))
+        assertEquals(7, usbExclusiveVolumeAdjustStep(providerMaxIndex = 100))
+
+        assertEquals(
+            120,
+            adjustedUsbExclusiveVolumeProviderIndex(
+                currentIndex = 130,
+                providerMaxIndex = 150,
+                direction = AudioManager.ADJUST_LOWER
+            )
+        )
+        assertEquals(
+            140,
+            adjustedUsbExclusiveVolumeProviderIndex(
+                currentIndex = 130,
+                providerMaxIndex = 150,
+                direction = AudioManager.ADJUST_RAISE
+            )
+        )
+        assertEquals(
+            10,
+            adjustedUsbExclusiveVolumeProviderIndex(
+                currentIndex = 0,
+                providerMaxIndex = 150,
+                direction = AudioManager.ADJUST_UNMUTE
+            )
+        )
+    }
 }

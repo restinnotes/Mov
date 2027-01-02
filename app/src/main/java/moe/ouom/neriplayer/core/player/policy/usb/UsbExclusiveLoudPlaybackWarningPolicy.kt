@@ -121,9 +121,10 @@ internal fun shouldRequestUsbExclusiveLoudPlaybackWarning(
     appInForeground: Boolean,
     commandSource: PlaybackCommandSource,
     playbackAlreadyAudible: Boolean,
-    loudnessEstimate: UsbExclusiveLoudnessEstimate
+    loudnessEstimate: UsbExclusiveLoudnessEstimate,
+    bitPerfect: Boolean = true
 ): Boolean {
-    if (!usbExclusiveEnabled || !appInForeground) return false
+    if (!usbExclusiveEnabled || !bitPerfect || !appInForeground) return false
     if (commandSource != PlaybackCommandSource.LOCAL || playbackAlreadyAudible) return false
     return loudnessEstimate.requiresConfirmation
 }

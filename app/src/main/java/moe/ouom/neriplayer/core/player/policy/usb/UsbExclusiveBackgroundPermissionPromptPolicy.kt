@@ -5,9 +5,11 @@ internal fun shouldPromptForUsbExclusiveBackgroundPermission(
     appResumed: Boolean,
     promptSuppressed: Boolean,
     backgroundBehaviorAllowed: Boolean,
-    promptHandledInCurrentSession: Boolean
+    promptHandledInCurrentSession: Boolean,
+    triggeredByUserEnable: Boolean = true
 ): Boolean {
     return usbExclusiveEnabled &&
+        triggeredByUserEnable &&
         appResumed &&
         !promptSuppressed &&
         !backgroundBehaviorAllowed &&

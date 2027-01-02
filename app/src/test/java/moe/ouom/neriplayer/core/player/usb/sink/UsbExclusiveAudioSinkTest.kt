@@ -78,7 +78,7 @@ class UsbExclusiveAudioSinkTest {
     }
 
     @Test
-    fun `usb native pcm is rejected before decoder selection when no device is available`() {
+    fun `speaker and bluetooth fallback remain supported when no usb device is available`() {
         PlayerManager.usbExclusivePlaybackEnabled = true
         val context = mock(Context::class.java)
         `when`(context.applicationContext).thenReturn(context)
@@ -94,8 +94,11 @@ class UsbExclusiveAudioSinkTest {
             nativeUsbAudioDeviceAvailable = { false }
         )
 
-        assertFalse(sink.supportsFormat(rawPcmFormat()))
-        assertEquals(AudioSink.SINK_FORMAT_UNSUPPORTED, sink.getFormatSupport(rawPcmFormat()))
+        assertTrue(sink.supportsFormat(rawPcmFormat()))
+        assertEquals(
+            AudioSink.SINK_FORMAT_SUPPORTED_DIRECTLY,
+            sink.getFormatSupport(rawPcmFormat())
+        )
     }
 
     @Test

@@ -74,5 +74,15 @@ class UsbExclusiveBackgroundPermissionPromptPolicyTest {
                 promptHandledInCurrentSession = true
             )
         )
+        assertFalse(
+            shouldPromptForUsbExclusiveBackgroundPermission(
+                usbExclusiveEnabled = true,
+                appResumed = true,
+                promptSuppressed = false,
+                backgroundBehaviorAllowed = false,
+                promptHandledInCurrentSession = false,
+                triggeredByUserEnable = false
+            )
+        )
     }
 }

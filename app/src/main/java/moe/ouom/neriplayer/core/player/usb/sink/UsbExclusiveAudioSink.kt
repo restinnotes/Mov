@@ -30,6 +30,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import moe.ouom.neriplayer.R
+import moe.ouom.neriplayer.core.player.audio.isUsbOutputType
 import moe.ouom.neriplayer.core.player.audio.focus.StartupAudioFocusController
 import moe.ouom.neriplayer.core.player.PlayerManager
 import moe.ouom.neriplayer.core.player.model.PlayerEvent
@@ -223,27 +224,18 @@ internal class UsbExclusiveAudioSink(
     }
 
     override fun supportsFormat(format: Format): Boolean {
-        if (
-            PlayerManager.usbExclusivePlaybackEnabled &&
-            isUsbNativePcmFormat(format) &&
-            !nativeUsbAudioDeviceAvailable()
-        ) {
-            return false
-        }
-        return fallbackSink.supportsFormat(format) ||
-            (PlayerManager.usbExclusivePlaybackEnabled && isUsbNativePcmFormat(format))
+        val nativeEligible = PlayerManager.usbExclusivePlaybackEnabled &&
+            nativeUsbAudioDeviceAvailable() &&
+            isUsbNativePcmFormat(format)
+        return fallbackSink.supportsFormat(format) || nativeEligible
     }
 
     override fun getFormatSupport(format: Format): Int {
-        if (
-            PlayerManager.usbExclusivePlaybackEnabled &&
-            isUsbNativePcmFormat(format) &&
-            !nativeUsbAudioDeviceAvailable()
-        ) {
-            return AudioSink.SINK_FORMAT_UNSUPPORTED
-        }
         val fallbackSupport = fallbackSink.getFormatSupport(format)
-        return if (PlayerManager.usbExclusivePlaybackEnabled && isUsbNativePcmFormat(format)) {
+        val nativeEligible = PlayerManager.usbExclusivePlaybackEnabled &&
+            nativeUsbAudioDeviceAvailable() &&
+            isUsbNativePcmFormat(format)
+        return if (nativeEligible) {
             max(fallbackSupport, AudioSink.SINK_FORMAT_SUPPORTED_DIRECTLY)
         } else {
             fallbackSupport
@@ -281,11 +273,21 @@ internal class UsbExclusiveAudioSink(
             holdSystemAudioUntilUsbRelease("configure")
             return
         }
-        if (PlayerManager.usbExclusivePlaybackEnabled && fallbackReason == null) {
+        if (
+            PlayerManager.usbExclusivePlaybackEnabled &&
+            fallbackReason == null &&
+            nativeUsbAudioDeviceAvailable()
+        ) {
             prepareDirectScratch()
             configureNative(inputFormat)
         } else {
-            configureFallback(fallbackReason)
+            configureFallback(
+                fallbackReason ?: if (PlayerManager.usbExclusivePlaybackEnabled) {
+                    "no_usb_device_connected"
+                } else {
+                    null
+                }
+            )
         }
     }
 
@@ -833,10 +835,18 @@ internal class UsbExclusiveAudioSink(
                 "NERI-UsbExclusive",
                 "native player pcm unavailable, fallback to system AudioTrack: $openError"
             )
-            postNativeFormatWarning(openError)
             val holdSystemFallback = shouldHoldSystemFallbackForNativeFailure(openError)
             if (holdSystemFallback) {
+                postNativeFormatWarning(openError)
                 suppressSystemFallbackAfterNativeFailure(openError)
+            } else {
+                PlayerManager.postPlayerEvent(
+                    PlayerEvent.ShowNotice(
+                        PlayerManager.getLocalizedString(
+                            R.string.settings_usb_exclusive_fallback_system_usb
+                        )
+                    )
+                )
             }
             configureFallback(openError)
             if (holdSystemFallback) {
@@ -2386,10 +2396,20 @@ internal class UsbExclusiveAudioSink(
             !reason.contains("permission", ignoreCase = true)
     }
 
+    private fun isSystemUsbAudioOutputActive(): Boolean {
+        val manager = audioManager ?: return false
+        return runCatching {
+            manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                .any { device -> device.isSink && isUsbOutputType(device.type) }
+        }.getOrDefault(false)
+    }
+
     private fun shouldHoldSystemFallbackForNativeFailure(reason: String): Boolean {
         return shouldSuppressSystemFallbackForUsbExclusiveFailure(
             usbExclusivePlaybackEnabled = PlayerManager.usbExclusivePlaybackEnabled,
-            reason = reason
+            reason = reason,
+            bitPerfect = PlayerManager.usbExclusivePreferences.bitPerfect,
+            usbOutputStillActive = isSystemUsbAudioOutputActive()
         )
     }
 

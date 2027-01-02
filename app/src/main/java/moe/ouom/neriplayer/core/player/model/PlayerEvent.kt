@@ -27,4 +27,5 @@ package moe.ouom.neriplayer.core.player.model
 sealed class PlayerEvent {
     data class ShowLoginPrompt(val message: String) : PlayerEvent()
     data class ShowError(val message: String) : PlayerEvent()
+    data class ShowNotice(val message: String) : PlayerEvent()
 }

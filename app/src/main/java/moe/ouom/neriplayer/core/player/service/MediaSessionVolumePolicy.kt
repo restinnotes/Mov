@@ -2,7 +2,11 @@ package moe.ouom.neriplayer.core.player.service
 
 import android.media.AudioManager
 import android.media.VolumeProvider
+import kotlin.math.roundToInt
 import moe.ouom.neriplayer.core.player.usb.path.UsbExclusiveAudioPathState
+
+private const val USB_EXCLUSIVE_REMOTE_VOLUME_TARGET_KEY_STEPS = 15
+private const val USB_EXCLUSIVE_REMOTE_VOLUME_FINE_SCALE_THRESHOLD = 30
 
 internal fun shouldUseUsbExclusiveRemoteVolumeRouting(
     effectivePath: String,
@@ -13,6 +17,16 @@ internal fun shouldUseUsbExclusiveRemoteVolumeRouting(
 
 internal fun usbExclusiveVolumeProviderMaxIndex(minVolume: Int, maxVolume: Int): Int {
     return (maxVolume - minVolume).coerceAtLeast(1)
+}
+
+internal fun usbExclusiveVolumeAdjustStep(providerMaxIndex: Int): Int {
+    val maxIndex = providerMaxIndex.coerceAtLeast(1)
+    if (maxIndex <= USB_EXCLUSIVE_REMOTE_VOLUME_FINE_SCALE_THRESHOLD) {
+        return 1
+    }
+    return (maxIndex.toFloat() / USB_EXCLUSIVE_REMOTE_VOLUME_TARGET_KEY_STEPS.toFloat())
+        .roundToInt()
+        .coerceAtLeast(1)
 }
 
 internal fun usbExclusiveVolumeProviderCurrentIndex(
@@ -51,12 +65,13 @@ internal fun adjustedUsbExclusiveVolumeProviderIndex(
 ): Int {
     val maxIndex = providerMaxIndex.coerceAtLeast(1)
     val current = currentIndex.coerceIn(0, maxIndex)
+    val step = usbExclusiveVolumeAdjustStep(maxIndex)
     return when (direction) {
-        AudioManager.ADJUST_RAISE -> (current + 1).coerceAtMost(maxIndex)
-        AudioManager.ADJUST_LOWER -> (current - 1).coerceAtLeast(0)
+        AudioManager.ADJUST_RAISE -> (current + step).coerceAtMost(maxIndex)
+        AudioManager.ADJUST_LOWER -> (current - step).coerceAtLeast(0)
         AudioManager.ADJUST_MUTE -> 0
-        AudioManager.ADJUST_UNMUTE -> if (current == 0) 1 else current
-        AudioManager.ADJUST_TOGGLE_MUTE -> if (current == 0) 1 else 0
+        AudioManager.ADJUST_UNMUTE -> if (current == 0) step.coerceAtMost(maxIndex) else current
+        AudioManager.ADJUST_TOGGLE_MUTE -> if (current == 0) step.coerceAtMost(maxIndex) else 0
         else -> current
     }
 }
