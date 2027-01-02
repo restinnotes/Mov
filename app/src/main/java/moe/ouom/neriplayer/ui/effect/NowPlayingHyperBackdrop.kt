@@ -45,6 +45,7 @@ uniform float4 uColor3;
 uniform float4 uColor4;
 uniform float uLightOffset;
 uniform float uSaturateOffset;
+uniform float uLightMode;
 
 float3 rgb2hsv(float3 c) {
     float4 K = float4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
@@ -95,30 +96,47 @@ half4 main(float2 fragCoord) {
     float w2 = blobWeight(wp, c2Pos, float2(0.48, 0.42)) * 0.64;
     float w4 = blobWeight(wp, c4Pos, float2(0.54, 0.44)) * 0.62;
 
-    // 深邃基底 + 逐层柔和滤色/混色，保留色彩纯度与纵深
-    float3 rgb = uColor3.rgb * 0.90;
-    rgb = mix(rgb, uColor0.rgb, clamp(w0 * 0.82, 0.0, 0.88));
-    rgb = mix(rgb, uColor4.rgb, clamp(w4 * 0.72, 0.0, 0.80));
+    // 暗色通道：深邃基底 + 逐层柔和滤色/混色，保留色彩纯度与纵深
+    float3 darkRgb = uColor3.rgb * 0.90;
+    darkRgb = mix(darkRgb, uColor0.rgb, clamp(w0 * 0.82, 0.0, 0.88));
+    darkRgb = mix(darkRgb, uColor4.rgb, clamp(w4 * 0.72, 0.0, 0.80));
     float3 glow1 = uColor1.rgb * clamp(w1 * 0.58, 0.0, 1.0);
     float3 glow2 = uColor2.rgb * clamp(w2 * 0.50, 0.0, 1.0);
-    rgb = 1.0 - (1.0 - rgb) * (1.0 - glow1 * 0.78);
-    rgb = 1.0 - (1.0 - rgb) * (1.0 - glow2 * 0.68);
+    darkRgb = 1.0 - (1.0 - darkRgb) * (1.0 - glow1 * 0.78);
+    darkRgb = 1.0 - (1.0 - darkRgb) * (1.0 - glow2 * 0.68);
 
     // 比例饱和度控制：黑白封面 uSaturateOffset == 0 且 hsv.y ~ 0，绝不凭空注入红/粉色偏
-    float3 hsv = rgb2hsv(clamp(rgb, 0.0, 1.0));
-    if (uSaturateOffset > 0.001 && hsv.y > 0.03) {
+    float3 darkHsv = rgb2hsv(clamp(darkRgb, 0.0, 1.0));
+    if (uSaturateOffset > 0.001 && darkHsv.y > 0.03) {
         float satScale = 1.0 + uSaturateOffset * 0.35;
-        float satLimit = mix(0.68, 0.84, smoothstep(0.28, 0.72, hsv.z));
-        hsv.y = clamp(min(hsv.y * satScale, satLimit), 0.0, 1.0);
+        float satLimit = mix(0.68, 0.84, smoothstep(0.28, 0.72, darkHsv.z));
+        darkHsv.y = clamp(min(darkHsv.y * satScale, satLimit), 0.0, 1.0);
     }
-    hsv.z = clamp(hsv.z * 0.96 + uLightOffset * 0.4, 0.0, 0.88);
-    rgb = hsv2rgb(hsv);
+    darkHsv.z = clamp(darkHsv.z * 0.96 + uLightOffset * 0.4, 0.0, 0.88);
+    darkRgb = hsv2rgb(darkHsv);
 
     // 柔和暗角与上下压暗，保证专辑封面与下方播放控件始终清晰突出
     float topBottomShade = mix(0.62, 1.04, smoothstep(0.06, 0.78, vUv.y));
     float edgeDist = length((vUv - float2(0.5, 0.54)) * float2(1.15, 1.0));
     float vignette = mix(1.04, 0.76, smoothstep(0.32, 0.92, edgeDist));
-    rgb *= topBottomShade * vignette;
+    darkRgb *= topBottomShade * vignette;
+
+    // 浅色通道：温润纸感基底 + 水彩丝绸晕染，无暗角压黑，保证深色文字通透易读
+    float3 lightRgb = uColor3.rgb;
+    lightRgb = mix(lightRgb, uColor0.rgb, clamp(w0 * 0.52, 0.0, 0.62));
+    lightRgb = mix(lightRgb, uColor4.rgb, clamp(w4 * 0.44, 0.0, 0.54));
+    lightRgb = mix(lightRgb, uColor1.rgb, clamp(w1 * 0.46, 0.0, 0.56));
+    lightRgb = mix(lightRgb, uColor2.rgb, clamp(w2 * 0.40, 0.0, 0.48));
+    float3 lightHsv = rgb2hsv(clamp(lightRgb, 0.0, 1.0));
+    if (uSaturateOffset > 0.001 && lightHsv.y > 0.025) {
+        lightHsv.y = clamp(min(lightHsv.y * (1.0 + uSaturateOffset * 0.25), 0.36), 0.0, 1.0);
+    }
+    lightHsv.z = clamp(max(lightHsv.z, 0.87) + uLightOffset * 0.25, 0.86, 0.975);
+    lightRgb = hsv2rgb(lightHsv);
+    float lightEdgeVeil = smoothstep(0.28, 0.95, edgeDist) * 0.16 + (1.0 - smoothstep(0.08, 0.75, vUv.y)) * 0.10;
+    lightRgb = mix(lightRgb, float3(0.969, 0.953, 0.929), clamp(lightEdgeVeil, 0.0, 0.28));
+
+    float3 rgb = mix(darkRgb, lightRgb, clamp(uLightMode, 0.0, 1.0));
 
     // 轻微抖动去色带
     float dither = (gradientNoise(fragCoord) - 0.5) * (4.0 / 255.0);
@@ -134,17 +152,19 @@ private data class HyperRenderSnapshot(
     val c3: Color,
     val c4: Color,
     val lightOffset: Float,
-    val saturateOffset: Float
+    val saturateOffset: Float,
+    val lightMode: Float
 ) {
     companion object {
-        fun from(palette: HyperBackgroundPalette): HyperRenderSnapshot = HyperRenderSnapshot(
+        fun from(palette: HyperBackgroundPalette, isDark: Boolean): HyperRenderSnapshot = HyperRenderSnapshot(
             c0 = Color(palette.color0Argb),
             c1 = Color(palette.color1Argb),
             c2 = Color(palette.color2Argb),
             c3 = Color(palette.color3Argb),
             c4 = Color(palette.color4Argb),
             lightOffset = palette.lightOffset,
-            saturateOffset = palette.saturateOffset
+            saturateOffset = palette.saturateOffset,
+            lightMode = if (isDark) 0f else 1f
         )
 
         fun lerp(a: HyperRenderSnapshot, b: HyperRenderSnapshot, t: Float): HyperRenderSnapshot {
@@ -156,7 +176,8 @@ private data class HyperRenderSnapshot(
                 c3 = lerp(a.c3, b.c3, f),
                 c4 = lerp(a.c4, b.c4, f),
                 lightOffset = a.lightOffset + (b.lightOffset - a.lightOffset) * f,
-                saturateOffset = a.saturateOffset + (b.saturateOffset - a.saturateOffset) * f
+                saturateOffset = a.saturateOffset + (b.saturateOffset - a.saturateOffset) * f,
+                lightMode = a.lightMode + (b.lightMode - a.lightMode) * f
             )
         }
     }
@@ -175,6 +196,7 @@ internal fun NowPlayingHyperBackdrop(
     mode: NowPlayingBackgroundMode,
     isPlaying: Boolean,
     active: Boolean,
+    isDark: Boolean = true,
     refreshKey: Int = 0,
     offlineMode: Boolean = false,
     modifier: Modifier = Modifier
@@ -184,33 +206,35 @@ internal fun NowPlayingHyperBackdrop(
     val lifecycleState by lifecycleOwner.lifecycle.currentStateAsState()
     val foregroundVisible = active && lifecycleState.isAtLeast(Lifecycle.State.STARTED)
 
+    val defaultPalette = if (isDark) HyperBackgroundPalette.DefaultDark else HyperBackgroundPalette.DefaultLight
     val initialSample = remember(coverUrl, refreshKey) {
         if (coverUrl.isNullOrBlank()) null else CoverArtColorCache.peek(coverUrl)
     }
     var targetPalette by remember {
-        mutableStateOf(initialSample?.hyperPalette ?: HyperBackgroundPalette.DefaultDark)
+        mutableStateOf(initialSample?.hyperPaletteFor(isDark) ?: defaultPalette)
     }
-    LaunchedEffect(coverUrl, refreshKey, offlineMode) {
+    LaunchedEffect(coverUrl, isDark, refreshKey, offlineMode) {
+        val fallback = if (isDark) HyperBackgroundPalette.DefaultDark else HyperBackgroundPalette.DefaultLight
         if (coverUrl.isNullOrBlank()) {
-            targetPalette = HyperBackgroundPalette.DefaultDark
+            targetPalette = fallback
             return@LaunchedEffect
         }
         val cached = CoverArtColorCache.peek(coverUrl)
         if (cached != null) {
-            targetPalette = cached.hyperPalette
+            targetPalette = cached.hyperPaletteFor(isDark)
             return@LaunchedEffect
         }
         val loaded = CoverArtColorCache.getOrLoad(context, coverUrl, offlineMode)
-        targetPalette = loaded?.hyperPalette ?: HyperBackgroundPalette.DefaultDark
+        targetPalette = loaded?.hyperPaletteFor(isDark) ?: fallback
     }
 
-    var currentSnapshot by remember { mutableStateOf(HyperRenderSnapshot.from(targetPalette)) }
+    var currentSnapshot by remember { mutableStateOf(HyperRenderSnapshot.from(targetPalette, isDark)) }
     var transitionFrom by remember { mutableStateOf(currentSnapshot) }
     var transitionTo by remember { mutableStateOf(currentSnapshot) }
     var transitionProgress by remember { mutableFloatStateOf(1f) }
 
-    LaunchedEffect(targetPalette) {
-        val next = HyperRenderSnapshot.from(targetPalette)
+    LaunchedEffect(targetPalette, isDark) {
+        val next = HyperRenderSnapshot.from(targetPalette, isDark)
         if (next != transitionTo) {
             transitionFrom = currentSnapshot
             transitionTo = next
@@ -310,6 +334,7 @@ private fun HyperAgslLayer(
             shader.setFloatUniform("uColor4", snapshot.c4.red, snapshot.c4.green, snapshot.c4.blue, 1f)
             shader.setFloatUniform("uLightOffset", snapshot.lightOffset)
             shader.setFloatUniform("uSaturateOffset", snapshot.saturateOffset)
+            shader.setFloatUniform("uLightMode", snapshot.lightMode)
             drawRect(brush = brush)
         }
     )
@@ -331,7 +356,8 @@ private fun HyperCanvasFallbackLayer(
             val diag = sqrt(w * w + h * h)
             drawRect(color = snapshot.c3.copy(alpha = 1f))
 
-            val alphaBoost = 0.68f
+            val isLightFallback = snapshot.lightMode >= 0.5f
+            val alphaBoost = if (isLightFallback) 0.52f else 0.68f
             val pts = arrayOf(
                 floatArrayOf(0.46f + 0.20f * sin(animTimeSec * 0.55f), 0.46f + 0.16f * cos(animTimeSec * 0.43f), 0.60f),
                 floatArrayOf(0.22f + 0.24f * cos(animTimeSec * 0.68f + 1.1f), 0.32f + 0.20f * sin(animTimeSec * 0.51f), 0.48f),
@@ -351,11 +377,19 @@ private fun HyperCanvasFallbackLayer(
             }
             drawRect(
                 brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.Black.copy(alpha = 0.12f),
-                        Color.Transparent,
-                        Color.Black.copy(alpha = 0.40f)
-                    )
+                    colors = if (isLightFallback) {
+                        listOf(
+                            Color(0xFFF7F3ED).copy(alpha = 0.14f),
+                            Color.Transparent,
+                            Color(0xFFF7F3ED).copy(alpha = 0.28f)
+                        )
+                    } else {
+                        listOf(
+                            Color.Black.copy(alpha = 0.12f),
+                            Color.Transparent,
+                            Color.Black.copy(alpha = 0.40f)
+                        )
+                    }
                 )
             )
         }

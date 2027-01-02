@@ -1,4 +1,4 @@
-import { computed, ref, watch, type Ref } from 'vue'
+import { computed, ref, unref, watch, type Ref } from 'vue'
 import { extractPalette, type PaletteResult } from '@/utils/paletteExtractor'
 import {
   normalizeCoverUrlForDisplay,
@@ -6,14 +6,28 @@ import {
   peekCoverImage,
   resolveCoverImage,
 } from '@/utils/bilibiliCover'
-import { darkenAccentBgForDarkSurface } from '@/modules/playback/nowPlayingVisual'
+import { resolveAccentBgForSurface } from '@/modules/playback/nowPlayingVisual'
 
 const PALETTE_SAMPLE_SIZE = 160
 const PALETTE_CACHE_LIMIT = 96
 
 export type ShaderColors = [number[], number[], number[], number[], number[]]
 
-export function createDefaultShaderColors(): ShaderColors {
+interface DualPaletteEntry {
+  dark: PaletteResult
+  light: PaletteResult
+}
+
+export function createDefaultShaderColors(isDark = true): ShaderColors {
+  if (!isDark) {
+    return [
+      [0.91, 0.87, 0.82, 1],
+      [0.86, 0.80, 0.74, 1],
+      [0.94, 0.91, 0.87, 1],
+      [0.96, 0.94, 0.92, 1],
+      [0.89, 0.85, 0.80, 1],
+    ]
+  }
   return [
     [0.07, 0.27, 0.42, 1],
     [0.35, 0.24, 0.20, 1],
@@ -23,11 +37,11 @@ export function createDefaultShaderColors(): ShaderColors {
   ]
 }
 
-const paletteCache = new Map<string, PaletteResult>()
+const paletteCache = new Map<string, DualPaletteEntry>()
 
-function putCachedPalette(key: string, palette: PaletteResult) {
+function putCachedPalette(key: string, entry: DualPaletteEntry) {
   paletteCache.delete(key)
-  paletteCache.set(key, palette)
+  paletteCache.set(key, entry)
   while (paletteCache.size > PALETTE_CACHE_LIMIT) {
     const oldest = paletteCache.keys().next().value
     if (oldest !== undefined) paletteCache.delete(oldest)
@@ -41,7 +55,7 @@ function toShaderColors(palette: PaletteResult): ShaderColors {
   ) as ShaderColors
 }
 
-function loadCoverPalette(src: string): Promise<PaletteResult | null> {
+function loadCoverDualPalette(src: string): Promise<DualPaletteEntry | null> {
   return new Promise((resolve) => {
     const img = new Image()
     if (!src.startsWith('data:') && !src.startsWith('blob:')) {
@@ -60,7 +74,10 @@ function loadCoverPalette(src: string): Promise<PaletteResult | null> {
         }
         ctx.drawImage(img, 0, 0, PALETTE_SAMPLE_SIZE, PALETTE_SAMPLE_SIZE)
         const imageData = ctx.getImageData(0, 0, PALETTE_SAMPLE_SIZE, PALETTE_SAMPLE_SIZE)
-        resolve(extractPalette(imageData, 16, true))
+        resolve({
+          dark: extractPalette(imageData, 16, true),
+          light: extractPalette(imageData, 16, false),
+        })
       } catch {
         resolve(null)
       }
@@ -70,9 +87,14 @@ function loadCoverPalette(src: string): Promise<PaletteResult | null> {
   })
 }
 
-export function peekCoverPaletteCached(rawUrl: string): PaletteResult | null {
+function resolveDisplayUrl(rawUrl: string): { proxiedUrl: string; displayUrl: string } {
   const proxiedUrl = normalizeProxiedCoverUrl(rawUrl)
   const displayUrl = proxiedUrl || normalizeCoverUrlForDisplay(rawUrl)
+  return { proxiedUrl, displayUrl }
+}
+
+function peekDualPaletteCached(rawUrl: string): DualPaletteEntry | null {
+  const { displayUrl } = resolveDisplayUrl(rawUrl)
   if (!displayUrl) return null
   const cached = paletteCache.get(displayUrl)
   if (cached) {
@@ -82,11 +104,10 @@ export function peekCoverPaletteCached(rawUrl: string): PaletteResult | null {
   return null
 }
 
-const pendingPaletteLoads = new Map<string, Promise<PaletteResult | null>>()
+const pendingPaletteLoads = new Map<string, Promise<DualPaletteEntry | null>>()
 
-export async function loadCoverPaletteCached(rawUrl: string): Promise<PaletteResult | null> {
-  const proxiedUrl = normalizeProxiedCoverUrl(rawUrl)
-  const displayUrl = proxiedUrl || normalizeCoverUrlForDisplay(rawUrl)
+async function loadDualPaletteCached(rawUrl: string): Promise<DualPaletteEntry | null> {
+  const { proxiedUrl, displayUrl } = resolveDisplayUrl(rawUrl)
   if (!displayUrl) return null
 
   const cached = paletteCache.get(displayUrl)
@@ -108,11 +129,11 @@ export async function loadCoverPaletteCached(rawUrl: string): Promise<PaletteRes
       }
     }
     if (!dataSrc) dataSrc = displayUrl
-    const palette = await loadCoverPalette(dataSrc)
-    if (palette) {
-      putCachedPalette(displayUrl, palette)
+    const entry = await loadCoverDualPalette(dataSrc)
+    if (entry) {
+      putCachedPalette(displayUrl, entry)
     }
-    return palette
+    return entry
   })().finally(() => {
     pendingPaletteLoads.delete(displayUrl)
   })
@@ -121,38 +142,53 @@ export async function loadCoverPaletteCached(rawUrl: string): Promise<PaletteRes
   return task
 }
 
-export function useCoverPalette(rawCoverUrl: Ref<string>) {
-  const paletteResult = ref<PaletteResult | null>(null)
-  const shaderColors = ref<ShaderColors>(createDefaultShaderColors())
+export function peekCoverPaletteCached(rawUrl: string, isDark = true): PaletteResult | null {
+  const entry = peekDualPaletteCached(rawUrl)
+  return entry ? (isDark ? entry.dark : entry.light) : null
+}
+
+export async function loadCoverPaletteCached(rawUrl: string, isDark = true): Promise<PaletteResult | null> {
+  const entry = await loadDualPaletteCached(rawUrl)
+  return entry ? (isDark ? entry.dark : entry.light) : null
+}
+
+export function useCoverPalette(rawCoverUrl: Ref<string>, isDarkRef?: Ref<boolean> | boolean) {
+  const dualEntry = ref<DualPaletteEntry | null>(null)
   let requestToken = 0
+
+  const isDark = computed(() => (isDarkRef === undefined ? true : Boolean(unref(isDarkRef))))
+
+  const paletteResult = computed<PaletteResult | null>(() => {
+    if (!dualEntry.value) return null
+    return isDark.value ? dualEntry.value.dark : dualEntry.value.light
+  })
+
+  const shaderColors = computed<ShaderColors>(() =>
+    paletteResult.value ? toShaderColors(paletteResult.value) : createDefaultShaderColors(isDark.value),
+  )
 
   const solidAccentBg = computed(() => {
     const bg = paletteResult.value?.accentBg
-    if (!bg) return 'var(--mov-base, rgb(22, 22, 22))'
-    return darkenAccentBgForDarkSurface(bg)
+    if (!bg) return isDark.value ? 'var(--mov-base, rgb(22, 22, 22))' : 'var(--mov-base, rgb(247, 243, 237))'
+    return resolveAccentBgForSurface(bg, isDark.value)
   })
-
-  function applyPalette(palette: PaletteResult | null) {
-    paletteResult.value = palette
-    shaderColors.value = palette ? toShaderColors(palette) : createDefaultShaderColors()
-  }
 
   watch(rawCoverUrl, async (rawUrl) => {
     const token = ++requestToken
     if (!rawUrl) {
-      applyPalette(null)
+      dualEntry.value = null
       return
     }
 
-    const cached = peekCoverPaletteCached(rawUrl)
+    const cached = peekDualPaletteCached(rawUrl)
     if (cached) {
-      applyPalette(cached)
+      dualEntry.value = cached
       return
     }
 
-    const palette = await loadCoverPaletteCached(rawUrl)
+    const entry = await loadDualPaletteCached(rawUrl)
     if (token !== requestToken) return
-    applyPalette(palette)
+    dualEntry.value = entry
   }, { immediate: true })
 
   return {

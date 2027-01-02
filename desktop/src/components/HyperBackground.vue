@@ -16,6 +16,7 @@ const props = withDefaults(defineProps<{
   active?: boolean
   lightOffset?: number
   saturateOffset?: number
+  lightMode?: boolean
 }>(), {
   colors: () => [
     [0.18, 0.20, 0.24, 1],
@@ -29,6 +30,7 @@ const props = withDefaults(defineProps<{
   active: true,
   lightOffset: 0,
   saturateOffset: 0,
+  lightMode: false,
 })
 
 const canvas = ref<HTMLCanvasElement>()
@@ -47,14 +49,17 @@ const PALETTE_TRANSITION_MS = 560
 const smoothColors: number[][] = props.colors.map(c => c.slice())
 let smoothLightOffset = props.lightOffset
 let smoothSaturateOffset = props.saturateOffset
+let smoothLightMode = props.lightMode ? 1 : 0
 const transStartColors: number[][] = smoothColors.map(c => c.slice())
 let transStartLight = props.lightOffset
 let transStartSaturate = props.saturateOffset
+let transStartLightMode = smoothLightMode
 let transStartMs = 0
 let transitioning = false
 const targetColors: number[][] = smoothColors.map(c => c.slice())
 let targetLight = props.lightOffset
 let targetSaturate = props.saturateOffset
+let targetLightMode = smoothLightMode
 
 let uResolution: WebGLUniformLocation | null = null
 let uTime: WebGLUniformLocation | null = null
@@ -65,6 +70,7 @@ let uColor3: WebGLUniformLocation | null = null
 let uColor4: WebGLUniformLocation | null = null
 let uLightOffset: WebGLUniformLocation | null = null
 let uSaturateOffset: WebGLUniformLocation | null = null
+let uLightMode: WebGLUniformLocation | null = null
 
 function lerpVal(current: number, target: number, t: number): number {
   return current + (target - current) * t
@@ -83,7 +89,10 @@ function colorsChanged(): boolean {
       if (targetColors[i][j] !== props.colors[i][j]) return true
     }
   }
-  return targetLight !== props.lightOffset || targetSaturate !== props.saturateOffset
+  const nextLightMode = props.lightMode ? 1 : 0
+  return targetLight !== props.lightOffset
+    || targetSaturate !== props.saturateOffset
+    || targetLightMode !== nextLightMode
 }
 
 function startTransitionIfNeeded(nowMs: number) {
@@ -91,11 +100,13 @@ function startTransitionIfNeeded(nowMs: number) {
   for (let i = 0; i < 5; i++) transStartColors[i] = smoothColors[i].slice()
   transStartLight = smoothLightOffset
   transStartSaturate = smoothSaturateOffset
+  transStartLightMode = smoothLightMode
   for (let i = 0; i < 5; i++) {
     for (let j = 0; j < 4; j++) targetColors[i][j] = props.colors[i][j]
   }
   targetLight = props.lightOffset
   targetSaturate = props.saturateOffset
+  targetLightMode = props.lightMode ? 1 : 0
   transStartMs = nowMs
   transitioning = true
 }
@@ -137,6 +148,7 @@ function drawFrame(nowMs: number) {
     }
     smoothLightOffset = lerpVal(transStartLight, targetLight, f)
     smoothSaturateOffset = lerpVal(transStartSaturate, targetSaturate, f)
+    smoothLightMode = lerpVal(transStartLightMode, targetLightMode, f)
     if (raw >= 1) transitioning = false
   }
 
@@ -149,6 +161,7 @@ function drawFrame(nowMs: number) {
   gl.uniform4fv(uColor4, smoothColors[4])
   gl.uniform1f(uLightOffset, smoothLightOffset)
   gl.uniform1f(uSaturateOffset, smoothSaturateOffset)
+  gl.uniform1f(uLightMode, smoothLightMode)
 
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
 }
@@ -249,6 +262,7 @@ function initGL() {
   uColor4 = gl.getUniformLocation(program, 'u_color4')
   uLightOffset = gl.getUniformLocation(program, 'u_lightOffset')
   uSaturateOffset = gl.getUniformLocation(program, 'u_saturateOffset')
+  uLightMode = gl.getUniformLocation(program, 'u_lightMode')
 
   for (let i = 0; i < 5; i++) {
     for (let j = 0; j < 4; j++) {
@@ -258,8 +272,10 @@ function initGL() {
   }
   smoothLightOffset = props.lightOffset
   smoothSaturateOffset = props.saturateOffset
+  smoothLightMode = props.lightMode ? 1 : 0
   targetLight = props.lightOffset
   targetSaturate = props.saturateOffset
+  targetLightMode = smoothLightMode
 
   lastClockMs = 0
   lastDrawnMs = 0
@@ -284,7 +300,7 @@ function handleResize() {
 }
 
 watch(
-  () => [props.colors, props.lightOffset, props.saturateOffset],
+  () => [props.colors, props.lightOffset, props.saturateOffset, props.lightMode],
   () => {
     if (!gl || !program) return
     startTransitionIfNeeded(performance.now())

@@ -182,8 +182,8 @@ onUnmounted(() => {
     background: none;
     color: var(--md-primary);
 
-    &:hover { background: rgba(208, 188, 255, 0.08); }
-    &:active { background: rgba(208, 188, 255, 0.12); }
+    &:hover { background: color-mix(in srgb, var(--md-primary) 10%, transparent); }
+    &:active { background: color-mix(in srgb, var(--md-primary) 16%, transparent); }
   }
 
   &.filled {

@@ -291,7 +291,7 @@ fun StartupOnboardingScreen(
         .collectAsStateWithLifecycle(initialValue = false)
     val followSystemDark by repo.followSystemDarkFlow.collectAsStateWithLifecycle(initialValue = true)
     val forceDark by repo.forceDarkFlow.collectAsStateWithLifecycle(initialValue = false)
-    val systemDark = isSystemInDarkTheme()
+    val systemDark = moe.ouom.neriplayer.ui.theme.rememberActualSystemDarkTheme()
     var pendingFollowSystemDark by remember { mutableStateOf<Boolean?>(null) }
     var pendingForceDark by remember { mutableStateOf<Boolean?>(null) }
     val effectiveThemeMode = resolveStartupOnboardingThemeMode(

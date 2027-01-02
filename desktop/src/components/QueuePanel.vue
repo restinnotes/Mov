@@ -45,6 +45,7 @@ import {
   hasSplitBiliGroupRuns,
 } from '@/modules/playback/playbackQueue'
 import { usePointerListReorder } from '@/composables/usePointerListReorder'
+import { useResolvedDarkTheme } from '@/composables/useResolvedDarkTheme'
 
 const props = defineProps<{
   /** 嵌入右栏时为 true：去掉抽屉定位/遮罩/关闭按钮，完全撑开透明嵌入 */
@@ -58,6 +59,7 @@ const router = useRouter()
 const player = usePlayerStore()
 const trackDownload = useTrackDownload()
 const ws = useMovWorkspaceStore()
+const { isDark } = useResolvedDarkTheme()
 const toast = useToastStore()
 const classical = useClassicalCatalogStore()
 const { t } = useI18n()
@@ -1318,7 +1320,7 @@ function onListScroll() {
       :y="queueContextMenuPosition.y"
       :items="queueContextMenuItems"
       :header="queueContextMenuHeader"
-      :dark-surface="ws.listenOpen"
+      :dark-surface="ws.listenOpen && isDark"
       @click="handleQueueContextMenuClick"
       @close="closeQueueContextMenu(true)"
     />
@@ -1591,7 +1593,7 @@ function onListScroll() {
       :y="queueContextMenuPosition.y"
       :items="queueContextMenuItems"
       :header="queueContextMenuHeader"
-      :dark-surface="ws.listenOpen"
+      :dark-surface="ws.listenOpen && isDark"
       @click="handleQueueContextMenuClick"
       @close="closeQueueContextMenu(true)"
     />
@@ -1611,7 +1613,7 @@ function onListScroll() {
     <div v-if="clearConfirmOpen" class="mov-modal-backdrop qi-clear-backdrop" @click.self="clearConfirmOpen = false">
       <div
         class="mov-modal-card qi-clear-dialog"
-        :class="{ 'qi-clear-dialog--dark': ws.listenOpen }"
+        :class="{ 'qi-clear-dialog--dark': ws.listenOpen && isDark }"
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="qi-clear-title"
@@ -1758,8 +1760,8 @@ function onListScroll() {
   transition: background 140ms, color 140ms;
 
   &:hover {
-    color: #ffb1a3;
-    background: rgba(255, 139, 116, 0.12);
+    color: var(--md-error);
+    background: color-mix(in srgb, var(--md-error) 12%, transparent);
   }
 
   &:focus-visible {
@@ -1857,7 +1859,7 @@ function onListScroll() {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--mov-surface, var(--md-surface-container-high));
 
   :deep(img) {
     width: 100%;
@@ -2128,8 +2130,8 @@ function onListScroll() {
   opacity: 0;
 
   &:hover {
-    color: #ffb1a3;
-    background: rgba(255, 139, 116, 0.12);
+    color: var(--md-error);
+    background: color-mix(in srgb, var(--md-error) 12%, transparent);
   }
 
   &:focus-visible {
@@ -2602,13 +2604,13 @@ function onListScroll() {
   }
 
   &--danger {
-    background: #ffb4a7;
-    color: #53130d;
+    background: var(--md-error);
+    color: var(--md-on-error);
     border-color: transparent;
     font-weight: 600;
 
     &:hover {
-      background: #ffcabf;
+      filter: brightness(1.06);
     }
   }
 }

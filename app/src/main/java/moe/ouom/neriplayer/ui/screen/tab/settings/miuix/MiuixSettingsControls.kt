@@ -351,7 +351,7 @@ internal fun MiuixSettingsSegmentedTabs(
         val tabWidth = maxWidth / labels.size.toFloat()
         val indicatorOffset by animateDpAsState(
             targetValue = tabWidth * safeSelectedIndex.toFloat(),
-            animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+            animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
             label = "miuix_segmented_tab_indicator"
         )
 
@@ -376,7 +376,7 @@ internal fun MiuixSettingsSegmentedTabs(
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                    animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
                     label = "miuix_segmented_tab_content"
                 )
                 Box(

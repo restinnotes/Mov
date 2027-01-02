@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -77,6 +78,22 @@ internal fun isolatedAdvancedGlassHorizontalTransition(
     val animationSpec = advancedGlassNavigationSpringSpec()
     return slideInHorizontally(animationSpec) { fullWidth -> direction * fullWidth } togetherWith
         slideOutHorizontally(animationSpec) { fullWidth -> -direction * fullWidth }
+}
+
+/** 设置页内部子页面切换：轻克制的短位移 + 快速淡入淡出，避免整屏横飞 */
+internal fun settingsSubpageTransition(
+    forward: Boolean
+): ContentTransform {
+    val direction = if (forward) 1 else -1
+    val enterOffsetSpec = tween<IntOffset>(durationMillis = 160, easing = FastOutSlowInEasing)
+    val exitOffsetSpec = tween<IntOffset>(durationMillis = 110, easing = FastOutSlowInEasing)
+    return (
+        slideInHorizontally(enterOffsetSpec) { fullWidth -> direction * (fullWidth / 12) } +
+            fadeIn(tween(durationMillis = 150, easing = FastOutSlowInEasing))
+        ) togetherWith (
+        slideOutHorizontally(exitOffsetSpec) { fullWidth -> -direction * (fullWidth / 16) } +
+            fadeOut(tween(durationMillis = 100, easing = FastOutSlowInEasing))
+        )
 }
 
 internal fun isolatedAdvancedGlassVerticalTransition(

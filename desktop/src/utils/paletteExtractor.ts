@@ -137,13 +137,13 @@ function buildMonochromePalette(subtleHue: number, subtleSat: number, isDark: bo
   }
   return {
     shaderColors: [
-      hslToRgb(subtleHue, sat, 0.76),
-      hslToRgb(subtleHue, sat * 0.85, 0.66),
-      hslToRgb(subtleHue, sat * 0.70, 0.88),
-      hslToRgb(subtleHue, sat * 0.60, 0.52),
-      hslToRgb(subtleHue, sat * 0.80, 0.72),
+      hslToRgb(subtleHue, sat, 0.89),
+      hslToRgb(subtleHue, sat * 0.85, 0.83),
+      hslToRgb(subtleHue, sat * 0.70, 0.94),
+      hslToRgb(subtleHue, sat * 0.55, 0.95),
+      hslToRgb(subtleHue, sat * 0.80, 0.86),
     ],
-    lightOffset: 0.04,
+    lightOffset: 0.02,
     saturateOffset: 0.0,
   }
 }
@@ -163,35 +163,35 @@ function buildChromaticPalette(
   const vH = vividPrimary.h
   const vS = vividPrimary.s
 
-  // Base: 沉稳厚实的丝绒底色
+  // Base: 暗色沉稳丝绒 / 浅色清透水彩底晕
   const c0 = hslToRgb(
     pH,
-    clamp(pS * 0.92, 0.32, isDark ? 0.68 : 0.56),
-    isDark ? clamp(primary.l * 0.35 + 0.16, 0.20, 0.32) : 0.62,
+    clamp(pS * (isDark ? 0.92 : 0.62), isDark ? 0.32 : 0.18, isDark ? 0.68 : 0.42),
+    isDark ? clamp(primary.l * 0.35 + 0.16, 0.20, 0.32) : 0.86,
   )
   // Accent: 主光云（最有视觉识别度的流光主团）
   const c1 = hslToRgb(
     vH,
-    clamp(vS * 1.05, 0.46, isDark ? 0.82 : 0.70),
-    isDark ? clamp(vividPrimary.l * 0.35 + 0.24, 0.34, 0.48) : 0.68,
+    clamp(vS * (isDark ? 1.05 : 0.72), isDark ? 0.46 : 0.24, isDark ? 0.82 : 0.52),
+    isDark ? clamp(vividPrimary.l * 0.35 + 0.24, 0.34, 0.48) : 0.80,
   )
   // Light: 第二主题色（或同系 +24° 柔和邻近亮光），避免撞色发脏
   const c2 = secondary
     ? hslToRgb(
       secondary.h,
-      clamp(secondary.s * 0.92, 0.34, isDark ? 0.72 : 0.62),
-      isDark ? clamp(secondary.l * 0.35 + 0.28, 0.40, 0.54) : 0.78,
+      clamp(secondary.s * (isDark ? 0.92 : 0.64), isDark ? 0.34 : 0.18, isDark ? 0.72 : 0.44),
+      isDark ? clamp(secondary.l * 0.35 + 0.28, 0.40, 0.54) : 0.87,
     )
     : hslToRgb(
       wrapHue(pH + 24),
-      clamp(vS * 0.90, 0.38, isDark ? 0.74 : 0.62),
-      isDark ? 0.46 : 0.80,
+      clamp(vS * (isDark ? 0.90 : 0.60), isDark ? 0.38 : 0.20, isDark ? 0.74 : 0.44),
+      isDark ? 0.46 : 0.88,
     )
-  // Dark: 深邃基底阴影，撑起光影明暗对比
+  // Dark / Paper Base: 暗色深邃基底 / 浅色温润纸感亮底
   const c3 = hslToRgb(
     wrapHue(pH - 12),
-    clamp(pS * 0.78, 0.28, isDark ? 0.58 : 0.48),
-    isDark ? 0.10 : 0.36,
+    clamp(pS * (isDark ? 0.78 : 0.36), isDark ? 0.28 : 0.08, isDark ? 0.58 : 0.24),
+    isDark ? 0.10 : 0.94,
   )
   // Bridge: 在 HSL 空间短弧过渡（若互补色距 > 125° 则取 -26° 邻近色，杜绝 sRGB 混出泥灰）
   const bridgeHue = secondary && hueDistanceDegrees(pH, secondary.h) <= 125
@@ -199,13 +199,13 @@ function buildChromaticPalette(
     : wrapHue(pH - 26)
   const c4 = hslToRgb(
     bridgeHue,
-    clamp(pS * 0.88, 0.36, isDark ? 0.72 : 0.60),
-    isDark ? 0.30 : 0.66,
+    clamp(pS * (isDark ? 0.88 : 0.58), isDark ? 0.36 : 0.18, isDark ? 0.72 : 0.40),
+    isDark ? 0.30 : 0.83,
   )
 
   const luma = colorLuma(c0)
-  const lightOffset = clamp(isDark ? -0.04 + 0.08 * (luma - 0.35) : 0.06, -0.08, 0.08)
-  const saturateOffset = isDark ? 0.18 : 0.12
+  const lightOffset = clamp(isDark ? -0.04 + 0.08 * (luma - 0.35) : 0.02, -0.08, 0.08)
+  const saturateOffset = isDark ? 0.18 : 0.06
 
   return {
     shaderColors: [c0, c1, c2, c3, c4],
@@ -223,10 +223,10 @@ function computeAccentBg(base: RGB, isDark: boolean): RGB {
     : (isDark ? Math.min(s * 0.42, 0.34) : Math.min(s * 0.32, 0.24))
   const targetL = isDark
     ? (isNeutral ? 0.14 : clamp(l, 0.16, 0.24))
-    : 0.90
+    : 0.91
   const adjusted = hslToRgb(h, targetS, targetL)
-  const neutral: RGB = isDark ? [18, 18, 18] : [255, 255, 255]
-  return blendRgb(adjusted, neutral, isDark ? 0.20 : 0.28)
+  const neutral: RGB = isDark ? [18, 18, 18] : [247, 243, 237]
+  return blendRgb(adjusted, neutral, isDark ? 0.20 : 0.34)
 }
 
 /**

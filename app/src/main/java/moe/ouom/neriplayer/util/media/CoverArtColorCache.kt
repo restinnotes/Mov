@@ -49,15 +49,30 @@ data class HyperBackgroundPalette(
             saturateOffset = 0.18f,
             isMonochrome = false
         )
+
+        val DefaultLight = HyperBackgroundPalette(
+            color0Argb = 0xFFE8DED2.toInt(),
+            color1Argb = 0xFFDBCCBC.toInt(),
+            color2Argb = 0xFFF0E8DE.toInt(),
+            color3Argb = 0xFFF6F2EC.toInt(),
+            color4Argb = 0xFFE3D8CC.toInt(),
+            lightOffset = 0.02f,
+            saturateOffset = 0.04f,
+            isMonochrome = false
+        )
     }
 }
 
 data class CoverArtColorSample(
     val seedHex: String,
     val baseColorArgb: Int,
-    val hyperPalette: HyperBackgroundPalette = buildHyperPaletteFromSingleColor(baseColorArgb),
+    val hyperPalette: HyperBackgroundPalette = buildHyperPaletteFromSingleColor(baseColorArgb, isDark = true),
+    val lightHyperPalette: HyperBackgroundPalette = buildHyperPaletteFromSingleColor(baseColorArgb, isDark = false),
     val isMonochrome: Boolean = hyperPalette.isMonochrome
-)
+) {
+    fun hyperPaletteFor(isDark: Boolean): HyperBackgroundPalette =
+        if (isDark) hyperPalette else lightHyperPalette
+}
 
 internal data class CoverColorSwatch(
     val rgb: Int,
@@ -219,6 +234,7 @@ internal fun extractCoverArtColorFromSwatches(
             seedHex = argbToHex(neutral),
             baseColorArgb = neutral,
             hyperPalette = buildMonochromeHyperPalette(subtleHue = 215f, subtleSat = 0.02f, isDark = isDark),
+            lightHyperPalette = buildMonochromeHyperPalette(subtleHue = 215f, subtleSat = 0.02f, isDark = false),
             isMonochrome = true
         )
     }
@@ -262,6 +278,7 @@ internal fun extractCoverArtColorFromSwatches(
             seedHex = argbToHex(neutralSeed),
             baseColorArgb = neutralSeed,
             hyperPalette = buildMonochromeHyperPalette(subtleHue, subtleSat, isDark),
+            lightHyperPalette = buildMonochromeHyperPalette(subtleHue, subtleSat, isDark = false),
             isMonochrome = true
         )
     }
@@ -324,11 +341,18 @@ internal fun extractCoverArtColorFromSwatches(
         secondary = secondary,
         isDark = isDark
     )
+    val lightHyperPalette = buildChromaticHyperPalette(
+        primary = primary,
+        vividPrimary = vividPrimary,
+        secondary = secondary,
+        isDark = false
+    )
 
     return CoverArtColorSample(
         seedHex = argbToHex(seedSwatch.argb),
         baseColorArgb = seedSwatch.argb,
         hyperPalette = hyperPalette,
+        lightHyperPalette = lightHyperPalette,
         isMonochrome = false
     )
 }
@@ -377,12 +401,12 @@ private fun buildMonochromeHyperPalette(
         )
     } else {
         HyperBackgroundPalette(
-            color0Argb = pureHslToArgb(subtleHue, sat, 0.76f),
-            color1Argb = pureHslToArgb(subtleHue, sat * 0.85f, 0.66f),
-            color2Argb = pureHslToArgb(subtleHue, sat * 0.70f, 0.88f),
-            color3Argb = pureHslToArgb(subtleHue, sat * 0.60f, 0.52f),
-            color4Argb = pureHslToArgb(subtleHue, sat * 0.80f, 0.72f),
-            lightOffset = 0.04f,
+            color0Argb = pureHslToArgb(subtleHue, sat, 0.89f),
+            color1Argb = pureHslToArgb(subtleHue, sat * 0.85f, 0.83f),
+            color2Argb = pureHslToArgb(subtleHue, sat * 0.70f, 0.94f),
+            color3Argb = pureHslToArgb(subtleHue, sat * 0.55f, 0.95f),
+            color4Argb = pureHslToArgb(subtleHue, sat * 0.80f, 0.86f),
+            lightOffset = 0.02f,
             saturateOffset = 0.0f,
             isMonochrome = true
         )
@@ -400,37 +424,37 @@ private fun buildChromaticHyperPalette(
     val vH = vividPrimary.h
     val vS = vividPrimary.s
 
-    // Base: 沉稳厚实的丝绒底色
+    // Base: 暗色沉稳丝绒 / 浅色清透水彩底晕
     val c0 = pureHslToArgb(
         h = pH,
-        s = (pS * 0.92f).coerceIn(0.32f, if (isDark) 0.68f else 0.56f),
-        l = if (isDark) (primary.l * 0.35f + 0.16f).coerceIn(0.20f, 0.32f) else 0.62f
+        s = (pS * if (isDark) 0.92f else 0.62f).coerceIn(if (isDark) 0.32f else 0.18f, if (isDark) 0.68f else 0.42f),
+        l = if (isDark) (primary.l * 0.35f + 0.16f).coerceIn(0.20f, 0.32f) else 0.86f
     )
     // Accent: 主光云（最有视觉识别度的流光主团）
     val c1 = pureHslToArgb(
         h = vH,
-        s = (vS * 1.05f).coerceIn(0.46f, if (isDark) 0.82f else 0.70f),
-        l = if (isDark) (vividPrimary.l * 0.35f + 0.24f).coerceIn(0.34f, 0.48f) else 0.68f
+        s = (vS * if (isDark) 1.05f else 0.72f).coerceIn(if (isDark) 0.46f else 0.24f, if (isDark) 0.82f else 0.52f),
+        l = if (isDark) (vividPrimary.l * 0.35f + 0.24f).coerceIn(0.34f, 0.48f) else 0.80f
     )
     // Light: 第二主题色（或同系 +24° 柔和邻近亮光），避免撞色发脏
     val c2 = if (secondary != null) {
         pureHslToArgb(
             h = secondary.h,
-            s = (secondary.s * 0.92f).coerceIn(0.34f, if (isDark) 0.72f else 0.62f),
-            l = if (isDark) (secondary.l * 0.35f + 0.28f).coerceIn(0.40f, 0.54f) else 0.78f
+            s = (secondary.s * if (isDark) 0.92f else 0.64f).coerceIn(if (isDark) 0.34f else 0.18f, if (isDark) 0.72f else 0.44f),
+            l = if (isDark) (secondary.l * 0.35f + 0.28f).coerceIn(0.40f, 0.54f) else 0.87f
         )
     } else {
         pureHslToArgb(
             h = wrapHue(pH + 24f),
-            s = (vS * 0.90f).coerceIn(0.38f, if (isDark) 0.74f else 0.62f),
-            l = if (isDark) 0.46f else 0.80f
+            s = (vS * if (isDark) 0.90f else 0.60f).coerceIn(if (isDark) 0.38f else 0.20f, if (isDark) 0.74f else 0.44f),
+            l = if (isDark) 0.46f else 0.88f
         )
     }
-    // Dark: 深邃基底阴影，撑起光影明暗对比
+    // Dark / Paper Base: 暗色深邃基底 / 浅色温润纸感亮底
     val c3 = pureHslToArgb(
         h = wrapHue(pH - 12f),
-        s = (pS * 0.78f).coerceIn(0.28f, if (isDark) 0.58f else 0.48f),
-        l = if (isDark) 0.10f else 0.36f
+        s = (pS * if (isDark) 0.78f else 0.36f).coerceIn(if (isDark) 0.28f else 0.08f, if (isDark) 0.58f else 0.24f),
+        l = if (isDark) 0.10f else 0.94f
     )
     // Bridge: 在 HSL 空间短弧过渡（若互补色距 > 125° 则取 -26° 邻近色，杜绝 sRGB 混出泥灰）
     val bridgeHue = if (secondary != null && hyperHueDistanceDegrees(pH, secondary.h) <= 125f) {
@@ -440,14 +464,14 @@ private fun buildChromaticHyperPalette(
     }
     val c4 = pureHslToArgb(
         h = bridgeHue,
-        s = (pS * 0.88f).coerceIn(0.36f, if (isDark) 0.72f else 0.60f),
-        l = if (isDark) 0.30f else 0.66f
+        s = (pS * if (isDark) 0.88f else 0.58f).coerceIn(if (isDark) 0.36f else 0.18f, if (isDark) 0.72f else 0.40f),
+        l = if (isDark) 0.30f else 0.83f
     )
 
     val luma = hyperColorLuma(c0)
-    val lightOffset = (if (isDark) -0.04f + 0.08f * (luma - 0.35f) else 0.06f)
+    val lightOffset = (if (isDark) -0.04f + 0.08f * (luma - 0.35f) else 0.02f)
         .coerceIn(-0.08f, 0.08f)
-    val saturateOffset = if (isDark) 0.18f else 0.12f
+    val saturateOffset = if (isDark) 0.18f else 0.06f
 
     return HyperBackgroundPalette(
         color0Argb = c0,
@@ -478,15 +502,15 @@ fun adjustedAccentColorArgb(baseColorArgb: Int, isDark: Boolean): Int {
     val targetL = if (isDark) {
         if (isNeutral) 0.14f else hsl[2].coerceIn(0.16f, 0.24f)
     } else {
-        0.90f
+        0.91f
     }
 
     val outInt = pureHslToArgb(hsl[0], targetS, targetL)
-    val neutralInt = if (isDark) 0xFF121212.toInt() else 0xFFFFFFFF.toInt()
+    val neutralInt = if (isDark) 0xFF121212.toInt() else 0xFFF7F3ED.toInt()
     return pureBlendArgb(
         outInt,
         neutralInt,
-        if (isDark) 0.20f else 0.28f
+        if (isDark) 0.20f else 0.34f
     )
 }
 

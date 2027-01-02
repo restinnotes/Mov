@@ -72,7 +72,7 @@ import moe.ouom.neriplayer.ui.effect.glass.AdvancedGlassScene
 import moe.ouom.neriplayer.ui.effect.glass.AdvancedGlassSurface
 import moe.ouom.neriplayer.ui.effect.glass.LocalAdvancedGlassBackdropRegistrationEnabled
 import moe.ouom.neriplayer.ui.effect.glass.LocalAdvancedGlassController
-import moe.ouom.neriplayer.ui.effect.glass.isolatedAdvancedGlassHorizontalTransition
+import moe.ouom.neriplayer.ui.effect.glass.settingsSubpageTransition
 import moe.ouom.neriplayer.ui.util.currentWindowWidthDp
 import moe.ouom.neriplayer.ui.util.shouldAllowCollapsingTopAppBar
 
@@ -549,7 +549,7 @@ internal fun MiuixSettingsResponsiveDetailScaffold(
                         label = "settings_split_detail_switch",
                         transitionSpec = {
                             if (shouldAnimateSettingsDetailTransition(initialState, targetState)) {
-                                isolatedAdvancedGlassHorizontalTransition(
+                                settingsSubpageTransition(
                                     forward = targetState.backTargetPage() == initialState
                                 ).using(SizeTransform(clip = true))
                             } else {

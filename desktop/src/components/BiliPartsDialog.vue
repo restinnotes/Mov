@@ -606,7 +606,7 @@ function close() {
   font-variant-numeric: tabular-nums;
 
   &.error {
-    color: #f28b82;
+    color: var(--md-error);
   }
 }
 

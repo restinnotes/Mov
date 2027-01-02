@@ -6,6 +6,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
@@ -58,6 +59,7 @@ internal fun rememberAnimatedNowPlayingAccentColors(
     dynamicColorEnabled: Boolean,
     coverSeedHex: String?,
     hasVisualCover: Boolean,
+    isDark: Boolean,
     paletteStyle: PaletteStyle,
     colorSpec: ColorSpec.SpecVersion
 ): NowPlayingAccentColors {
@@ -67,6 +69,7 @@ internal fun rememberAnimatedNowPlayingAccentColors(
         dynamicColorEnabled,
         coverSeedHex,
         hasVisualCover,
+        isDark,
         paletteStyle,
         colorSpec,
         baseScheme
@@ -89,7 +92,7 @@ internal fun rememberAnimatedNowPlayingAccentColors(
                 }
                 val scheme = dynamicColorScheme(
                     seedColor = seed,
-                    isDark = true,
+                    isDark = isDark,
                     style = effectiveStyle,
                     specVersion = colorSpec
                 )
@@ -101,7 +104,7 @@ internal fun rememberAnimatedNowPlayingAccentColors(
                 )
             }
             !hasVisualCover && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-                val scheme = dynamicDarkColorScheme(context)
+                val scheme = if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
                 NowPlayingAccentColors(
                     primary = scheme.primary,
                     onPrimary = scheme.onPrimary,

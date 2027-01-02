@@ -113,14 +113,15 @@ async function openLogDir() {
   }
 }
 
-// 折叠过渡 hooks
+// 折叠过渡 hooks（轻快短时长，避免夸张慢展开）
 function onExpandEnter(el: Element) {
   const e = el as HTMLElement
   e.style.overflow = 'hidden'
   e.style.height = '0'
+  e.style.opacity = '0'
   // 强制 reflow
   void e.offsetHeight
-  e.style.transition = 'height 300ms cubic-bezier(0.2, 0, 0, 1), opacity 250ms ease'
+  e.style.transition = 'height 140ms cubic-bezier(0.2, 0, 0, 1), opacity 120ms ease'
   e.style.height = e.scrollHeight + 'px'
   e.style.opacity = '1'
 }
@@ -135,7 +136,7 @@ function onExpandLeave(el: Element) {
   e.style.overflow = 'hidden'
   e.style.height = e.scrollHeight + 'px'
   void e.offsetHeight
-  e.style.transition = 'height 250ms cubic-bezier(0.3, 0, 0.8, 0.15), opacity 200ms ease'
+  e.style.transition = 'height 110ms cubic-bezier(0.3, 0, 0.8, 0.15), opacity 90ms ease'
   e.style.height = '0'
   e.style.opacity = '0'
 }
@@ -157,6 +158,7 @@ function onPanelEnter() {
 const presetColors = THEME_COLORS.map(c => ({
   key: c.key,
   color: c.dark['--md-primary'],
+  onColor: c.dark['--md-on-primary'],
 }))
 
 const activeColorKey = ref(selectedColor.value || getSavedThemeColor())
@@ -1237,7 +1239,7 @@ function confirmDataSaverChange() {
     </nav>
 
     <div ref="settingsContentRef" class="settings-content-scroll mov-scroll">
-      <Transition name="fade" mode="out-in" @enter="onPanelEnter">
+      <Transition name="settings-panel" mode="out-in" @enter="onPanelEnter">
         <div :key="activeSettingsSection" class="settings-panels">
 
         <!-- 1. 账号与云同步（默认首页：先 Mov. 云同步，再音乐平台账号，最后折叠备选同步与备份） -->
@@ -1810,7 +1812,7 @@ function confirmDataSaverChange() {
                   :style="{ background: c.color }"
                   @click="handleColorSwitch(c.key, $event)"
                 >
-                  <span v-if="activeColorKey === c.key" class="material-symbols-rounded" style="font-size: 16px; color: white">check</span>
+                  <span v-if="activeColorKey === c.key" class="material-symbols-rounded" :style="{ fontSize: '16px', color: c.onColor }">check</span>
                 </button>
               </div>
             </div>
@@ -3152,6 +3154,19 @@ function confirmDataSaverChange() {
   container: settings / inline-size;
 }
 
+.settings-panel-enter-active {
+  transition: opacity 110ms ease;
+}
+
+.settings-panel-leave-active {
+  transition: opacity 60ms ease;
+}
+
+.settings-panel-enter-from,
+.settings-panel-leave-to {
+  opacity: 0;
+}
+
 .settings-section-intro {
   margin: 0 0 12px;
   color: var(--mov-sub);
@@ -3411,8 +3426,7 @@ function confirmDataSaverChange() {
   width: 36px;
   border-radius: var(--radius-full);
   background: var(--md-primary);
-  /* 650ms 非线性 emphasized：先快后慢，滑动更有一贯性 */
-  transition: transform 650ms cubic-bezier(0.2, 0, 0, 1);
+  transition: transform 180ms cubic-bezier(0.2, 0, 0, 1);
   pointer-events: none;
   z-index: 0;
   will-change: transform;
@@ -3429,7 +3443,7 @@ function confirmDataSaverChange() {
   color: var(--md-on-surface-variant);
   position: relative;
   z-index: 1;
-  transition: color 650ms cubic-bezier(0.2, 0, 0, 1);
+  transition: color 180ms cubic-bezier(0.2, 0, 0, 1);
 
   &.active {
     color: var(--md-on-primary);
@@ -3454,10 +3468,10 @@ function confirmDataSaverChange() {
   align-items: center;
   justify-content: center;
   border: 2px solid transparent;
-  transition: transform var(--duration-short), border-color var(--duration-short);
+  transition: transform 120ms ease, border-color 120ms ease;
 
-  &:hover { transform: scale(1.15); }
-  &.selected { border-color: rgba(255,255,255,0.8); }
+  &:hover { transform: scale(1.06); }
+  &.selected { border-color: var(--md-on-surface); }
 }
 
 /* 折叠区段箭头 */
@@ -3471,7 +3485,7 @@ function confirmDataSaverChange() {
 .section-arrow {
   margin-left: auto;
   font-size: 18px !important;
-  transition: transform var(--duration-medium) var(--ease-standard);
+  transition: transform 140ms var(--ease-standard);
   opacity: 0.5;
 
   &.expanded { transform: rotate(180deg); }
@@ -3541,7 +3555,7 @@ function confirmDataSaverChange() {
     transition: transform var(--duration-short);
   }
 
-  &::-webkit-slider-thumb:hover { transform: scale(1.2); }
+  &::-webkit-slider-thumb:hover { transform: scale(1.08); }
 }
 
 /* 同步断开按钮 */
@@ -3612,7 +3626,7 @@ function confirmDataSaverChange() {
   justify-content: center;
   -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);
-  animation: overlay-fade-in 200ms ease;
+  animation: overlay-fade-in 120ms ease;
 }
 
 @keyframes overlay-fade-in {
@@ -3631,12 +3645,12 @@ function confirmDataSaverChange() {
   width: 380px;
   max-width: 90vw;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
-  animation: dialog-scale-in 250ms cubic-bezier(0.05, 0.7, 0.1, 1);
+  animation: dialog-scale-in 140ms cubic-bezier(0.2, 0, 0, 1);
   transform-origin: center;
 }
 
 @keyframes dialog-scale-in {
-  from { opacity: 0; transform: scale(0.92); }
+  from { opacity: 0; transform: scale(0.98); }
   to { opacity: 1; transform: scale(1); }
 }
 

@@ -367,6 +367,7 @@ export function applyThemeVars(vars: Record<string, string>, seed: string, dark:
     root.setProperty('--md-surface-container', mixNeutral(240, sr, sg, sb, 0.035))
     root.setProperty('--md-surface-container-high', mixNeutral(234, sr, sg, sb, 0.04))
     root.setProperty('--md-surface-container-highest', mixNeutral(228, sr, sg, sb, 0.045))
+    root.setProperty('--md-surface-bright', mixNeutral(252, sr, sg, sb, 0.02))
     root.setProperty('--md-surface-variant', mixNeutral(226, sr, sg, sb, 0.05))
     root.setProperty('--md-on-surface-variant', mixNeutral(72, sr, sg, sb, 0.08))
     root.setProperty('--md-outline', mixNeutral(118, sr, sg, sb, 0.07))
@@ -434,8 +435,12 @@ export async function switchThemeColorWithRipple(key: string, x: number, y: numb
   // 预计算当前 dark/light 状态，避免 transition 回调中读 classList
   const isDark = !document.documentElement.classList.contains('light-theme')
   // ripple 与平滑过渡互斥：清掉可能残留的 theme-switching
+  const root = document.documentElement
   cancelSmoothThemeTransition()
-  document.documentElement.classList.add('theme-ripple-active')
+  root.classList.add('theme-ripple-active')
+  root.style.setProperty('--theme-ripple-x', `${x}px`)
+  root.style.setProperty('--theme-ripple-y', `${y}px`)
+  root.style.setProperty('--theme-ripple-r', '0px')
 
   const transition = (document as any).startViewTransition(() => {
     // 仅做视觉切换，不含 localStorage 写入
@@ -447,7 +452,8 @@ export async function switchThemeColorWithRipple(key: string, x: number, y: numb
 
   try {
     await transition.ready
-    const anim = document.documentElement.animate(
+    root.style.setProperty('--theme-ripple-r', `${maxRadius}px`)
+    const anim = root.animate(
       {
         clipPath: [
           `circle(0px at ${x}px ${y}px)`,
@@ -455,17 +461,23 @@ export async function switchThemeColorWithRipple(key: string, x: number, y: numb
         ],
       },
       {
-        duration: 500,
+        duration: 240,
         easing: 'cubic-bezier(0.2, 0, 0, 1)',
         pseudoElement: '::view-transition-new(root)',
       },
     )
-    await anim.finished.catch(() => {})
+    await Promise.race([
+      anim.finished.catch(() => {}),
+      new Promise<void>(resolve => setTimeout(resolve, 260)),
+    ])
     await transition.finished.catch(() => {})
   } catch {
     // 中断无影响
   } finally {
-    document.documentElement.classList.remove('theme-ripple-active')
+    root.classList.remove('theme-ripple-active')
+    root.style.removeProperty('--theme-ripple-x')
+    root.style.removeProperty('--theme-ripple-y')
+    root.style.removeProperty('--theme-ripple-r')
   }
 }
 

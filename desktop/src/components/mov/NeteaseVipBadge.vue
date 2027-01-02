@@ -58,4 +58,16 @@ const tag = computed(() =>
   border: 1px solid rgba(217, 144, 36, 0.52);
   color: #e2a03f;
 }
+
+:global(html.light-theme) .netease-access-badge--vip {
+  background: rgba(179, 38, 30, 0.11);
+  border-color: rgba(179, 38, 30, 0.42);
+  color: #b3261e;
+}
+
+:global(html.light-theme) .netease-access-badge--paid {
+  background: rgba(154, 91, 0, 0.12);
+  border-color: rgba(154, 91, 0, 0.42);
+  color: #9a5b00;
+}
 </style>

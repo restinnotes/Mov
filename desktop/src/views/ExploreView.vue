@@ -1774,7 +1774,7 @@ function handleDialogAddToPlaylist(chosenPages: BiliVideoPageItem[]) {
   color: var(--mov-sub);
 
   &.error {
-    color: #f28b82;
+    color: var(--md-error);
   }
 }
 

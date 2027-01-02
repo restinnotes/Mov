@@ -137,8 +137,8 @@ function onAction(msg: ToastMessage) {
   border: 0;
   border-radius: 999px;
   padding: 6px 12px;
-  background: color-mix(in srgb, var(--md-primary, #D0BCFF) 22%, transparent);
-  color: var(--md-primary, #D0BCFF);
+  background: color-mix(in srgb, var(--md-inverse-primary, var(--md-primary, #D0BCFF)) 20%, transparent);
+  color: var(--md-inverse-primary, var(--md-primary, #D0BCFF));
   font: inherit;
   font-size: 13px;
   font-weight: 650;
@@ -148,8 +148,8 @@ function onAction(msg: ToastMessage) {
 }
 
 .toast-action:hover {
-  background: var(--md-primary, #D0BCFF);
-  color: var(--md-on-primary, #381E72);
+  background: var(--md-inverse-primary, var(--md-primary, #D0BCFF));
+  color: var(--md-inverse-surface, #313033);
   transform: translateY(-1px);
 }
 

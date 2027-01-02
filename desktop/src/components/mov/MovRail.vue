@@ -360,7 +360,7 @@ html:not(.platform-mac) .mov-rail-scroll {
   color: var(--mov-sub);
 
   &.failed {
-    color: #f28b82;
+    color: var(--md-error);
   }
 }
 

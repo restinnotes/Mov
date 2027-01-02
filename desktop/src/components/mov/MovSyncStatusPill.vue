@@ -106,14 +106,14 @@ function onClick() {
 }
 
 .mov-sync-pill:hover {
-  background: var(--mov-tint-strong, rgba(255, 255, 255, 0.1));
+  background: var(--mov-hover, rgba(128, 128, 128, 0.12));
   color: var(--mov-text, inherit);
 }
 
 .mov-sync-pill.failed {
-  color: #e57373;
-  border-color: rgba(229, 115, 115, 0.4);
-  background: rgba(229, 115, 115, 0.12);
+  color: var(--md-error);
+  border-color: color-mix(in srgb, var(--md-error) 42%, transparent);
+  background: color-mix(in srgb, var(--md-error) 12%, transparent);
 }
 
 .pill-icon {

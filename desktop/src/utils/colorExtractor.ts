@@ -149,8 +149,12 @@ function buildDynamicVars(seed: RGB, isMonochrome: boolean, dark: boolean): Reco
       '--md-inverse-primary': rgbStr(hslToRgb(h, s, 0.44)),
     }
   }
+  // 浅色模式下黄/绿/青色相明度视觉偏亮，压低 L 以保证白色 --md-on-primary 达标 WCAG AA
+  const hNorm = ((h % 1) + 1) % 1
+  const brightHueRange = hNorm >= 0.10 && hNorm <= 0.46
+  const lightPrimaryL = isNeutralCover ? 0.22 : (brightHueRange ? 0.31 : 0.38)
   return {
-    '--md-primary': rgbStr(hslToRgb(h, s, isNeutralCover ? 0.22 : 0.40)),
+    '--md-primary': rgbStr(hslToRgb(h, s, lightPrimaryL)),
     '--md-on-primary': 'rgb(255, 255, 255)',
     '--md-primary-container': rgbStr(hslToRgb(h, isNeutralCover ? 0 : Math.min(s, 0.50), 0.90)),
     '--md-on-primary-container': rgbStr(hslToRgb(h, s, 0.14)),

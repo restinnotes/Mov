@@ -81,3 +81,22 @@ export function darkenAccentBgForDarkSurface(bg: readonly [number, number, numbe
   const mix = 0.36 + t * 0.46
   return `rgb(${Math.round(r * (1 - mix) + 18 * mix)}, ${Math.round(g * (1 - mix) + 18 * mix)}, ${Math.round(b * (1 - mix) + 18 * mix)})`
 }
+
+/** 将封面底色提亮并柔化到适合深色文字阅读的暖纸浅底区间。 */
+export function lightenAccentBgForLightSurface(bg: readonly [number, number, number]): string {
+  const [r, g, b] = bg
+  const luma = (r * 0.299 + g * 0.587 + b * 0.114) / 255
+  if (luma >= 0.88) {
+    return `rgb(${r}, ${g}, ${b})`
+  }
+  const t = Math.min(1, (0.88 - luma) / 0.65)
+  const mix = 0.56 + t * 0.34
+  return `rgb(${Math.round(r * (1 - mix) + 247 * mix)}, ${Math.round(g * (1 - mix) + 243 * mix)}, ${Math.round(b * (1 - mix) + 237 * mix)})`
+}
+
+export function resolveAccentBgForSurface(
+  bg: readonly [number, number, number],
+  isDark: boolean,
+): string {
+  return isDark ? darkenAccentBgForDarkSurface(bg) : lightenAccentBgForLightSurface(bg)
+}

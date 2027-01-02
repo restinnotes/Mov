@@ -92,5 +92,14 @@ class CoverArtColorCacheKeyTest {
         assertTrue("Expected blue seed hue (190..250), got $seedHue", seedHue in 190f..250f)
         val accentHue = hueOf(sample.hyperPalette.color1Argb)
         assertTrue("Expected blue primary hyper glow (190..250), got $accentHue", accentHue in 190f..250f)
+
+        // 浅色流光基底应保持高亮度纸感，绝不压黑
+        val lightBase = sample.hyperPaletteFor(isDark = false).color3Argb
+        val lightBaseLuma = (
+            ((lightBase shr 16) and 0xFF) * 0.299f +
+                ((lightBase shr 8) and 0xFF) * 0.587f +
+                (lightBase and 0xFF) * 0.114f
+            ) / 255f
+        assertTrue("Expected bright light-mode base (>0.85), got $lightBaseLuma", lightBaseLuma > 0.85f)
     }
 }

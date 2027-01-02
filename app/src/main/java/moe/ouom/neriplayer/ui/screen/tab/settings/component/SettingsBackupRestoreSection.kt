@@ -409,14 +409,10 @@ internal fun SettingsBackupRestoreSection(
 
             AnimatedVisibility(
                 visible = backupRestoreUiState.lastExportMessage != null,
-                enter = slideInVertically(
-                    initialOffsetY = { -it },
-                    animationSpec = tween(durationMillis = 300, easing = EaseOutCubic)
-                ) + fadeIn(animationSpec = tween(durationMillis = 300, easing = EaseOutCubic)),
-                exit = slideOutVertically(
-                    targetOffsetY = { -it },
-                    animationSpec = tween(durationMillis = 250, easing = EaseInCubic)
-                ) + fadeOut(animationSpec = tween(durationMillis = 250, easing = EaseInCubic))
+                enter = fadeIn(animationSpec = tween(durationMillis = 140, easing = EaseOutCubic)) +
+                    expandVertically(animationSpec = tween(durationMillis = 150, easing = EaseOutCubic)),
+                exit = fadeOut(animationSpec = tween(durationMillis = 110, easing = EaseInCubic)) +
+                    shrinkVertically(animationSpec = tween(durationMillis = 120, easing = EaseInCubic))
             ) {
                 backupRestoreUiState.lastExportMessage?.let { message ->
                     ResultStatusCard(
@@ -434,14 +430,10 @@ internal fun SettingsBackupRestoreSection(
 
             AnimatedVisibility(
                 visible = backupRestoreUiState.lastImportMessage != null,
-                enter = slideInVertically(
-                    initialOffsetY = { -it },
-                    animationSpec = tween(durationMillis = 300, easing = EaseOutCubic)
-                ) + fadeIn(animationSpec = tween(durationMillis = 300, easing = EaseOutCubic)),
-                exit = slideOutVertically(
-                    targetOffsetY = { -it },
-                    animationSpec = tween(durationMillis = 250, easing = EaseInCubic)
-                ) + fadeOut(animationSpec = tween(durationMillis = 250, easing = EaseInCubic))
+                enter = fadeIn(animationSpec = tween(durationMillis = 140, easing = EaseOutCubic)) +
+                    expandVertically(animationSpec = tween(durationMillis = 150, easing = EaseOutCubic)),
+                exit = fadeOut(animationSpec = tween(durationMillis = 110, easing = EaseInCubic)) +
+                    shrinkVertically(animationSpec = tween(durationMillis = 120, easing = EaseInCubic))
             ) {
                 backupRestoreUiState.lastImportMessage?.let { message ->
                     ResultStatusCard(
@@ -459,14 +451,10 @@ internal fun SettingsBackupRestoreSection(
 
             AnimatedVisibility(
                 visible = configTransferUiState.lastExportMessage != null,
-                enter = slideInVertically(
-                    initialOffsetY = { -it },
-                    animationSpec = tween(durationMillis = 300, easing = EaseOutCubic)
-                ) + fadeIn(animationSpec = tween(durationMillis = 300, easing = EaseOutCubic)),
-                exit = slideOutVertically(
-                    targetOffsetY = { -it },
-                    animationSpec = tween(durationMillis = 250, easing = EaseInCubic)
-                ) + fadeOut(animationSpec = tween(durationMillis = 250, easing = EaseInCubic))
+                enter = fadeIn(animationSpec = tween(durationMillis = 140, easing = EaseOutCubic)) +
+                    expandVertically(animationSpec = tween(durationMillis = 150, easing = EaseOutCubic)),
+                exit = fadeOut(animationSpec = tween(durationMillis = 110, easing = EaseInCubic)) +
+                    shrinkVertically(animationSpec = tween(durationMillis = 120, easing = EaseInCubic))
             ) {
                 configTransferUiState.lastExportMessage?.let { message ->
                     ResultStatusCard(
@@ -484,14 +472,10 @@ internal fun SettingsBackupRestoreSection(
 
             AnimatedVisibility(
                 visible = configTransferUiState.lastImportMessage != null,
-                enter = slideInVertically(
-                    initialOffsetY = { -it },
-                    animationSpec = tween(durationMillis = 300, easing = EaseOutCubic)
-                ) + fadeIn(animationSpec = tween(durationMillis = 300, easing = EaseOutCubic)),
-                exit = slideOutVertically(
-                    targetOffsetY = { -it },
-                    animationSpec = tween(durationMillis = 250, easing = EaseInCubic)
-                ) + fadeOut(animationSpec = tween(durationMillis = 250, easing = EaseInCubic))
+                enter = fadeIn(animationSpec = tween(durationMillis = 140, easing = EaseOutCubic)) +
+                    expandVertically(animationSpec = tween(durationMillis = 150, easing = EaseOutCubic)),
+                exit = fadeOut(animationSpec = tween(durationMillis = 110, easing = EaseInCubic)) +
+                    shrinkVertically(animationSpec = tween(durationMillis = 120, easing = EaseInCubic))
             ) {
                 configTransferUiState.lastImportMessage?.let { message ->
                     ResultStatusCard(

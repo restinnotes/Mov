@@ -12,7 +12,17 @@ const props = defineProps<{
   coverUrl: string
   blurAmount: number   // 模糊像素值
   darkenAlpha: number  // 暗化遮罩透明度 0-1
+  lightMode?: boolean  // 浅色模式下改用柔白磨砂面纱，保证深色文字清晰可读
 }>()
+
+const scrimBackground = computed(() => {
+  const alpha = Math.min(Math.max(props.darkenAlpha, 0), 0.8)
+  if (props.lightMode) {
+    const veilAlpha = Math.min(0.90, Math.max(0.58, 0.60 + alpha * 0.38))
+    return `rgba(247, 243, 237, ${veilAlpha.toFixed(3)})`
+  }
+  return `rgba(0,0,0,${alpha})`
+})
 
 // 双缓冲：front 为当前显示，back 为预加载
 const frontUrl = ref(props.coverUrl)
@@ -106,7 +116,7 @@ onUnmounted(() => {
       :class="{ visible: showBack }"
       :style="imgGeometryStyle"
     />
-    <div class="cover-blur-darken" :style="{ background: `rgba(0,0,0,${darkenAlpha})` }" />
+    <div class="cover-blur-darken" :style="{ background: scrimBackground }" />
   </div>
 </template>
 

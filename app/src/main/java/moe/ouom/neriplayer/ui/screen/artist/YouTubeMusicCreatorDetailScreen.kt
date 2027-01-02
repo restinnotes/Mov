@@ -430,7 +430,7 @@ private fun YouTubeMusicCreatorHeader(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.32f))
+                    .background(Color.Black.copy(alpha = if (coverUrl != null) 0.36f else 0.62f))
             )
             Row(
                 modifier = Modifier
@@ -457,7 +457,7 @@ private fun YouTubeMusicCreatorHeader(
                             imageVector = Icons.Filled.AccountCircle,
                             contentDescription = null,
                             modifier = Modifier.size(avatarSize * 0.68f),
-                            tint = Color.White
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }

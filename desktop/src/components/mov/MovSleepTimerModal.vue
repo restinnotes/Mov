@@ -366,12 +366,12 @@ function cancelTimer() {
 
   &.danger {
     margin-left: auto;
-    color: #f28b82;
-    border-color: rgba(242, 139, 130, 0.28);
+    color: var(--md-error);
+    border-color: color-mix(in srgb, var(--md-error) 32%, transparent);
 
     &:hover {
-      background: rgba(242, 139, 130, 0.12);
-      border-color: rgba(242, 139, 130, 0.5);
+      background: color-mix(in srgb, var(--md-error) 12%, transparent);
+      border-color: color-mix(in srgb, var(--md-error) 55%, transparent);
     }
   }
 }

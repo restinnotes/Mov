@@ -13,6 +13,7 @@ const stubs = {
   './settings': 'export const useSettingsStore = () => ({})',
   './auth': 'export const useAuthStore = () => ({})',
   '@/i18n': 'export const t = v => v; export default {global:{ t }}',
+  '@/modules/shortcuts/platform': 'export const detectPlatform = () => "windows"',
   '@/utils/logger': 'export const createLogger = () => ({ error(){} })',
   '@tauri-apps/api/core': 'export const invoke = (...args) => fixture.invoke(...args)',
   '@tauri-apps/plugin-opener': 'export const openUrl = url => fixture.links.push(url)',
@@ -91,7 +92,7 @@ test('release check can be disabled and download links always stay on the offici
   await store.check(true)
   assert.equal(store.available, true)
   await store.download()
-  assert.deepEqual(fixture.links, ['https://mov-download.pages.dev/'])
+  assert.deepEqual(fixture.links, ['https://mov.restinnotes.me/'])
   store.automatic = true
   await store.check()
   assert.equal(checks, 1)

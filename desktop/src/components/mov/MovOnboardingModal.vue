@@ -717,7 +717,7 @@ onUnmounted(() => {
   }
 
   &.expired {
-    color: #f28b82;
+    color: var(--md-error);
   }
 }
 
@@ -966,7 +966,7 @@ onUnmounted(() => {
 .form-error {
   margin: 0;
   font-size: 12.5px;
-  color: #f28b82;
+  color: var(--md-error);
 }
 
 .form-actions {

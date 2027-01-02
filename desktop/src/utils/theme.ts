@@ -101,14 +101,14 @@ export async function switchThemeWithRipple(mode: ThemeMode, x: number, y: numbe
         ],
       },
       {
-        duration: 500,
+        duration: 240,
         easing: 'cubic-bezier(0.2, 0, 0, 1)',
         pseudoElement: '::view-transition-new(root)',
       },
     )
     await Promise.race([
       anim.finished.catch(() => {}),
-      new Promise<void>(resolve => setTimeout(resolve, 520)),
+      new Promise<void>(resolve => setTimeout(resolve, 260)),
     ])
     await transition.finished.catch(() => {})
   } catch {
@@ -124,9 +124,7 @@ export async function switchThemeWithRipple(mode: ThemeMode, x: number, y: numbe
 // 初始化
 export function initTheme() {
   const mode = getThemeMode()
-  applyTheme(mode)
-  // 初始化主题色
-  applyThemeColor(getSavedThemeColor())
+  applyThemeVisual(mode)
 
   // 监听系统主题变化
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {

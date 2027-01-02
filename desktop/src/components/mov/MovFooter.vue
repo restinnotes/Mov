@@ -508,6 +508,11 @@ watch(() => trackGain.activeKey, () => {
   &.warn {
     border-color: rgba(232, 163, 70, 0.55);
     color: #e8a346;
+
+    :global(html.light-theme) & {
+      border-color: rgba(178, 106, 0, 0.5);
+      color: #9a5b00;
+    }
   }
 }
 

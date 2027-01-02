@@ -14,6 +14,7 @@ import { useToastStore } from '@/stores/toast'
 import { useTrackGainStore } from '@/stores/trackGain'
 import { useSettingsStore } from '@/stores/settings'
 import { useCoverPalette } from '@/composables/useCoverPalette'
+import { useResolvedDarkTheme } from '@/composables/useResolvedDarkTheme'
 import {
   isCoverBlurBackgroundMode,
   isHyperBackgroundMode,
@@ -79,11 +80,14 @@ const coverMenu = ref({ open: false, x: 0, y: 0 })
 const showCoverPreview = ref(false)
 const showCoverPreviewMenu = ref(false)
 
+const { isDark } = useResolvedDarkTheme()
 const track = computed(() => player.currentTrack)
 const coverUrl = computed(() => getTrackCoverUrl(track.value))
-const { paletteResult, shaderColors, solidAccentBg: coverSolidAccentBg } = useCoverPalette(coverUrl)
+const { paletteResult, shaderColors, solidAccentBg: coverSolidAccentBg } = useCoverPalette(coverUrl, isDark)
 const solidAccentBg = computed(() =>
-  settings.dynamicColor ? coverSolidAccentBg.value : 'var(--mov-base, rgb(22, 22, 22))',
+  settings.dynamicColor
+    ? coverSolidAccentBg.value
+    : (isDark.value ? 'var(--mov-base, rgb(22, 22, 22))' : 'var(--mov-base, rgb(247, 243, 237))'),
 )
 const bgMode = computed(() => settings.nowPlayingBackgroundMode)
 const useHyperBg = computed(() => isHyperBackgroundMode(bgMode.value))
@@ -375,7 +379,7 @@ function closeWin() { appWindow.close().catch(() => {}) }
 </script>
 
 <template>
-  <section id="mov-listen" :aria-label="t('listen.page_label')">
+  <section id="mov-listen" :class="{ 'is-light': !isDark }" :aria-label="t('listen.page_label')">
     <!-- 播放页背景层（纯色强调 / 封面模糊 / 柔和流光 / 全效流光，对齐手机端） -->
     <div class="listen-bg-layer" :style="{ background: solidAccentBg }">
       <HyperBackground
@@ -386,12 +390,14 @@ function closeWin() { appWindow.close().catch(() => {}) }
         :colors="shaderColors"
         :light-offset="paletteResult?.lightOffset ?? 0"
         :saturate-offset="paletteResult?.saturateOffset ?? 0"
+        :light-mode="!isDark"
       />
       <CoverBlurBackground
         v-else-if="useCoverBlurBg"
         :cover-url="coverUrl"
         :blur-amount="coverBlurRadiusPx"
         :darken-alpha="coverBlurDarkenAlpha"
+        :light-mode="!isDark"
       />
     </div>
     <div class="listen-scrim" :class="{ 'listen-scrim--hyper': useHyperBg, 'listen-scrim--solid': !useHyperBg && !useCoverBlurBg }" />
@@ -594,7 +600,7 @@ function closeWin() { appWindow.close().catch(() => {}) }
             <MovVolumePopover
               v-if="showVolumePopover"
               placement="above"
-              theme="dark"
+              :theme="isDark ? 'dark' : 'surface'"
               @close="showVolumePopover = false"
             />
           </div>
@@ -643,6 +649,7 @@ function closeWin() { appWindow.close().catch(() => {}) }
       :x="coverMenu.x"
       :y="coverMenu.y"
       :items="coverMenuItems"
+      :dark-surface="isDark"
       @click="handleCoverMenuClick"
     />
 
@@ -708,7 +715,7 @@ function closeWin() { appWindow.close().catch(() => {}) }
   inset: 0;
   z-index: 40;
   background: var(--mov-base, #161616);
-  color: #f4f2ee;
+  color: var(--mov-text);
   display: grid;
   grid-template-rows: 48px minmax(0, 1fr);
   overflow: hidden;
@@ -735,6 +742,57 @@ function closeWin() { appWindow.close().catch(() => {}) }
   --md-surface-container-high: #282828;
   --md-surface-container-highest: #343434;
   --mov-panel-bg: rgba(20, 20, 20, 0.94);
+  --listen-btn-bg: rgba(22, 22, 24, 0.62);
+  --listen-btn-bg-hover: rgba(34, 34, 38, 0.82);
+  --listen-btn-border: rgba(255, 255, 255, 0.14);
+  --listen-pill-border: rgba(255, 255, 255, 0.22);
+  --listen-pill-bg: rgba(255, 255, 255, 0.05);
+  --listen-pill-hover: rgba(255, 255, 255, 0.12);
+  --listen-icon-hover: rgba(255, 255, 255, 0.08);
+  --listen-sleeve-bg: rgba(255, 255, 255, 0.06);
+  --listen-sleeve-icon: rgba(255, 255, 255, 0.35);
+  --listen-sleeve-shadow: 0 25px 58px rgba(0, 0, 0, 0.44), 0 3px 12px rgba(0, 0, 0, 0.2);
+  --listen-headline: #f6f4f0;
+  --listen-time: rgba(244, 242, 238, 0.78);
+  --listen-warn: #e8a346;
+  --listen-warn-border: rgba(232, 163, 70, 0.65);
+
+  &.is-light {
+    --mov-text: #221c17;
+    --mov-low: rgba(34, 28, 23, 0.84);
+    --mov-sub: rgba(34, 28, 23, 0.60);
+    --mov-base: #f7f3ed;
+    --mov-surface: rgba(255, 252, 248, 0.78);
+    --mov-hover: rgba(34, 28, 23, 0.06);
+    --mov-gold: var(--mov-dynamic-gold, var(--mov-accent, #9a5b22));
+    --mov-gold-ink: var(--mov-dynamic-gold-ink, var(--mov-accent-ink, #fffaf5));
+    --mov-tint: color-mix(in srgb, var(--mov-gold) 13%, transparent);
+    --mov-listen-group-bg: color-mix(in srgb, var(--mov-gold) 7%, rgba(255, 252, 248, 0.84));
+    --mov-line: rgba(34, 28, 23, 0.12);
+    --md-primary: var(--mov-gold);
+    --md-on-primary: var(--mov-gold-ink);
+    --md-on-surface: #221c17;
+    --md-on-surface-variant: rgba(34, 28, 23, 0.62);
+    --md-outline-variant: rgba(34, 28, 23, 0.14);
+    --md-surface-container: rgba(255, 252, 248, 0.92);
+    --md-surface-container-high: #efe9e0;
+    --md-surface-container-highest: #e4ddd3;
+    --mov-panel-bg: rgba(248, 244, 238, 0.95);
+    --listen-btn-bg: rgba(255, 252, 248, 0.76);
+    --listen-btn-bg-hover: rgba(255, 252, 248, 0.96);
+    --listen-btn-border: rgba(34, 28, 23, 0.14);
+    --listen-pill-border: rgba(34, 28, 23, 0.20);
+    --listen-pill-bg: rgba(34, 28, 23, 0.05);
+    --listen-pill-hover: rgba(34, 28, 23, 0.10);
+    --listen-icon-hover: rgba(34, 28, 23, 0.07);
+    --listen-sleeve-bg: rgba(34, 28, 23, 0.06);
+    --listen-sleeve-icon: rgba(34, 28, 23, 0.36);
+    --listen-sleeve-shadow: 0 20px 44px rgba(34, 24, 14, 0.18), 0 3px 10px rgba(34, 24, 14, 0.09);
+    --listen-headline: #1c1612;
+    --listen-time: rgba(34, 28, 23, 0.66);
+    --listen-warn: #b26a00;
+    --listen-warn-border: rgba(178, 106, 0, 0.55);
+  }
 }
 
 .listen-bg-layer {
@@ -768,6 +826,26 @@ function closeWin() { appWindow.close().catch(() => {}) }
     linear-gradient(transparent 20%, rgba(0, 0, 0, 0.42));
 }
 
+#mov-listen.is-light {
+  .listen-scrim {
+    background:
+      linear-gradient(105deg, rgba(247, 243, 237, 0.10) 0%, rgba(247, 243, 237, 0.26) 40%, rgba(247, 243, 237, 0.66) 76%, rgba(247, 243, 237, 0.82)),
+      linear-gradient(transparent 24%, rgba(247, 243, 237, 0.34));
+  }
+
+  .listen-scrim--hyper {
+    background:
+      linear-gradient(105deg, rgba(247, 243, 237, 0.06) 0%, rgba(247, 243, 237, 0.18) 42%, rgba(247, 243, 237, 0.56) 78%, rgba(247, 243, 237, 0.74)),
+      linear-gradient(transparent 26%, rgba(247, 243, 237, 0.28));
+  }
+
+  .listen-scrim--solid {
+    background:
+      linear-gradient(105deg, rgba(255, 252, 248, 0.04) 0%, rgba(247, 243, 237, 0.16) 44%, rgba(247, 243, 237, 0.42) 100%),
+      linear-gradient(transparent 24%, rgba(247, 243, 237, 0.26));
+  }
+}
+
 .listen-top {
   position: relative;
   z-index: 2;
@@ -775,7 +853,7 @@ function closeWin() { appWindow.close().catch(() => {}) }
   grid-template-columns: 1fr minmax(0, 2fr) 1fr;
   align-items: center;
   padding: 0 0 0 12px;
-  color: rgba(244, 242, 238, 0.88);
+  color: var(--mov-low);
   user-select: none;
 }
 
@@ -793,17 +871,17 @@ html.platform-mac .listen-top {
   align-items: center;
   gap: 8px;
   font-size: 13.5px;
-  color: rgba(244, 242, 238, 0.88);
+  color: var(--mov-low);
   padding: 8px 14px;
   border-radius: 10px;
-  background: rgba(22, 22, 24, 0.62);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: var(--listen-btn-bg);
+  border: 1px solid var(--listen-btn-border);
   cursor: pointer;
   white-space: nowrap;
   transition: background 0.15s, border-color 0.15s, color 0.15s;
 
   &:hover {
-    background: rgba(34, 34, 38, 0.82);
+    background: var(--listen-btn-bg-hover);
     border-color: color-mix(in srgb, var(--mov-gold) 45%, transparent);
     color: var(--mov-gold);
   }
@@ -813,7 +891,7 @@ html.platform-mac .listen-top {
   grid-column: 2;
   text-align: center;
   font-size: 13.5px;
-  color: rgba(244, 242, 238, 0.88);
+  color: var(--mov-low);
 
   > span:first-child {
     font-size: 12px;
@@ -824,7 +902,7 @@ html.platform-mac .listen-top {
   .origin-text {
     margin-left: 10px;
     font-size: 13.5px;
-    color: rgba(244, 242, 238, 0.88);
+    color: var(--mov-low);
     letter-spacing: 0;
   }
 
@@ -840,7 +918,7 @@ html.platform-mac .listen-top {
     transition: background 0.14s, color 0.14s;
 
     &:hover {
-      background: rgba(255, 255, 255, 0.08);
+      background: var(--listen-icon-hover);
       color: var(--mov-gold);
     }
   }
@@ -869,12 +947,12 @@ html.platform-mac .listen-top {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: rgba(244, 242, 238, 0.85);
+  color: var(--mov-low);
   background: none;
   border: 0;
   cursor: pointer;
 
-  &:hover { background: rgba(255, 255, 255, 0.09); color: #fff; }
+  &:hover { background: var(--listen-icon-hover); color: var(--mov-text); }
   &.win-close:hover { background: #c42b1c; color: #fff; }
 }
 
@@ -915,12 +993,12 @@ html.platform-mac .listen-top {
   aspect-ratio: 1;
   border-radius: clamp(12px, 2vh, 22px);
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.06);
-  box-shadow: 0 25px 58px rgba(0, 0, 0, 0.44), 0 3px 12px rgba(0, 0, 0, 0.2);
+  background: var(--listen-sleeve-bg);
+  box-shadow: var(--listen-sleeve-shadow);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: rgba(255, 255, 255, 0.35);
+  color: var(--listen-sleeve-icon);
   flex: none;
 
   :deep(img) {
@@ -978,7 +1056,7 @@ html.platform-mac .listen-top {
     letter-spacing: -0.3px;
     text-wrap: pretty;
     overflow-wrap: anywhere;
-    color: #f6f4f0;
+    color: var(--listen-headline);
     display: -webkit-box;
     -webkit-line-clamp: 4;
     -webkit-box-orient: vertical;
@@ -993,7 +1071,7 @@ html.platform-mac .listen-top {
     min-width: 0;
     font-size: clamp(13.5px, 1.55vh, 16px);
     line-height: 1.38;
-    color: rgba(244, 242, 238, 0.88);
+    color: var(--mov-low);
 
     &.clickable {
       cursor: pointer;
@@ -1098,7 +1176,7 @@ html.platform-mac .listen-top {
 
   .time {
     font-size: 12px;
-    color: rgba(244, 242, 238, 0.78);
+    color: var(--listen-time);
     font-variant-numeric: tabular-nums;
     &.left { grid-column: 1; text-align: left; }
     &.right { grid-column: 3; text-align: right; }
@@ -1176,7 +1254,7 @@ html.platform-mac .listen-top {
   width: 100%;
   gap: 8px;
   margin-top: clamp(12px, 2vh, 24px);
-  color: rgba(244, 242, 238, 0.84);
+  color: var(--mov-low);
 
   .vol-group,
   .tool-group {
@@ -1195,9 +1273,9 @@ html.platform-mac .listen-top {
     height: 22px;
     padding: 0 6px;
     border-radius: 999px;
-    border: 1px solid rgba(255, 255, 255, 0.22);
+    border: 1px solid var(--listen-pill-border);
     background: transparent;
-    color: rgba(244, 242, 238, 0.78);
+    color: var(--listen-time);
     font-size: 11px;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
@@ -1220,8 +1298,8 @@ html.platform-mac .listen-top {
     }
 
     &.warn {
-      border-color: rgba(232, 163, 70, 0.65);
-      color: #e8a346;
+      border-color: var(--listen-warn-border);
+      color: var(--listen-warn);
     }
   }
 }
@@ -1233,14 +1311,14 @@ html.platform-mac .listen-top {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: rgba(244, 242, 238, 0.86);
+  color: var(--mov-low);
   background: none;
   border: 0;
   cursor: pointer;
   flex: none;
 
   &:hover:not(:disabled) {
-    background: rgba(255, 255, 255, 0.08);
+    background: var(--listen-icon-hover);
     color: var(--mov-gold);
   }
 
@@ -1258,9 +1336,9 @@ html.platform-mac .listen-top {
   height: 28px;
   padding: 0 10px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  background: rgba(255, 255, 255, 0.05);
-  color: rgba(244, 242, 238, 0.86);
+  border: 1px solid var(--listen-pill-border);
+  background: var(--listen-pill-bg);
+  color: var(--mov-low);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
@@ -1270,7 +1348,7 @@ html.platform-mac .listen-top {
   white-space: nowrap;
 
   &:hover:not(:disabled) {
-    background: rgba(255, 255, 255, 0.12);
+    background: var(--listen-pill-hover);
     border-color: color-mix(in srgb, var(--mov-gold) 55%, transparent);
     color: var(--mov-gold);
   }
@@ -1290,14 +1368,14 @@ html.platform-mac .listen-top {
   align-items: center;
   justify-content: center;
   gap: 5px;
-  color: rgba(244, 242, 238, 0.86);
+  color: var(--mov-low);
   background: none;
   border: 0;
   cursor: pointer;
   flex: none;
 
   &:hover {
-    background: rgba(255, 255, 255, 0.08);
+    background: var(--listen-icon-hover);
     color: var(--mov-gold);
   }
 
@@ -1377,7 +1455,7 @@ html.platform-mac .listen-top {
       height: 76px;
       max-width: 76px;
       max-height: 76px;
-      background: rgba(255, 255, 255, 0.06);
+      background: var(--listen-sleeve-bg);
 
       :deep(img) {
         width: 100%;

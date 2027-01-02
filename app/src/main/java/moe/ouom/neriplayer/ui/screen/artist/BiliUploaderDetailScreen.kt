@@ -612,8 +612,9 @@ private fun BiliUploaderHeaderCard(
                     modifier = Modifier.fillMaxSize()
                 )
             }
+            val hasBackdropImage = backdrop.bannerUrl.isNotEmpty() || backdrop.avatarUrl.isNotEmpty()
             Box(
-                modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f))
+                modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (hasBackdropImage) 0.36f else 0.62f))
             )
             Row(
                 modifier = Modifier

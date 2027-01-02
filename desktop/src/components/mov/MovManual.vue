@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useResolvedDarkTheme } from '@/composables/useResolvedDarkTheme'
 import style from '../../assets/manual/manual.css?inline'
 
 const { t, locale } = useI18n()
+const { isDark } = useResolvedDarkTheme()
 const props = defineProps<{ start: 'guide' | 'privacy' }>()
 const emit = defineEmits<{ close: [], external: [url: string] }>()
 const pages = import.meta.glob<string>('../../assets/manual/**/*.html', {
@@ -62,6 +64,14 @@ function scrollToAnchor(hash: string) {
   target.scrollIntoView()
 }
 
+function syncManualTheme() {
+  if (!root) return
+  const article = root.querySelector('main')
+  if (!article) return
+  article.classList.toggle('manual-theme-dark', isDark.value)
+  article.classList.toggle('manual-theme-light', !isDark.value)
+}
+
 // Only assemble the bundled manual. Its CSS and page anchors stay inside the reader.
 function show(file: string, top = 0, hash = '') {
   const clean = normalizeFileName(file)
@@ -70,6 +80,8 @@ function show(file: string, top = 0, hash = '') {
   const template = document.createElement('template')
   template.innerHTML = html
   const article = template.content.querySelector('main')!
+  article.classList.toggle('manual-theme-dark', isDark.value)
+  article.classList.toggle('manual-theme-light', !isDark.value)
   for (const img of article.querySelectorAll('img')) {
     const resolved = resolvePictureUrl(img.getAttribute('src') || '')
     if (resolved) img.src = resolved
@@ -116,6 +128,8 @@ function back() {
   if (previous) show(previous.file, previous.top)
 }
 
+watch(isDark, () => syncManualTheme())
+
 onMounted(() => {
   root = holder.value!.attachShadow({ mode: 'open' })
   root.addEventListener('click', follow)
@@ -127,7 +141,7 @@ onMounted(() => {
 
 <template>
   <Teleport to="body">
-    <dialog ref="dialog" class="manual-dialog" :aria-label="t('manual.title')" @keydown.stop
+    <dialog ref="dialog" class="manual-dialog" :class="{ 'is-light': !isDark }" :aria-label="t('manual.title')" @keydown.stop
       @cancel.prevent="enlarged ? enlarged = undefined : emit('close')" @click.self="emit('close')">
       <div class="manual-bar">
         <button v-if="canGoBack" type="button" @click="back">{{ t('manual.back') }}</button>
@@ -143,13 +157,18 @@ onMounted(() => {
 
 <style scoped>
 .manual-dialog { margin: auto; border: 0; padding: 0; overflow: hidden; border-radius: 16px; width: min(94vw,1160px); height: 91vh; background: #141210; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55); }
-.manual-dialog::backdrop { background: #0008; }
+.manual-dialog.is-light { background: #f5f0e8; box-shadow: 0 20px 52px rgba(34, 24, 14, 0.22); }
+.manual-dialog::backdrop { background: rgba(0, 0, 0, 0.54); }
+.manual-dialog.is-light::backdrop { background: rgba(28, 22, 17, 0.38); }
 .manual-bar { display: flex; align-items: center; height: 42px; background: #1e1b18; color: #f2ede6; border-bottom: 1px solid rgba(234, 215, 188, 0.12); }
+.manual-dialog.is-light .manual-bar { background: #ece5da; color: #221c17; border-bottom-color: rgba(34, 28, 23, 0.12); }
 .manual-bar button { color: inherit; cursor: pointer; padding: 8px 20px; background: none; border: 0; outline: none; border-radius: 8px; }
 .manual-bar button:hover { background: rgba(244, 239, 232, 0.08); }
-.manual-bar button:focus-visible { outline: 2px solid #f0ba78; outline-offset: -3px; }
+.manual-dialog.is-light .manual-bar button:hover { background: rgba(34, 28, 23, 0.07); }
+.manual-bar button:focus-visible { outline: 2px solid var(--mov-gold, #f0ba78); outline-offset: -3px; }
 .manual-bar button:last-child { margin-left: auto; }
 .manual-scroll { height: calc(100% - 42px); overflow: auto; overscroll-behavior: contain; background: #141210; }
+.manual-dialog.is-light .manual-scroll { background: #f5f0e8; }
 .manual-photo { position: absolute; inset: 0; background: #141210ee; width: 100%; height: 100%; cursor: zoom-out; border: none; }
 .manual-photo img { width: 100%; height: 100%; object-fit: contain; }
 </style>

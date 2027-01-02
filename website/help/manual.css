@@ -740,12 +740,38 @@
   }
 }
 
-/* ── 6. Native Mov. Dark Mode ── */
+/* ── 6. Native Mov. Dark Mode (respects app-level .manual-theme-dark / .manual-theme-light override) ── */
+.mov-manual.manual-theme-dark {
+  --paper: #141210;
+  --surface: #1d1a17;
+  --wash: #26211c;
+  --nav-bg: rgba(20, 18, 16, 0.90);
+  --ink: #f4efe8;
+  --text: #d6cdc3;
+  --muted: #a69a8d;
+  --accent: #f0ba78;
+  --accent-hover: #ffd39e;
+  --accent-soft: rgba(240, 186, 120, 0.14);
+  --rule: rgba(244, 239, 232, 0.09);
+  --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.25), 0 10px 26px -18px rgba(0, 0, 0, 0.55);
+}
+.mov-manual.manual-theme-dark th {
+  border-bottom-color: rgba(244, 239, 232, 0.18);
+}
+.mov-manual.manual-theme-dark .btn-primary {
+  background: var(--accent);
+  color: #20160d;
+}
+.mov-manual.manual-theme-dark .btn-primary:hover {
+  background: var(--accent-hover);
+  color: #141210;
+}
+
 @media (prefers-color-scheme: dark) {
   .manual-page {
     background: #141210;
   }
-  .mov-manual {
+  .mov-manual:not(.manual-theme-light) {
     --paper: #141210;
     --surface: #1d1a17;
     --wash: #26211c;
@@ -759,14 +785,14 @@
     --rule: rgba(244, 239, 232, 0.09);
     --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.25), 0 10px 26px -18px rgba(0, 0, 0, 0.55);
   }
-  .mov-manual th {
+  .mov-manual:not(.manual-theme-light) th {
     border-bottom-color: rgba(244, 239, 232, 0.18);
   }
-  .mov-manual .btn-primary {
+  .mov-manual:not(.manual-theme-light) .btn-primary {
     background: var(--accent);
     color: #20160d;
   }
-  .mov-manual .btn-primary:hover {
+  .mov-manual:not(.manual-theme-light) .btn-primary:hover {
     background: var(--accent-hover);
     color: #141210;
   }

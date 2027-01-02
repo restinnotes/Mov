@@ -65,6 +65,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.LinkAnnotation
@@ -140,12 +141,23 @@ internal fun ClassicalCommentsScreen(
     modifier: Modifier = Modifier,
     expectedSourceKey: String? = expectedBvid?.let { "bilibili:$it" }
 ) {
+    val isDarkSurface = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val embeddedScrimColor = if (isDarkSurface) {
+        Color.Black.copy(alpha = 0.24f)
+    } else {
+        MaterialTheme.colorScheme.surface.copy(alpha = 0.56f)
+    }
+    val embeddedComposerSurfaceColor = if (isDarkSurface) {
+        Color.Black.copy(alpha = 0.28f)
+    } else {
+        MaterialTheme.colorScheme.surface.copy(alpha = 0.80f)
+    }
     CompositionLocalProvider(LocalEmbeddedComments provides embedded) {
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(
-                if (embedded) Color.Black.copy(alpha = 0.24f)
+                if (embedded) embeddedScrimColor
                 else MaterialTheme.colorScheme.background
             )
             .then(if (embedded) Modifier else Modifier.windowInsetsPadding(WindowInsets.statusBars)
@@ -225,7 +237,7 @@ internal fun ClassicalCommentsScreen(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
         }
         Surface(
-            color = if (embedded) Color.Black.copy(alpha = 0.28f) else MaterialTheme.colorScheme.surface,
+            color = if (embedded) embeddedComposerSurfaceColor else MaterialTheme.colorScheme.surface,
             tonalElevation = if (embedded) 0.dp else 4.dp,
             shadowElevation = if (embedded) 0.dp else 4.dp,
             modifier = Modifier.fillMaxWidth()

@@ -292,11 +292,16 @@ onBeforeUnmount(() => {
   width: 14px;
   height: 14px;
   border-radius: 999px;
-  background: #1b1714;
-  transition: transform 0.16s ease;
+  background: var(--mov-base, #1b1714);
+  transition: transform 0.16s ease, background 0.16s ease;
+
+  .is-dark & {
+    background: #1b1714;
+  }
 
   .pop-switch.on & {
     transform: translateX(14px);
+    background: var(--mov-gold-ink, #1b1714);
   }
 }
 

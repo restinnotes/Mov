@@ -174,7 +174,7 @@ private data class PendingAudioServiceStart(
 internal fun shouldUseLightSystemBarIcons(
     isDarkTheme: Boolean,
     isNowPlayingVisible: Boolean
-): Boolean = isDarkTheme || isNowPlayingVisible
+): Boolean = isDarkTheme
 
 @Composable
 private fun GitHubSyncWarningDialog(

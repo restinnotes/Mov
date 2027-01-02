@@ -201,7 +201,7 @@ import moe.ouom.neriplayer.ui.effect.glass.AdvancedGlassRole
 import moe.ouom.neriplayer.ui.effect.glass.AdvancedGlassScene
 import moe.ouom.neriplayer.ui.effect.glass.AdvancedGlassSurface
 import moe.ouom.neriplayer.ui.effect.glass.LocalAdvancedGlassController
-import moe.ouom.neriplayer.ui.effect.glass.isolatedAdvancedGlassHorizontalTransition
+import moe.ouom.neriplayer.ui.effect.glass.settingsSubpageTransition
 import moe.ouom.neriplayer.ui.screen.tab.settings.about.SettingsAboutContent
 import moe.ouom.neriplayer.ui.screen.tab.settings.auth.LoginSuccessDialog
 import moe.ouom.neriplayer.ui.screen.tab.settings.auth.SettingsBiliAuthDialogs
@@ -322,7 +322,7 @@ internal fun SettingsPageHost(
         modifier = Modifier.fillMaxSize(),
         label = "settings_page_switch",
         transitionSpec = {
-            isolatedAdvancedGlassHorizontalTransition(
+            settingsSubpageTransition(
                 forward = isForwardSettingsPageTransition(initialState, targetState)
             ).using(SizeTransform(clip = true))
         }

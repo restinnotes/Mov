@@ -135,10 +135,10 @@ internal fun ExpandableHeader(
 @Composable
 internal fun LazyAnimatedVisibility(
     visible: Boolean,
-    enter: EnterTransition = fadeIn(tween(180, easing = FastOutSlowInEasing)) +
-        expandVertically(tween(240, easing = FastOutSlowInEasing)),
-    exit: ExitTransition = fadeOut(tween(120, easing = FastOutSlowInEasing)) +
-        shrinkVertically(tween(200, easing = FastOutSlowInEasing)),
+    enter: EnterTransition = fadeIn(tween(120, easing = FastOutSlowInEasing)) +
+        expandVertically(tween(150, easing = FastOutSlowInEasing)),
+    exit: ExitTransition = fadeOut(tween(90, easing = FastOutSlowInEasing)) +
+        shrinkVertically(tween(120, easing = FastOutSlowInEasing)),
     content: @Composable () -> Unit
 ) {
     var restoredVisibleState by rememberSaveable { mutableStateOf(visible) }
@@ -237,7 +237,7 @@ internal fun ThemeModeActionButton(
     }
     val iconProgress by animateFloatAsState(
         targetValue = if (isDarkTheme) 1f else 0f,
-        animationSpec = tween(durationMillis = 620, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
         label = "theme_toggle_icon_progress"
     )
     val containerColor by animateColorAsState(
@@ -246,7 +246,7 @@ internal fun ThemeModeActionButton(
         } else {
             MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
         },
-        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
         label = "theme_toggle_container_color"
     )
 
@@ -290,10 +290,10 @@ internal fun ThemeModeActionButton(
                         .size(20.dp)
                         .graphicsLayer {
                             alpha = 1f - iconProgress
-                            val scale = 0.56f + (1f - iconProgress) * 0.44f
+                            val scale = 0.86f + (1f - iconProgress) * 0.14f
                             scaleX = scale
                             scaleY = scale
-                            rotationZ = -56f * iconProgress
+                            rotationZ = -16f * iconProgress
                         }
                 )
                 Icon(
@@ -304,10 +304,10 @@ internal fun ThemeModeActionButton(
                         .size(20.dp)
                         .graphicsLayer {
                             alpha = iconProgress
-                            val scale = 0.56f + iconProgress * 0.44f
+                            val scale = 0.86f + iconProgress * 0.14f
                             scaleX = scale
                             scaleY = scale
-                            rotationZ = 56f * (1f - iconProgress)
+                            rotationZ = 16f * (1f - iconProgress)
                         }
                 )
             }

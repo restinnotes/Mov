@@ -317,13 +317,13 @@ watch(order, () => {
 }
 .gold-btn {
   background: var(--mov-gold);
-  color: #161412;
+  color: var(--mov-gold-ink);
   border: 0;
   font-weight: 600;
 }
 .pill-btn {
   background: var(--mov-tint);
-  color: var(--mov-high);
+  color: var(--mov-text);
   border: 1px solid var(--mov-line);
 }
 .toolbar {

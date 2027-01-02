@@ -7,10 +7,16 @@ import org.junit.Test
 class MainActivitySystemBarPolicyTest {
 
     @Test
-    fun `now playing uses light system bar icons in a light app theme`() {
-        assertTrue(
+    fun `now playing follows app light and dark theme for system bar icons`() {
+        assertFalse(
             shouldUseLightSystemBarIcons(
                 isDarkTheme = false,
+                isNowPlayingVisible = true
+            )
+        )
+        assertTrue(
+            shouldUseLightSystemBarIcons(
+                isDarkTheme = true,
                 isNowPlayingVisible = true
             )
         )

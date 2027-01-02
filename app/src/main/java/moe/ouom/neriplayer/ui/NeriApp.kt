@@ -1271,7 +1271,7 @@ private fun NowPlayingAccentBackdrop(
     onAccentChanged: (String?) -> Unit = {}
 ) {
     val context = LocalContext.current
-    val fallback = if (isDark) Color(0xFF121212) else Color(0xFFF5F5F5)
+    val fallback = if (isDark) Color(0xFF121212) else Color(0xFFF7F3ED)
     val cachedSample = remember(coverUrl, isDark, refreshKey) {
         if (coverUrl.isNullOrEmpty()) null else CoverArtColorCache.peek(coverUrl, recordMetrics = true)
     }
@@ -1312,7 +1312,7 @@ private fun NowPlayingAccentBackdrop(
     )
 
     val vignetteAlphaState = animateFloatAsState(
-        targetValue = if (isDark) 0.12f else 0.25f, // 暗色更强一点，亮色很轻
+        targetValue = if (isDark) 0.12f else 0.03f, // 暗色适度压暗，浅色极轻不发灰
         animationSpec = tween(300),
         label = "vignette-alpha"
     )
@@ -4393,6 +4393,7 @@ private fun NeriAppContent(
                     }
                     NowPlayingOverlayContent(
                         showNowPlaying = showNowPlaying,
+                        isDark = isDark,
                         dynamicColorEnabled = dynamicColorEnabled,
                         themeSeedColor = themeSeedColor,
                         themePaletteStyle = themePaletteStyle,
@@ -4511,6 +4512,7 @@ private fun NeriAppContent(
 @Composable
 private fun NowPlayingOverlayContent(
     showNowPlaying: Boolean,
+    isDark: Boolean,
     dynamicColorEnabled: Boolean,
     themeSeedColor: String,
     themePaletteStyle: PaletteStyle,
@@ -4593,7 +4595,7 @@ private fun NowPlayingOverlayContent(
 
     NeriTheme(
         followSystemDark = false,
-        forceDark = true,
+        forceDark = isDark,
         dynamicColor = useSystemDynamic,
         seedColorHex = effectiveSeedHex,
         paletteStyle = themePaletteStyle,
@@ -4603,6 +4605,7 @@ private fun NowPlayingOverlayContent(
             dynamicColorEnabled = dynamicColorEnabled,
             coverSeedHex = coverSeedHex,
             hasVisualCover = !playbackVisualCoverUrl.isNullOrBlank(),
+            isDark = isDark,
             paletteStyle = themePaletteStyle,
             colorSpec = themeColorSpec
         )
@@ -4764,15 +4767,16 @@ private fun NowPlayingOverlayContent(
                     mode = nowPlayingBackgroundMode,
                     isPlaying = isPlaybackActiveForBackdrop,
                     active = showNowPlaying,
+                    isDark = isDark,
                     refreshKey = coverArtRefreshToken,
                     offlineMode = offlineMode,
                     modifier = Modifier.fillMaxSize()
                 )
             } else if (!useCoverBlurBackground) {
-                // 背景固定按暗色逻辑渲染
+                // 跟随当前深浅色主题渲染纯色强调背景
                 NowPlayingAccentBackdrop(
                     coverUrl = if (dynamicColorEnabled) nowPlayingCoverUrl else null,
-                    isDark = true,
+                    isDark = isDark,
                     refreshKey = coverArtRefreshToken,
                     modifier = Modifier.fillMaxSize(),
                     offlineMode = offlineMode
@@ -4780,10 +4784,10 @@ private fun NowPlayingOverlayContent(
             }
 
             if (useCoverBlurBackground) {
-                // 先铺一层强调色背景, 避免首次加载和旋转重建时黑底闪烁
+                // 先铺一层强调色背景, 避免首次加载和旋转重建时闪烁
                 NowPlayingAccentBackdrop(
                     coverUrl = blurBackdropCoverUrl,
-                    isDark = true,
+                    isDark = isDark,
                     refreshKey = coverArtRefreshToken,
                     modifier = Modifier.fillMaxSize(),
                     offlineMode = offlineMode
@@ -4865,15 +4869,26 @@ private fun NowPlayingOverlayContent(
                         }
                     }
                 )
-                // 柔和上下渐暗遮罩 + 用户压暗滑块，保证亮封面下控件与歌词始终通透易读
+                // 暗色叠加柔和渐暗遮罩；浅色叠加温润磨砂浅纱，保证亮/暗封面下文字与控件始终清晰易读
                 val baseDarken = nowPlayingCoverBlurDarken.coerceIn(0f, 0.8f)
-                val ambientScrimBrush = remember(baseDarken) {
-                    Brush.verticalGradient(
-                        0.0f to Color.Black.copy(alpha = (baseDarken + 0.16f).coerceAtMost(0.86f)),
-                        0.38f to Color.Black.copy(alpha = (baseDarken * 0.85f + 0.06f).coerceAtMost(0.80f)),
-                        0.72f to Color.Black.copy(alpha = (baseDarken + 0.14f).coerceAtMost(0.85f)),
-                        1.0f to Color.Black.copy(alpha = (baseDarken + 0.28f).coerceAtMost(0.92f))
-                    )
+                val ambientScrimBrush = remember(baseDarken, isDark) {
+                    if (isDark) {
+                        Brush.verticalGradient(
+                            0.0f to Color.Black.copy(alpha = (baseDarken + 0.16f).coerceAtMost(0.86f)),
+                            0.38f to Color.Black.copy(alpha = (baseDarken * 0.85f + 0.06f).coerceAtMost(0.80f)),
+                            0.72f to Color.Black.copy(alpha = (baseDarken + 0.14f).coerceAtMost(0.85f)),
+                            1.0f to Color.Black.copy(alpha = (baseDarken + 0.28f).coerceAtMost(0.92f))
+                        )
+                    } else {
+                        val lightVeil = Color(0xFFF7F3ED)
+                        val veilBase = (0.58f + baseDarken * 0.36f).coerceIn(0.58f, 0.90f)
+                        Brush.verticalGradient(
+                            0.0f to lightVeil.copy(alpha = (veilBase + 0.06f).coerceAtMost(0.92f)),
+                            0.40f to lightVeil.copy(alpha = (veilBase - 0.04f).coerceAtLeast(0.52f)),
+                            0.75f to lightVeil.copy(alpha = (veilBase + 0.04f).coerceAtMost(0.92f)),
+                            1.0f to lightVeil.copy(alpha = (veilBase + 0.10f).coerceAtMost(0.94f))
+                        )
+                    }
                 }
                 Box(
                     modifier = Modifier

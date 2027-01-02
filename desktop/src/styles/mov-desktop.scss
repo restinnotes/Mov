@@ -93,6 +93,10 @@ html.mov-dynamic-active {
   overscroll-behavior: contain;
 }
 
+html.light-theme .mov-scroll {
+  scrollbar-color: rgba(34, 28, 23, 0.22) transparent;
+}
+
 /* Leave the system's overlay / always-visible scrollbar choice intact in WKWebView. */
 html.platform-mac .mov-scroll { scrollbar-color: auto; scrollbar-width: auto; }
 
@@ -177,6 +181,10 @@ html.light-theme input[type='range'].mov-range::-webkit-slider-runnable-track {
   background: linear-gradient(90deg, var(--mov-gold) var(--p, 0%), rgba(58, 42, 26, 0.18) var(--p, 0%));
 }
 
+html.light-theme .is-dark input[type='range'].mov-range::-webkit-slider-runnable-track {
+  background: linear-gradient(90deg, var(--mov-gold) var(--p, 0%), rgba(255, 235, 214, 0.22) var(--p, 0%));
+}
+
 /* 全局弹层样式（供 Teleport 到 body 的弹窗共享，层级高于独立播放页 z-index: 40） */
 .mov-modal-backdrop {
   position: fixed;
@@ -189,6 +197,10 @@ html.light-theme input[type='range'].mov-range::-webkit-slider-runnable-track {
   padding: 20px;
 }
 
+html.light-theme .mov-modal-backdrop {
+  background: rgba(28, 22, 17, 0.42);
+}
+
 .mov-modal-card {
   width: min(360px, 92vw);
   background: var(--mov-surface);
@@ -197,6 +209,10 @@ html.light-theme input[type='range'].mov-range::-webkit-slider-runnable-track {
   border-radius: var(--mov-radius-card);
   padding: 18px 20px;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+html.light-theme .mov-modal-card {
+  box-shadow: 0 18px 44px rgba(34, 24, 14, 0.20);
 }
 
 .mov-modal-head {
@@ -256,7 +272,7 @@ html.light-theme input[type='range'].mov-range::-webkit-slider-runnable-track {
   }
 
   &.danger {
-    color: #f28b82;
+    color: var(--md-error);
   }
 }
 

@@ -1041,21 +1041,21 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
   justify-content: center;
   gap: 8px;
   padding: 40px 16px;
-  color: rgba(255, 255, 255, 0.5);
+  color: var(--mov-sub, var(--md-on-surface-variant));
   text-align: center;
 }
 .si-empty .material-symbols-rounded { font-size: 32px; }
 
 .si-retry-btn {
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  background: rgba(255, 255, 255, 0.08);
-  color: #fff;
+  border: 1px solid var(--mov-line, var(--md-outline-variant));
+  background: var(--mov-hover, rgba(128, 128, 128, 0.1));
+  color: var(--mov-text, var(--md-on-surface));
   border-radius: 8px;
   padding: 6px 16px;
   cursor: pointer;
   font-size: 13px;
 }
-.si-retry-btn:hover { background: rgba(255, 255, 255, 0.14); }
+.si-retry-btn:hover { background: var(--mov-tint, rgba(128, 128, 128, 0.16)); }
 .si-retry-btn--small { padding: 2px 10px; font-size: 11px; }
 
 .si-viewport { position: relative; }
@@ -1069,7 +1069,7 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
   display: flex;
   gap: 12px;
   padding: 16px 6px 16px 2px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid var(--mov-line, var(--md-outline-variant));
 }
 
 .si-avatar { width: 36px; height: 36px; margin-top: 2px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
@@ -1077,8 +1077,8 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(255, 255, 255, 0.1);
-  color: rgba(255, 255, 255, 0.6);
+  background: var(--mov-surface, var(--md-surface-container-high));
+  color: var(--mov-sub, var(--md-on-surface-variant));
   font-size: 22px;
 }
 
@@ -1128,7 +1128,7 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
   margin-top: 12px;
   padding: 10px 14px;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.038);
+  background: var(--mov-hover, rgba(128, 128, 128, 0.06));
   border-left: 2px solid color-mix(in srgb, var(--mov-gold, var(--md-primary)) 48%, transparent);
   display: flex;
   flex-direction: column;
@@ -1137,7 +1137,7 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
 
 .si-reply + .si-reply {
   padding-top: 10px;
-  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  border-top: 1px solid var(--mov-line, var(--md-outline-variant));
 }
 .si-reply .si-uname { font-size: 12.5px; }
 .si-reply .si-message { margin: 0; font-size: 13px; line-height: 1.62; }
@@ -1179,7 +1179,7 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
   justify-content: center;
   gap: 8px;
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.5);
+  color: var(--mov-sub, var(--md-on-surface-variant));
 }
 .si-footer-state--end { opacity: 0.7; }
 .spinning { animation: si-spin 1s linear infinite; }
@@ -1365,8 +1365,8 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
   max-width:100%;
   padding:3px 9px;
   border-radius:6px;
-  border:1px solid var(--md-outline-variant);
-  background:rgba(255,255,255,0.04);
+  border:1px solid var(--mov-line, var(--md-outline-variant));
+  background:var(--mov-hover, rgba(128, 128, 128, 0.06));
   color:var(--mov-gold, var(--np-primary, var(--md-primary)));
   font-size:12.5px;
   line-height:1.35;
@@ -1376,7 +1376,7 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
 }
 .source-netease-link span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .source-netease-link:hover {
-  background:rgba(255,255,255,0.1);
+  background:var(--mov-tint, color-mix(in srgb, var(--md-primary) 12%, transparent));
   border-color:var(--mov-gold, var(--np-primary, var(--md-primary)));
 }
 .comment-overlay {
@@ -1404,14 +1404,14 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
   padding: 0 12px;
   border-radius: 999px;
   border: 1px solid var(--mov-line, var(--md-outline-variant));
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--mov-hover, rgba(128, 128, 128, 0.06));
   color: var(--mov-low, var(--md-on-surface-variant));
   font-size: 12.5px;
   cursor: pointer;
   transition: background 0.14s, color 0.14s, border-color 0.14s;
 }
 .comment-close-btn:hover {
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--mov-tint, color-mix(in srgb, var(--md-primary) 12%, transparent));
   border-color: color-mix(in srgb, var(--mov-gold, var(--md-primary)) 45%, transparent);
   color: var(--mov-gold, var(--md-primary));
 }
@@ -1461,9 +1461,9 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
   height:36px;
   padding:0 14px;
   border-radius:999px;
-  border:1px solid var(--md-outline-variant);
-  background:rgba(255,255,255,0.06);
-  color:var(--np-on-surface, var(--md-on-surface));
+  border:1px solid var(--mov-line, var(--md-outline-variant));
+  background:var(--mov-hover, rgba(128, 128, 128, 0.06));
+  color:var(--mov-text, var(--np-on-surface, var(--md-on-surface)));
   font-size:13px;
 }
 .comment-composer-send {
@@ -1473,7 +1473,7 @@ const replyOf = (rpid: string) => inspector.replyThreads[rpid]
   border-radius:999px;
   border:0;
   background:var(--mov-gold, var(--md-primary));
-  color:#111;
+  color:var(--mov-gold-ink, var(--md-on-primary));
   font-size:12.5px;
   font-weight:600;
   cursor:pointer;
