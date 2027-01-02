@@ -17,29 +17,49 @@ const UPDATE_ORIGINS: [&str; 2] = [
     "https://mov-download.pages.dev/",
 ];
 
-#[tauri::command]
-pub async fn mov_check_update(state: State<'_, AppState>) -> AppResult<Value> {
-    let mut last_err = None;
-    let mut fetched: Option<(&str, Value)> = None;
+async fn race_update_origins(
+    client: reqwest::Client,
+    timeout: std::time::Duration,
+) -> Result<(&'static str, Value), AppError> {
+    let mut set = tokio::task::JoinSet::new();
     for origin in UPDATE_ORIGINS {
-        let url = format!("{origin}update.json");
-        match state.http().get(&url)
-            .timeout(std::time::Duration::from_secs(8)).send().await
-            .and_then(|r| r.error_for_status())
-        {
-            Ok(resp) => match resp.json::<Value>().await {
-                Ok(val) => {
-                    fetched = Some((origin, val));
-                    break;
-                }
-                Err(e) => last_err = Some(AppError::from(e)),
-            },
-            Err(e) => last_err = Some(AppError::from(e)),
+        let http = client.clone();
+        set.spawn(async move {
+            let url = format!("{origin}update.json");
+            let resp = http
+                .get(&url)
+                .timeout(timeout)
+                .send()
+                .await
+                .and_then(|r| r.error_for_status())
+                .map_err(AppError::from)?;
+            let val = resp.json::<Value>().await.map_err(AppError::from)?;
+            Ok::<(&'static str, Value), AppError>((origin, val))
+        });
+    }
+    let mut last_err = None;
+    while let Some(joined) = set.join_next().await {
+        match joined {
+            Ok(Ok(hit)) => {
+                set.abort_all();
+                return Ok(hit);
+            }
+            Ok(Err(e)) => last_err = Some(e),
+            Err(e) => last_err = Some(AppError::Other(e.to_string())),
         }
     }
-    let (site_url, manifest) = fetched.ok_or_else(|| {
-        last_err.unwrap_or_else(|| AppError::Other("update check failed".into()))
-    })?;
+    Err(last_err.unwrap_or_else(|| AppError::Other("update check failed".into())))
+}
+
+#[tauri::command]
+pub async fn mov_check_update(state: State<'_, AppState>) -> AppResult<Value> {
+    let timeout = std::time::Duration::from_secs(6);
+    let (site_url, manifest) = match race_update_origins(state.http(), timeout).await {
+        Ok(hit) => hit,
+        Err(primary_err) => race_update_origins(state.alt_http(), timeout)
+            .await
+            .map_err(|_| primary_err)?,
+    };
     let built = chrono::NaiveDateTime::parse_from_str(env!("BUILD_TIMESTAMP"), "%Y-%m-%d %H:%M:%S UTC")
         .map_err(|_| {
             AppError::Other(

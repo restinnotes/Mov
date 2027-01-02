@@ -8,11 +8,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.ouom.neriplayer.BuildConfig
 import moe.ouom.neriplayer.R
+import moe.ouom.neriplayer.core.logging.NPLogger
 import moe.ouom.neriplayer.data.sync.webdav.MovCloudAuthClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -20,11 +23,23 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 internal const val MOV_DOWNLOAD_PRIMARY = "https://mov.restinnotes.me/"
 internal const val MOV_DOWNLOAD_FALLBACK = "https://mov-download.pages.dev/"
 internal val MOV_UPDATE_URLS = listOf("${MOV_DOWNLOAD_PRIMARY}update.json", "${MOV_DOWNLOAD_FALLBACK}update.json")
+private const val MOV_UPDATE_LOG_TAG = "MovUpdate"
 private data class Update(val build: Long, val name: String, val notes: String, val downloadUrl: String)
+
+private val movUpdateClient by lazy {
+    MovCloudAuthClient.client.newBuilder()
+        .connectTimeout(4, TimeUnit.SECONDS)
+        .readTimeout(6, TimeUnit.SECONDS)
+        .callTimeout(8, TimeUnit.SECONDS)
+        .build()
+}
 
 internal fun resolveMovDownloadUrl(manifestUrl: String, declaredUrl: String? = null): String {
     val origin = when {
@@ -40,18 +55,44 @@ internal fun androidBuildNumber(epoch: Long): Long =
     DateTimeFormatter.ofPattern("yyyyMMddHHmm", Locale.ROOT).withZone(ZoneId.of("Asia/Singapore"))
         .format(Instant.ofEpochMilli(epoch)).toLong()
 
+internal suspend fun fetchFirstSuccessfulManifest(
+    urls: List<String>,
+    fetcher: suspend (String) -> String
+): Pair<String, String> = coroutineScope {
+    require(urls.isNotEmpty()) { "update url list must not be empty" }
+    val winner = CompletableDeferred<Pair<String, String>>()
+    val remaining = AtomicInteger(urls.size)
+    val lastError = AtomicReference<Throwable?>(null)
+    val jobs = urls.map { url ->
+        launch(Dispatchers.IO) {
+            runCatching { fetcher(url) }
+                .onSuccess { body -> winner.complete(url to body) }
+                .onFailure { err ->
+                    lastError.set(err)
+                    NPLogger.w(MOV_UPDATE_LOG_TAG, "Failed to fetch $url: ${err.javaClass.simpleName}: ${err.message}")
+                    if (remaining.decrementAndGet() == 0) {
+                        winner.completeExceptionally(err)
+                    }
+                }
+        }
+    }
+    try {
+        winner.await()
+    } catch (err: Throwable) {
+        throw (lastError.get() ?: err)
+    } finally {
+        jobs.forEach { it.cancel() }
+    }
+}
+
 private suspend fun checkUpdate(): Update? = withContext(Dispatchers.IO) {
-    var lastError: Throwable? = null
-    val fetched = MOV_UPDATE_URLS.firstNotNullOfOrNull { url ->
-        runCatching {
-            val request = Request.Builder().url(url).build()
-            MovCloudAuthClient.client.newCall(request).execute().use { response ->
-                check(response.isSuccessful)
-                url to response.peekBody(65536).string()
-            }
-        }.onFailure { lastError = it }.getOrNull()
-    } ?: throw (lastError ?: IllegalStateException("update check failed"))
-    val (manifestUrl, body) = fetched
+    val (manifestUrl, body) = fetchFirstSuccessfulManifest(MOV_UPDATE_URLS) { url ->
+        val request = Request.Builder().url(url).build()
+        movUpdateClient.newCall(request).execute().use { response ->
+            check(response.isSuccessful) { "HTTP ${response.code}" }
+            response.peekBody(65536).string()
+        }
+    }
     val item = JSONObject(body).getJSONObject("android")
     val build = item.getLong("build")
     check(build in 202001010000L..299912312359L)
