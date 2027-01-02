@@ -165,8 +165,6 @@ test('track-ended advances the real player queue by playback request', async t =
   assert.equal(player.queueIndex, 6)
   assert.equal(plays.at(-1).startPositionMs, 24000)
   assert.equal(player.canRestoreQueue, false)
-  player.clearUpcoming()
-  assert.equal(ids(), 'abcfade')
   player.playAll(rows, 'c')
   await settle()
   await player.toggleShuffle()
@@ -231,4 +229,153 @@ test('track-ended advances the real player queue by playback request', async t =
   assert.equal(player.shuffleEnabled, false)
   await end()
   assert.equal(player.currentTrack.id, 'a')
+
+  // Multi-part Bili group rules: in-place jump, no duplicate expansion, curated/edited respect.
+  const partNum = t => t.syncPayload?.page || t.title
+  const order = () => player.queue.map(partNum)
+  player.playAll([rows[2], rows[3]])
+  await settle()
+  player.playSearchResult(parts[10])
+  await settle()
+  assert.equal(player.queue.length, pages.length + 2)
+  assert.equal(player.queueIndex, 11)
+  player.jumpTo(1)
+  await settle()
+  player.playSearchResult(parts[13])
+  await settle()
+  assert.equal(player.queueIndex, 14, 'forward search in same expanded Bili group jumps in-place')
+  await end()
+  assert.equal(partNum(player.currentTrack), 15, 'natural advance after in-place jump continues to next part')
+  player.playSearchResult(parts[0])
+  await settle()
+  assert.equal(player.queue.length, pages.length + 2, 'backward search in same group does not duplicate')
+  assert.equal(player.queueIndex, 1)
+
+  // Pending complete Bili group ahead of current: search jumps in-place.
+  player.playAll([rows[2], ...parts, rows[3]])
+  await settle()
+  player.playSearchResult(parts[12])
+  await settle()
+  assert.equal(player.queueIndex, 13)
+  assert.equal(partNum(player.queue[player.queueIndex + 1]), 14)
+
+  // Outside song inserted mid-group, then returning to the same Bili group must not duplicate earlier parts.
+  player.playAll([rows[2], rows[3]])
+  await settle()
+  player.playSearchResult(parts[1])
+  await settle()
+  player.playSearchResult(rows[4])
+  await settle()
+  player.playSearchResult(parts[12])
+  await settle()
+  assert.equal(order().filter(v => v === 1).length, 1, 'must not duplicate P1 after outside insertion')
+  assert.equal(order().includes('e'), true, 'must keep inserted outside track')
+  await end()
+  assert.equal(partNum(player.currentTrack), 14)
+
+  // Curated subset or user-deleted part must not trigger auto-expansion of missing parts.
+  player.playAll([parts[1], parts[3]])
+  await settle()
+  player.playSearchResult(parts[5])
+  await settle()
+  assert.equal(player.queue.length, 3, 'missing part inserted singly without expanding curated subset')
+
+  // Completed historical Bili group strictly before current allows fresh replay.
+  player.playAll([...parts, rows[3]])
+  await settle()
+  player.jumpTo(parts.length)
+  await settle()
+  player.playSearchResult(parts[2])
+  await settle()
+  assert.equal(player.queue.length, parts.length * 2 + 1)
+  assert.equal(player.queueIndex, parts.length + 3)
+
+  // Same-list row reuse: preserves manual edits when target was removed; distinguishes duplicate playlistKeys.
+  player.playAll(rows, rows[2].id, undefined, undefined, 'playlist:same')
+  await settle()
+  player.addToQueueNext({ ...rows[0], id: 'x', title: 'x' })
+  player.removeFromQueue(5) // remove 'e'
+  player.playListRow(rows, rows[4], 'playlist:same')
+  await settle()
+  assert.equal(ids().includes('x'), true, 're-inserting removed row from same list keeps manual insertion')
+  assert.equal(player.currentTrack.id, 'e')
+
+  const dupRows = [
+    { ...rows[0], playlistKey: 'dup:first' },
+    rows[1],
+    { ...rows[0], playlistKey: 'dup:second' },
+    rows[3],
+  ]
+  player.playAll(dupRows, dupRows[1].id, dupRows[1].playlistKey, undefined, 'playlist:dup')
+  await settle()
+  player.playListRow(dupRows, dupRows[2], 'playlist:dup')
+  await settle()
+  assert.equal(player.queueIndex, 2, 'duplicate recording matches exact playlistKey row')
+
+  // Removing last track in sequential mode stops playback instead of playing previous track.
+  player.playAll(rows, rows[5].id)
+  await settle()
+  assert.equal(player.isPlaying, true)
+  player.removeFromQueue(5)
+  await settle()
+  assert.equal(player.isPlaying, false, 'removing last track in sequential mode stops playback')
+  assert.equal(player.queue.length, 5)
+
+  // Removing last track under repeat_all wraps to first track.
+  await player.toggleRepeatMode() // repeat_all
+  player.playAll(rows, rows[5].id)
+  await settle()
+  player.removeFromQueue(5)
+  await settle()
+  assert.equal(player.isPlaying, true)
+  assert.equal(player.queueIndex, 0, 'removing last track under repeat_all wraps to index 0')
+  await player.toggleRepeatMode() // repeat_one
+  await player.toggleRepeatMode() // off
+
+  // Shuffle + queue move / scheduleQueueItemNext / toggleShuffle preserving manual next.
+  player.playAll(rows, rows[2].id)
+  await settle()
+  await player.toggleShuffle()
+  player.moveQueueItem(5, 3)
+  await end()
+  assert.equal(player.currentTrack.id, 'f', 'moving item right after current schedules it next under shuffle')
+  await player.toggleShuffle()
+
+  player.playAll(rows, rows[2].id)
+  await settle()
+  player.addToQueueNext(rows[5])
+  await player.toggleShuffle()
+  await end()
+  assert.equal(player.currentTrack.id, 'f', 'enabling shuffle preserves manually scheduled next track')
+  await player.toggleShuffle()
+
+  // shufflePlay overrides repeat_one so shuffle actually advances.
+  player.playAll(rows, rows[1].id)
+  await settle()
+  await player.toggleRepeatMode() // all
+  await player.toggleRepeatMode() // one
+  player.shufflePlay(rows)
+  await settle()
+  assert.equal(player.repeatMode, 'off', 'shufflePlay clears repeat_one')
+  const startIdx = player.queueIndex
+  await end()
+  assert.notEqual(player.queueIndex, startIdx, 'shufflePlay advances to a different track')
+  await player.toggleShuffle()
+
+  // applyRemoteQueue resets stale sourceKey and manualNext and bumps queueReplaceGeneration.
+  const genBeforeRemote = player.queueReplaceGeneration
+  player.playAll(rows, rows[0].id, undefined, undefined, 'playlist:local')
+  await settle()
+  player.addToQueueNext(rows[5])
+  player.applyRemoteQueue(pair, 1)
+  assert.equal(player.queueReplaceGeneration, genBeforeRemote + 2)
+  assert.equal(player.queueIndex, 1)
+  assert.equal(player.queue.length, 2)
+
+  // useTrackSelection distinguishes Bili multi-part items sharing the same track id.
+  const { useTrackSelection } = await import('../src/composables/useTrackSelection.ts')
+  const selList = { value: [parts[0], parts[13]] }
+  const sel = useTrackSelection(selList, selList)
+  sel.toggleSelected(parts[13])
+  assert.deepEqual(sel.selectedItems.value.map(partNum), [14])
 })

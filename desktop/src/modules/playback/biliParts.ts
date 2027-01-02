@@ -56,6 +56,19 @@ export function getCachedBiliVideoPageCount(bvid: string): number | null {
 // Reuse a pending lookup across pointer-down, double-click, the picker and the queue.
 const inFlight = new Map<string, Promise<BiliVideoPagesResult>>()
 
+export function seedBiliVideoPagesCache(bvid: string, pages: BiliVideoPageItem[]) {
+  const canonical = canonicalBilibiliBvid(bvid)
+  if (!canonical || !pages.length) return
+  if (pageCache.size >= PAGE_CACHE_MAX_SIZE && !pageCache.has(canonical)) {
+    const oldestKey = pageCache.keys().next().value
+    if (oldestKey) pageCache.delete(oldestKey)
+  }
+  pageCache.set(canonical, { pages, time: Date.now() })
+  for (const observer of pageObservers) {
+    try { observer(canonical, pages) } catch { /* ignore */ }
+  }
+}
+
 export function clearBiliVideoPagesCache() {
   pageCache.clear()
   inFlight.clear()
@@ -137,17 +150,58 @@ export function isSameTrackIdentity(a: TrackInfo | null | undefined, b: TrackInf
   return trackPlaybackIdentityKey(a) === trackPlaybackIdentityKey(b)
 }
 
-export function extractVideoTitle(track: TrackInfo | null | undefined): string {
+function extractAlbumResolvedRootCid(track: TrackInfo | null | undefined): string {
   if (!track) return ''
+  for (const album of extractAlbumStrings(track)) {
+    const parts = album.split('|')
+    if (
+      parts.length >= 5
+      && parts[0].trim().toLowerCase() === 'bilibili'
+      && (!parts[1].trim() || parts[1].trim() === '0')
+      && /^\d+$/.test(parts[parts.length - 1].trim())
+    ) {
+      return parts[parts.length - 1].trim()
+    }
+  }
+  return ''
+}
+
+function stripLeakedRootCidSuffix(title: string, rootCid: string): string {
+  const trimmed = title.trim()
+  if (!trimmed) return ''
+  if (rootCid && trimmed.endsWith(`|${rootCid}`)) {
+    return trimmed.slice(0, -(rootCid.length + 1)).trim()
+  }
+  return trimmed
+}
+
+export function extractExplicitVideoTitle(track: TrackInfo | null | undefined): string {
+  if (!track) return ''
+  const rootCid = extractAlbumResolvedRootCid(track)
   const saved = track.syncPayload?.submissionTitle
-  if (typeof saved === 'string' && saved.trim()) return saved.trim()
+  if (typeof saved === 'string' && saved.trim()) {
+    return stripLeakedRootCidSuffix(saved, rootCid)
+  }
   for (const album of extractAlbumStrings(track)) {
     const parts = album.split('|')
     if (parts.length >= 4 && parts[3].trim()) {
-      return parts.slice(3).join('|').trim()
+      const hasTrailingRootCid =
+        parts.length >= 5
+        && parts[0].trim().toLowerCase() === 'bilibili'
+        && (!parts[1].trim() || parts[1].trim() === '0')
+        && /^\d+$/.test(parts[parts.length - 1].trim())
+      const titleParts = hasTrailingRootCid ? parts.slice(3, -1) : parts.slice(3)
+      const joined = titleParts.join('|').trim()
+      if (joined) return joined
     }
   }
-  return track.title
+  return ''
+}
+
+export function extractVideoTitle(track: TrackInfo | null | undefined): string {
+  if (!track) return ''
+  const rootCid = extractAlbumResolvedRootCid(track)
+  return extractExplicitVideoTitle(track) || stripLeakedRootCidSuffix(track.title || '', rootCid)
 }
 
 export function buildBiliPartTracks(

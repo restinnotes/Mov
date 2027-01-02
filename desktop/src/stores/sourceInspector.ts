@@ -18,6 +18,7 @@ import {
   type SourceTrackLike,
 } from '@/modules/sourceInspector/identity'
 import { observeBiliSourceInfo } from '@/stores/classicalCatalog'
+import { seedBiliVideoPagesCache } from '@/modules/playback/biliParts'
 import { LruCache } from '@/modules/sourceInspector/lru'
 import {
   applyCommentPageFailure,
@@ -98,6 +99,9 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
   let requestedComments = false
   let currentIdentity: ReturnType<typeof extractBiliSourceIdentity> = null
   let currentCommentIdentity: CommentSourceIdentity | null = null
+  const MAX_CONCURRENT_AUTO_REPLIES = 3
+  let activeAutoReplyCount = 0
+  const pendingAutoReplies: Array<{ generation: number; trackGen: number; key: string; rpid: string }> = []
 
   const isBilibili = computed(() => provider.value === 'bilibili')
   const isNetease = computed(() => provider.value === 'netease')
@@ -129,9 +133,20 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
   function rememberInfo(key: string, value: BiliSourceInfo) {
     const entry = inspectorCache.peek(key) || { info: null, firstPage: null }
     inspectorCache.set(key, { ...entry, info: value })
-    if (!value.isTranslated) {
-      observeBiliSourceInfo(value)
+    if (value.bvid && value.pages && value.pages.length > 0) {
+      seedBiliVideoPagesCache(value.bvid, value.pages)
     }
+    const canonicalTitle = value.isTranslated
+      ? (value.originalTitle?.trim() || '')
+      : value.title?.trim()
+    observeBiliSourceInfo({
+      bvid: value.bvid,
+      avid: value.avid,
+      title: canonicalTitle || undefined,
+      owner: value.owner,
+      desc: value.isTranslated ? undefined : value.desc,
+      pages: value.pages,
+    })
   }
 
   async function fetchChapters(
@@ -252,14 +267,7 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
       if (generation !== trackGeneration || identityKey.value !== key) return
       commentList.value = applyCommentPageSuccess(commentList.value, page)
       if (commentList.value.page <= 1 && commentSort.value === 'featured') rememberFirstPage(key, page)
-      if (activeProvider === 'bilibili') {
-        // B 站保留默认展开回复的行为
-        for (const item of page.comments) {
-          if (item.rcount > 0 && !replyThreads.value[item.rpid]) {
-            toggleReplies(item)
-          }
-        }
-      }
+      autoExpandReplies(page.comments, generation, key)
     } catch {
       if (generation !== trackGeneration || identityKey.value !== key) return
       // 失败不清空已有 items，UI 按 ERROR 展示重试
@@ -281,6 +289,9 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
       // 同一个 BV 切换不同分 P 时，视频简介/评论复用，但章节必须按新分 P 的 cid 刷新
       if (identity && key) {
         currentIdentity = identity
+        if (infoStatus.value === 'error') {
+          retryInfo()
+        }
         const resolvedCid = identity.cid || info.value?.cid || null
         bindPartChapters(key, identity.bvid || info.value?.bvid || null, identity.avid || info.value?.avid || null, resolvedCid)
       }
@@ -300,6 +311,7 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
     replyTarget.value = null
     sending.value = false
     replyThreads.value = {}
+    pendingAutoReplies.length = 0
     showingOriginalInfo.value = false
     originalInfo.value = null
     originalInfoLoading.value = false
@@ -352,7 +364,13 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
     requestedComments = true
     const key = identityKey.value
     const activeProvider = provider.value
-    if (!key || !activeProvider || commentList.value.status !== 'IDLE') return
+    if (!key || !activeProvider) return
+    if (commentList.value.status !== 'IDLE') {
+      if (commentList.value.items.length > 0) {
+        autoExpandReplies(commentList.value.items, trackGeneration, key)
+      }
+      return
+    }
     commentList.value = startInitialLoad(COMMENT_PAGE_SIZE)
     if (activeProvider === 'bilibili') {
       const target = oid.value || info.value?.avid
@@ -376,6 +394,7 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
     const gen = trackGeneration
     commentsBusy = false
     replyThreads.value = {}
+    pendingAutoReplies.length = 0
     commentList.value = startInitialLoad(COMMENT_PAGE_SIZE)
     requestedComments = true
     const target = oid.value || info.value?.avid || 0
@@ -478,6 +497,93 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
     }
   }
 
+  function pumpAutoReplies() {
+    while (activeAutoReplyCount < MAX_CONCURRENT_AUTO_REPLIES && pendingAutoReplies.length > 0) {
+      const task = pendingAutoReplies.shift()!
+      if (task.trackGen !== trackGeneration || identityKey.value !== task.key) continue
+      const thread = replyThreads.value[task.rpid]
+      if (!thread || thread.generation !== task.generation || thread.status !== 'loading') continue
+      activeAutoReplyCount += 1
+      void fetchReplyPage(task.generation, task.key, task.rpid, 1, '').finally(() => {
+        activeAutoReplyCount = Math.max(0, activeAutoReplyCount - 1)
+        pumpAutoReplies()
+      })
+    }
+  }
+
+  function autoExpandReplies(comments: BiliCommentItem[], gen: number, key: string) {
+    if (gen !== trackGeneration || identityKey.value !== key) return
+    const activeProvider = provider.value
+    if (!activeProvider) return
+    for (const item of comments) {
+      const rpid = item.rpid
+      if (!rpid || replyThreads.value[rpid]) continue
+      const preview = item.repliesPreview ?? []
+      if (item.rcount <= 0 && preview.length === 0) continue
+
+      if (activeProvider === 'qq') {
+        if (preview.length > 0) {
+          replyThreads.value = {
+            ...replyThreads.value,
+            [rpid]: {
+              status: 'end',
+              items: [...preview],
+              page: 1,
+              hasMore: false,
+              cursor: '',
+              generation: 1,
+            },
+          }
+        }
+        continue
+      }
+
+      if (activeProvider === 'bilibili' && preview.length > 0 && preview.length >= item.rcount) {
+        replyThreads.value = {
+          ...replyThreads.value,
+          [rpid]: {
+            status: 'end',
+            items: [...preview],
+            page: 1,
+            hasMore: false,
+            cursor: '',
+            generation: 1,
+          },
+        }
+        continue
+      }
+
+      if (item.rcount <= 0) {
+        replyThreads.value = {
+          ...replyThreads.value,
+          [rpid]: {
+            status: 'end',
+            items: [...preview],
+            page: 1,
+            hasMore: false,
+            cursor: '',
+            generation: 1,
+          },
+        }
+        continue
+      }
+
+      replyThreads.value = {
+        ...replyThreads.value,
+        [rpid]: {
+          status: 'loading',
+          items: [...preview],
+          page: 0,
+          hasMore: true,
+          cursor: '',
+          generation: 1,
+        },
+      }
+      pendingAutoReplies.push({ generation: 1, trackGen: gen, key, rpid })
+    }
+    pumpAutoReplies()
+  }
+
   async function fetchReplyPage(threadGeneration: number, key: string, rpid: string, pageNum: number, cursor = '') {
     const activeProvider = provider.value
     if (!activeProvider) return
@@ -488,7 +594,7 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
         if (!targetOid || targetOid <= 0) return
         page = await invoke<BiliCommentPage>('get_bili_comment_replies', {
           oid: targetOid,
-          root: Number(rpid),
+          root: rpid,
           pn: pageNum,
           ps: REPLY_PAGE_SIZE,
         })
@@ -510,12 +616,23 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
     }
     const current = replyThreads.value[rpid]
     if (!current || current.generation !== threadGeneration || identityKey.value !== key) return
-    const seen = new Set(current.items.map(item => item.rpid))
-    const merged = [...current.items]
-    for (const item of page.comments) {
-      if (!item.rpid || seen.has(item.rpid)) continue
-      seen.add(item.rpid)
-      merged.push(item)
+    let merged: BiliCommentItem[]
+    if (pageNum === 1 && page.comments.length > 0) {
+      const seen = new Set<string>()
+      merged = []
+      for (const item of page.comments) {
+        if (!item.rpid || seen.has(item.rpid)) continue
+        seen.add(item.rpid)
+        merged.push(item)
+      }
+    } else {
+      const seen = new Set(current.items.map(item => item.rpid))
+      merged = [...current.items]
+      for (const item of page.comments) {
+        if (!item.rpid || seen.has(item.rpid)) continue
+        seen.add(item.rpid)
+        merged.push(item)
+      }
     }
     replyThreads.value = {
       ...replyThreads.value,
@@ -534,28 +651,30 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
   function toggleReplies(comment: BiliCommentItem) {
     const key = identityKey.value
     const activeProvider = provider.value
-    if (!key || !activeProvider || comment.rcount <= 0) return
+    const preview = comment.repliesPreview ?? []
+    if (!key || !activeProvider || (comment.rcount <= 0 && preview.length === 0)) return
     const rpid = comment.rpid
     const existing = replyThreads.value[rpid]
     if (existing && existing.status !== 'collapsed') {
       replyThreads.value = { ...replyThreads.value, [rpid]: { ...existing, status: 'collapsed' } }
       return
     }
-    if (existing && existing.items.length > 0) {
+    if (existing && existing.items.length > 0 && existing.page > 0) {
       replyThreads.value = {
         ...replyThreads.value,
         [rpid]: { ...existing, status: existing.hasMore ? 'ready' : 'end' },
       }
       return
     }
-    if (activeProvider === 'qq') {
+    if (activeProvider === 'qq' || (activeProvider === 'bilibili' && preview.length > 0 && preview.length >= comment.rcount)) {
       replyThreads.value = {
         ...replyThreads.value,
         [rpid]: {
           status: 'end',
-          items: [...(comment.repliesPreview ?? [])],
+          items: [...preview],
           page: 1,
           hasMore: false,
+          cursor: '',
           generation: (existing?.generation ?? 0) + 1,
         },
       }
@@ -564,7 +683,29 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
     const generation = (existing?.generation ?? 0) + 1
     replyThreads.value = {
       ...replyThreads.value,
-      [rpid]: { status: 'loading', items: [], page: 0, hasMore: true, cursor: '', generation },
+      [rpid]: { status: 'loading', items: [...preview], page: 0, hasMore: true, cursor: '', generation },
+    }
+    void fetchReplyPage(generation, key, rpid, 1, '')
+  }
+
+  function retryReplies(comment: BiliCommentItem) {
+    const key = identityKey.value
+    const activeProvider = provider.value
+    if (!key || !activeProvider || activeProvider === 'qq') return
+    const rpid = comment.rpid
+    const existing = replyThreads.value[rpid]
+    const generation = (existing?.generation ?? 0) + 1
+    const baseItems = existing?.items?.length ? existing.items : (comment.repliesPreview ?? [])
+    replyThreads.value = {
+      ...replyThreads.value,
+      [rpid]: {
+        status: 'loading',
+        items: [...baseItems],
+        page: 0,
+        hasMore: true,
+        cursor: '',
+        generation,
+      },
     }
     void fetchReplyPage(generation, key, rpid, 1, '')
   }
@@ -695,6 +836,7 @@ export const useSourceInspectorStore = defineStore('sourceInspector', () => {
     loadMore,
     retry,
     toggleReplies,
+    retryReplies,
     loadMoreReplies,
     setReplyTarget,
     sendComment,

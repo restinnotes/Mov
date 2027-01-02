@@ -126,6 +126,48 @@ export function restorePersistedPlaybackQueue<T extends PlaybackStateTrackIdenti
   }
 }
 
+export function remapPersistedIndices(
+  rawIndices: unknown,
+  rawToRestored: ReadonlyMap<number, number>,
+  queueLength: number,
+  excludeIndex?: number,
+): number[] {
+  if (!Array.isArray(rawIndices)) return []
+  const seen = new Set<number>()
+  const out: number[] = []
+  for (const raw of rawIndices) {
+    if (typeof raw !== 'number' || !Number.isInteger(raw)) continue
+    const mapped = rawToRestored.get(raw)
+    if (mapped === undefined || mapped < 0 || mapped >= queueLength) continue
+    if (excludeIndex !== undefined && mapped === excludeIndex) continue
+    if (seen.has(mapped)) continue
+    seen.add(mapped)
+    out.push(mapped)
+  }
+  return out
+}
+
+export function buildRawToRestoredIndexMap<T extends PlaybackStateTrackIdentity>(
+  rawQueue: unknown,
+  normalizeTrack: (raw: unknown) => T,
+  canRestoreTrack: (track: T) => boolean,
+): Map<number, number> {
+  const map = new Map<number, number>()
+  if (!Array.isArray(rawQueue)) return map
+  let retainedCount = 0
+  for (let rawIndex = 0; rawIndex < rawQueue.length; rawIndex += 1) {
+    try {
+      const track = normalizeTrack(rawQueue[rawIndex])
+      if (!canRestoreTrack(track)) continue
+      map.set(rawIndex, retainedCount)
+      retainedCount += 1
+    } catch {
+      // skip invalid entries
+    }
+  }
+  return map
+}
+
 function findTrackIndex<T extends PlaybackStateTrackIdentity>(
   queue: readonly T[],
   currentTrackId: string,

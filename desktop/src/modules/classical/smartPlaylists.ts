@@ -95,14 +95,23 @@ export function statToTrackInfo(item: TrackStat): TrackInfo | null {
 
   // 1. Bilibili：优先从 album 或 id 解析真实 BVID / CID / 投稿标题
   const biliAlbum = album.match(/^Bilibili\|(\d*)\|([^|]+)(?:\|(.*))?$/i)
+  const cidOnlyAlbum = !biliAlbum ? album.match(/^Bilibili\|(\d+)$/i) : null
   const idBili = rawId.match(/^bilibili:([^:]+)/i)
   const bvid = canonicalBilibiliBvid(biliAlbum?.[2] || idBili?.[1] || '')
   if (bvid || album.startsWith('Bilibili|') || rawId.startsWith('bilibili:')) {
-    const cidStr = biliAlbum?.[1]?.trim() || ''
+    const cidStr = (biliAlbum?.[1] || cidOnlyAlbum?.[1] || '').trim()
     const cid = cidStr ? Number(cidStr) : 0
     const hasCid = Number.isSafeInteger(cid) && cid > 0
-    const submissionTitle = biliAlbum?.[3]?.trim() || ''
-    const resolvedId = bvid ? `bilibili:${bvid}` : (rawId.startsWith('bilibili:') ? rawId : `bilibili:${rawId}`)
+    const rawParts = album.split('|')
+    const hasTrailingRootCid = rawParts.length >= 5 && /^\d+$/.test(rawParts[rawParts.length - 1].trim())
+    const submissionTitle = (hasTrailingRootCid ? rawParts.slice(3, -1).join('|') : (biliAlbum?.[3] || '')).trim()
+    const validRawId = rawId && rawId !== '0' ? rawId : ''
+    const resolvedId = bvid
+      ? `bilibili:${bvid}`
+      : (validRawId.startsWith('bilibili:')
+          ? validRawId
+          : (validRawId ? `bilibili:${validRawId}` : (hasCid ? `bilibili:cid:${cid}` : '')))
+    if (!resolvedId) return null
     return {
       id: resolvedId,
       title: item.name || submissionTitle || resolvedId,
@@ -200,10 +209,49 @@ export function mergeListeningSources(
   historyEntries: PlayedEntry[],
 ): ListeningTrackItem[] {
   const merged = new Map<string, ListeningTrackItem>()
+  const biliByCid = new Map<number, TrackInfo>()
 
+  const rememberBiliWithBvid = (track: TrackInfo) => {
+    const bvid = extractTrackBvid(track)
+    const cid = extractTrackCid(track)
+    if (bvid && cid && !biliByCid.has(cid)) biliByCid.set(cid, track)
+  }
+
+  for (const entry of historyEntries) {
+    if (entry?.track) rememberBiliWithBvid(entry.track)
+  }
+  const normalizedStats: Array<{ stat: TrackStat; track: TrackInfo }> = []
   for (const stat of statsItems) {
     const track = statToTrackInfo(stat)
     if (!track || !track.title.trim()) continue
+    rememberBiliWithBvid(track)
+    normalizedStats.push({ stat, track })
+  }
+
+  const healBiliTrackByCid = (track: TrackInfo): TrackInfo => {
+    if (extractTrackBvid(track)) return track
+    const cid = extractTrackCid(track)
+    if (!cid) return track
+    const donor = biliByCid.get(cid)
+    if (!donor) return track
+    const donorBvid = extractTrackBvid(donor)
+    if (!donorBvid) return track
+    return {
+      ...track,
+      id: `bilibili:${donorBvid}`,
+      album: donor.album || track.album,
+      coverUrl: track.coverUrl || donor.coverUrl,
+      syncPayload: {
+        ...donor.syncPayload,
+        ...track.syncPayload,
+        bvid: donorBvid,
+        subAudioId: String(cid),
+      },
+    }
+  }
+
+  for (const { stat, track: rawTrack } of normalizedStats) {
+    const track = healBiliTrackByCid(rawTrack)
     const key = canonicalListeningKey(track)
     const existing = merged.get(key)
     const listenMs = Math.max(0, Number(stat.totalListenMs || 0))

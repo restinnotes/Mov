@@ -31,6 +31,15 @@ export interface PlaybackAudioInfo {
   specLabel?: string
 }
 
+export interface BiliLoudnessMetadata {
+  measuredI?: number | null
+  measuredLra?: number | null
+  measuredTp?: number | null
+  targetTp?: number | null
+  normalTargetI?: number | null
+  highDynamicTargetI?: number | null
+}
+
 export interface ResolvedPlaybackSource {
   type: 'success'
   url: string
@@ -44,6 +53,7 @@ export interface ResolvedPlaybackSource {
   cacheKey: string
   source: PlaybackSourceKind
   qualityKey: string
+  biliLoudness?: BiliLoudnessMetadata
 
   // 兼容现有播放状态和设置页展示字段
   bitrate?: number
@@ -158,17 +168,36 @@ export function canonicalizePlaybackTrack(track: TrackInfo): TrackInfo {
   if (!sourceId) return track
 
   const cid = kind === 'bilibili' ? bilibiliCid(track) : undefined
-  const originalTitle = cid && track.album?.split('|').slice(3).join('|').trim()
-  const preservedBiliAlbum = cid
-    && track.album?.match(/^Bilibili\|(\d+)\|[^|]+/i)?.[1] === cid
+  const explicitBvid = kind === 'bilibili' ? extractTrackBvid(track) : null
+  const albumParts = cid && track.album?.startsWith('Bilibili|') ? track.album.split('|') : []
+  const trailingRootCid = albumParts.length >= 5 && /^\d+$/.test(albumParts[albumParts.length - 1].trim())
+    ? albumParts[albumParts.length - 1].trim()
+    : ''
+  const rawTitleParts = trailingRootCid ? albumParts.slice(3, -1) : albumParts.slice(3)
+  const originalTitle = rawTitleParts.join('|').trim() || undefined
+  const hasMatchingFullAlbum = Boolean(
+    cid && track.album?.match(/^Bilibili\|(\d+)\|[^|]+/i)?.[1] === cid,
+  )
+  const preservedBiliAlbum = hasMatchingFullAlbum
     ? track.album
-    : (cid ? `Bilibili|${cid}` : track.album)
+    : cid && explicitBvid
+      ? `Bilibili|${cid}|${explicitBvid}${originalTitle ? `|${originalTitle}` : ''}`
+      : (cid ? `Bilibili|${cid}` : track.album)
+  const nextPayload = (originalTitle && !track.syncPayload?.submissionTitle)
+    || (explicitBvid && !track.syncPayload?.bvid)
+    || (cid && !track.syncPayload?.subAudioId)
+    ? {
+        ...track.syncPayload,
+        ...(explicitBvid && !track.syncPayload?.bvid ? { bvid: explicitBvid } : {}),
+        ...(cid && !track.syncPayload?.subAudioId ? { subAudioId: cid } : {}),
+        ...(originalTitle && !track.syncPayload?.submissionTitle ? { submissionTitle: originalTitle } : {}),
+      }
+    : track.syncPayload
   return {
     ...track,
     id: `${kind}:${sourceId}`,
     source: kind,
-    ...(originalTitle && !track.syncPayload?.submissionTitle
-      ? { syncPayload: { ...track.syncPayload, submissionTitle: originalTitle } } : {}),
+    ...(nextPayload ? { syncPayload: nextPayload } : {}),
     album: preservedBiliAlbum,
   }
 }
@@ -464,6 +493,7 @@ function createSuccess(
     qualityKey?: string
     cacheKey?: string
     cacheKeyOverride?: string
+    biliLoudness?: BiliLoudnessMetadata
     bitrate?: number
     codec?: string
     format?: string
@@ -494,6 +524,7 @@ function createSuccess(
     cacheKey,
     source,
     qualityKey,
+    biliLoudness: values.biliLoudness,
     bitrate: values.bitrate,
     codec: values.codec ?? audioInfo?.codecLabel,
     format: values.format,
@@ -643,7 +674,8 @@ function resolveBilibili(
   options: PlaybackResolveOptions = {},
 ): Promise<ResolvedPlaybackSource | null> {
   const explicitBvid = extractTrackBvid(track)
-  const biliId = explicitBvid || trackValue(track, 'bilibili')
+  const rawBiliId = explicitBvid || trackValue(track, 'bilibili')
+  const biliId = rawBiliId.startsWith('cid:') || rawBiliId === '0' ? '' : rawBiliId
   const isAvid = !explicitBvid && /^\d+$/.test(biliId)
   const cid = bilibiliCid(track)
   const quality = settings.biliQuality
@@ -656,6 +688,7 @@ function resolveBilibili(
     durationMs?: number
     partTitle?: string
     cid?: number
+    loudness?: BiliLoudnessMetadata
   }>('get_bili_audio_url', {
     bvid: isAvid ? '' : biliId,
     avid: isAvid ? Number.parseInt(biliId, 10) : null,
@@ -690,6 +723,7 @@ function resolveBilibili(
       mimeType,
       qualityKey: quality,
       cacheKey: stablePlaybackCacheKey(track, 'bilibili', quality),
+      biliLoudness: result.loudness,
       audioInfo: {
         source: 'bilibili',
         qualityKey: quality,
@@ -711,6 +745,8 @@ interface YoutubeAudioStream {
   bitrate: number
   mime_type: string
   content_length?: number
+  is_drc?: boolean
+  loudness_db?: number
 }
 
 function resolveYoutube(
@@ -759,13 +795,15 @@ function orderYoutubeStreams(
   streams: YoutubeAudioStream[],
   quality: string,
 ): YoutubeAudioStream[] {
-  // 桌面 rodio/symphonia 当前未启用 opus, 始终优先 audio/mp4(AAC)
-  // quality 只在同 mime 档内调节码率, 不能把 webm/opus 抬到 m4a 前面
+  // 桌面 rodio/symphonia 当前未启用 opus, 始终优先 audio/mp4(AAC)，
+  // 且同格式内优先非 DRC（未压缩动态）音轨
   const sorted = streams
     .filter(stream => isDirectStreamUrl(stream.url))
     .sort((a, b) => {
       const scoreDiff = youtubeMimeScore(b.mime_type) - youtubeMimeScore(a.mime_type)
       if (scoreDiff !== 0) return scoreDiff
+      const drcDiff = Number(Boolean(a.is_drc)) - Number(Boolean(b.is_drc))
+      if (drcDiff !== 0) return drcDiff
       return b.bitrate - a.bitrate
     })
   if (sorted.length <= 1) return sorted

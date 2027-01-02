@@ -2,7 +2,7 @@
 // BootstrapDictionary, and basicSource().
 
 import type { TrackInfo } from '@/stores/player'
-import { extractTrackBvid, extractTrackCid, extractVideoTitle } from '../playback/biliParts.ts'
+import { extractExplicitVideoTitle, extractTrackBvid, extractTrackCid } from '../playback/biliParts.ts'
 import { biliDescriptionCredits, biliPartCatalogue, biliPartDescriptionHeading } from './biliCredits.ts'
 import { normalizeCatalogKey } from './catalogFold.ts'
 import {
@@ -1320,6 +1320,24 @@ export function isBilibiliTrackLike(track: Pick<TrackInfo, 'id' | 'source' | 'al
   )
 }
 
+export function singleBiliTitleFromEvidence(
+  track: Pick<TrackInfo, 'id' | 'title' | 'album' | 'source' | 'syncPayload'> | null | undefined,
+  observed?: ObservedBiliEvidence | null,
+): string | null {
+  if (!track || !isBilibiliTrackLike(track)) return null
+  const customName = typeof track.syncPayload?.customName === 'string'
+    ? track.syncPayload.customName.trim()
+    : ''
+  if (customName) return null
+  const pages = observed?.pages
+  if (!pages || pages.length !== 1) return null
+  const onlyPage = pages[0]
+  const cid = extractTrackCid(track as TrackInfo)
+  if (cid && onlyPage.cid > 0 && onlyPage.cid !== cid) return null
+  const title = observed?.title?.trim() || extractExplicitVideoTitle(track as TrackInfo)
+  return title || null
+}
+
 export function basicSourceFromTrack(
   track: TrackInfo,
   description = '',
@@ -1363,11 +1381,13 @@ export function basicSourceFromTrack(
           ? explicitPageNum
           : null
 
-    const parentFromTrack = extractVideoTitle(track)
-    const parentTitle = (observed?.title?.trim() || (parentFromTrack !== baseRecordingTitle ? parentFromTrack : '')).slice(0, 1024)
-    const partTitle = (matchedPage?.part?.trim() || recordingTitle).slice(0, 512)
+    const isSinglePart = observed?.pages?.length === 1
+    const singleTitle = singleBiliTitleFromEvidence(track, observed)
+    const parentFromTrack = extractExplicitVideoTitle(track)
+    const parentTitle = (observed?.title?.trim() || (parentFromTrack && parentFromTrack !== baseRecordingTitle ? parentFromTrack : '')).slice(0, 1024)
+    const partTitle = (singleTitle || (!isSinglePart ? matchedPage?.part?.trim() : '') || recordingTitle).slice(0, 512)
     const partCatalogue =
-      partIndex !== null && pagesByPage.size > 0
+      partIndex !== null && pagesByPage.size > 1
         ? biliPartCatalogue(partTitle, partIndex, () => pagesByPage)
         : ''
 

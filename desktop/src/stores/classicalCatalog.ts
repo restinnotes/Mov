@@ -18,6 +18,7 @@ import {
 } from '@/modules/classical/smartPlaylists'
 import {
   basicSourceFromTrack,
+  singleBiliTitleFromEvidence,
   type ObservedBiliEvidence,
 } from '@/modules/classical/recognitionEngine'
 import { ClassicalDisplayNormalizer } from '@/modules/classical/displayNormalizer'
@@ -35,8 +36,8 @@ import type {
   RecordingRecognition,
 } from '@/modules/classical/types'
 
-const MAX_OBSERVED_BILI = 96
-const MAX_PERSISTED_BILI_PAGES = 64
+const MAX_OBSERVED_BILI = 160
+const MAX_PERSISTED_BILI_PAGES = 128
 const OBSERVED_BILI_STORAGE_KEY = 'mov.observed-bili-pages.v1'
 const MAX_CACHE_ENTRIES = 512
 
@@ -44,6 +45,19 @@ const MAX_CACHE_ENTRIES = 512
 // passively record already-fetched video metadata without circular Pinia imports.
 const observedBiliMap = new Map<string, ObservedBiliEvidence>()
 const evidenceListeners = new Set<() => void>()
+export type ObservedBiliDetailListener = (bvid: string, evidence: ObservedBiliEvidence) => void
+const observedDetailListeners = new Set<ObservedBiliDetailListener>()
+
+export function registerObservedBiliListener(listener: ObservedBiliDetailListener): () => void {
+  observedDetailListeners.add(listener)
+  return () => observedDetailListeners.delete(listener)
+}
+
+function isPersistableObservedBili(entry: ObservedBiliEvidence | null | undefined): boolean {
+  if (!entry || typeof entry.bvid !== 'string' || !Array.isArray(entry.pages)) return false
+  if (entry.pages.length > 1) return true
+  return entry.pages.length === 1 && Boolean(entry.title?.trim())
+}
 
 try {
   const raw = localStorage.getItem(OBSERVED_BILI_STORAGE_KEY)
@@ -51,7 +65,7 @@ try {
     const parsed = JSON.parse(raw)
     if (Array.isArray(parsed)) {
       for (const entry of parsed.slice(-MAX_PERSISTED_BILI_PAGES)) {
-        if (entry && typeof entry.bvid === 'string' && Array.isArray(entry.pages) && entry.pages.length > 1) {
+        if (isPersistableObservedBili(entry)) {
           observedBiliMap.set(entry.bvid, entry)
         }
       }
@@ -61,10 +75,17 @@ try {
 
 function persistObservedBiliPages() {
   try {
-    const multiPart = Array.from(observedBiliMap.values())
-      .filter(e => e.pages && e.pages.length > 1)
+    const persistable = Array.from(observedBiliMap.values())
+      .filter(isPersistableObservedBili)
       .slice(-MAX_PERSISTED_BILI_PAGES)
-    localStorage.setItem(OBSERVED_BILI_STORAGE_KEY, JSON.stringify(multiPart))
+      .map(entry => ({
+        bvid: entry.bvid,
+        ...(entry.aid ? { aid: entry.aid } : {}),
+        ...(entry.title ? { title: entry.title } : {}),
+        ...(entry.uploader ? { uploader: entry.uploader } : {}),
+        pages: entry.pages,
+      }))
+    localStorage.setItem(OBSERVED_BILI_STORAGE_KEY, JSON.stringify(persistable))
   } catch { /* Storage quota exceeded or unavailable; keep in-memory cache intact. */ }
 }
 
@@ -88,10 +109,13 @@ function touchObserved(bvid: string, updater: (prev?: ObservedBiliEvidence) => O
     const oldest = observedBiliMap.keys().next().value
     if (oldest) observedBiliMap.delete(oldest)
   }
-  if (next.pages && next.pages.length > 1) {
+  if (isPersistableObservedBili(next)) {
     persistObservedBiliPages()
   }
   for (const fn of evidenceListeners) fn()
+  for (const fn of observedDetailListeners) {
+    try { fn(canonical, next) } catch { /* ignore */ }
+  }
 }
 
 export function observeBiliSourceInfo(info: {
@@ -100,15 +124,24 @@ export function observeBiliSourceInfo(info: {
   title?: string | null
   owner?: string | null
   desc?: string | null
+  pages?: BiliVideoPageItem[]
 }): void {
   if (!info.bvid) return
+  const normalizedPages = info.pages?.length
+    ? info.pages.map(p => ({
+      page: p.page,
+      cid: p.cid,
+      part: (p.originalPart || '').trim() || p.part,
+      duration: p.duration,
+    }))
+    : undefined
   touchObserved(info.bvid, prev => ({
     bvid: canonicalBilibiliBvid(info.bvid!) || info.bvid!,
     aid: info.avid || prev?.aid,
     title: info.title?.trim() || prev?.title,
     uploader: info.owner?.trim() || prev?.uploader,
     description: info.desc ?? prev?.description,
-    pages: prev?.pages,
+    pages: normalizedPages ?? prev?.pages,
   }))
 }
 
@@ -120,7 +153,12 @@ export function observeBiliVideoPages(bvid: string, pages: BiliVideoPageItem[]):
     title: prev?.title,
     uploader: prev?.uploader,
     description: prev?.description,
-    pages: pages.map(p => ({ page: p.page, cid: p.cid, part: p.part, duration: p.duration })),
+    pages: pages.map(p => ({
+      page: p.page,
+      cid: p.cid,
+      part: (p.originalPart || '').trim() || p.part,
+      duration: p.duration,
+    })),
   }))
 }
 
@@ -261,8 +299,38 @@ export const useClassicalCatalogStore = defineStore('classicalCatalog', () => {
     }
   }
 
+  function singleBiliTitleForTrack(track: TrackInfo | null | undefined): string | null {
+    void evidenceGeneration.value
+    if (!track) return null
+    const bvid = extractTrackBvid(track)
+    if (!bvid) return null
+    return singleBiliTitleFromEvidence(track, getObservedBiliEvidence(bvid))
+  }
+
+  function displayTitleForTrack(track: TrackInfo | null | undefined): string {
+    if (!track) return ''
+    const repaired = singleBiliTitleForTrack(track)
+    if (repaired) return repaired
+    const raw = (track.title || '').trim()
+    const album = typeof track.album === 'string' ? track.album : ''
+    const parts = album.split('|')
+    if (
+      parts.length >= 5
+      && parts[0].trim().toLowerCase() === 'bilibili'
+      && (!parts[1].trim() || parts[1].trim() === '0')
+      && /^\d+$/.test(parts[parts.length - 1].trim())
+    ) {
+      const rootCid = parts[parts.length - 1].trim()
+      if (raw.endsWith(`|${rootCid}`)) {
+        return raw.slice(0, -(rootCid.length + 1)).trim()
+      }
+    }
+    return raw
+  }
+
   /**
-   * Foreground display helper: faithfully preserves the original track title without rewriting.
+   * Foreground display helper: faithfully preserves the original track title without rewriting,
+   * while repairing legacy single-P Bilibili rows whose stored title is the raw pagelist filename.
    * Background recognition (`recognizeTrack`, `rawDisplayForTrack`, `matchesQuery`) remains active
    * for smart playlists, listening stats, cross-version aggregation, and multilingual search.
    */
@@ -271,7 +339,7 @@ export const useClassicalCatalogStore = defineStore('classicalCatalog', () => {
     _opts?: { description?: string; language?: ClassicalMetadataLanguage },
   ): ClassicalDisplayFields {
     if (!track) return originalDisplayFields('')
-    return originalDisplayFields(track.title || '')
+    return originalDisplayFields(displayTitleForTrack(track))
   }
 
   /**
@@ -363,6 +431,8 @@ export const useClassicalCatalogStore = defineStore('classicalCatalog', () => {
     ensureLoaded,
     recognizeTrack,
     rawDisplayForTrack,
+    singleBiliTitleForTrack,
+    displayTitleForTrack,
     displayForTrack,
     displayForTitle,
     matchesQuery,

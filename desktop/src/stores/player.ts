@@ -12,6 +12,7 @@ import {
 } from './settings'
 import { useDownloadStore } from './download'
 import { useListenTogetherStore } from './listenTogether'
+import { useTrackGainStore } from './trackGain'
 import i18n from '@/i18n'
 import { ClassicalLowPower } from '@/classical'
 import {
@@ -37,11 +38,20 @@ import {
   resolvePlaybackFailureAdvanceAction,
 } from '@/modules/playback/playbackPolicy'
 import {
+  findExistingBiliPartJumpIndex,
+  findSameListRowIndex,
+  hasActiveCuratedOrEditedBiliGroup,
+  planMergeSplitBiliGroup,
   planQueueInsertion,
+  planSameListReinsertIndex,
   remapIndexAfterMove,
+  remapIndexAfterRangeMove,
   reorderQueueItems,
+  reorderQueueRange,
   resolvePlaybackQueueStartIndex,
+  type QueueBiliGroupMeta,
 } from '@/modules/playback/playbackQueue'
+import { storedPart } from '@/modules/sourceInspector/originalVideo'
 import {
   isPlaybackSeekCompletionCurrent,
   resolvePlaybackLoadStart,
@@ -53,11 +63,15 @@ import {
 import { createLogger } from '@/utils/logger'
 import { formatTimeMs as formatTime } from '@/utils/timeFormat'
 import { getTrackCoverUrl } from '@/utils/trackCover'
+import { fetchPlatformTrackCoverUrl } from '@/modules/playback/coverBackfill'
 import {
   buildPersistedPlaybackQueue,
+  buildRawToRestoredIndexMap,
+  remapPersistedIndices,
   restorePersistedPlaybackQueue,
 } from '@/modules/playback/playerState'
 import {
+  extractExplicitVideoTitle,
   extractTrackBvid,
   extractTrackCid,
   extractVideoTitle,
@@ -66,6 +80,14 @@ import {
   isSameTrackIdentity,
   trackPlaybackIdentityKey,
 } from '@/modules/playback/biliParts'
+import {
+  singleBiliTitleFromEvidence,
+  type ObservedBiliEvidence,
+} from '@/modules/classical/recognitionEngine'
+import {
+  getObservedBiliEvidence,
+  registerObservedBiliListener,
+} from './classicalCatalog'
 import { summarizeLogError } from '@/utils/logSanitizer'
 
 const log = createLogger('player')
@@ -533,6 +555,83 @@ export const usePlayerStore = defineStore('player', () => {
     return Date.now() < _remoteSyncGuardUntil
   }
 
+  let sourceKey = ''
+  let manualNext: number[] = []
+  let biliGroupMeta: Array<QueueBiliGroupMeta | undefined> = []
+  let biliGroupSeq = 0
+  const queueReplaceGeneration = ref(0)
+
+  function createBiliGroupMeta(bvid: string, complete: boolean, edited = false): QueueBiliGroupMeta {
+    return { groupId: `${bvid}#${++biliGroupSeq}`, complete, edited }
+  }
+
+  function initBiliGroupMetaForQueue(tracks: readonly TrackInfo[], completeRuns = false) {
+    biliGroupMeta = new Array(tracks.length).fill(undefined)
+    let i = 0
+    while (i < tracks.length) {
+      const bvid = extractTrackBvid(tracks[i])
+      if (!bvid) {
+        i += 1
+        continue
+      }
+      let end = i + 1
+      while (end < tracks.length && extractTrackBvid(tracks[end]) === bvid) {
+        end += 1
+      }
+      if (end - i >= 2) {
+        const meta = createBiliGroupMeta(bvid, completeRuns, false)
+        for (let k = i; k < end; k += 1) biliGroupMeta[k] = meta
+      }
+      i = end
+    }
+  }
+
+  function cloneBiliGroupMeta(metaList: ReadonlyArray<QueueBiliGroupMeta | undefined>): Array<QueueBiliGroupMeta | undefined> {
+    const clones = new Map<string, QueueBiliGroupMeta>()
+    return metaList.map(meta => {
+      if (!meta) return undefined
+      let copy = clones.get(meta.groupId)
+      if (!copy) {
+        copy = { ...meta }
+        clones.set(meta.groupId, copy)
+      }
+      return copy
+    })
+  }
+
+  function markBiliGroupEditedAt(index: number) {
+    const meta = biliGroupMeta[index]
+    if (meta) meta.edited = true
+  }
+
+  function cleanManualNext() {
+    const seen = new Set<number>()
+    manualNext = manualNext.filter(i => {
+      if (i < 0 || i >= queue.value.length || i === queueIndex.value || seen.has(i)) return false
+      seen.add(i)
+      return true
+    })
+  }
+
+  function resolveNextTrackIndex(force = false): number {
+    if (!queue.value.length) return -1
+    cleanManualNext()
+    if (manualNext.length > 0) return manualNext[0]
+    if (shuffleEnabled.value) {
+      if (shuffleFuture.length > 0) return shuffleFuture[shuffleFuture.length - 1]
+      if (shuffleBag.length > 0) return shuffleBag[0]
+      return -1
+    }
+    const nextIndex = queueIndex.value + 1
+    if (nextIndex < queue.value.length) return nextIndex
+    return (force || repeatMode.value === 'all') ? 0 : -1
+  }
+
+  function isScheduledNext(index: number): boolean {
+    cleanManualNext()
+    return manualNext.length > 0 && manualNext[0] === index
+  }
+
   // 状态持久化函数
   function persistedPlayerState(compact = false): Record<string, any> {
     const settings = useSettingsStore()
@@ -545,6 +644,30 @@ export const usePlayerStore = defineStore('player', () => {
     const state: Record<string, any> = {
       ...persistedQueue,
       volume: volume.value,
+    }
+    if (!compact) {
+      if (sourceKey) state.sourceKey = sourceKey
+      cleanManualNext()
+      if (manualNext.length) state.manualNext = manualNext.slice()
+      const groupRuns: Array<{ groupId: string; complete: boolean; edited: boolean; indices: number[] }> = []
+      const runMap = new Map<string, { groupId: string; complete: boolean; edited: boolean; indices: number[] }>()
+      for (let i = 0; i < biliGroupMeta.length; i += 1) {
+        const meta = biliGroupMeta[i]
+        if (!meta) continue
+        let entry = runMap.get(meta.groupId)
+        if (!entry) {
+          entry = { groupId: meta.groupId, complete: meta.complete, edited: meta.edited, indices: [] }
+          runMap.set(meta.groupId, entry)
+          groupRuns.push(entry)
+        }
+        entry.indices.push(i)
+      }
+      if (groupRuns.length) state.biliGroups = groupRuns
+      if (settings.keepPlaybackMode && shuffleEnabled.value) {
+        state.shuffleBag = shuffleBag.slice()
+        state.shuffleHistory = shuffleHistory.slice()
+        state.shuffleFuture = shuffleFuture.slice()
+      }
     }
     if (settings.keepProgress) {
       state.positionMs = currentRenderedPosition()
@@ -657,6 +780,7 @@ export const usePlayerStore = defineStore('player', () => {
       const state = JSON.parse(raw)
       const settings = useSettingsStore()
 
+      const canRestore = (track: TrackInfo) => !!track.id && (!!track.audioUrl || !track.id.startsWith('local:'))
       const restored = restorePersistedPlaybackQueue(
         state.queue,
         state.queueIndex,
@@ -664,15 +788,35 @@ export const usePlayerStore = defineStore('player', () => {
         state.currentTrackId,
         state.currentTrackPlaylistKey,
         normalizeTrack,
-        track => !!track.id && (!!track.audioUrl || !track.id.startsWith('local:')),
+        canRestore,
         state.currentTrackCid,
       )
+      const rawToRestored = buildRawToRestoredIndexMap(state.queue, normalizeTrack, canRestore)
       queue.value = restored.queue
       queueIndex.value = restored.queueIndex
       currentTrack.value = restored.currentTrack
       _needsReload = restored.hasPlaybackSession
       // 恢复的是可见播放上下文；音频后端会在用户再次点击播放时装载
       hasPlaybackSession.value = restored.hasPlaybackSession
+
+      sourceKey = typeof state.sourceKey === 'string' ? state.sourceKey : ''
+      manualNext = remapPersistedIndices(state.manualNext, rawToRestored, queue.value.length, queueIndex.value)
+      biliGroupMeta = new Array(queue.value.length).fill(undefined)
+      if (Array.isArray(state.biliGroups) && state.biliGroups.length > 0) {
+        for (const rawGroup of state.biliGroups) {
+          if (!rawGroup || typeof rawGroup.groupId !== 'string') continue
+          const indices = remapPersistedIndices(rawGroup.indices, rawToRestored, queue.value.length)
+          if (indices.length === 0) continue
+          const meta: QueueBiliGroupMeta = {
+            groupId: rawGroup.groupId,
+            complete: !!rawGroup.complete,
+            edited: !!rawGroup.edited,
+          }
+          for (const idx of indices) biliGroupMeta[idx] = meta
+        }
+      } else {
+        initBiliGroupMetaForQueue(queue.value)
+      }
 
       if (settings.keepProgress) {
         let restoredPos = typeof state.positionMs === 'number' ? state.positionMs : null
@@ -681,9 +825,13 @@ export const usePlayerStore = defineStore('player', () => {
           if (progressRaw && currentTrack.value) {
             const progress = JSON.parse(progressRaw)
             const stateSavedAt = typeof state.savedAt === 'number' ? state.savedAt : 0
+            const currentIdentityKey = trackPlaybackIdentityKey(currentTrack.value)
+            const matchesTrack = typeof progress?.trackKey === 'string' && progress.trackKey
+              ? progress.trackKey === currentIdentityKey
+              : progress?.trackId === currentTrack.value.id
             if (
               progress
-              && progress.trackId === currentTrack.value.id
+              && matchesTrack
               && typeof progress.positionMs === 'number'
               && Number.isFinite(progress.positionMs)
               && (typeof progress.updatedAt !== 'number' || progress.updatedAt >= stateSavedAt)
@@ -703,8 +851,22 @@ export const usePlayerStore = defineStore('player', () => {
         }
         if (typeof state.shuffleEnabled === 'boolean') {
           shuffleEnabled.value = state.shuffleEnabled
+          if (state.shuffleEnabled && repeatMode.value === 'one') {
+            repeatMode.value = 'off'
+          }
           if (state.shuffleEnabled && queue.value.length > 1) {
-            rebuildShuffleBag()
+            const hasSavedShuffle = Array.isArray(state.shuffleBag)
+              || Array.isArray(state.shuffleHistory)
+              || Array.isArray(state.shuffleFuture)
+            if (hasSavedShuffle) {
+              shuffleHistory = remapPersistedIndices(state.shuffleHistory, rawToRestored, queue.value.length, queueIndex.value)
+              shuffleFuture = remapPersistedIndices(state.shuffleFuture, rawToRestored, queue.value.length, queueIndex.value)
+              const manualSet = new Set(manualNext)
+              shuffleBag = remapPersistedIndices(state.shuffleBag, rawToRestored, queue.value.length, queueIndex.value)
+                .filter(i => !manualSet.has(i))
+            } else {
+              rebuildShuffleBag()
+            }
           }
         }
       }
@@ -737,7 +899,12 @@ export const usePlayerStore = defineStore('player', () => {
         try {
           localStorage.setItem(
             PLAYER_PROGRESS_KEY,
-            JSON.stringify({ trackId: track.id, positionMs: posMs, updatedAt: now }),
+            JSON.stringify({
+              trackId: track.id,
+              trackKey: trackPlaybackIdentityKey(track),
+              positionMs: posMs,
+              updatedAt: now,
+            }),
           )
         } catch { /* ignore quota */ }
       }
@@ -758,11 +925,13 @@ export const usePlayerStore = defineStore('player', () => {
     else shuffleBag = []
   }
 
-  /** Fisher-Yates 洗牌重建 shuffleBag，排除当前索引 */
+  /** Fisher-Yates 洗牌重建 shuffleBag，排除当前索引及手动指定的下一首 */
   function rebuildShuffleBag() {
+    cleanManualNext()
+    const excluded = new Set(manualNext)
     shuffleBag = []
     for (let i = 0; i < queue.value.length; i++) {
-      if (i !== queueIndex.value) shuffleBag.push(i)
+      if (i !== queueIndex.value && !excluded.has(i)) shuffleBag.push(i)
     }
     for (let i = shuffleBag.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
@@ -770,20 +939,28 @@ export const usePlayerStore = defineStore('player', () => {
     }
   }
 
-  /** 队列插入后更新 shuffle 索引 */
-  function shiftShuffleIndicesForInsert(insertIdx: number, count = 1) {
+  /** 队列插入后更新手动优先及 shuffle 索引 */
+  function shiftIndicesForInsert(insertIdx: number, count = 1, addToShuffleBag = true) {
     const shift = (i: number) => i >= insertIdx ? i + count : i
-    shuffleBag = shuffleBag.map(shift)
-    shuffleHistory = shuffleHistory.map(shift)
-    shuffleFuture = shuffleFuture.map(shift)
-    for (let i = 0; i < count; i++) shuffleBag.push(insertIdx + i)
+    manualNext = manualNext.map(shift)
+    if (shuffleEnabled.value) {
+      shuffleBag = shuffleBag.map(shift)
+      shuffleHistory = shuffleHistory.map(shift)
+      shuffleFuture = shuffleFuture.map(shift)
+      if (addToShuffleBag) {
+        for (let i = 0; i < count; i++) shuffleBag.push(insertIdx + i)
+      }
+    }
   }
 
-  /** 队列移除后更新 shuffle 索引 */
-  function shiftShuffleIndicesForRemove(removeIdx: number) {
-    shuffleBag = shuffleBag.filter(i => i !== removeIdx).map(i => i > removeIdx ? i - 1 : i)
-    shuffleHistory = shuffleHistory.filter(i => i !== removeIdx).map(i => i > removeIdx ? i - 1 : i)
-    shuffleFuture = shuffleFuture.filter(i => i !== removeIdx).map(i => i > removeIdx ? i - 1 : i)
+  /** 队列移除后更新手动优先及 shuffle 索引 */
+  function shiftIndicesForRemove(removeIdx: number) {
+    manualNext = manualNext.filter(i => i !== removeIdx).map(i => i > removeIdx ? i - 1 : i)
+    if (shuffleEnabled.value) {
+      shuffleBag = shuffleBag.filter(i => i !== removeIdx).map(i => i > removeIdx ? i - 1 : i)
+      shuffleHistory = shuffleHistory.filter(i => i !== removeIdx).map(i => i > removeIdx ? i - 1 : i)
+      shuffleFuture = shuffleFuture.filter(i => i !== removeIdx).map(i => i > removeIdx ? i - 1 : i)
+    }
   }
 
   // URL 预热
@@ -808,16 +985,7 @@ export const usePlayerStore = defineStore('player', () => {
   function nextPrefetchTracks(): TrackInfo[] {
     if (!queue.value.length) return []
 
-    const firstIndex = (() => {
-      if (shuffleEnabled.value) {
-        if (shuffleFuture.length > 0) return shuffleFuture[shuffleFuture.length - 1]
-        if (shuffleBag.length > 0) return shuffleBag[0]
-        return -1
-      }
-      const nextIndex = queueIndex.value + 1
-      if (nextIndex < queue.value.length) return nextIndex
-      return repeatMode.value === 'all' ? 0 : -1
-    })()
+    const firstIndex = resolveNextTrackIndex(false)
     if (firstIndex < 0) return []
 
     const tracks: TrackInfo[] = []
@@ -1157,12 +1325,10 @@ export const usePlayerStore = defineStore('player', () => {
       }
     })
 
-    if (!ClassicalLowPower.audioReactiveDisabled) {
-      listen<{ level: number; beat: number }>('player:audio-level', (e) => {
-        audioLevel.value = e.payload.level
-        beatImpulse.value = e.payload.beat
-      })
-    }
+    listen<{ level: number; beat: number }>('player:audio-level', (e) => {
+      audioLevel.value = e.payload.level
+      beatImpulse.value = e.payload.beat
+    })
 
     // 监听播放完成（对齐 Android handleTrackEnded）
     listen<{ requestGeneration: number }>('player:track-ended', (e) => {
@@ -1243,6 +1409,73 @@ export const usePlayerStore = defineStore('player', () => {
     })
   }
 
+  function applySingleBiliEvidenceToTrack(
+    target: TrackInfo | null | undefined,
+    bvid: string,
+    evidence: ObservedBiliEvidence,
+  ): boolean {
+    if (!target || extractTrackBvid(target) !== bvid) return false
+    const repairedTitle = singleBiliTitleFromEvidence(target, evidence)
+    if (!repairedTitle) return false
+    let changed = false
+    if (target.title !== repairedTitle) {
+      target.title = repairedTitle
+      changed = true
+    }
+    const existingSub = typeof target.syncPayload?.submissionTitle === 'string'
+      ? target.syncPayload.submissionTitle.trim()
+      : ''
+    if (existingSub !== repairedTitle) {
+      target.syncPayload = { ...target.syncPayload, submissionTitle: repairedTitle }
+      changed = true
+    }
+    const onlyCid = evidence.pages?.[0]?.cid
+    if (onlyCid && onlyCid > 0) {
+      const currentCid = extractTrackCid(target)
+      if (!currentCid) {
+        target.album = `Bilibili|${onlyCid}|${bvid}|${repairedTitle}`
+        target.syncPayload = { ...target.syncPayload, bvid, subAudioId: String(onlyCid) }
+        changed = true
+      } else if (!extractExplicitVideoTitle(target)) {
+        target.album = `Bilibili|${currentCid}|${bvid}|${repairedTitle}`
+        changed = true
+      }
+    }
+    return changed
+  }
+
+  function repairSingleBiliTracks(bvid: string, evidence: ObservedBiliEvidence) {
+    if (!evidence.pages || evidence.pages.length !== 1) return
+    let anyChanged = false
+    let currentChanged = false
+    for (const item of queue.value) {
+      if (applySingleBiliEvidenceToTrack(item, bvid, evidence)) {
+        anyChanged = true
+        if (item === currentTrack.value) currentChanged = true
+      }
+    }
+    if (currentTrack.value && applySingleBiliEvidenceToTrack(currentTrack.value, bvid, evidence)) {
+      anyChanged = true
+      currentChanged = true
+    }
+    if (currentChanged && currentTrack.value) {
+      const cur = currentTrack.value
+      void invoke('update_media_metadata', {
+        id: cur.id,
+        title: cur.title,
+        artist: cur.artist,
+        album: cur.album || '',
+        coverUrl: cur.coverUrl || null,
+        durationMs: cur.durationMs || 0,
+      }).catch(() => {})
+    }
+    if (anyChanged) {
+      savePlayerState()
+    }
+  }
+
+  registerObservedBiliListener(repairSingleBiliTracks)
+
   let queueRevision = 0
   async function autoExpandBiliParts(track: TrackInfo, token: number) {
     const revision = queueRevision
@@ -1250,11 +1483,28 @@ export const usePlayerStore = defineStore('player', () => {
     if (!bvid) return
     const pages = await fetchBiliVideoPages(bvid)
     if (token !== playbackRequestToken) return
-    if (revision !== queueRevision || pages.length <= 1) return
+    if (revision !== queueRevision) return
+    if (pages.length === 1) {
+      const observed = getObservedBiliEvidence(bvid)
+      if (observed) repairSingleBiliTracks(bvid, observed)
+      return
+    }
+    if (pages.length <= 1) return
 
     const index = queueIndex.value
     if (!isSameTrackIdentity(queue.value[index], track)) return
-    const merged = expandBiliQueue(queue.value.slice(index), 0, bvid, pages)
+    const existingMeta = biliGroupMeta[index]
+    if (existingMeta?.complete || existingMeta?.edited) return
+
+    let sliceStart = index
+    let sliceEnd = index + 1
+    while (sliceStart > 0 && extractTrackBvid(queue.value[sliceStart - 1]) === bvid && biliGroupMeta[sliceStart - 1]?.groupId === existingMeta?.groupId) {
+      sliceStart -= 1
+    }
+    while (sliceEnd < queue.value.length && extractTrackBvid(queue.value[sliceEnd]) === bvid && biliGroupMeta[sliceEnd]?.groupId === existingMeta?.groupId) {
+      sliceEnd += 1
+    }
+    const merged = expandBiliQueue(queue.value.slice(sliceStart, sliceEnd), index - sliceStart, bvid, pages)
     if (!merged) return
     const { part, remap } = merged
     const update = (target: TrackInfo) => {
@@ -1270,19 +1520,41 @@ export const usePlayerStore = defineStore('player', () => {
     }
     update(merged.tracks[merged.current])
     update(track)
-    if (merged.added.length || remap.size !== queue.value.length - index) {
+    const oldSliceLen = sliceEnd - sliceStart
+    const groupMeta = createBiliGroupMeta(bvid, true, false)
+    if (merged.added.length || remap.size !== oldSliceLen) {
+      const delta = merged.tracks.length - oldSliceLen
+      const shiftIndex = (i: number): number[] => {
+        if (i < sliceStart) return [i]
+        if (i >= sliceEnd) return [i + delta]
+        const mapped = remap.get(i - sliceStart)
+        return mapped !== undefined ? [sliceStart + mapped] : []
+      }
+      manualNext = manualNext.flatMap(shiftIndex)
       if (shuffleEnabled.value) {
-        const shift = (indices: number[]) => indices.flatMap(i => i < index ? [i]
-          : remap.has(i - index) ? [index + remap.get(i - index)!] : [])
-        shuffleBag = shift(shuffleBag)
-        shuffleHistory = shift(shuffleHistory)
-        shuffleFuture = shift(shuffleFuture)
+        shuffleBag = shuffleBag.flatMap(shiftIndex)
+        shuffleHistory = shuffleHistory.flatMap(shiftIndex)
+        shuffleFuture = shuffleFuture.flatMap(shiftIndex)
         for (const i of merged.added) {
-          if (i > merged.current) shuffleFuture.unshift(index + i)
+          if (i > merged.current) shuffleFuture.unshift(sliceStart + i)
+          else if (i < merged.current) shuffleBag.push(sliceStart + i)
         }
       }
-      queue.value = [...queue.value.slice(0, index), ...merged.tracks]
-      queueIndex.value = index + merged.current
+      queue.value = [
+        ...queue.value.slice(0, sliceStart),
+        ...merged.tracks,
+        ...queue.value.slice(sliceEnd),
+      ]
+      biliGroupMeta = [
+        ...biliGroupMeta.slice(0, sliceStart),
+        ...merged.tracks.map(() => groupMeta),
+        ...biliGroupMeta.slice(sliceEnd),
+      ]
+      queueIndex.value = sliceStart + merged.current
+    } else {
+      for (let i = sliceStart; i < sliceEnd; i += 1) {
+        biliGroupMeta[i] = groupMeta
+      }
     }
     savePlayerState()
   }
@@ -1433,7 +1705,8 @@ export const usePlayerStore = defineStore('player', () => {
           queue.value, track.id, track.playlistKey, extractTrackCid(track),
         )
       }
-      // 手动点选队列中的分 P 也算已播放，不能再从随机池抽到它。
+      // 手动点选队列中的分 P 也算已播放，不能再从手动下一首或随机池重复抽到它。
+      manualNext = manualNext.filter(i => i !== queueIndex.value)
       if (shuffleEnabled.value) {
         shuffleFuture = shuffleFuture.filter(i => i !== queueIndex.value)
         const pending = shuffleBag.indexOf(queueIndex.value)
@@ -1452,17 +1725,50 @@ export const usePlayerStore = defineStore('player', () => {
     }
 
     // 加入队列
+    const trackBvid = extractTrackBvid(track)
+    if (trackBvid) {
+      const observed = getObservedBiliEvidence(trackBvid)
+      if (observed) applySingleBiliEvidenceToTrack(track, trackBvid, observed)
+    }
     if (!queue.value.some(t => isSameTrackIdentity(t, track))) {
       queue.value.push(track)
+      biliGroupMeta.push(undefined)
     }
     // 当前选择代表用户的最新播放意图，必须在任何异步解析前提交
     commitTrack()
+    if (!getTrackCoverUrl(track) && isRemotePlaybackTrack(track)) {
+      void fetchPlatformTrackCoverUrl(track).then((resolvedCover) => {
+        if (!resolvedCover) return
+        let queueChanged = false
+        queue.value = queue.value.map((item) => {
+          if (isSameTrackIdentity(item, track) && !getTrackCoverUrl(item)) {
+            queueChanged = true
+            return { ...item, coverUrl: resolvedCover }
+          }
+          return item
+        })
+        if (currentTrack.value && isSameTrackIdentity(currentTrack.value, track) && !getTrackCoverUrl(currentTrack.value)) {
+          currentTrack.value = { ...currentTrack.value, coverUrl: resolvedCover }
+          void invoke('update_media_metadata', {
+            id: currentTrack.value.id,
+            title: currentTrack.value.title,
+            artist: currentTrack.value.artist,
+            album: currentTrack.value.album || '',
+            coverUrl: resolvedCover,
+            durationMs: durationMs.value || currentTrack.value.durationMs || 0,
+          }).catch(() => {})
+          queueChanged = true
+        }
+        useHistoryStore().patchTrackCover(track, resolvedCover)
+        if (queueChanged) savePlayerState()
+      })
+    }
     isLoadingAudio.value = true
     hasPlaybackSession.value = true
     // 网络和解码尚未完成时也保存用户的最新播放意图
     savePlayerState()
     const work = expandParts ? extractTrackBvid(track) : null
-    if (work && extractTrackBvid(queue.value[queueIndex.value - 1]) !== work) {
+    if (work && !biliGroupMeta[queueIndex.value]?.complete && !biliGroupMeta[queueIndex.value]?.edited) {
       void autoExpandBiliParts(track, token).catch(error => log.warn('Bili parts:', error))
     }
     // overlap-crossfade 切歌时旧会话仍在出声直到新会话淡入, 立即置 false 会让播放按钮
@@ -1510,6 +1816,9 @@ export const usePlayerStore = defineStore('player', () => {
       }
 
       if (playedFromDownloadedFile) {
+        void useTrackGainStore().activateTrack(track, {
+          filePath: downloaded?.filePath ?? null,
+        })
         // 本地下载：不展示 Local/download 占位；格式从扩展名推断，码率有则显示
         const ext = downloaded?.filePath
           ?.split(/[\\/]/)
@@ -1571,6 +1880,9 @@ export const usePlayerStore = defineStore('player', () => {
           )
           if (token !== playbackRequestToken) return
           if (cached) {
+            void useTrackGainStore().activateTrack(track, {
+              cacheKeys: cacheCandidates.map(c => c.cacheKey),
+            })
             markLoadStartApplied(startPlan)
             dur = cached.durationMs
             playedFromPlaybackCache = true
@@ -1735,6 +2047,12 @@ export const usePlayerStore = defineStore('player', () => {
             }
           }
           if (token !== playbackRequestToken) return
+          if (result.biliLoudness) {
+            useTrackGainStore().recordBiliLoudness(track, result.biliLoudness)
+          }
+          void useTrackGainStore().activateTrack(track, {
+            cacheKeys: result.cacheKey ? [result.cacheKey] : cacheCandidates.map(c => c.cacheKey),
+          })
           {
             const qKey = result.audioInfo?.qualityKey ?? result.qualityKey
             const rawLabel = result.audioInfo?.qualityLabel
@@ -1794,6 +2112,9 @@ export const usePlayerStore = defineStore('player', () => {
         }
         if (token !== playbackRequestToken) return
         markLoadStartApplied(startPlan)
+        void useTrackGainStore().activateTrack(track, {
+          filePath: track.audioUrl,
+        })
       }
 
       commitTrack()
@@ -2248,9 +2569,10 @@ export const usePlayerStore = defineStore('player', () => {
       forceZero: true,
     })
 
-    const isLast = shuffleEnabled.value
+    cleanManualNext()
+    const isLast = manualNext.length === 0 && (shuffleEnabled.value
       ? !shuffleFuture.length && !shuffleBag.length
-      : queueIndex.value >= queue.value.length - 1
+      : queueIndex.value >= queue.value.length - 1)
     const sleep = sleepTimerMode.value === 'end_of_track'
       || (sleepTimerMode.value === 'end_of_queue' && isLast)
     if (sleep || !queue.value.length || (isLast && repeatMode.value === 'off')) {
@@ -2299,7 +2621,13 @@ export const usePlayerStore = defineStore('player', () => {
     }
 
     let nextIdx: number
-    if (shuffleEnabled.value) {
+    cleanManualNext()
+    if (manualNext.length > 0) {
+      nextIdx = manualNext.shift()!
+      if (shuffleEnabled.value && queueIndex.value >= 0) {
+        shuffleHistory.push(queueIndex.value)
+      }
+    } else if (shuffleEnabled.value) {
       // Shuffle 三栈模型
       if (shuffleFuture.length > 0) {
         // 优先从 future 栈弹出（previous 回退过的）
@@ -2392,6 +2720,9 @@ export const usePlayerStore = defineStore('player', () => {
   async function toggleShuffle() {
     // 同 PB-03: 本地翻转, 不采信后端 toggle_shuffle 返回值
     shuffleEnabled.value = !shuffleEnabled.value
+    if (shuffleEnabled.value && repeatMode.value === 'one') {
+      repeatMode.value = 'off'
+    }
     resetShuffleOrder()
     log.info('shuffle ->', shuffleEnabled.value)
     savePlayerState()
@@ -2556,10 +2887,10 @@ export const usePlayerStore = defineStore('player', () => {
     try { await invoke('set_loudness_gain', { gainMb: loudnessGainMb.value }) } catch {}
   }
 
-  // 音量均衡由设置页直接改 settings，这里跟随下发到音频链
-  watch(() => settings.normalizeVolume, (enabled) => {
-    if (ClassicalLowPower.enabled) enabled = false
-    void invoke('set_normalize_volume', { enabled }).catch(() => {})
+  // 静态单条音频响度均衡由 useTrackGainStore 接管，关闭旧版流式 DSP 避免双重处理与重建会话
+  watch(() => settings.normalizeVolume, () => {
+    void invoke('set_normalize_volume', { enabled: false }).catch(() => {})
+    useTrackGainStore().pushGainsToEngine()
   })
 
   async function setEqualizer(enabled: boolean, bands: number[]) {
@@ -2610,23 +2941,26 @@ export const usePlayerStore = defineStore('player', () => {
       invoke('set_volume', { level: volume.value }),
       invoke('set_speed', { speed: effectivePlaybackSpeed() }),
       invoke('set_loudness_gain', { gainMb: loudnessGainMb.value }),
-      invoke('set_normalize_volume', { enabled: ClassicalLowPower.enabled ? false : settings.normalizeVolume }),
+      invoke('set_normalize_volume', { enabled: false }),
       invoke('set_equalizer', { enabled: ClassicalLowPower.enabled ? false : equalizerEnabled.value, bandLevelsMb: equalizerBands.value }),
     ])
+    useTrackGainStore().pushGainsToEngine()
   }
 
-  let sourceKey = ''
   const canRestoreQueue = ref(false)
   function snapshotQueue() {
     return {
       tracks: queue.value.slice(), index: queueIndex.value, position: currentRenderedPosition(),
       shuffle: shuffleEnabled.value, repeat: repeatMode.value, sourceKey,
       bag: shuffleBag.slice(), history: shuffleHistory.slice(), future: shuffleFuture.slice(),
+      manualNext: manualNext.slice(),
+      biliGroupMeta: cloneBiliGroupMeta(biliGroupMeta),
     }
   }
   let previousQueue: ReturnType<typeof snapshotQueue> | undefined
   function beforeReplace(key: string) {
     queueRevision++
+    queueReplaceGeneration.value++
     previousQueue = undefined
     canRestoreQueue.value = false
     if (queue.value[queueIndex.value] && !useListenTogetherStore().roomId) {
@@ -2641,12 +2975,14 @@ export const usePlayerStore = defineStore('player', () => {
       })
     }
     sourceKey = key
+    manualNext = []
   }
 
   function restorePreviousQueue() {
     const saved = previousQueue
     if (!saved || useListenTogetherStore().roomId) return
     queueRevision++
+    queueReplaceGeneration.value++
     previousQueue = undefined
     canRestoreQueue.value = false
     queue.value = saved.tracks
@@ -2657,6 +2993,8 @@ export const usePlayerStore = defineStore('player', () => {
     shuffleBag = saved.bag
     shuffleHistory = saved.history
     shuffleFuture = saved.future
+    manualNext = saved.manualNext.slice()
+    biliGroupMeta = cloneBiliGroupMeta(saved.biliGroupMeta)
     void play(queue.value[saved.index], 'local', saved.position, false, false)
   }
 
@@ -2666,6 +3004,7 @@ export const usePlayerStore = defineStore('player', () => {
       claimManualPlaybackIntent()
       return
     }
+    manualNext = manualNext.filter(i => i !== index)
     if (shuffleEnabled.value) {
       if (queueIndex.value >= 0) shuffleHistory.push(queueIndex.value)
       shuffleFuture = shuffleFuture.filter(i => i !== index)
@@ -2678,10 +3017,24 @@ export const usePlayerStore = defineStore('player', () => {
   }
 
   function playListRow(tracks: TrackInfo[], track: TrackInfo, key: string) {
-    if (key && key === sourceKey) {
-      const index = isSameTrackIdentity(queue.value[queueIndex.value], track) ? queueIndex.value
-        : queue.value.findIndex(row => isSameTrackIdentity(row, track))
+    if (key && key === sourceKey && queue.value.length > 0) {
+      const index = findSameListRowIndex(queue.value, queueIndex.value, track, isSameTrackIdentity)
       if (index >= 0) return jumpTo(index)
+      // Same source list, but the target row was previously removed: restore it without wiping manual edits.
+      const insertAt = planSameListReinsertIndex(queue.value, tracks, track, queueIndex.value, isSameTrackIdentity)
+      queueRevision++
+      const oldCurrent = queueIndex.value
+      const copy = { ...track }
+      queue.value.splice(insertAt, 0, copy)
+      biliGroupMeta.splice(insertAt, 0, undefined)
+      if (oldCurrent >= insertAt) queueIndex.value = oldCurrent + 1
+      shiftIndicesForInsert(insertAt, 1, false)
+      if (shuffleEnabled.value && queueIndex.value >= 0) {
+        shuffleHistory.push(queueIndex.value)
+      }
+      queueIndex.value = insertAt
+      void play(copy)
+      return
     }
     playAll(tracks, track.id, track.playlistKey, extractTrackCid(track), key)
   }
@@ -2715,6 +3068,7 @@ export const usePlayerStore = defineStore('player', () => {
     )
     beforeReplace(key)
     queue.value = [...tracks]
+    initBiliGroupMetaForQueue(queue.value)
     queueIndex.value = startIndex
     resetShuffleOrder()
     void play(queue.value[startIndex])
@@ -2724,11 +3078,30 @@ export const usePlayerStore = defineStore('player', () => {
   function shufflePlay(tracks: TrackInfo[], key = '') {
     if (tracks.length === 0) return
     beforeReplace(key)
+    if (repeatMode.value === 'one') repeatMode.value = 'off'
     shuffleEnabled.value = true
     queue.value = [...tracks]
+    initBiliGroupMetaForQueue(queue.value)
     queueIndex.value = Math.floor(Math.random() * tracks.length)
     resetShuffleOrder()
     void play(queue.value[queueIndex.value])
+  }
+
+  /** 一起听等远端权威队列同步入口：统一更新版本、清除失效本地来源/优先项并同步随机池 */
+  function applyRemoteQueue(tracks: TrackInfo[], nextIndex: number) {
+    queueRevision++
+    queueReplaceGeneration.value++
+    sourceKey = ''
+    manualNext = []
+    previousQueue = undefined
+    canRestoreQueue.value = false
+    queue.value = [...tracks]
+    initBiliGroupMetaForQueue(queue.value)
+    queueIndex.value = tracks.length > 0
+      ? Math.max(0, Math.min(nextIndex, tracks.length - 1))
+      : -1
+    resetShuffleOrder()
+    savePlayerState()
   }
 
   function playSearchResult(track: TrackInfo) {
@@ -2736,7 +3109,9 @@ export const usePlayerStore = defineStore('player', () => {
   }
 
   function pendingIndices() {
-    return shuffleEnabled.value ? new Set([...shuffleBag, ...shuffleFuture]) : undefined
+    if (!shuffleEnabled.value) return undefined
+    cleanManualNext()
+    return new Set([...manualNext, ...shuffleBag, ...shuffleFuture])
   }
 
   function insertAfterCurrent(track: TrackInfo) {
@@ -2745,20 +3120,47 @@ export const usePlayerStore = defineStore('player', () => {
     queueRevision++
     const { existing, previous, target } = plan
     if (existing >= 0) {
-      if (shuffleEnabled.value) shiftShuffleIndicesForRemove(existing)
+      markBiliGroupEditedAt(existing)
+      shiftIndicesForRemove(existing)
       track = queue.value.splice(existing, 1)[0]
+      biliGroupMeta.splice(existing, 1)
     }
     // Give a replay its own object so committing it cannot select a historical occurrence.
     queue.value.splice(target, 0, { ...track })
+    biliGroupMeta.splice(target, 0, undefined)
     queueIndex.value = previous
-    if (shuffleEnabled.value) {
-      shiftShuffleIndicesForInsert(target)
-      shuffleBag = shuffleBag.filter(i => i !== target)
-    }
+    shiftIndicesForInsert(target, 1, false)
     return target
   }
 
   function playPreservingQueue(track: TrackInfo, startMs?: number, expandParts = false) {
+    const lookupOptions = {
+      getBvid: extractTrackBvid,
+      sameTrack: isSameTrackIdentity,
+      getGroupMeta: (i: number) => biliGroupMeta[i],
+      pendingIndices: pendingIndices(),
+    }
+    const existingPartIdx = findExistingBiliPartJumpIndex(queue.value, queueIndex.value, track, lookupOptions)
+    if (existingPartIdx >= 0) {
+      if (existingPartIdx === queueIndex.value && currentTrack.value) {
+        if (startMs !== undefined) {
+          void play(queue.value[existingPartIdx], 'local', startMs, false, false, false)
+        } else {
+          claimManualPlaybackIntent()
+        }
+        return
+      }
+      manualNext = manualNext.filter(i => i !== existingPartIdx)
+      if (shuffleEnabled.value) {
+        if (queueIndex.value >= 0) shuffleHistory.push(queueIndex.value)
+        shuffleFuture = shuffleFuture.filter(i => i !== existingPartIdx)
+      }
+      void play(queue.value[existingPartIdx], 'local', startMs ?? 0, false, startMs === undefined, false)
+      return
+    }
+
+    const suppressExpand = expandParts
+      && hasActiveCuratedOrEditedBiliGroup(queue.value, queueIndex.value, track, lookupOptions)
     const target = insertAfterCurrent(track)
     if (target === undefined && startMs === undefined) {
       claimManualPlaybackIntent()
@@ -2768,7 +3170,7 @@ export const usePlayerStore = defineStore('player', () => {
       shuffleHistory.push(queueIndex.value)
     }
     const item = queue.value[target ?? queueIndex.value]
-    void play(item, 'local', startMs ?? 0, false, startMs === undefined, expandParts)
+    void play(item, 'local', startMs ?? 0, false, startMs === undefined, expandParts && !suppressExpand)
   }
 
   function addToQueueNext(track: TrackInfo) {
@@ -2781,7 +3183,13 @@ export const usePlayerStore = defineStore('player', () => {
     if (!queue.value.length) playPreservingQueue(unique.shift()!)
     for (const track of unique.reverse()) {
       const target = insertAfterCurrent(track)
-      if (target !== undefined && shuffleEnabled.value) shuffleFuture.push(target)
+      if (target !== undefined) {
+        manualNext = [target, ...manualNext.filter(i => i !== target)]
+        if (shuffleEnabled.value) {
+          shuffleBag = shuffleBag.filter(i => i !== target)
+          shuffleFuture = shuffleFuture.filter(i => i !== target)
+        }
+      }
     }
     savePlayerState()
   }
@@ -2806,12 +3214,14 @@ export const usePlayerStore = defineStore('player', () => {
     if (!additions.length) return 0
     queueRevision++
     queue.value.push(...additions.map(track => ({ ...track })))
+    biliGroupMeta.push(...additions.map(() => undefined))
     if (!start) {
       queueIndex.value = 0
+      initBiliGroupMetaForQueue(queue.value)
       if (shuffleEnabled.value) rebuildShuffleBag()
       void play(queue.value[0])
     } else {
-      if (shuffleEnabled.value) shiftShuffleIndicesForInsert(start, additions.length)
+      shiftIndicesForInsert(start, additions.length, true)
       savePlayerState()
     }
     return additions.length
@@ -2823,35 +3233,162 @@ export const usePlayerStore = defineStore('player', () => {
     queueRevision++
     if (queue.value.length === 1) return clearQueue()
     const wasCurrentTrack = index === queueIndex.value
+    const wasPlayingOrLoading = isPlaying.value || isLoadingAudio.value
 
-    if (shuffleEnabled.value) shiftShuffleIndicesForRemove(index)
+    let successorBeforeSplice = -1
+    let needRepeatAllRebuild = false
+    if (wasCurrentTrack) {
+      cleanManualNext()
+      if (manualNext.length > 0) {
+        successorBeforeSplice = manualNext.shift()!
+      } else if (shuffleEnabled.value) {
+        if (shuffleFuture.length > 0) {
+          successorBeforeSplice = shuffleFuture.pop()!
+        } else if (shuffleBag.length > 0) {
+          successorBeforeSplice = shuffleBag.shift()!
+        } else if (repeatMode.value === 'all') {
+          needRepeatAllRebuild = true
+        }
+      } else {
+        if (index < queue.value.length - 1) {
+          successorBeforeSplice = index + 1
+        } else if (repeatMode.value === 'all') {
+          successorBeforeSplice = 0
+        }
+      }
+    }
 
+    markBiliGroupEditedAt(index)
+    shiftIndicesForRemove(index)
     queue.value.splice(index, 1)
+    biliGroupMeta.splice(index, 1)
+
     if (index < queueIndex.value) {
       queueIndex.value--
     } else if (wasCurrentTrack) {
-      // 被删除的是当前曲目，索引保持（指向下一首），但不超界
-      queueIndex.value = Math.min(queueIndex.value, queue.value.length - 1)
-      if (isPlaying.value || isLoadingAudio.value) void play(queue.value[queueIndex.value])
-      else {
-        currentTrack.value = queue.value[queueIndex.value]
-        durationMs.value = currentTrack.value.durationMs || 0
+      let nextIdx = successorBeforeSplice >= 0
+        ? (successorBeforeSplice > index ? successorBeforeSplice - 1 : successorBeforeSplice)
+        : -1
+      if (needRepeatAllRebuild && queue.value.length > 0) {
+        queueIndex.value = -1
+        rebuildShuffleBag()
+        if (shuffleBag.length > 0) nextIdx = shuffleBag.shift()!
+      }
+      if (nextIdx >= 0 && nextIdx < queue.value.length) {
+        queueIndex.value = nextIdx
+        if (wasPlayingOrLoading) void play(queue.value[queueIndex.value])
+        else {
+          currentTrack.value = queue.value[queueIndex.value]
+          durationMs.value = currentTrack.value.durationMs || 0
+          setRenderedPosition(0)
+          _needsReload = true
+        }
+      } else {
+        playbackRequestToken++
+        playbackStartupWatchdog.cancel()
+        isPlaying.value = false
+        _interpIsPlaying = false
+        isLoadingAudio.value = false
+        pendingSeek = null
+        void invoke('pause').catch(() => {})
+        queueIndex.value = Math.min(index, queue.value.length - 1)
+        currentTrack.value = queue.value[queueIndex.value] ?? null
+        durationMs.value = currentTrack.value?.durationMs || 0
         setRenderedPosition(0)
-        _needsReload = true
+        _needsReload = !!currentTrack.value
       }
     }
     savePlayerState()
   }
 
-  // 拖动调整队列顺序，保持当前播放项与 shuffle 索引一致
+  // 拖动调整队列顺序，保持当前播放项、手动下一首与 shuffle 索引一致
   function moveQueueItem(fromIndex: number, toIndex: number): boolean {
-    const result = reorderQueueItems(queue.value, fromIndex, toIndex, queueIndex.value)
+    const oldCurrent = queueIndex.value
+    const wasInManualNext = manualNext.includes(fromIndex)
+    const result = reorderQueueItems(queue.value, fromIndex, toIndex, oldCurrent)
+    if (!result) return false
+    queueRevision++
+    markBiliGroupEditedAt(fromIndex)
+    markBiliGroupEditedAt(toIndex)
+    queue.value = result.items
+    const [movedMeta] = biliGroupMeta.splice(fromIndex, 1)
+    biliGroupMeta.splice(toIndex, 0, movedMeta)
+    queueIndex.value = result.currentIndex
+    const remap = (i: number) => remapIndexAfterMove(i, fromIndex, toIndex)
+    manualNext = manualNext.map(remap)
+    if (shuffleEnabled.value) {
+      shuffleBag = shuffleBag.map(remap)
+      shuffleHistory = shuffleHistory.map(remap)
+      shuffleFuture = shuffleFuture.map(remap)
+    }
+    if (fromIndex !== oldCurrent) {
+      if (toIndex === result.currentIndex + 1) {
+        manualNext = [toIndex, ...manualNext.filter(i => i !== toIndex)]
+        if (shuffleEnabled.value) {
+          shuffleBag = shuffleBag.filter(i => i !== toIndex)
+          shuffleFuture = shuffleFuture.filter(i => i !== toIndex)
+        }
+      } else if (wasInManualNext) {
+        manualNext = manualNext.filter(i => i !== toIndex)
+        if (
+          shuffleEnabled.value
+          && !shuffleBag.includes(toIndex)
+          && !shuffleHistory.includes(toIndex)
+          && !shuffleFuture.includes(toIndex)
+        ) {
+          shuffleBag.push(toIndex)
+        }
+      }
+    }
+    savePlayerState()
+    return true
+  }
+
+  function unifyContiguousBiliGroupMeta(anchorIndex: number) {
+    if (anchorIndex < 0 || anchorIndex >= queue.value.length) return
+    const bvid = extractTrackBvid(queue.value[anchorIndex])
+    if (!bvid) return
+    let start = anchorIndex
+    while (start > 0 && extractTrackBvid(queue.value[start - 1]) === bvid) start -= 1
+    let end = anchorIndex + 1
+    while (end < queue.value.length && extractTrackBvid(queue.value[end]) === bvid) end += 1
+    if (end - start < 2) return
+    let baseMeta: QueueBiliGroupMeta | undefined
+    let anyComplete = false
+    let anyEdited = false
+    for (let i = start; i < end; i += 1) {
+      const m = biliGroupMeta[i]
+      if (m) {
+        if (!baseMeta) baseMeta = m
+        if (m.complete) anyComplete = true
+        if (m.edited) anyEdited = true
+      }
+    }
+    const unified = baseMeta
+      ? { ...baseMeta, complete: anyComplete, edited: anyEdited }
+      : createBiliGroupMeta(bvid, anyComplete, anyEdited)
+    for (let i = start; i < end; i += 1) {
+      biliGroupMeta[i] = unified
+    }
+  }
+
+  // 整组拖动队列中的连续区间（如 B 站多分 P 稿件），自动映射播放游标、手动下一首与随机池
+  function moveQueueRange(fromStart: number, fromCount: number, destStart: number): boolean {
+    if (fromCount === 1) return moveQueueItem(fromStart, destStart)
+    const oldCurrent = queueIndex.value
+    const result = reorderQueueRange(queue.value, fromStart, fromCount, destStart, oldCurrent)
     if (!result) return false
     queueRevision++
     queue.value = result.items
+    const nextMeta = biliGroupMeta.slice()
+    const movedMeta = nextMeta.splice(fromStart, fromCount)
+    nextMeta.splice(destStart, 0, ...movedMeta)
+    biliGroupMeta = nextMeta
+    unifyContiguousBiliGroupMeta(destStart)
     queueIndex.value = result.currentIndex
+    const remap = (i: number) => remapIndexAfterRangeMove(i, fromStart, fromCount, destStart)
+    manualNext = manualNext.map(remap)
     if (shuffleEnabled.value) {
-      const remap = (i: number) => remapIndexAfterMove(i, fromIndex, toIndex)
       shuffleBag = shuffleBag.map(remap)
       shuffleHistory = shuffleHistory.map(remap)
       shuffleFuture = shuffleFuture.map(remap)
@@ -2860,13 +3397,161 @@ export const usePlayerStore = defineStore('player', () => {
     return true
   }
 
+  // 将队列中同一 B 站稿件被拆散的多段分 P 重新归拢到指定锚点位置
+  function mergeSplitBiliGroup(
+    bvid: string,
+    anchorIndex: number,
+  ): { mergedStart: number; mergedCount: number } | null {
+    const result = planMergeSplitBiliGroup(queue.value, bvid, anchorIndex, queueIndex.value, {
+      getBvid: extractTrackBvid,
+      getPartKey: trackPlaybackIdentityKey,
+      getPageNumber: track => storedPart(track),
+    })
+    if (!result) return null
+    queueRevision++
+    const nextMeta: Array<QueueBiliGroupMeta | undefined> = new Array(result.items.length).fill(undefined)
+    result.oldToNew.forEach((newIdx, oldIdx) => {
+      nextMeta[newIdx] = biliGroupMeta[oldIdx]
+    })
+    queue.value = result.items
+    biliGroupMeta = nextMeta
+    unifyContiguousBiliGroupMeta(result.mergedStart)
+    queueIndex.value = result.currentIndex
+    const remap = (i: number) => result.oldToNew.get(i) ?? i
+    manualNext = manualNext.map(remap)
+    if (shuffleEnabled.value) {
+      shuffleBag = shuffleBag.map(remap)
+      shuffleHistory = shuffleHistory.map(remap)
+      shuffleFuture = shuffleFuture.map(remap)
+    }
+    savePlayerState()
+    return { mergedStart: result.mergedStart, mergedCount: result.mergedCount }
+  }
+
+  // 原子移除队列中的连续区间（用于「移除整组」）
+  function removeQueueRange(startIndex: number, count: number): boolean {
+    if (count <= 0 || startIndex < 0 || startIndex + count > queue.value.length) return false
+    if (count === 1) {
+      removeFromQueue(startIndex)
+      return true
+    }
+    if (startIndex === 0 && count === queue.value.length) {
+      clearQueue()
+      return true
+    }
+    queueRevision++
+    const endIndex = startIndex + count
+    const wasCurrentInRange = queueIndex.value >= startIndex && queueIndex.value < endIndex
+    const wasPlayingOrLoading = isPlaying.value || isLoadingAudio.value
+
+    let successorBeforeSplice = -1
+    let needRepeatAllRebuild = false
+    if (wasCurrentInRange) {
+      cleanManualNext()
+      const outsideManualIdx = manualNext.findIndex(i => i < startIndex || i >= endIndex)
+      if (outsideManualIdx >= 0) {
+        successorBeforeSplice = manualNext.splice(outsideManualIdx, 1)[0]
+      } else if (shuffleEnabled.value) {
+        const outsideFutureIdx = [...shuffleFuture].reverse().findIndex(i => i < startIndex || i >= endIndex)
+        if (outsideFutureIdx >= 0) {
+          const realIdx = shuffleFuture.length - 1 - outsideFutureIdx
+          successorBeforeSplice = shuffleFuture.splice(realIdx, 1)[0]
+        } else {
+          const outsideBagIdx = shuffleBag.findIndex(i => i < startIndex || i >= endIndex)
+          if (outsideBagIdx >= 0) {
+            successorBeforeSplice = shuffleBag.splice(outsideBagIdx, 1)[0]
+          } else if (repeatMode.value === 'all') {
+            needRepeatAllRebuild = true
+          }
+        }
+      } else if (endIndex < queue.value.length) {
+        successorBeforeSplice = endIndex
+      } else if (repeatMode.value === 'all') {
+        successorBeforeSplice = 0
+      }
+    }
+
+    for (let i = startIndex; i < endIndex; i += 1) {
+      markBiliGroupEditedAt(i)
+    }
+    const shiftRemove = (list: number[]) => list
+      .filter(i => i < startIndex || i >= endIndex)
+      .map(i => (i >= endIndex ? i - count : i))
+    manualNext = shiftRemove(manualNext)
+    if (shuffleEnabled.value) {
+      shuffleBag = shiftRemove(shuffleBag)
+      shuffleHistory = shiftRemove(shuffleHistory)
+      shuffleFuture = shiftRemove(shuffleFuture)
+    }
+
+    queue.value.splice(startIndex, count)
+    biliGroupMeta.splice(startIndex, count)
+
+    if (queueIndex.value >= endIndex) {
+      queueIndex.value -= count
+    } else if (wasCurrentInRange) {
+      let nextIdx = successorBeforeSplice >= 0
+        ? (successorBeforeSplice >= endIndex ? successorBeforeSplice - count : successorBeforeSplice)
+        : -1
+      if (needRepeatAllRebuild && queue.value.length > 0) {
+        queueIndex.value = -1
+        rebuildShuffleBag()
+        if (shuffleBag.length > 0) nextIdx = shuffleBag.shift()!
+      }
+      if (nextIdx >= 0 && nextIdx < queue.value.length) {
+        queueIndex.value = nextIdx
+        if (wasPlayingOrLoading) void play(queue.value[queueIndex.value])
+        else {
+          currentTrack.value = queue.value[queueIndex.value]
+          durationMs.value = currentTrack.value.durationMs || 0
+          setRenderedPosition(0)
+          _needsReload = true
+        }
+      } else {
+        playbackRequestToken++
+        playbackStartupWatchdog.cancel()
+        isPlaying.value = false
+        _interpIsPlaying = false
+        isLoadingAudio.value = false
+        pendingSeek = null
+        void invoke('pause').catch(() => {})
+        queueIndex.value = Math.min(startIndex, queue.value.length - 1)
+        currentTrack.value = queue.value[queueIndex.value] ?? null
+        durationMs.value = currentTrack.value?.durationMs || 0
+        setRenderedPosition(0)
+        _needsReload = !!currentTrack.value
+      }
+    }
+    savePlayerState()
+    return true
+  }
+
+  function scheduleQueueItemNext(index: number): boolean {
+    if (index < 0 || index >= queue.value.length || index === queueIndex.value) return false
+    const current = queueIndex.value
+    const target = current < 0 ? 0 : (index < current ? current : current + 1)
+    if (index !== target) {
+      return moveQueueItem(index, target)
+    }
+    manualNext = [index, ...manualNext.filter(i => i !== index)]
+    if (shuffleEnabled.value) {
+      shuffleBag = shuffleBag.filter(i => i !== index)
+      shuffleFuture = shuffleFuture.filter(i => i !== index)
+    }
+    savePlayerState()
+    return true
+  }
+
   function clearQueue() {
     queueRevision++
+    queueReplaceGeneration.value++
     claimManualPlaybackIntent()
     void pause()
     previousQueue = undefined
     canRestoreQueue.value = false
     sourceKey = ''
+    manualNext = []
+    biliGroupMeta = []
     currentTrack.value = null
     durationMs.value = 0
     setRenderedPosition(0)
@@ -2972,7 +3657,7 @@ export const usePlayerStore = defineStore('player', () => {
     startSleepTimer, extendSleepTimer, startSleepTimerEndOfTrack, startSleepTimerEndOfQueue,
     cancelSleepTimer, setSleepTimerFinishCurrentOnExpiry,
     playSourceList, playListRow, addTracksToQueueNext, jumpTo, canRestoreQueue, restorePreviousQueue,
-    playAll, playPreservingQueue, playSearchResult, shufflePlay, addToQueueNext, addToQueueEnd, addTracksToQueueEnd, removeFromQueue, moveQueueItem, clearQueue,
+    playAll, playPreservingQueue, playSearchResult, shufflePlay, applyRemoteQueue, addToQueueNext, addToQueueEnd, addTracksToQueueEnd, removeFromQueue, removeQueueRange, moveQueueItem, moveQueueRange, mergeSplitBiliGroup, scheduleQueueItemNext, isScheduledNext, resolveNextTrackIndex, queueReplaceGeneration, clearQueue,
     prefetchPlaybackTracks,
     updateCurrentTrackInfo, patchCurrentTrackSyncPayload, restoreOriginalTrackInfo, hasOriginalTrackInfo,
     handleDownloadedFileRemoved, replayWithQuality,

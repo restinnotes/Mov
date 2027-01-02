@@ -759,11 +759,10 @@ export const useListenTogetherStore = defineStore('listenTogether', () => {
         // 需要切歌时，同时更新队列
         if (state.queue.length > 0) {
           const newQueue = state.queue.map(ltTrackToTrackInfo)
-          player.queue.splice(0, player.queue.length, ...newQueue)
           const newIndex = newQueue.findIndex((track) =>
             trackInfoToLtTrack(track).stableKey === effectiveLtTrack.stableKey,
           )
-          if (newIndex >= 0) player.queueIndex = newIndex
+          player.applyRemoteQueue(newQueue, newIndex >= 0 ? newIndex : 0)
         }
         // 使用 remote_sync source 播放
         player.play(remoteTrack, 'remote_sync')
@@ -802,10 +801,9 @@ export const useListenTogetherStore = defineStore('listenTogether', () => {
           || remoteKeys.some((k, i) => k !== localKeys[i])
         if (sequenceChanged) {
           const newQueue = state.queue.map(ltTrackToTrackInfo)
-          player.queue.splice(0, player.queue.length, ...newQueue)
           const currentKey = trackInfoToLtTrack(remoteTrack).stableKey
           const idx = newQueue.findIndex((t) => trackInfoToLtTrack(t).stableKey === currentKey)
-          if (idx >= 0) player.queueIndex = idx
+          player.applyRemoteQueue(newQueue, idx >= 0 ? idx : player.queueIndex)
         }
       }
 

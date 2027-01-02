@@ -1,6 +1,14 @@
 // Source Inspector 共享类型（简介 / 评论）。
 // 评论分页状态必须显式建模，禁止用 items.isEmpty 推断。
 
+export interface BiliSourceInfoPage {
+  page: number
+  cid: number
+  part: string
+  duration: number
+  originalPart?: string
+}
+
 export interface BiliSourceInfo {
   bvid: string
   avid: number
@@ -21,6 +29,8 @@ export interface BiliSourceInfo {
   statShare: number
   statLike: number
   isTranslated?: boolean
+  originalTitle?: string
+  pages?: BiliSourceInfoPage[]
 }
 
 export interface BiliChapterItem {

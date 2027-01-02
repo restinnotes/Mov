@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict'
-import { buildPersistedPlaybackQueue, restorePersistedPlaybackQueue } from '../src/modules/playback/playerState.ts'
+import {
+  buildPersistedPlaybackQueue,
+  buildRawToRestoredIndexMap,
+  remapPersistedIndices,
+  restorePersistedPlaybackQueue,
+} from '../src/modules/playback/playerState.ts'
 
 
 const first = { id: 'netease:1', playlistKey: 'playlist:first', audioUrl: '' }
@@ -97,3 +102,8 @@ assert.equal(r199.queueIndex,198)
 assert.equal(r199.currentTrack,restoredParts[198])
 const shifted = restorePersistedPlaybackQueue([null,...restoredParts],199,true,restoredParts[198].id,undefined,normalize,canRestore)
 assert.equal(shifted.currentTrack,restoredParts[198])
+
+// Persisted index remapping preserves manualNext / shuffle indices across filtered entries.
+const rawWithMissing = [null, { id: 'local:missing', audioUrl: '' }, first, current, last]
+const indexMap = buildRawToRestoredIndexMap(rawWithMissing, normalize, canRestore)
+assert.deepEqual(remapPersistedIndices([0, 1, 2, 3, 4, 4, 99], indexMap, 3, 1), [0, 2])

@@ -155,3 +155,111 @@ assert.equal(partsModule.extractVideoTitle({...built[1],album:'Bilibili|102'}),'
   assert.equal(expandBiliQueue([root],0,bv,pages).tracks.length,3)
   assert.equal(expandBiliQueue([c],0,bv,pages.slice(0,2)),undefined)
 }
+
+// 5. Single-P Bilibili title repair & recognition isolation (parity with Android singleBiliTitle)
+{
+  const { singleBiliTitleFromEvidence, basicSourceFromTrack } = await import('../src/modules/classical/recognitionEngine.ts')
+  const bv = 'BV1SingleP001'
+  const submissionTitle = '巴赫：《B小调弥撒》BWV 232 Otto Klemperer 奥托·克伦佩勒 新爱乐乐团 BBC合唱团'
+  const rawPartFilename = 'km_20251101-1_2160p_12f_20251102_000058'
+  const legacySinglePTrack = {
+    id: `bilibili:${bv}`,
+    title: rawPartFilename,
+    artist: '一条很咸还很闲的鱼',
+    album: `Bilibili|5001|${bv}`,
+    durationMs: 8142000,
+    coverUrl: '',
+    audioUrl: '',
+    source: 'bilibili',
+    syncPayload: { bvid: bv, subAudioId: '5001' },
+  }
+  const singlePageEvidence = {
+    bvid: bv,
+    title: submissionTitle,
+    uploader: '一条很咸还很闲的鱼',
+    pages: [{ page: 1, cid: 5001, part: rawPartFilename, duration: 8142 }],
+  }
+
+  // Confirmed single-P repairs legacy raw filename to submission title
+  assert.equal(singleBiliTitleFromEvidence(legacySinglePTrack, singlePageEvidence), submissionTitle)
+  assert.equal(
+    basicSourceFromTrack(legacySinglePTrack, '', singlePageEvidence).partTitle,
+    submissionTitle,
+  )
+
+  // Album-embedded submission title also repairs single-P even if observed.title is absent
+  const trackWithAlbumTitle = {
+    ...legacySinglePTrack,
+    album: `Bilibili|5001|${bv}|${submissionTitle}`,
+  }
+  assert.equal(
+    singleBiliTitleFromEvidence(trackWithAlbumTitle, {
+      bvid: bv,
+      pages: [{ page: 1, cid: 5001, part: rawPartFilename, duration: 8142 }],
+    }),
+    submissionTitle,
+  )
+
+  // Respect explicit user customName
+  const customTrack = {
+    ...legacySinglePTrack,
+    title: 'My Custom Bach Mass',
+    syncPayload: { ...legacySinglePTrack.syncPayload, customName: 'My Custom Bach Mass' },
+  }
+  assert.equal(singleBiliTitleFromEvidence(customTrack, singlePageEvidence), null)
+  assert.equal(
+    basicSourceFromTrack(customTrack, '', singlePageEvidence).partTitle,
+    'My Custom Bach Mass',
+  )
+
+  // Mismatched cid must NOT override (e.g. deleted part from previously multi-P submission)
+  const mismatchedCidTrack = {
+    ...legacySinglePTrack,
+    album: `Bilibili|9999|${bv}`,
+    syncPayload: { bvid: bv, subAudioId: '9999' },
+  }
+  assert.equal(singleBiliTitleFromEvidence(mismatchedCidTrack, singlePageEvidence), null)
+
+  // Multi-P video keeps its real part title
+  const multiPageEvidence = {
+    bvid: bv,
+    title: submissionTitle,
+    pages: [
+      { page: 1, cid: 5001, part: 'Kyrie', duration: 1200 },
+      { page: 2, cid: 5002, part: 'Gloria', duration: 1500 },
+    ],
+  }
+  assert.equal(singleBiliTitleFromEvidence(legacySinglePTrack, multiPageEvidence), null)
+  assert.equal(
+    basicSourceFromTrack(legacySinglePTrack, '', multiPageEvidence).partTitle,
+    'Kyrie',
+  )
+
+  // buildBiliPartTracks single-P ignores raw filename part
+  const builtSingle = buildBiliPartTracks(
+    bv,
+    { ...legacySinglePTrack, title: submissionTitle, album: `Bilibili|0|${bv}|${submissionTitle}` },
+    [{ page: 1, cid: 5001, part: rawPartFilename, duration: 8142 }],
+  )
+  assert.equal(builtSingle.length, 1)
+  assert.equal(builtSingle[0].title, submissionTitle)
+
+  // Android 5-segment album ("Bilibili||BV|title|resolvedRootCid") must never leak |cid into title
+  const fiveSegmentTrack = {
+    id: `bilibili:${bv}`,
+    title: `${submissionTitle}|33609419202`,
+    artist: '一条很咸还很闲的鱼',
+    album: `Bilibili||${bv}|${submissionTitle}|33609419202`,
+    durationMs: 8142000,
+    coverUrl: '',
+    audioUrl: '',
+    source: 'bilibili',
+    syncPayload: { bvid: bv, submissionTitle: `${submissionTitle}|33609419202` },
+  }
+  assert.equal(extractVideoTitle(fiveSegmentTrack), submissionTitle)
+  assert.equal(
+    singleBiliTitleFromEvidence(fiveSegmentTrack, { bvid: bv, pages: [{ page: 1, cid: 33609419202, part: 'raw', duration: 8142 }] }),
+    submissionTitle,
+  )
+  console.log('single-P repair: ok')
+}
