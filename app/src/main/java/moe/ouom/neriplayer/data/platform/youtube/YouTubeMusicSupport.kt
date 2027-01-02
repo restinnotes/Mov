@@ -57,8 +57,19 @@ const val YOUTUBE_DEFAULT_MOBILE_WEB_USER_AGENT: String =
         "Chrome/146.0.0.0 Mobile Safari/537.36"
 internal const val YOUTUBE_STREAM_ANDROID_USER_AGENT: String =
     "com.google.android.youtube/21.03.36 (Linux; U; Android 15; US) gzip"
+internal const val YOUTUBE_STREAM_ANDROID_VR_USER_AGENT: String =
+    "com.google.android.apps.youtube.vr.oculus/1.65.10 " +
+        "(Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+internal const val YOUTUBE_STREAM_ANDROID_MUSIC_USER_AGENT: String =
+    "com.google.android.apps.youtube.music/8.15.51 (Linux; U; Android 14) gzip"
 internal const val YOUTUBE_STREAM_IOS_USER_AGENT: String =
     "com.google.ios.youtube/21.03.2(iPhone16,2; U; CPU iOS 18_7_2 like Mac OS X; US)"
+internal const val YOUTUBE_STREAM_VISIONOS_USER_AGENT: String =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 " +
+        "(KHTML, like Gecko) Version/18.0 Safari/605.1.15"
+internal const val YOUTUBE_STREAM_TV_USER_AGENT: String =
+    "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/25.lts.30.1034943-gold " +
+        "(unlike Gecko), Unknown_TV_Unknown_0/Unknown (Unknown, Unknown)"
 
 private val YOUTUBE_GOOGLE_VIDEO_STRIPPED_HEADERS = setOf(
     "authorization",
@@ -379,9 +390,13 @@ fun YouTubeAuthBundle.buildYouTubeStreamRequestHeaders(
         }
     }
     headers.putIfAbsent("User-Agent", resolveYouTubeStreamUserAgent(streamUrl))
-    headers.putIfAbsent("Origin", normalizedOrigin)
-    if (includeReferer) {
-        headers.putIfAbsent("Referer", "$normalizedOrigin/")
+    // 原生 Android / VR / Music 客户端拉 googlevideo 不附带浏览器 Origin/Referer，
+    // 否则与 stream URL 中的 c=ANDROID_VR 等参数不一致，在严格边缘节点易被 403
+    if (!isNativeAndroidYouTubeStreamClient(parseYouTubeStreamClientName(streamUrl))) {
+        headers.putIfAbsent("Origin", normalizedOrigin)
+        if (includeReferer) {
+            headers.putIfAbsent("Referer", "$normalizedOrigin/")
+        }
     }
     return headers
 }
@@ -414,8 +429,19 @@ fun YouTubeAuthBundle.resolveYouTubeStreamUserAgent(streamUrl: String?): String 
     val clientName = parseYouTubeStreamClientName(streamUrl)
     return when (clientName) {
         "IOS" -> YOUTUBE_STREAM_IOS_USER_AGENT
+        "ANDROID_VR" -> YOUTUBE_STREAM_ANDROID_VR_USER_AGENT
+        "ANDROID_MUSIC" -> YOUTUBE_STREAM_ANDROID_MUSIC_USER_AGENT
         "ANDROID", "ANDROID_TESTSUITE" -> YOUTUBE_STREAM_ANDROID_USER_AGENT
+        "VISIONOS" -> YOUTUBE_STREAM_VISIONOS_USER_AGENT
+        "TVHTML5", "TVHTML5_SIMPLY_EMBEDDED_PLAYER" -> YOUTUBE_STREAM_TV_USER_AGENT
         else -> resolveBootstrapUserAgent()
+    }
+}
+
+private fun isNativeAndroidYouTubeStreamClient(clientName: String?): Boolean {
+    return when (clientName) {
+        "ANDROID", "ANDROID_VR", "ANDROID_MUSIC", "ANDROID_TESTSUITE" -> true
+        else -> false
     }
 }
 

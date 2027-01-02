@@ -186,17 +186,21 @@ internal fun BBPlayerPlaybackPortraitContent(
         active = playerVisible && isPlayerPageActive && currentSong != null && onOpenParts != null && !guide.visible
     )
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .then(if (embedded) Modifier else Modifier.windowInsetsPadding(WindowInsets.statusBars)
                 .windowInsetsPadding(WindowInsets.navigationBars))
             .dismissGuideOnTouch(guide, coverPartsGuide)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceBetween
     ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
         val displayTitle = currentSong?.let { rememberSingleBiliTitle(it) ?: it.displayName() }
         // 1. 顶栏：返回和更多。Pager 在中间空位绘制指示器。
         Row(
@@ -294,7 +298,7 @@ internal fun BBPlayerPlaybackPortraitContent(
 
         // 3. 标题与来源署名（先填满原 3 位：曲名右 / 左下 / 右下；第 4 个起才启用中腰新栏目）
         PlayerSongInfoRow(
-            showHint = guide.visible,
+            showHint = guide.visible && quickActionSlots.titleRight.lastOrNull() == NowPlayingQuickAction.FAVORITE,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp)
@@ -558,6 +562,13 @@ internal fun BBPlayerPlaybackPortraitContent(
             }
         }
         Spacer(Modifier.height(8.dp))
+    }
+        PlayerMoreMenuHint(
+            visible = guide.visible,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 50.dp, end = 16.dp)
+        )
     }
 }
 

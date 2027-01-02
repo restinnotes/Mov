@@ -20,6 +20,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -34,6 +35,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.time.Year
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -45,6 +49,34 @@ import moe.ouom.neriplayer.data.stats.OpenStatsManager
 import moe.ouom.neriplayer.data.stats.OpenStatsPreview
 import moe.ouom.neriplayer.ui.theme.MovShapes
 import org.json.JSONObject
+
+@Composable
+internal fun MovOpenStatsAutoSync() {
+    val appContext = LocalContext.current.applicationContext
+    val manager = remember(appContext) { OpenStatsManager(appContext) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
+    var initialDelayPassed by remember { mutableStateOf(false) }
+
+    LaunchedEffect(manager) {
+        delay(30_000L)
+        initialDelayPassed = true
+        while (true) {
+            manager.uploadIfDue()
+            delay(60L * 60L * 1000L)
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, manager) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && initialDelayPassed) {
+                scope.launch { manager.uploadIfDue() }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+}
 
 @Composable
 internal fun ListeningStatsSetting() {

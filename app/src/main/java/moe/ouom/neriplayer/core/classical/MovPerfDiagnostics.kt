@@ -31,13 +31,30 @@ object MovPerfDiagnostics {
     private var appCreateElapsedMs: Long = -1L
     private var firstFrameReported: Boolean = false
 
-    // 2. 播放 TTFA 分段与稳定性（rebuffer / error / pause drift）
+    // 1b. 搜索链路（P0 可用率/风控 + P1 TTFR/全量完成）
+    private data class SearchAttempt(
+        val requestVersion: Long,
+        val mode: String,
+        val source: String,
+        val startedMs: Long,
+        var catalogMs: Long = -1L,
+        var ttfrMs: Long = -1L,
+        var completed: Boolean = false
+    )
+    private val activeSearches = HashMap<String, SearchAttempt>()
+
+    // 1c. 点击到进播放器前等待（如搜索页查 B 站分 P）
+    private var pendingClickElapsedMs: Long = -1L
+
+    // 2. 播放 TTFA 分段与稳定性（rebuffer / error / pause drift / seek / resolve）
     private data class PlaybackAttempt(
         val token: Long,
         val source: String,
         val intentMs: Long,
+        val preIntentMs: Long = 0L,
         var urlResolvedMs: Long = -1L,
         var resolutionPath: String = "unknown",
+        var resolveRetries: Int = 0,
         var mainMountEnteredMs: Long = -1L,
         var preparedMs: Long = -1L,
         var firstReadyMs: Long = -1L,
@@ -47,6 +64,9 @@ object MovPerfDiagnostics {
         var rebufferStartedMs: Long = -1L,
         var rebufferCount: Int = 0,
         var rebufferTotalMs: Long = 0L,
+        var pendingSeekStartMs: Long = -1L,
+        var pendingSeekJumpMs: Long = 0L,
+        var pendingSeekUrlRefresh: Boolean = false,
     )
 
     private var activeAttempt: PlaybackAttempt? = null
@@ -117,6 +137,88 @@ object MovPerfDiagnostics {
         emit("first_frame_rendered", "appCreateToFirstFrameMs=$deltaMs")
     }
 
+    fun onSearchStarted(requestVersion: Long, mode: String, source: String) {
+        if (!isEnabled()) return
+        val now = nowElapsedMs()
+        val key = "$requestVersion:${sanitizeToken(source)}"
+        synchronized(lock) {
+            if (activeSearches.size > 32) activeSearches.clear()
+            activeSearches[key] = SearchAttempt(
+                requestVersion = requestVersion,
+                mode = sanitizeToken(mode),
+                source = sanitizeToken(source),
+                startedMs = now
+            )
+        }
+    }
+
+    fun onSearchCatalogReady(requestVersion: Long, source: String, catalogMs: Long) {
+        if (!isEnabled()) return
+        val key = "$requestVersion:${sanitizeToken(source)}"
+        synchronized(lock) {
+            activeSearches[key]?.catalogMs = catalogMs.coerceAtLeast(0L)
+        }
+    }
+
+    fun onSearchFirstResult(requestVersion: Long, source: String, itemCount: Int, variantIndex: Int = 0) {
+        if (!isEnabled()) return
+        val now = nowElapsedMs()
+        val key = "$requestVersion:${sanitizeToken(source)}"
+        val fields = synchronized(lock) {
+            val attempt = activeSearches[key] ?: return
+            if (attempt.ttfrMs >= 0L) return
+            attempt.ttfrMs = (now - attempt.startedMs).coerceAtLeast(0L)
+            "req=$requestVersion mode=${attempt.mode} source=${attempt.source} " +
+                "ttfrMs=${attempt.ttfrMs} items=$itemCount variant=$variantIndex"
+        }
+        emit("search_ttfr", fields)
+    }
+
+    fun onSearchCompleted(
+        requestVersion: Long,
+        mode: String,
+        source: String,
+        itemCount: Int,
+        expandedCount: Int = 0,
+        outcome: String = "ok",
+        detail: String = "none"
+    ) {
+        if (!isEnabled()) return
+        val now = nowElapsedMs()
+        val cleanSource = sanitizeToken(source)
+        val key = "$requestVersion:$cleanSource"
+        val fields = synchronized(lock) {
+            val attempt = activeSearches.remove(key)
+            val fullMs = if (attempt != null) (now - attempt.startedMs).coerceAtLeast(0L) else -1L
+            val ttfrMs = when {
+                attempt == null -> -1L
+                attempt.ttfrMs >= 0L -> attempt.ttfrMs
+                outcome == "ok" && itemCount > 0 -> fullMs
+                else -> -1L
+            }
+            val catalogMs = attempt?.catalogMs ?: -1L
+            "req=$requestVersion mode=${attempt?.mode ?: sanitizeToken(mode)} source=$cleanSource " +
+                "catalogMs=$catalogMs ttfrMs=$ttfrMs fullMs=$fullMs items=$itemCount " +
+                "expanded=$expandedCount outcome=${sanitizeToken(outcome)} detail=${sanitizeToken(detail)}"
+        }
+        emit("search_perf", fields)
+    }
+
+    fun markPlaybackClickStart() {
+        if (!isEnabled()) return
+        val now = nowElapsedMs()
+        synchronized(lock) {
+            pendingClickElapsedMs = now
+        }
+    }
+
+    fun clearPendingPlaybackClick() {
+        if (!isEnabled()) return
+        synchronized(lock) {
+            pendingClickElapsedMs = -1L
+        }
+    }
+
     fun onPlaybackIntent(
         requestToken: Long,
         source: String,
@@ -126,21 +228,71 @@ object MovPerfDiagnostics {
     ) {
         if (!isEnabled()) return
         val now = nowElapsedMs()
-        val effectiveIntentMs = if (intentElapsedMs >= 0L) intentElapsedMs else now
-        val preIntentWorkMs = (now - effectiveIntentMs).coerceAtLeast(0L)
-        synchronized(lock) {
+        val baseIntentMs = if (intentElapsedMs >= 0L) intentElapsedMs else now
+        val (effectiveIntentMs, clickWaitMs) = synchronized(lock) {
+            val clickMs = pendingClickElapsedMs
+            pendingClickElapsedMs = -1L
+            val validClick = clickMs in 0L..baseIntentMs && (baseIntentMs - clickMs) <= 15_000L
+            val eff = if (validClick) clickMs else baseIntentMs
+            val wait = (now - eff).coerceAtLeast(0L)
             activeAttempt = PlaybackAttempt(
                 token = requestToken,
                 source = sanitizeToken(source),
-                intentMs = effectiveIntentMs
+                intentMs = baseIntentMs,
+                preIntentMs = if (validClick) (baseIntentMs - clickMs).coerceAtLeast(0L) else 0L
             )
+            eff to wait
         }
+        val preIntentWorkMs = (baseIntentMs - effectiveIntentMs).coerceAtLeast(0L)
         emit(
             "ttfa_intent",
             "token=$requestToken source=${sanitizeToken(source)} " +
                 "resumePosMs=${resumePositionMs.coerceAtLeast(0L)} cmd=${sanitizeToken(commandSource)} " +
-                "preIntentMs=$preIntentWorkMs"
+                "preIntentMs=$preIntentWorkMs totalPreMs=$clickWaitMs"
         )
+    }
+
+    fun onUrlResolveOutcome(
+        requestToken: Long,
+        source: String,
+        path: String,
+        retries: Int,
+        fallbackUsed: Boolean,
+        outcome: String,
+        detail: String = "none"
+    ) {
+        if (!isEnabled()) return
+        val now = nowElapsedMs()
+        val resolveMs = synchronized(lock) {
+            val attempt = activeAttempt?.takeIf { it.token == requestToken }
+            if (attempt != null) {
+                attempt.resolveRetries = retries.coerceAtLeast(0)
+                (now - attempt.intentMs).coerceAtLeast(0L)
+            } else -1L
+        }
+        emit(
+            "resolve_outcome",
+            "token=$requestToken source=${sanitizeToken(source)} path=${sanitizeToken(path)} " +
+                "resolveMs=$resolveMs retries=${retries.coerceAtLeast(0)} fallback=$fallbackUsed " +
+                "outcome=${sanitizeToken(outcome)} detail=${sanitizeToken(detail)}"
+        )
+    }
+
+    fun onSeekStarted(
+        loadedRequestToken: Long,
+        source: String,
+        fromMs: Long,
+        targetMs: Long,
+        urlRefresh: Boolean
+    ) {
+        if (!isEnabled()) return
+        val now = nowElapsedMs()
+        synchronized(lock) {
+            val attempt = activeAttempt?.takeIf { it.token == loadedRequestToken } ?: return
+            attempt.pendingSeekStartMs = now
+            attempt.pendingSeekJumpMs = kotlin.math.abs(targetMs - fromMs)
+            attempt.pendingSeekUrlRefresh = urlRefresh
+        }
     }
 
     fun onUrlResolved(
@@ -254,9 +406,10 @@ object MovPerfDiagnostics {
                 -1L
             }
             "token=$loadedRequestToken source=${attempt.source} path=${attempt.resolutionPath} " +
-                "ttfaMs=$totalTtfaMs resolveMs=$resolveMs mainDispatchMs=$mainDispatchMs " +
-                "prepareCallMs=$prepareCallMs prepareToReadyMs=$prepareToReadyMs " +
-                "prepareToAudioMs=$prepareToAudioMs"
+                "ttfaMs=$totalTtfaMs clickToAudioMs=${totalTtfaMs + attempt.preIntentMs} " +
+                "preIntentMs=${attempt.preIntentMs} resolveMs=$resolveMs retries=${attempt.resolveRetries} " +
+                "mainDispatchMs=$mainDispatchMs prepareCallMs=$prepareCallMs " +
+                "prepareToReadyMs=$prepareToReadyMs prepareToAudioMs=$prepareToAudioMs"
         }
         emit("ttfa_first_audio", summary)
     }
@@ -275,7 +428,8 @@ object MovPerfDiagnostics {
                 -1L
             }
             "token=$loadedRequestToken source=${attempt.source} path=${attempt.resolutionPath} " +
-                "totalToAdvanceMs=$totalMs playingToAdvanceMs=$playingToAdvanceMs"
+                "totalToAdvanceMs=$totalMs clickToAdvanceMs=${totalMs + attempt.preIntentMs} " +
+                "preIntentMs=${attempt.preIntentMs} playingToAdvanceMs=$playingToAdvanceMs"
         }
         emit("ttfa_audio_advanced", fields)
     }
@@ -287,6 +441,8 @@ object MovPerfDiagnostics {
             val attempt = activeAttempt?.takeIf {
                 it.token == loadedRequestToken && it.firstPlayingReported
             } ?: return
+            // 手动 Seek 引起的短暂缓冲由 seek_perf 独立统计，不混算进播放中途 Rebuffer
+            if (attempt.pendingSeekStartMs >= 0L) return
             if (attempt.rebufferStartedMs >= 0L) return
             attempt.rebufferStartedMs = now
             attempt.source
@@ -297,19 +453,29 @@ object MovPerfDiagnostics {
     fun onPlaybackReady(loadedRequestToken: Long) {
         if (!isEnabled()) return
         val now = nowElapsedMs()
+        var seekFields: String? = null
         val rebufferFields = synchronized(lock) {
             val attempt = activeAttempt?.takeIf { it.token == loadedRequestToken } ?: return
             if (attempt.firstReadyMs < 0L) {
                 attempt.firstReadyMs = now
             }
-            if (!attempt.firstPlayingReported) return
+            if (attempt.pendingSeekStartMs >= 0L) {
+                val seekMs = (now - attempt.pendingSeekStartMs).coerceAtLeast(0L)
+                val jumpMs = attempt.pendingSeekJumpMs
+                val urlRefresh = attempt.pendingSeekUrlRefresh
+                attempt.pendingSeekStartMs = -1L
+                seekFields = "token=$loadedRequestToken source=${attempt.source} " +
+                    "seekMs=$seekMs jumpMs=$jumpMs urlRefresh=$urlRefresh outcome=ok"
+            }
+            if (!attempt.firstPlayingReported) return@synchronized null
             val rebufferDuration = finishRebufferLocked(attempt, now)
-            if (rebufferDuration < 0L) return
+            if (rebufferDuration < 0L) return@synchronized null
             "token=$loadedRequestToken source=${attempt.source} " +
                 "durationMs=$rebufferDuration trackRebufferCount=${attempt.rebufferCount} " +
                 "sessionRebufferCount=$totalRebufferCount sessionRebufferMs=$totalRebufferDurationMs"
         }
-        emit("playback_rebuffer_end", rebufferFields)
+        seekFields?.let { emit("seek_perf", it) }
+        rebufferFields?.let { emit("playback_rebuffer_end", it) }
     }
 
     private fun finishRebufferLocked(attempt: PlaybackAttempt, now: Long): Long {
@@ -487,6 +653,8 @@ object MovPerfDiagnostics {
             testSink = sink
             appCreateElapsedMs = -1L
             firstFrameReported = false
+            activeSearches.clear()
+            pendingClickElapsedMs = -1L
             activeAttempt = null
             totalRebufferCount = 0
             totalRebufferDurationMs = 0L

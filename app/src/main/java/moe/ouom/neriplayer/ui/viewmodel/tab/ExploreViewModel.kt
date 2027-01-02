@@ -50,6 +50,7 @@ import moe.ouom.neriplayer.core.api.youtube.YouTubeMusicSearchFilter
 import moe.ouom.neriplayer.core.api.youtube.YouTubeMusicSearchResult
 import moe.ouom.neriplayer.core.api.youtube.YouTubeMusicSearchResultType
 import moe.ouom.neriplayer.core.classical.ClassicalLowPower
+import moe.ouom.neriplayer.core.classical.MovPerfDiagnostics
 import moe.ouom.neriplayer.core.classical.catalog.CatalogKeys
 import moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog
 import moe.ouom.neriplayer.core.classical.catalog.ClassicalSearchExpansion
@@ -826,9 +827,43 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
 
     /** 搜索 Bilibili 视频 */
     private fun searchBilibili(keyword: String, matchQuery: String, requestVersion: Long) {
+        MovPerfDiagnostics.onSearchStarted(requestVersion, "single", "bilibili")
         searchJob = viewModelScope.launch {
             try {
-                val result = fetchBilibiliSearchPage(keyword, matchQuery, page = 1)
+                val result = fetchBilibiliSearchPage(
+                    keyword = keyword,
+                    matchQuery = matchQuery,
+                    page = 1,
+                    perfRequestVersion = requestVersion,
+                    onPreliminary = { preliminary ->
+                        MovPerfDiagnostics.onSearchFirstResult(
+                            requestVersion = requestVersion,
+                            source = "bilibili",
+                            itemCount = preliminary.items.size,
+                            variantIndex = 0
+                        )
+                        updateSearchStateIfCurrent(requestVersion, SearchSource.BILIBILI) {
+                            it.copy(
+                                searching = false,
+                                searchError = null,
+                                searchLoadMoreError = null,
+                                searchResults = preliminary.songs,
+                                searchItems = preliminary.items,
+                                expandedQueries = preliminary.expandedQueries,
+                                searchPage = preliminary.page,
+                                searchHasMore = preliminary.hasMore
+                            )
+                        }
+                    }
+                )
+                MovPerfDiagnostics.onSearchCompleted(
+                    requestVersion = requestVersion,
+                    mode = "single",
+                    source = "bilibili",
+                    itemCount = result.items.size,
+                    expandedCount = result.expandedQueries.size,
+                    outcome = if (result.items.isEmpty()) "empty" else "ok"
+                )
                 NPLogger.d(
                     TAG,
                     "search Bilibili success: request=$requestVersion, keyword=$keyword, count=${result.items.size}, page=${result.page}, hasMore=${result.hasMore}"
@@ -848,6 +883,14 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                MovPerfDiagnostics.onSearchCompleted(
+                    requestVersion = requestVersion,
+                    mode = "single",
+                    source = "bilibili",
+                    itemCount = 0,
+                    outcome = classifySearchFailureOutcome(e),
+                    detail = e.javaClass.simpleName
+                )
                 NPLogger.e(
                     TAG,
                     "search Bilibili failed: request=$requestVersion, keyword=$keyword",
@@ -898,17 +941,30 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
         matchQuery: String,
         page: Int,
         precomputedPlan: ClassicalSearchPlan? = null,
+        perfRequestVersion: Long = -1L,
+        onPreliminary: ((ExploreSearchFetchResult) -> Unit)? = null,
     ): ExploreSearchFetchResult {
         if (!ClassicalLowPower.enabled || page != 1) {
             return fetchBilibiliSearchPageSingle(keyword, matchQuery, page)
         }
+        val catalogStart = MovPerfDiagnostics.captureElapsedMsIfEnabled()
         val plan = precomputedPlan ?: ClassicalCatalog.buildSearchPlan(app, keyword)
+        if (catalogStart >= 0L && perfRequestVersion >= 0L && precomputedPlan == null) {
+            val end = MovPerfDiagnostics.captureElapsedMsIfEnabled()
+            if (end >= 0L) MovPerfDiagnostics.onSearchCatalogReady(perfRequestVersion, "bilibili", end - catalogStart)
+        }
         val queries = plan.queriesFor(ClassicalSearchPlatform.BILIBILI)
         if (!plan.isClassical || queries.size <= 1) {
             val single = fetchBilibiliSearchPageSingle(keyword, matchQuery, page)
             return single.copy(originalQueryKeys = single.items.mapTo(HashSet()) { it.stableKey })
         }
         val primary = fetchBilibiliSearchPageSingle(queries[0], queries[0], page = 1)
+        val origIdx = queries.indexOfFirst { CatalogKeys.normalize(it) == CatalogKeys.normalize(plan.original) }
+        val origKeys = if (origIdx == 0) primary.items.mapTo(HashSet()) { it.stableKey } else emptySet()
+        // P1 优化：主词返回后立即发布首屏可点播结果，扩展词在后台继续错峰拉取增量合并
+        if (onPreliminary != null && primary.items.isNotEmpty()) {
+            onPreliminary(primary.copy(originalQueryKeys = origKeys))
+        }
         val lists = mutableListOf(primary.items)
         val completed = mutableListOf<String>()
         for (i in 1 until queries.size.coerceAtMost(3)) {
@@ -924,9 +980,7 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
             completed += queries[i]
             if (extra.isNotEmpty()) lists += extra
         }
-        val origIdx = queries.indexOfFirst { CatalogKeys.normalize(it) == CatalogKeys.normalize(plan.original) }
         val merged = if (lists.size == 1) primary.items else mergeClassicalVariantResults(lists, plan, origIdx)
-        val origKeys = if (origIdx == 0) primary.items.mapTo(HashSet()) { it.stableKey } else emptySet()
         return primary.copy(items = merged, expandedQueries = completed, originalQueryKeys = origKeys)
     }
 
@@ -945,9 +999,28 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
             )
         )
         searchJob = viewModelScope.launch {
+            toFetch.forEach { src ->
+                MovPerfDiagnostics.onSearchStarted(requestVersion, "aggregate", src.name.lowercase())
+            }
+            skippedCooldown.forEach { src ->
+                MovPerfDiagnostics.onSearchCompleted(
+                    requestVersion = requestVersion,
+                    mode = "aggregate",
+                    source = src.name.lowercase(),
+                    itemCount = 0,
+                    outcome = "cooldown"
+                )
+            }
+            val catalogStart = MovPerfDiagnostics.captureElapsedMsIfEnabled()
             val plan = if (ClassicalLowPower.enabled) {
                 ClassicalCatalog.buildSearchPlan(app, keyword)
             } else null
+            if (catalogStart >= 0L) {
+                val catMs = (MovPerfDiagnostics.captureElapsedMsIfEnabled() - catalogStart).coerceAtLeast(0L)
+                toFetch.forEach { src ->
+                    MovPerfDiagnostics.onSearchCatalogReady(requestVersion, src.name.lowercase(), catMs)
+                }
+            }
             if (requestVersion == searchRequestVersion && _uiState.value.aggregateEnabled) {
                 _uiState.value = _uiState.value.copy(
                     aggregate = _uiState.value.aggregate.copy(plan = plan)
@@ -1057,7 +1130,32 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
             val result = dispatchClassicalAggregatePage(
                 source = source,
                 page = page,
-                fetchBilibili = { fetchBilibiliSearchPage(keyword, matchQuery, it, precomputedPlan) },
+                fetchBilibili = {
+                    fetchBilibiliSearchPage(
+                        keyword = keyword,
+                        matchQuery = matchQuery,
+                        page = it,
+                        precomputedPlan = precomputedPlan,
+                        perfRequestVersion = requestVersion,
+                        onPreliminary = if (it == 1) { preliminary ->
+                            MovPerfDiagnostics.onSearchFirstResult(
+                                requestVersion = requestVersion,
+                                source = source.name.lowercase(),
+                                itemCount = preliminary.items.size,
+                                variantIndex = 0
+                            )
+                            updateAggregateProvider(requestVersion, source) { prov ->
+                                prov.acceptPage(
+                                    1,
+                                    preliminary.items,
+                                    preliminary.hasMore,
+                                    preliminary.expandedQueries,
+                                    preliminary.originalQueryKeys
+                                )
+                            }
+                        } else null
+                    )
+                },
                 fetchYouTube = {
                     fetchYouTubeSearchItems(
                         keyword = keyword,
@@ -1071,6 +1169,16 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
                 fetchNetease = { fetchNeteaseSearchPage(keyword, matchQuery, it, NeteaseExploreSearchType.SONG, precomputedPlan) }
             )
             SourceAvailabilityTracker.recordSearchSuccess(source)
+            if (page == 1) {
+                MovPerfDiagnostics.onSearchCompleted(
+                    requestVersion = requestVersion,
+                    mode = "aggregate",
+                    source = source.name.lowercase(),
+                    itemCount = result.items.size,
+                    expandedCount = result.expandedQueries.size,
+                    outcome = if (result.items.isEmpty()) "empty" else "ok"
+                )
+            }
             updateAggregateProvider(requestVersion, source) {
                 it.acceptPage(page, result.items, result.hasMore, result.expandedQueries, result.originalQueryKeys)
             }
@@ -1080,6 +1188,16 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
             NPLogger.e(TAG, "Aggregate search failed: source=$source, page=$page", e)
             val availability = SourceAvailabilityTracker.recordSearchFailure(source, e)
             val inCooldown = availability.cooldownUntilMs > System.currentTimeMillis()
+            if (page == 1) {
+                MovPerfDiagnostics.onSearchCompleted(
+                    requestVersion = requestVersion,
+                    mode = "aggregate",
+                    source = source.name.lowercase(),
+                    itemCount = 0,
+                    outcome = if (inCooldown) "cooldown" else classifySearchFailureOutcome(e),
+                    detail = e.javaClass.simpleName
+                )
+            }
             val searchSource = when (source) {
                 ClassicalAggregateSource.BILIBILI -> SearchSource.BILIBILI
                 ClassicalAggregateSource.YOUTUBE -> SearchSource.YOUTUBE_MUSIC
@@ -1244,6 +1362,7 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
             return
         }
         val type = _uiState.value.selectedNeteaseSearchType
+        MovPerfDiagnostics.onSearchStarted(requestVersion, "single", "netease")
         searchJob = viewModelScope.launch {
             try {
                 if (!isNeteaseSearchAllowed()) {
@@ -1263,6 +1382,14 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
                 val orderedItems = if (type == NeteaseExploreSearchType.SONG) {
                     sortExploreResultsByPlayability(result.items, SearchEntitlements(netease = neteaseEnt))
                 } else result.items
+                MovPerfDiagnostics.onSearchCompleted(
+                    requestVersion = requestVersion,
+                    mode = "single",
+                    source = "netease",
+                    itemCount = orderedItems.size,
+                    expandedCount = result.expandedQueries.size,
+                    outcome = if (orderedItems.isEmpty()) "empty" else "ok"
+                )
                 NPLogger.d(
                     TAG,
                     "search Netease success: request=$requestVersion, keyword=$keyword, type=$type, count=${orderedItems.size}, hasMore=${result.hasMore}"
@@ -1282,6 +1409,14 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                MovPerfDiagnostics.onSearchCompleted(
+                    requestVersion = requestVersion,
+                    mode = "single",
+                    source = "netease",
+                    itemCount = 0,
+                    outcome = classifySearchFailureOutcome(e),
+                    detail = e.javaClass.simpleName
+                )
                 NPLogger.e(
                     TAG,
                     "search Netease failed: request=$requestVersion, keyword=$keyword",
@@ -2036,11 +2171,20 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
     private fun searchYouTubeMusic(keyword: String, matchQuery: String, requestVersion: Long) {
         if (!youtubeEnabled) return
         val searchType = _uiState.value.selectedYouTubeMusicSearchType
+        MovPerfDiagnostics.onSearchStarted(requestVersion, "single", "youtube")
         searchJob = viewModelScope.launch {
             try {
                 val result = fetchYouTubeSearchItems(keyword, matchQuery)
                 val items = result.items
                 if (!isSearchRequestCurrent(requestVersion, SearchSource.YOUTUBE_MUSIC)) return@launch
+                MovPerfDiagnostics.onSearchCompleted(
+                    requestVersion = requestVersion,
+                    mode = "single",
+                    source = "youtube",
+                    itemCount = items.size,
+                    expandedCount = result.expandedQueries.size,
+                    outcome = if (items.isEmpty()) "empty" else "ok"
+                )
                 NPLogger.d(
                     TAG,
                     "search YouTube Music success: request=$requestVersion, type=$searchType, keyword=$keyword, count=${items.size}"
@@ -2060,6 +2204,14 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                MovPerfDiagnostics.onSearchCompleted(
+                    requestVersion = requestVersion,
+                    mode = "single",
+                    source = "youtube",
+                    itemCount = 0,
+                    outcome = classifySearchFailureOutcome(e),
+                    detail = e.javaClass.simpleName
+                )
                 NPLogger.e(
                     TAG,
                     "search YouTube Music failed: request=$requestVersion, type=$searchType, keyword=$keyword",
@@ -2148,6 +2300,15 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
         ytMusicPlaylistsJob = null
         ytMusicPlaylistsPending = false
         _uiState.value = updateAggregateAvailability(_uiState.value.withYouTubeDisabled())
+    }
+
+    private fun classifySearchFailureOutcome(error: Throwable): String {
+        val msg = error.message.orEmpty()
+        return when {
+            msg.contains("-412") || msg.contains("412") || msg.contains("risk", ignoreCase = true) -> "rate_limited"
+            error is java.net.SocketTimeoutException || msg.contains("timeout", ignoreCase = true) -> "timeout"
+            else -> "error"
+        }
     }
 
     private fun searchErrorMessage(source: SearchSource, error: Exception): String {

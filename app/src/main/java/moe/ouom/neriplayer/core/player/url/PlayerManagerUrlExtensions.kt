@@ -357,18 +357,22 @@ internal suspend fun PlayerManager.resolveSongUrl(
         sideEffects
     }
     var abortRetries = false
+    var maxRetryAttempt = 0
+    val retryCount = resolveSongUrlRetryCount(isYouTubeTrack)
     val result = retrySongUrlResolution(
+        retryCount = retryCount,
         shouldRetry = { attemptResult ->
             attemptResult is SongUrlResult.Failure &&
                 !abortRetries &&
                 isDeviceLikelyOnline()
         }
     ) { retryAttempt ->
-        val isFinalAttempt = retryAttempt == SONG_URL_RESOLUTION_RETRY_COUNT
+        if (retryAttempt > maxRetryAttempt) maxRetryAttempt = retryAttempt
+        val isFinalAttempt = retryAttempt == retryCount
         if (retryAttempt > 0) {
             NPLogger.w(
                 "NERI-PlayerManager",
-                "resolveSongUrl: retry=$retryAttempt/$SONG_URL_RESOLUTION_RETRY_COUNT, song=${song.name}, source=${song.album}"
+                "resolveSongUrl: retry=$retryAttempt/$retryCount, song=${song.name}, source=${song.album}"
             )
         }
         val suppressError = hasCachedData ||
@@ -446,6 +450,29 @@ internal suspend fun PlayerManager.resolveSongUrl(
             "resolveSongUrl: $action isolated listen-together fallback candidates: " +
                 "song=${song.name}, localCandidates=$localCandidateCount, " +
                 "fallbackCandidates=$fallbackCandidateCount"
+        )
+    }
+
+    playbackRequestTokenOverride?.let { token ->
+        val perfSrc = when {
+            isYouTubeTrack -> "ytm"
+            isBiliTrack(song) -> "bili"
+            song.channelId == "qq" -> "qq"
+            else -> "netease"
+        }
+        val outcome = when {
+            resolvedResult is SongUrlResult.Success && maxRetryAttempt > 0 -> "retry_ok"
+            resolvedResult is SongUrlResult.Success -> "ok"
+            hasCachedData -> "fallback_cache"
+            else -> "failed"
+        }
+        moe.ouom.neriplayer.core.classical.MovPerfDiagnostics.onUrlResolveOutcome(
+            requestToken = token,
+            source = perfSrc,
+            path = "network",
+            retries = maxRetryAttempt,
+            fallbackUsed = resolvedResult is SongUrlResult.Failure && hasCachedData,
+            outcome = outcome
         )
     }
 
@@ -695,12 +722,40 @@ private fun String.toLocalPlaybackUri(): Uri? {
     }
 }
 
+internal fun PlayerManager.currentPlayerErrorRefreshAttempts(): Int {
+    return if (playerErrorRefreshRequestToken == playbackRequestToken) {
+        playerErrorRefreshAttempts
+    } else {
+        0
+    }
+}
+
+internal fun PlayerManager.recordPlayerErrorRefreshAttempt(): Int {
+    val current = currentPlayerErrorRefreshAttempts() + 1
+    playerErrorRefreshRequestToken = playbackRequestToken
+    playerErrorRefreshAttempts = current
+    return current
+}
+
+internal fun PlayerManager.resetPlayerErrorRefreshAttempts() {
+    playerErrorRefreshRequestToken = playbackRequestToken
+    playerErrorRefreshAttempts = 0
+}
+
+internal fun shouldAllowPlayerErrorUrlRefresh(
+    attemptsForCurrentRequest: Int,
+    maxAttempts: Int = PlayerManager.MAX_PLAYER_ERROR_REFRESH_ATTEMPTS
+): Boolean = attemptsForCurrentRequest < maxAttempts
+
 internal fun PlayerManager.shouldAttemptUrlRefresh(
     error: PlaybackException,
     song: SongItem?,
     isOfflineCache: Boolean
 ): Boolean {
     if (song == null) return false
+    if (!shouldAllowPlayerErrorUrlRefresh(currentPlayerErrorRefreshAttempts())) {
+        return false
+    }
     if (!shouldAllowMediaFormatRefresh(error, playbackRequestToken, lastMediaFormatRefreshRequestToken)) {
         return false
     }
@@ -815,10 +870,15 @@ private fun PlaybackException.stuckPlayerExceptionOrNull(): StuckPlayerException
 internal fun PlayerManager.youtubePlaybackRecoveryStrategyForError(
     error: PlaybackException,
     song: SongItem?,
-    isOfflineCache: Boolean
+    isOfflineCache: Boolean,
+    priorErrorRecoveryAttempts: Int = currentPlayerErrorRefreshAttempts()
 ): YouTubePlaybackRecoveryStrategy? {
     if (song == null || !isYouTubeMusicTrack(song)) return null
-    return resolveYouTubePlaybackRecoveryStrategy(error, isOfflineCache)
+    return resolveYouTubePlaybackRecoveryStrategy(
+        error = error,
+        isOfflineCache = isOfflineCache,
+        priorErrorRecoveryAttempts = priorErrorRecoveryAttempts
+    )
 }
 
 internal fun shouldAttemptYouTubePlaybackRecovery(
@@ -834,15 +894,19 @@ internal fun shouldAttemptYouTubePlaybackRecovery(
 
 internal fun resolveYouTubePlaybackRecoveryStrategy(
     error: PlaybackException,
-    isOfflineCache: Boolean
+    isOfflineCache: Boolean,
+    priorErrorRecoveryAttempts: Int = 0
 ): YouTubePlaybackRecoveryStrategy? {
     if (!shouldAttemptYouTubePlaybackRecovery(error, isOfflineCache)) return null
+    val isBadHttpStatus = error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
+    // 403/HTTP 错误首次恢复先切严格直链校验或 HLS；若仍失败则彻底跳过直链强制降级 HLS，避免 403 死循环
+    val avoidDirect = !isOfflineCache && isBadHttpStatus && priorErrorRecoveryAttempts >= 1
     return YouTubePlaybackRecoveryStrategy(
         preferredQualityOverride = YOUTUBE_STABLE_RECOVERY_QUALITY,
         requireDirect = shouldRequireDirectOnYouTubeRecovery(error, isOfflineCache),
         preferM4a = true,
-        allowUnverifiedDirectFallback =
-            error.errorCode != PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
+        allowUnverifiedDirectFallback = !isBadHttpStatus,
+        avoidDirect = avoidDirect
     )
 }
 
@@ -1950,7 +2014,8 @@ private suspend fun PlayerManager.getYouTubeMusicAudioUrl(
         val preferredQuality = youtubeRecoveryStrategy?.preferredQualityOverride
             ?: effectiveYouTubeQuality()
         val requireDirect = youtubeRecoveryStrategy?.requireDirect ?: false
-        // 首播保留用户选择; 出错恢复时才切到更稳的 m4a 直链
+        val avoidDirect = youtubeRecoveryStrategy?.avoidDirect ?: false
+        // 首播保留用户选择; 出错恢复时才切到更稳的 m4a 直链或 HLS
         val preferM4a = youtubeRecoveryStrategy?.preferM4a ?: false
         val resolvedPlayableAudio = youtubeMusicPlaybackRepository.getBestPlayableAudio(
             videoId = videoId,
@@ -1959,6 +2024,7 @@ private suspend fun PlayerManager.getYouTubeMusicAudioUrl(
             requireDirect = requireDirect,
             preferM4a = preferM4a,
             shareInFlight = youtubeRecoveryStrategy == null,
+            avoidDirect = avoidDirect,
             allowUnverifiedDirectFallback =
                 youtubeRecoveryStrategy?.allowUnverifiedDirectFallback ?: true
         )?.takeIf { it.url.isNotBlank() }

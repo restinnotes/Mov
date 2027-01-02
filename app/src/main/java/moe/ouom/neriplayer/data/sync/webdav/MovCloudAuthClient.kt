@@ -213,17 +213,54 @@ object MovCloudAuthClient {
         parseAuthResult(obj, trimmedUser, "legacy", null)
     }
 
+    private fun fetchMeKeyInfo(username: String, token: String): Pair<String?, String?> {
+        val req = Request.Builder()
+            .url("$MOV_CLOUD_SERVER_URL/v1/auth/me")
+            .header("User-Agent", MOV_CLOUD_USER_AGENT)
+            .header("Authorization", Credentials.basic(username, token))
+            .get()
+            .build()
+        return runCatching {
+            client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) return@use null to null
+                val obj = JSONObject(res.body.string())
+                val keyId = obj.optString("keyId").takeIf { it.length == 64 }
+                val credKeyId = obj.optString("credKeyId").takeIf { it.length == 64 }
+                keyId to credKeyId
+            }
+        }.getOrDefault(null to null)
+    }
+
+    private fun clearStaleCloudCredentialVault(token: String): Boolean {
+        val req = Request.Builder()
+            .url("$MOV_CLOUD_SERVER_URL/v1/credentials")
+            .header("User-Agent", MOV_CLOUD_USER_AGENT)
+            .header("Authorization", "Bearer $token")
+            .delete()
+            .build()
+        return runCatching {
+            client.newCall(req).execute().use { it.isSuccessful }
+        }.getOrDefault(false)
+    }
+
     fun upgradeToE2ee(
         username: String,
         token: String,
         currentPassword: String,
-        existingDekHex: String?
+        existingDekHex: String?,
+        legacyCredDekHex: String? = null
     ): Result<String> = runCatching {
         val normalizedUser = username.trim().lowercase()
         MovPasswordE2ee.validatePasswordForE2ee(normalizedUser, currentPassword)?.let { throw IOException(it) }
-        val dekHex = existingDekHex?.let(MovEnvelope::normalize)?.takeIf { it.isNotBlank() }
-            ?: MovEnvelope.generate()
+        val (remoteKeyId, remoteCredKeyId) = fetchMeKeyInfo(normalizedUser, token)
+        val normalizedExisting = existingDekHex?.let(MovEnvelope::normalize)?.takeIf { it.isNotBlank() }
+        val normalizedLegacyCred = legacyCredDekHex?.let(MovEnvelope::normalize)?.takeIf { it.isNotBlank() }
+        val reusableLegacyCred = normalizedLegacyCred?.takeIf { credHex ->
+            remoteKeyId == null && (remoteCredKeyId == null || runCatching { MovEnvelope.keyId(credHex) == remoteCredKeyId }.getOrDefault(false))
+        }
+        val dekHex = normalizedExisting ?: reusableLegacyCred ?: MovEnvelope.generate()
         val dekKeyId = MovEnvelope.keyId(dekHex)
+        val needsStaleCredReset = remoteKeyId == null && remoteCredKeyId != null && dekKeyId != remoteCredKeyId
         val kdfParams = MovKdfParams()
         val kdfSalt = MovPasswordE2ee.randomKdfSaltHex()
         val derived = MovPasswordE2ee.deriveKeys(normalizedUser, currentPassword, kdfSalt, kdfParams)
@@ -246,7 +283,17 @@ object MovCloudAuthClient {
             .put("kdfSalt", kdfSalt)
             .put("dekKeyId", dekKeyId)
             .put("wrappedDek", wrappedDek)
-        postJson("/v1/auth/upgrade-e2ee", payload, Credentials.basic(normalizedUser, token))
+            .put("resetStaleCredentialVault", needsStaleCredReset)
+        val authHeader = Credentials.basic(normalizedUser, token)
+        try {
+            postJson("/v1/auth/upgrade-e2ee", payload, authHeader)
+        } catch (err: IOException) {
+            if (needsStaleCredReset && err.message?.contains("凭据库") == true && clearStaleCloudCredentialVault(token)) {
+                postJson("/v1/auth/upgrade-e2ee", payload, authHeader)
+            } else {
+                throw err
+            }
+        }
         dekHex
     }
 

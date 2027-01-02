@@ -460,6 +460,7 @@ object AppContainer {
         launchAfterFirstFrame {
             warmBiliVideoSkipRepositorySync()
             warmCoverUrlMapperSync()
+            warmClassicalCatalogSync()
         }
     }
 
@@ -489,6 +490,14 @@ object AppContainer {
             CoverUrlMapper.getInstance(application)
         }.onFailure { error ->
             NPLogger.e("AppContainer", "Failed to preload cover URL mappings", error)
+        }
+    }
+
+    private fun warmClassicalCatalogSync() {
+        runCatching {
+            moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog.warmDictionarySync(application)
+        }.onFailure { error ->
+            NPLogger.w("AppContainer", "Failed to preload classical catalog dictionary", error)
         }
     }
 

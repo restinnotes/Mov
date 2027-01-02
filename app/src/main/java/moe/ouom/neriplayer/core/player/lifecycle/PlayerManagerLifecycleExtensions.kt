@@ -114,7 +114,9 @@ import moe.ouom.neriplayer.core.player.resolver.youtube.YouTubeSeekRefreshPolicy
 import moe.ouom.neriplayer.core.player.service.AudioPlayerService
 import moe.ouom.neriplayer.listentogether.playback.shouldMuteListenTogetherListenerForOutputDisconnect
 import moe.ouom.neriplayer.core.player.url.currentPlaybackCacheKeyForRecovery
+import moe.ouom.neriplayer.core.player.url.currentPlayerErrorRefreshAttempts
 import moe.ouom.neriplayer.core.player.url.invalidateCachedResourceForPlaybackRecovery
+import moe.ouom.neriplayer.core.player.url.recordPlayerErrorRefreshAttempt
 import moe.ouom.neriplayer.core.player.url.shouldAdvanceAfterStuckTrackEnd
 import moe.ouom.neriplayer.core.player.url.shouldAttemptUrlRefresh
 import moe.ouom.neriplayer.core.player.url.shouldInvalidateCacheAfterPlaybackFailure
@@ -712,10 +714,13 @@ internal fun PlayerManager.initializeImpl(
                 }
 
                 if (shouldAttemptUrlRefresh(error, currentSong, isOfflineCache)) {
+                    val priorAttempts = currentPlayerErrorRefreshAttempts()
+                    recordPlayerErrorRefreshAttempt()
                     val youtubeRecoveryStrategy = youtubePlaybackRecoveryStrategyForError(
                         error = error,
                         song = currentSong,
-                        isOfflineCache = isOfflineCache
+                        isOfflineCache = isOfflineCache,
+                        priorErrorRecoveryAttempts = priorAttempts
                     )
                     val cacheKeyToInvalidateBeforeResolve = if (shouldInvalidateCache) {
                         currentPlaybackCacheKeyForRecovery()
@@ -1176,6 +1181,16 @@ internal fun PlayerManager.initializeImpl(
                     speed = state.speed,
                     hasEffects = hasEffects
                 )
+            }
+        }
+        mainScope.launch {
+            var lastNativeActive = isUsbExclusiveNativeOutputActive()
+            UsbExclusiveAudioPathTracker.state.collect { _ ->
+                val currentNativeActive = isUsbExclusiveNativeOutputActive()
+                if (currentNativeActive != lastNativeActive) {
+                    lastNativeActive = currentNativeActive
+                    schedulePlaybackSoundConfigApply(playbackSoundConfig, playbackSoundConfig)
+                }
             }
         }
         if (moe.ouom.neriplayer.core.classical.ClassicalLowPower.playbackFadeDisabled) {

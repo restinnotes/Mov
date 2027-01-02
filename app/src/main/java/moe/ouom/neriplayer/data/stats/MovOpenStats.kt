@@ -20,6 +20,8 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import moe.ouom.neriplayer.core.classical.catalog.ContentKind
@@ -54,12 +56,15 @@ private const val MAX_PLAYS_PER_ENTRY = 500
 private const val MAX_WORKS_PER_ENTRY = 8
 private const val MAX_PERFORMERS_PER_ENTRY = 12
 private const val MIN_ENTRY_LISTEN_MS = 1000L
+internal const val OPEN_STATS_AUTO_INTERVAL_MS = 6L * 60L * 60L * 1000L
+internal const val OPEN_STATS_RETRY_COOLDOWN_MS = 15L * 60L * 1000L
 private val EARLIEST_DAY = LocalDate.of(2025, 1, 1)
 
 internal val OPEN_STATS_ENTITY_ID_RE = Regex("""^(?:local|wd|oo|mb):[a-zA-Z0-9._~-]{1,96}$""")
 internal val OPEN_STATS_CLUSTER_ID_RE = Regex("""^(?:ref:(?:local|mb|wd|oo):[a-zA-Z0-9._~-]{1,96}|take:[a-f0-9]{64})$""")
 private val OPEN_STATS_BILI_ITEM_ID_RE = Regex("""^BV[0-9A-Za-z]{10}(?::[0-9]{1,18})?$""")
 private val OPEN_STATS_BILI_BVID_RE = Regex("""^BV[0-9A-Za-z]{10}$""")
+private val OPEN_STATS_BILI_BVID_FIND_RE = Regex("""BV[0-9A-Za-z]{10}""")
 private val OPEN_STATS_DIGITS_RE = Regex("""^[0-9]{1,19}$""")
 private val OPEN_STATS_YOUTUBE_URI_RE = Regex("""ytmusic://video/([A-Za-z0-9_-]{11})""")
 private val OPEN_STATS_YOUTUBE_ID_RE = Regex("""^[A-Za-z0-9_-]{11}$""")
@@ -145,6 +150,9 @@ internal fun openStatsItemIdFor(
             ?.takeIf { OPEN_STATS_BILI_BVID_RE.matches(it) }
             ?: bucket.album.split('|').getOrNull(2)?.trim()
                 ?.takeIf { OPEN_STATS_BILI_BVID_RE.matches(it) }
+            ?: song?.audioId?.trim()
+                ?.takeIf { OPEN_STATS_BILI_BVID_RE.matches(it) }
+            ?: OPEN_STATS_BILI_BVID_FIND_RE.find(bucket.identityKey)?.value
         if (rawBvid == null) {
             null
         } else {
@@ -281,7 +289,28 @@ internal fun summarizeOpenStats(days: List<OpenStatsDayData>): OpenStatsPreview 
     )
 }
 
+internal fun shouldAutoUploadOpenStats(
+    enabled: Boolean,
+    lastUploadedAt: Long,
+    lastAttemptAt: Long,
+    nowMillis: Long,
+): Boolean {
+    if (!enabled) return false
+    if (lastUploadedAt > 0L && nowMillis - lastUploadedAt in 0L until OPEN_STATS_AUTO_INTERVAL_MS) {
+        return false
+    }
+    if (lastAttemptAt > 0L && nowMillis - lastAttemptAt in 0L until OPEN_STATS_RETRY_COOLDOWN_MS) {
+        return false
+    }
+    return true
+}
+
 internal class OpenStatsManager(private val context: Context) {
+    companion object {
+        private val autoUploadInFlight = AtomicBoolean(false)
+        private val lastAutoAttemptAt = AtomicLong(0L)
+    }
+
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences(PREFS_STATE, Context.MODE_PRIVATE)
     private val secretPrefs by lazy {
@@ -316,17 +345,25 @@ internal class OpenStatsManager(private val context: Context) {
         return hex
     }
 
+    private fun ensurePeriodicWork() {
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+        val periodic = PeriodicWorkRequestBuilder<OpenStatsWorker>(6, TimeUnit.HOURS)
+            .setConstraints(constraints)
+            .build()
+        WorkManager.getInstance(app)
+            .enqueueUniquePeriodicWork(WORK_PERIODIC, ExistingPeriodicWorkPolicy.KEEP, periodic)
+    }
+
     fun setEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_ENABLED, enabled).apply()
         val wm = WorkManager.getInstance(app)
         if (enabled) {
+            ensurePeriodicWork()
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()
-            val periodic = PeriodicWorkRequestBuilder<OpenStatsWorker>(6, TimeUnit.HOURS)
-                .setConstraints(constraints)
-                .build()
-            wm.enqueueUniquePeriodicWork(WORK_PERIODIC, ExistingPeriodicWorkPolicy.KEEP, periodic)
             val immediate = OneTimeWorkRequestBuilder<OpenStatsWorker>()
                 .setConstraints(constraints)
                 .build()
@@ -334,6 +371,20 @@ internal class OpenStatsManager(private val context: Context) {
         } else {
             wm.cancelUniqueWork(WORK_PERIODIC)
             wm.cancelUniqueWork(WORK_ONCE)
+        }
+    }
+
+    suspend fun uploadIfDue(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        if (!shouldAutoUploadOpenStats(isEnabled(), lastUploadedAt(), lastAutoAttemptAt.get(), nowMillis)) {
+            return false
+        }
+        if (!autoUploadInFlight.compareAndSet(false, true)) return false
+        lastAutoAttemptAt.set(nowMillis)
+        return try {
+            runCatching { ensurePeriodicWork() }
+            runCatching { uploadNow(30) > 0 }.getOrDefault(false)
+        } finally {
+            autoUploadInFlight.set(false)
         }
     }
 

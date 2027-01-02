@@ -23,8 +23,8 @@ class AudioLoadControlFactoryTest {
         val loadControl = buildAudioLoadControl(defaultAudioLoadControlPolicy(classical = true))
         loadControl.onPrepared(playerId)
 
-        assertFalse(loadControl.shouldStart(999))
-        assertTrue(loadControl.shouldStart(1_000))
+        assertFalse(loadControl.shouldStart(499))
+        assertTrue(loadControl.shouldStart(500))
         assertFalse(loadControl.shouldStart(2_999, rebuffering = true))
         assertTrue(loadControl.shouldStart(3_000, rebuffering = true))
         assertTrue(loadControl.shouldContinueLoading(parameters(bufferedDurationMs = 29_999)))
@@ -36,11 +36,11 @@ class AudioLoadControlFactoryTest {
     }
 
     @Test
-    fun `audio playback starts after one second`() {
+    fun `audio playback starts after half a second`() {
         val loadControl = buildAudioLoadControl()
 
-        assertFalse(loadControl.shouldStart(bufferedDurationMs = 999))
-        assertTrue(loadControl.shouldStart(bufferedDurationMs = 1_000))
+        assertFalse(loadControl.shouldStart(bufferedDurationMs = 499))
+        assertTrue(loadControl.shouldStart(bufferedDurationMs = 500))
     }
 
     @Test
@@ -77,8 +77,8 @@ class AudioLoadControlFactoryTest {
 
         assertEquals(0L, loadControl.getBackBufferDurationUs(playerId))
         // 回退缓冲越界不该连带把调好的启播时延也打回默认值
-        assertFalse(loadControl.shouldStart(999))
-        assertTrue(loadControl.shouldStart(1_000))
+        assertFalse(loadControl.shouldStart(499))
+        assertTrue(loadControl.shouldStart(500))
     }
 
     @Test

@@ -201,6 +201,7 @@
     <string name="player_guide_queue">Swipe for queue</string>
     <string name="player_guide_comments">Swipe for comments</string>
     <string name="player_guide_playlist">Hold to add to playlist</string>
+    <string name="player_guide_more">Sound, download &amp; custom buttons</string>
     <string name="classical_collect_to">Save to playlist</string>
     <string name="classical_create_collection">Create and save</string>
     <string name="classical_source_info">Information</string>

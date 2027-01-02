@@ -13,8 +13,10 @@ import moe.ouom.neriplayer.core.demo.MovDemoStub
 import moe.ouom.neriplayer.data.sync.DEFAULT_SYNC_AUTO_ENABLED
 import moe.ouom.neriplayer.data.sync.webdav.MOV_CLOUD_SERVER_URL
 import moe.ouom.neriplayer.data.sync.webdav.MovCloudAuthClient
+import moe.ouom.neriplayer.data.sync.webdav.MovCredentialVaultStore
 import moe.ouom.neriplayer.data.sync.webdav.MovEnvelope
 import moe.ouom.neriplayer.data.sync.webdav.MovKeyException
+import moe.ouom.neriplayer.data.sync.webdav.MovPlayback
 import moe.ouom.neriplayer.data.sync.webdav.canonicalSyncOrigin
 import moe.ouom.neriplayer.data.sync.webdav.WebDavApiClient
 import moe.ouom.neriplayer.data.sync.webdav.WebDavAuthException
@@ -202,18 +204,24 @@ class WebDavSyncViewModel : ViewModel() {
         }
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isValidating = true, errorMessage = null, successMessage = null)
+            val credStore = withContext(Dispatchers.IO) { MovCredentialVaultStore(appContext) }
+            val legacyCredCode = withContext(Dispatchers.IO) { credStore.recoveryCode(account) }
             val res = withContext(Dispatchers.IO) {
                 MovCloudAuthClient.upgradeToE2ee(
                     username = account,
                     token = token,
                     currentPassword = currentPassword,
-                    existingDekHex = store.recoveryCode()
+                    existingDekHex = store.recoveryCode(),
+                    legacyCredDekHex = legacyCredCode
                 )
             }
             if (res.isSuccess) {
                 val dekHex = res.getOrThrow()
                 if (store.recoveryCode() == null) {
                     store.setRecoveryCode(dekHex)
+                }
+                if (legacyCredCode != null && !legacyCredCode.equals(dekHex, ignoreCase = true)) {
+                    withContext(Dispatchers.IO) { credStore.clearRecoveryCode(account) }
                 }
                 store.setAuthMode(moe.ouom.neriplayer.data.sync.webdav.MovPasswordE2ee.AUTH_MODE)
                 loadConfiguration()
@@ -298,8 +306,14 @@ class WebDavSyncViewModel : ViewModel() {
         _uiState.value = _uiState.value.copy(isSyncing = true, errorMessage = null, successMessage = null, syncResult = null)
 
         viewModelScope.launch {
+            if (_uiState.value.isMovCloud) {
+                MovPlayback.refresh(force = true)
+            }
             val result = manager.performSync()
             loadConfiguration()
+            if (_uiState.value.isMovCloud) {
+                MovPlayback.refresh(force = true)
+            }
             if (result.isSuccess) {
                 val syncResult = result.getOrNull()!!
                 val lastSyncTime = storage?.getLastSyncTime() ?: _uiState.value.lastSyncTime

@@ -224,6 +224,20 @@ private fun PlayerManager.isStartupPlaybackStalled(startPositionMs: Long): Boole
     return advancedMs <= STARTUP_STALL_POSITION_TOLERANCE_MS
 }
 
+internal fun resolveYouTubeStartupStallRecoveryStrategy(
+    recoveryAttempt: Int
+): YouTubePlaybackRecoveryStrategy? {
+    if (recoveryAttempt <= 0) return null
+    return YouTubePlaybackRecoveryStrategy(
+        preferredQualityOverride = YOUTUBE_STABLE_RECOVERY_QUALITY,
+        requireDirect = false,
+        preferM4a = true,
+        allowUnverifiedDirectFallback = false,
+        // 首次卡顿先尝试严格可信流；再次卡顿说明直链在该出口持续不可读，彻底切离直链改走 HLS
+        avoidDirect = recoveryAttempt >= 2
+    )
+}
+
 private fun PlayerManager.recoverPlaybackStartupStall(requestToken: Long) {
     if (requestToken != playbackRequestToken) return
     startupStallRecoveryAttempts += 1
@@ -285,14 +299,8 @@ private fun PlayerManager.recoverPlaybackStartupStall(requestToken: Long) {
         val resumePositionMs = player.currentPosition.coerceAtLeast(0L)
         // 普通刷新救不回来还卡住，多半是这条直链取不动，
         // 机房和被风控的出口上深偏移 range 会被限速，再要直链只会重复超时
-        val stallRecoveryStrategy = if (
-            startupStallRecoveryAttempts > 0 && isYouTubeMusicTrack(song)
-        ) {
-            YouTubePlaybackRecoveryStrategy(
-                preferredQualityOverride = YOUTUBE_STABLE_RECOVERY_QUALITY,
-                requireDirect = false,
-                preferM4a = true
-            )
+        val stallRecoveryStrategy = if (isYouTubeMusicTrack(song)) {
+            resolveYouTubeStartupStallRecoveryStrategy(startupStallRecoveryAttempts)
         } else {
             null
         }

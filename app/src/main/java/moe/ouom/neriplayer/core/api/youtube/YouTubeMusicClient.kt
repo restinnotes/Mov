@@ -33,7 +33,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import moe.ouom.neriplayer.data.auth.youtube.shouldStartYouTubeWebAuthRecovery
 import moe.ouom.neriplayer.data.auth.youtube.YouTubeAuthAutoRefreshManager
 import moe.ouom.neriplayer.data.auth.youtube.YouTubeAuthBundle
@@ -81,6 +84,8 @@ private const val YOUTUBE_MUSIC_HOME_SHELF_CONTINUATION_LIMIT = 2
 private const val YOUTUBE_MUSIC_SEARCH_ITEM_LIMIT = 30
 private const val YOUTUBE_MUSIC_LIBRARY_TRACK_COUNT_RESOLVE_LIMIT = 8
 private const val YOUTUBE_MUSIC_AUTH_REFRESH_RETRY_LIMIT = 1
+// Web 搜索已返回非空结果后，最多再等 Music 分支的宽限时长，避免冷启动 bootstrap / 地区不可用拖慢首搜
+internal const val YOUTUBE_SEARCH_MUSIC_MERGE_GRACE_MS = 2_500L
 private val YOUTUBE_MUSIC_BOOTSTRAP_PAGE_ORIGINS = listOf(
     YOUTUBE_MUSIC_MUSIC_ORIGIN,
     YOUTUBE_WEB_ORIGIN
@@ -2979,6 +2984,7 @@ class YouTubeMusicClient(
 ) {
     @Volatile
     private var bootstrapCache: YouTubeMusicBootstrapConfig? = null
+    private val bootstrapMutex = Mutex()
     @Volatile
     private var musicAreaUnavailableUntilMs: Long = 0L
 
@@ -3443,6 +3449,10 @@ class YouTubeMusicClient(
                 if (seenIds.add(result.videoId)) {
                     items += result
                 }
+            }
+            // 首屏已召回足够结果时避免强制串行翻第 2 页 continuation，把 YouTube 搜索耗时直接减半
+            if (page == 0 && items.size >= 12) {
+                break
             }
             continuation = YouTubeMusicParser.extractWebSearchContinuation(root)
             if (continuation.isNullOrBlank()) {
@@ -4292,118 +4302,138 @@ class YouTubeMusicClient(
     }
 
     private suspend fun bootstrap(forceRefresh: Boolean = false): YouTubeMusicBootstrapConfig {
-        val auth = authRepo.getAuthOnce().normalized()
-        val cookieHeader = auth.effectiveCookieHeader().trim()
-        val cacheUserAgent = auth.resolveBootstrapUserAgent()
-        val authFingerprint = auth.buildBootstrapAuthFingerprint(
+        val initialAuth = authRepo.getAuthOnce().normalized()
+        val initialFingerprint = initialAuth.buildBootstrapAuthFingerprint(
             origin = YOUTUBE_MUSIC_MUSIC_ORIGIN
         )
-
-        val cached = bootstrapCache
-        val now = System.currentTimeMillis()
-        if (!forceRefresh &&
-            cached != null &&
-            cached.authFingerprint == authFingerprint &&
-            now - cached.fetchedAtMs < YOUTUBE_MUSIC_BOOTSTRAP_TTL_MS
-        ) {
-            return cached
-        }
-
-        var workingAuth = auth
-        var workingCookieHeader = cookieHeader
-        var userAgent = cacheUserAgent
-        val requestLocale = YouTubeMusicLocaleResolver.preferred()
-        fun fetchBootstrapConfig(): YouTubeMusicBootstrapConfig {
-            val pageAuth = workingAuth.copy(
-                cookieHeader = workingCookieHeader,
-                cookies = emptyMap()
-            )
-            val requestHeaders = pageAuth.buildYouTubePageRequestHeaders(
-                original = linkedMapOf(
-                    "Accept-Language" to requestLocale.acceptLanguage
-                ),
-                userAgent = userAgent,
-                includeAuthUser = true
-            )
-            val requestCookieHeader = requestHeaders["Cookie"].orEmpty()
-            val origins = if (isMusicAreaUnavailable()) {
-                listOf(YOUTUBE_WEB_ORIGIN, YOUTUBE_MUSIC_MUSIC_ORIGIN)
-            } else {
-                YOUTUBE_MUSIC_BOOTSTRAP_PAGE_ORIGINS
-            }
-            var lastError: IOException? = null
-            for (origin in origins) {
-                val html = try {
-                    executeText(
-                        Request.Builder()
-                            .url("$origin/")
-                            .apply {
-                                requestHeaders.forEach { (name, value) ->
-                                    header(name, value)
-                                }
-                            }
-                            .build()
-                    )
-                } catch (error: IOException) {
-                    lastError = error
-                    continue
-                }
-                if (origin == YOUTUBE_MUSIC_MUSIC_ORIGIN && isYouTubeMusicAreaUnavailableHtml(html)) {
-                    markMusicAreaUnavailable()
-                    NPLogger.w(TAG, "bootstrap detected YouTube Music unavailable in current region; falling back to web origin")
-                    lastError = IOException("YouTube Music is not available in your area")
-                    continue
-                }
-                try {
-                    return YouTubeMusicParser.parseBootstrapConfig(
-                        html = html,
-                        cookieHeader = requestCookieHeader,
-                        userAgent = userAgent
-                    )
-                } catch (error: IOException) {
-                    lastError = error
-                }
-            }
-            throw lastError ?: IOException("YouTube Music bootstrap request failed")
-        }
-        suspend fun refreshWorkingAuth(reason: String) {
-            NPLogger.d(TAG, "bootstrap auth refresh requested: reason=$reason")
-            authAutoRefreshManager?.refreshIfNeeded(
-                reason = reason,
-                force = true
-            )
-            workingAuth = authRepo.getAuthOnce().normalized()
-            workingCookieHeader = workingAuth.effectiveCookieHeader().trim()
-            userAgent = workingAuth.resolveBootstrapUserAgent()
-        }
-        val parsedConfig = try {
-            fetchBootstrapConfig()
-        } catch (error: IOException) {
-            if (!shouldRefreshYouTubeAuthAfterBootstrapFailure(
-                    error = error,
-                    hasCookieHeader = workingCookieHeader.isNotBlank()
-                )
+        if (!forceRefresh) {
+            val cached = bootstrapCache
+            val now = System.currentTimeMillis()
+            if (cached != null &&
+                cached.authFingerprint == initialFingerprint &&
+                now - cached.fetchedAtMs < YOUTUBE_MUSIC_BOOTSTRAP_TTL_MS
             ) {
-                NPLogger.e(TAG, "bootstrap failed without recoverable auth context", error)
-                throw error
+                return cached
             }
-            val refreshReason = "music_bootstrap_http_recoverable"
-            NPLogger.w(
-                TAG,
-                "bootstrap retry after auth refresh: reason=$refreshReason, message=${error.message}"
-            )
-            refreshWorkingAuth(refreshReason)
-            fetchBootstrapConfig()
         }
-        val resolvedFingerprint = workingAuth.buildBootstrapAuthFingerprint(
-            origin = YOUTUBE_MUSIC_MUSIC_ORIGIN
-        )
-        return parsedConfig.copy(
-            sessionIndex = workingAuth.resolveXGoogAuthUser(
-                fallback = parsedConfig.sessionIndex
-            ),
-            authFingerprint = resolvedFingerprint
-        ).also { bootstrapCache = it }
+
+        // 合并并发 bootstrap 请求（如古典多语言扩展词并发搜 YouTube 时），避免同时拉取多份 MB 级首页 HTML
+        return bootstrapMutex.withLock {
+            val auth = authRepo.getAuthOnce().normalized()
+            val cookieHeader = auth.effectiveCookieHeader().trim()
+            val cacheUserAgent = auth.resolveBootstrapUserAgent()
+            val authFingerprint = auth.buildBootstrapAuthFingerprint(
+                origin = YOUTUBE_MUSIC_MUSIC_ORIGIN
+            )
+
+            val cached = bootstrapCache
+            val now = System.currentTimeMillis()
+            if (!forceRefresh &&
+                cached != null &&
+                cached.authFingerprint == authFingerprint &&
+                now - cached.fetchedAtMs < YOUTUBE_MUSIC_BOOTSTRAP_TTL_MS
+            ) {
+                return@withLock cached
+            }
+
+            var workingAuth = auth
+            var workingCookieHeader = cookieHeader
+            var userAgent = cacheUserAgent
+            val requestLocale = YouTubeMusicLocaleResolver.preferred()
+            fun fetchBootstrapConfig(): YouTubeMusicBootstrapConfig {
+                val pageAuth = workingAuth.copy(
+                    cookieHeader = workingCookieHeader,
+                    cookies = emptyMap()
+                )
+                val requestHeaders = pageAuth.buildYouTubePageRequestHeaders(
+                    original = linkedMapOf(
+                        "Accept-Language" to requestLocale.acceptLanguage
+                    ),
+                    userAgent = userAgent,
+                    includeAuthUser = true
+                )
+                val requestCookieHeader = requestHeaders["Cookie"].orEmpty()
+                val origins = if (isMusicAreaUnavailable()) {
+                    listOf(YOUTUBE_WEB_ORIGIN, YOUTUBE_MUSIC_MUSIC_ORIGIN)
+                } else {
+                    YOUTUBE_MUSIC_BOOTSTRAP_PAGE_ORIGINS
+                }
+                var lastError: IOException? = null
+                for (origin in origins) {
+                    val html = try {
+                        executeText(
+                            Request.Builder()
+                                .url("$origin/")
+                                .apply {
+                                    requestHeaders.forEach { (name, value) ->
+                                        header(name, value)
+                                    }
+                                }
+                                .build()
+                        )
+                    } catch (error: IOException) {
+                        lastError = error
+                        continue
+                    }
+                    if (origin == YOUTUBE_MUSIC_MUSIC_ORIGIN && isYouTubeMusicAreaUnavailableHtml(html)) {
+                        markMusicAreaUnavailable()
+                        NPLogger.w(TAG, "bootstrap detected YouTube Music unavailable in current region; falling back to web origin")
+                        lastError = IOException("YouTube Music is not available in your area")
+                        continue
+                    }
+                    try {
+                        return YouTubeMusicParser.parseBootstrapConfig(
+                            html = html,
+                            cookieHeader = requestCookieHeader,
+                            userAgent = userAgent
+                        )
+                    } catch (error: IOException) {
+                        lastError = error
+                    }
+                }
+                throw lastError ?: IOException("YouTube Music bootstrap request failed")
+            }
+            suspend fun refreshWorkingAuth(reason: String) {
+                NPLogger.d(TAG, "bootstrap auth refresh requested: reason=$reason")
+                authAutoRefreshManager?.refreshIfNeeded(
+                    reason = reason,
+                    force = true
+                )
+                workingAuth = authRepo.getAuthOnce().normalized()
+                workingCookieHeader = workingAuth.effectiveCookieHeader().trim()
+                userAgent = workingAuth.resolveBootstrapUserAgent()
+            }
+            val parsedConfig = withContext(Dispatchers.IO) {
+                try {
+                    fetchBootstrapConfig()
+                } catch (error: IOException) {
+                    if (!shouldRefreshYouTubeAuthAfterBootstrapFailure(
+                            error = error,
+                            hasCookieHeader = workingCookieHeader.isNotBlank()
+                        )
+                    ) {
+                        NPLogger.e(TAG, "bootstrap failed without recoverable auth context", error)
+                        throw error
+                    }
+                    val refreshReason = "music_bootstrap_http_recoverable"
+                    NPLogger.w(
+                        TAG,
+                        "bootstrap retry after auth refresh: reason=$refreshReason, message=${error.message}"
+                    )
+                    refreshWorkingAuth(refreshReason)
+                    fetchBootstrapConfig()
+                }
+            }
+            val resolvedFingerprint = workingAuth.buildBootstrapAuthFingerprint(
+                origin = YOUTUBE_MUSIC_MUSIC_ORIGIN
+            )
+            parsedConfig.copy(
+                sessionIndex = workingAuth.resolveXGoogAuthUser(
+                    fallback = parsedConfig.sessionIndex
+                ),
+                authFingerprint = resolvedFingerprint
+            ).also { bootstrapCache = it }
+        }
     }
 
     private fun postMusicBrowse(
@@ -4856,7 +4886,8 @@ internal fun mergeYouTubeSearchResults(
 internal suspend fun collectMergedYouTubeSearchResults(
     fetchMusic: suspend () -> List<YouTubeMusicSearchResult>,
     fetchWeb: suspend () -> List<YouTubeMusicSearchResult>,
-    onBranchError: (branch: String, error: Throwable) -> Unit = { _, _ -> }
+    onBranchError: (branch: String, error: Throwable) -> Unit = { _, _ -> },
+    musicGraceAfterWebMs: Long? = YOUTUBE_SEARCH_MUSIC_MERGE_GRACE_MS
 ): List<YouTubeMusicSearchResult> = supervisorScope {
     val musicDeferred = async {
         try {
@@ -4878,13 +4909,28 @@ internal suspend fun collectMergedYouTubeSearchResults(
             Result.failure(e)
         }
     }
-    val musicResult = musicDeferred.await()
     val webResult = webDeferred.await()
+    val webItems = webResult.getOrDefault(emptyList())
+    val musicResult = if (
+        webResult.isSuccess &&
+        webItems.isNotEmpty() &&
+        musicGraceAfterWebMs != null &&
+        musicGraceAfterWebMs >= 0L
+    ) {
+        withTimeoutOrNull(musicGraceAfterWebMs) {
+            musicDeferred.await()
+        } ?: run {
+            musicDeferred.cancel()
+            Result.success(emptyList())
+        }
+    } else {
+        musicDeferred.await()
+    }
     if (musicResult.isFailure && webResult.isFailure) {
         throw musicResult.exceptionOrNull() ?: webResult.exceptionOrNull()!!
     }
     mergeYouTubeSearchResults(
         musicResults = musicResult.getOrDefault(emptyList()),
-        webResults = webResult.getOrDefault(emptyList())
+        webResults = webItems
     )
 }

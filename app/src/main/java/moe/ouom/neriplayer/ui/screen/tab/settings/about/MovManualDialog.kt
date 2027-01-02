@@ -60,7 +60,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
@@ -119,8 +119,8 @@ import kotlinx.serialization.json.Json
 
 private const val MANUAL_ASSET_JSON = "manual/manual.json"
 private const val MANUAL_ASSET_JSON_EN = "manual/manual_en.json"
-private const val MANUAL_SITE_URL = "https://mov-download.pages.dev/"
-private const val MANUAL_SITE_URL_EN = "https://mov-download.pages.dev/en/"
+private const val MANUAL_SITE_URL = "https://mov.restinnotes.me/"
+private const val MANUAL_SITE_URL_EN = "https://mov.restinnotes.me/en/"
 private val manualJson = Json { ignoreUnknownKeys = true }
 
 @Serializable
@@ -519,8 +519,9 @@ internal fun MovManualDialog(start: String = "guide", close: () -> Unit) {
                         }
                     )
                     if (pages.size > 1) {
-                        PrimaryTabRow(
+                        PrimaryScrollableTabRow(
                             selectedTabIndex = activeTabIndex,
+                            edgePadding = 12.dp,
                             containerColor = MaterialTheme.colorScheme.surface,
                             divider = {
                                 HorizontalDivider(

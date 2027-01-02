@@ -213,6 +213,38 @@ internal fun CoverLongPressPartsHint(visible: Boolean, modifier: Modifier = Modi
 }
 
 @Composable
+internal fun PlayerMoreMenuHint(
+    visible: Boolean,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = fadeIn(tween(180)),
+        exit = fadeOut(tween(160))
+    ) {
+        val background = MaterialTheme.colorScheme.inverseSurface
+        Text(
+            text = stringResource(R.string.player_guide_more),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.inverseOnSurface,
+            modifier = Modifier
+                .drawBehind {
+                    val tipX = (size.width - 22.dp.toPx()).coerceIn(16.dp.toPx(), size.width - 12.dp.toPx())
+                    drawPath(Path().apply {
+                        moveTo(tipX - 6.dp.toPx(), 1f)
+                        lineTo(tipX, -6.dp.toPx())
+                        lineTo(tipX + 6.dp.toPx(), 1f)
+                        close()
+                    }, background)
+                }
+                .background(background, RoundedCornerShape(12.dp))
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+        )
+    }
+}
+
+@Composable
 internal fun PlayerSongInfoRow(
     showHint: Boolean,
     modifier: Modifier = Modifier,

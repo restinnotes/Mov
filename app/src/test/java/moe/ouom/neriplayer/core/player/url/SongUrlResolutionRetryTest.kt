@@ -60,6 +60,12 @@ class SongUrlResolutionRetryTest {
     }
 
     @Test
+    fun `youtube tracks use bounded outer retry count`() {
+        assertEquals(YOUTUBE_SONG_URL_RESOLUTION_RETRY_COUNT, resolveSongUrlRetryCount(isYouTubeTrack = true))
+        assertEquals(SONG_URL_RESOLUTION_RETRY_COUNT, resolveSongUrlRetryCount(isYouTubeTrack = false))
+    }
+
+    @Test
     fun `authoritative stream wait is rechecked after local resolution`() = runBlocking {
         var shouldWait = false
 

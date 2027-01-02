@@ -505,6 +505,7 @@ object PlayerManager {
     internal const val STARTUP_STALL_BUFFERING_GRACE_MS = 2_000L
     internal const val STARTUP_STALL_USB_EARLY_TIMEOUT_MS = 4_000L
     internal const val STARTUP_STALL_MAX_RECOVERY_ATTEMPTS = 3
+    internal const val MAX_PLAYER_ERROR_REFRESH_ATTEMPTS = 2
     internal const val QUALITY_CHANGE_REFRESH_DEBOUNCE_MS = 0L
     internal const val MIN_FADE_STEPS = 4
     internal const val MAX_FADE_STEPS = 30
@@ -660,6 +661,8 @@ object PlayerManager {
     internal var activePlaybackResumePositionMs = 0L
     internal var activePlaybackCommandSource: PlaybackCommandSource = PlaybackCommandSource.LOCAL
     internal var startupStallRecoveryAttempts = 0
+    internal var playerErrorRefreshRequestToken = -1L
+    internal var playerErrorRefreshAttempts = 0
     internal var playbackProgressBaselinePositionMs = 0L
     internal var playbackProgressAdvanceReported = false
     internal var playbackRuntimeStallRecoveryAttempts = 0
@@ -1920,6 +1923,16 @@ object PlayerManager {
         if (previousConfig.speed != playbackSoundConfig.speed) MovPlayback.speedChanged()
     }
 
+    internal fun isUsbExclusiveNativeOutputActive(): Boolean {
+        if (!usbExclusivePlaybackEnabled) return false
+        val pathActive =
+            moe.ouom.neriplayer.core.player.usb.path.UsbExclusiveAudioPathTracker.state.value.effectivePath ==
+                moe.ouom.neriplayer.core.player.usb.path.UsbExclusiveAudioPathState.EFFECTIVE_NATIVE_USB
+        val sessionActive =
+            moe.ouom.neriplayer.core.player.usb.session.UsbExclusiveSessionController.state.value.opened
+        return pathActive || sessionActive
+    }
+
     internal fun schedulePlaybackSoundConfigApply(
         previousConfig: PlaybackSoundConfig,
         newConfig: PlaybackSoundConfig
@@ -1927,7 +1940,7 @@ object PlayerManager {
         pendingPlaybackSoundConfig = resolvePlaybackSoundConfigForEngine(
             baseConfig = newConfig,
             listenTogetherSyncPlaybackRate = listenTogetherSyncPlaybackRate,
-            usbExclusivePlaybackEnabled = usbExclusivePlaybackEnabled
+            usbExclusivePlaybackEnabled = isUsbExclusiveNativeOutputActive()
         )
         playbackSoundApplyJob?.cancel()
 

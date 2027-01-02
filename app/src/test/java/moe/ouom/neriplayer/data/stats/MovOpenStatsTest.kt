@@ -9,9 +9,15 @@ import moe.ouom.neriplayer.core.classical.catalog.Performer
 import moe.ouom.neriplayer.core.classical.catalog.PlayableSource
 import moe.ouom.neriplayer.core.classical.catalog.RecordingRecognition
 import moe.ouom.neriplayer.core.classical.catalog.Work
+import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.data.sync.model.SyncPlaybackCounterShard
+import moe.ouom.neriplayer.ui.screen.tab.settings.about.MOV_DOWNLOAD_FALLBACK
+import moe.ouom.neriplayer.ui.screen.tab.settings.about.MOV_DOWNLOAD_PRIMARY
+import moe.ouom.neriplayer.ui.screen.tab.settings.about.MOV_UPDATE_URLS
+import moe.ouom.neriplayer.ui.screen.tab.settings.about.resolveMovDownloadUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MovOpenStatsTest {
@@ -102,5 +108,76 @@ class MovOpenStatsTest {
         assertFalse(json.contains("Private Title"))
         assertFalse(json.contains("Private Uploader"))
         assertFalse(json.contains("/secret/path.flac"))
+    }
+
+    @Test
+    fun shouldAutoUploadOpenStats_enforcesIntervalAndCooldown() {
+        val now = 1_700_000_000_000L
+        assertFalse(shouldAutoUploadOpenStats(false, 0L, 0L, now))
+        assertTrue(shouldAutoUploadOpenStats(true, 0L, 0L, now))
+        assertFalse(shouldAutoUploadOpenStats(true, now - OPEN_STATS_AUTO_INTERVAL_MS + 1_000L, 0L, now))
+        assertTrue(shouldAutoUploadOpenStats(true, now - OPEN_STATS_AUTO_INTERVAL_MS, 0L, now))
+        assertFalse(shouldAutoUploadOpenStats(true, 0L, now - OPEN_STATS_RETRY_COOLDOWN_MS + 1_000L, now))
+        assertTrue(shouldAutoUploadOpenStats(true, 0L, now - OPEN_STATS_RETRY_COOLDOWN_MS, now))
+    }
+
+    @Test
+    fun openStatsItemIdFor_fallsBackToSongAudioIdAndIdentityKeyForBilibili() {
+        val base = PlaybackStatBucket(
+            dayStartAt = 1L,
+            identityKey = "k|bilibili|BV11N411e7u1",
+            id = 1L,
+            name = "Sym",
+            artist = "Up",
+            album = "Renamed Album",
+            albumId = 0L,
+            coverUrl = null,
+            durationMs = 100_000L,
+            totalListenMs = 10_000L,
+            playCount = 1,
+            lastPlayedAt = 2L,
+            firstPlayedAt = 1L,
+            mediaUri = null,
+            localFilePath = null,
+            localFileName = null,
+            customName = null,
+            customArtist = null,
+            customCoverUrl = null,
+        )
+        assertEquals("BV11N411e7u1", openStatsItemIdFor(base, "bilibili"))
+
+        val withSong = SongItem(
+            id = 1L,
+            name = "Sym",
+            artist = "Up",
+            album = "Renamed Album",
+            albumId = 0L,
+            durationMs = 100_000L,
+            coverUrl = null,
+            channelId = "bilibili",
+            audioId = "BV1oS4y1w7W8",
+            subAudioId = "577376724",
+        )
+        assertEquals("BV1oS4y1w7W8:577376724", openStatsItemIdFor(base.copy(identityKey = "k|bilibili|other"), "bilibili", withSong))
+    }
+
+    @Test
+    fun movUpdateUrls_prefersCustomDomainAndMatchesWinningOrigin() {
+        assertEquals(
+            listOf("${MOV_DOWNLOAD_PRIMARY}update.json", "${MOV_DOWNLOAD_FALLBACK}update.json"),
+            MOV_UPDATE_URLS,
+        )
+        assertEquals(
+            MOV_DOWNLOAD_PRIMARY,
+            resolveMovDownloadUrl("${MOV_DOWNLOAD_PRIMARY}update.json", "https://mov-download.pages.dev/"),
+        )
+        assertEquals(
+            MOV_DOWNLOAD_FALLBACK,
+            resolveMovDownloadUrl("${MOV_DOWNLOAD_FALLBACK}update.json", "https://mov.restinnotes.me/"),
+        )
+        assertEquals(
+            "${MOV_DOWNLOAD_PRIMARY}download/",
+            resolveMovDownloadUrl("${MOV_DOWNLOAD_PRIMARY}update.json", "${MOV_DOWNLOAD_PRIMARY}download/"),
+        )
     }
 }

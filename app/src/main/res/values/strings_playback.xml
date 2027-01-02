@@ -201,6 +201,7 @@
     <string name="player_guide_queue">左滑看队列</string>
     <string name="player_guide_comments">右滑看评论</string>
     <string name="player_guide_playlist">长按加入歌单</string>
+    <string name="player_guide_more">音效、下载与自定义按钮</string>
     <string name="classical_collect_to">收藏到歌单</string>
     <string name="classical_create_collection">新建并收藏</string>
     <string name="classical_source_info">作品信息</string>

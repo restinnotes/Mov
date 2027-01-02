@@ -1393,6 +1393,7 @@ internal fun ExploreScreen(
             // Single-source and aggregate use one row action. The play icon bypasses it.
             val handleSearchSongClick: (SongItem, List<SongItem>, Int) -> Unit =
                 { song, results, songListIndex ->
+                    moe.ouom.neriplayer.core.classical.MovPerfDiagnostics.markPlaybackClickStart()
                     if (classical) classicalPartLookup?.cancel()
                     val action = exploreSongTapAction(song, classical)
                     if (action == ExploreSongTapAction.PLAY_PRESERVING_QUEUE) {

@@ -5,6 +5,7 @@ package moe.ouom.neriplayer.core.player.url
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.StuckPlayerException
 import moe.ouom.neriplayer.core.player.PlayerManager
+import moe.ouom.neriplayer.core.player.watchdog.resolveYouTubeStartupStallRecoveryStrategy
 import moe.ouom.neriplayer.data.model.SongItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -121,11 +122,46 @@ class PlayerManagerYouTubePlaybackRecoveryTest {
     @Test
     fun `bad http status recovery stops forcing a direct stream`() {
         // 机房出口上 googlevideo 常年拒直链，继续强制直链只会拿回同一条 403
-        val strategy = resolveYouTubePlaybackRecoveryStrategy(
+        val firstStrategy = resolveYouTubePlaybackRecoveryStrategy(
             error = playbackError(PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS),
-            isOfflineCache = false
+            isOfflineCache = false,
+            priorErrorRecoveryAttempts = 0
         )
-        assertFalse(strategy!!.requireDirect)
+        assertFalse(firstStrategy!!.requireDirect)
+        assertFalse(firstStrategy.allowUnverifiedDirectFallback)
+        assertFalse(firstStrategy.avoidDirect)
+
+        val secondStrategy = resolveYouTubePlaybackRecoveryStrategy(
+            error = playbackError(PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS),
+            isOfflineCache = false,
+            priorErrorRecoveryAttempts = 1
+        )
+        assertFalse(secondStrategy!!.requireDirect)
+        assertFalse(secondStrategy.allowUnverifiedDirectFallback)
+        assertTrue(secondStrategy.avoidDirect)
+    }
+
+    @Test
+    fun `player error url refresh stops after bounded attempts per playback request`() {
+        assertTrue(shouldAllowPlayerErrorUrlRefresh(0))
+        assertTrue(shouldAllowPlayerErrorUrlRefresh(1))
+        assertFalse(shouldAllowPlayerErrorUrlRefresh(PlayerManager.MAX_PLAYER_ERROR_REFRESH_ATTEMPTS))
+        assertFalse(shouldAllowPlayerErrorUrlRefresh(PlayerManager.MAX_PLAYER_ERROR_REFRESH_ATTEMPTS + 1))
+    }
+
+    @Test
+    fun `startup stall recovery escalates from strict fallback to avoiding direct streams`() {
+        assertNull(resolveYouTubeStartupStallRecoveryStrategy(0))
+
+        val firstStall = resolveYouTubeStartupStallRecoveryStrategy(1)!!
+        assertFalse(firstStall.requireDirect)
+        assertFalse(firstStall.allowUnverifiedDirectFallback)
+        assertFalse(firstStall.avoidDirect)
+
+        val secondStall = resolveYouTubeStartupStallRecoveryStrategy(2)!!
+        assertFalse(secondStall.requireDirect)
+        assertFalse(secondStall.allowUnverifiedDirectFallback)
+        assertTrue(secondStall.avoidDirect)
     }
 
     @Test

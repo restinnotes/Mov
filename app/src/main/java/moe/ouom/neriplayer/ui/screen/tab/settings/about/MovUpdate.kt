@@ -21,10 +21,20 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private const val DOWNLOAD = "https://mov-download.pages.dev/"
-private const val DOWNLOAD_FALLBACK = "https://mov.restinnotes.me/"
-private val UPDATE_URLS = listOf("${DOWNLOAD}update.json", "${DOWNLOAD_FALLBACK}update.json")
-private data class Update(val build: Long, val name: String, val notes: String)
+internal const val MOV_DOWNLOAD_PRIMARY = "https://mov.restinnotes.me/"
+internal const val MOV_DOWNLOAD_FALLBACK = "https://mov-download.pages.dev/"
+internal val MOV_UPDATE_URLS = listOf("${MOV_DOWNLOAD_PRIMARY}update.json", "${MOV_DOWNLOAD_FALLBACK}update.json")
+private data class Update(val build: Long, val name: String, val notes: String, val downloadUrl: String)
+
+internal fun resolveMovDownloadUrl(manifestUrl: String, declaredUrl: String? = null): String {
+    val origin = when {
+        manifestUrl.startsWith(MOV_DOWNLOAD_PRIMARY, ignoreCase = true) -> MOV_DOWNLOAD_PRIMARY
+        manifestUrl.startsWith(MOV_DOWNLOAD_FALLBACK, ignoreCase = true) -> MOV_DOWNLOAD_FALLBACK
+        else -> MOV_DOWNLOAD_PRIMARY
+    }
+    val candidate = declaredUrl?.trim().orEmpty()
+    return if (candidate.startsWith(origin, ignoreCase = true)) candidate else origin
+}
 
 internal fun androidBuildNumber(epoch: Long): Long =
     DateTimeFormatter.ofPattern("yyyyMMddHHmm", Locale.ROOT).withZone(ZoneId.of("Asia/Singapore"))
@@ -32,20 +42,26 @@ internal fun androidBuildNumber(epoch: Long): Long =
 
 private suspend fun checkUpdate(): Update? = withContext(Dispatchers.IO) {
     var lastError: Throwable? = null
-    val body = UPDATE_URLS.firstNotNullOfOrNull { url ->
+    val fetched = MOV_UPDATE_URLS.firstNotNullOfOrNull { url ->
         runCatching {
             val request = Request.Builder().url(url).build()
             MovCloudAuthClient.client.newCall(request).execute().use { response ->
                 check(response.isSuccessful)
-                response.peekBody(65536).string()
+                url to response.peekBody(65536).string()
             }
         }.onFailure { lastError = it }.getOrNull()
     } ?: throw (lastError ?: IllegalStateException("update check failed"))
+    val (manifestUrl, body) = fetched
     val item = JSONObject(body).getJSONObject("android")
     val build = item.getLong("build")
     check(build in 202001010000L..299912312359L)
     if (build > androidBuildNumber(BuildConfig.BUILD_TIMESTAMP)) {
-        Update(build, item.getString("version").take(64), item.optString("notes").take(600))
+        Update(
+            build = build,
+            name = item.getString("version").take(64),
+            notes = item.optString("notes").take(600),
+            downloadUrl = resolveMovDownloadUrl(manifestUrl, item.optString("url")),
+        )
     } else null
 }
 
@@ -75,7 +91,7 @@ internal fun MovUpdate(settings: Boolean = false) {
             }) },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent))
         ListItem(headlineContent = { Text(stringResource(R.string.mov_update_check_title)) },
-            supportingContent = { Text(message.ifBlank { "mov-download.pages.dev" }) },
+            supportingContent = { Text(message.ifBlank { "mov.restinnotes.me" }) },
             trailingContent = {
                 TextButton(enabled = !busy, onClick = {
                     busy = true
@@ -104,7 +120,7 @@ internal fun MovUpdate(settings: Boolean = false) {
             text = { Text(pending.notes.ifBlank { stringResource(R.string.mov_update_dialog_fallback_notes) }) },
             confirmButton = {
                 TextButton(onClick = {
-                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(DOWNLOAD))) }
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(pending.downloadUrl))) }
                     close()
                 }) { Text(stringResource(R.string.mov_update_open_website)) }
             },

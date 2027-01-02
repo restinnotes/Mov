@@ -977,6 +977,7 @@ class MainActivity : ComponentActivity() {
                             }
 
                             moe.ouom.neriplayer.ui.screen.tab.settings.about.MovUpdate()
+                            moe.ouom.neriplayer.ui.screen.tab.settings.about.MovOpenStatsAutoSync()
                             NeriApp(
                                 initialThemeSnapshot = startupThemeSnapshot,
                                 launcherShortcutRequestFlow = launcherShortcutRequestFlow,

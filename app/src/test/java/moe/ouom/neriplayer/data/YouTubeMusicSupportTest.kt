@@ -4,7 +4,11 @@ import moe.ouom.neriplayer.data.auth.youtube.YOUTUBE_MUSIC_ORIGIN
 import moe.ouom.neriplayer.data.auth.youtube.YouTubeAuthBundle
 import moe.ouom.neriplayer.data.platform.youtube.YOUTUBE_DEFAULT_MOBILE_WEB_USER_AGENT
 import moe.ouom.neriplayer.data.platform.youtube.YOUTUBE_DEFAULT_WEB_USER_AGENT
+import moe.ouom.neriplayer.data.platform.youtube.YOUTUBE_STREAM_ANDROID_MUSIC_USER_AGENT
+import moe.ouom.neriplayer.data.platform.youtube.YOUTUBE_STREAM_ANDROID_VR_USER_AGENT
 import moe.ouom.neriplayer.data.platform.youtube.YOUTUBE_STREAM_IOS_USER_AGENT
+import moe.ouom.neriplayer.data.platform.youtube.YOUTUBE_STREAM_TV_USER_AGENT
+import moe.ouom.neriplayer.data.platform.youtube.YOUTUBE_STREAM_VISIONOS_USER_AGENT
 import moe.ouom.neriplayer.data.platform.youtube.YOUTUBE_WEB_ORIGIN
 import moe.ouom.neriplayer.data.platform.youtube.buildBootstrapAuthFingerprint
 import moe.ouom.neriplayer.data.platform.youtube.buildYouTubeInnertubeRequestHeaders
@@ -305,6 +309,46 @@ class YouTubeMusicSupportTest {
         assertFalse(headers.containsKey("Authorization"))
         assertFalse(headers.containsKey("X-Goog-AuthUser"))
         assertFalse(headers.containsKey("X-Origin"))
+    }
+
+    @Test
+    fun buildYouTubeStreamRequestHeaders_alignsAndroidVrAndOmitsWebOriginHeaders() {
+        val headers = YouTubeAuthBundle(
+            userAgent = "UnitTestAgent/8.0"
+        ).buildYouTubeStreamRequestHeaders(
+            refererOrigin = YOUTUBE_MUSIC_ORIGIN,
+            streamUrl = "https://rr1---sn.googlevideo.com/videoplayback?source=youtube&c=ANDROID_VR"
+        )
+
+        assertEquals(YOUTUBE_STREAM_ANDROID_VR_USER_AGENT, headers["User-Agent"])
+        assertFalse(headers.containsKey("Origin"))
+        assertFalse(headers.containsKey("Referer"))
+        assertFalse(headers.containsKey("Cookie"))
+    }
+
+    @Test
+    fun buildYouTubeStreamRequestHeaders_alignsVisionOsTvAndAndroidMusicUas() {
+        val auth = YouTubeAuthBundle(userAgent = "UnitTestAgent/8.0")
+
+        val visionOsHeaders = auth.buildYouTubeStreamRequestHeaders(
+            refererOrigin = YOUTUBE_MUSIC_ORIGIN,
+            streamUrl = "https://rr1---sn.googlevideo.com/videoplayback?source=youtube&c=VISIONOS"
+        )
+        assertEquals(YOUTUBE_STREAM_VISIONOS_USER_AGENT, visionOsHeaders["User-Agent"])
+
+        val tvHeaders = auth.buildYouTubeStreamRequestHeaders(
+            refererOrigin = YOUTUBE_MUSIC_ORIGIN,
+            streamUrl = "https://rr1---sn.googlevideo.com/videoplayback?source=youtube&c=TVHTML5"
+        )
+        assertEquals(YOUTUBE_STREAM_TV_USER_AGENT, tvHeaders["User-Agent"])
+
+        val androidMusicHeaders = auth.buildYouTubeStreamRequestHeaders(
+            refererOrigin = YOUTUBE_MUSIC_ORIGIN,
+            streamUrl = "https://rr1---sn.googlevideo.com/videoplayback?source=youtube&c=ANDROID_MUSIC"
+        )
+        assertEquals(YOUTUBE_STREAM_ANDROID_MUSIC_USER_AGENT, androidMusicHeaders["User-Agent"])
+        assertFalse(androidMusicHeaders.containsKey("Origin"))
+        assertFalse(androidMusicHeaders.containsKey("Referer"))
     }
 
     @Test

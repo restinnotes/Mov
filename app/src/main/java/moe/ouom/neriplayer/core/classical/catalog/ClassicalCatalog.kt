@@ -843,6 +843,12 @@ object ClassicalCatalog {
             }
         }
 
+    /** 首帧之后在后台预解压并打开离线古典词典，避免把 23MB 解压和 Bloom 初始化拖到首次搜索上。 */
+    fun warmDictionarySync(context: Context) {
+        if (!enabled) return
+        runCatching { runtime(context).dictionary() }
+    }
+
     suspend fun buildSearchPlan(
         context: Context,
         rawQuery: String,

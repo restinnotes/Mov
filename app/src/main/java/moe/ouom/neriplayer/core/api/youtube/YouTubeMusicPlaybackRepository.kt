@@ -154,6 +154,8 @@ private const val YOUTUBE_PLAYER_WEB_REMIX_HISTORY_LENGTH = 5
 private const val YOUTUBE_PLAYER_PLAYBACK_LACT_MILLISECONDS = "9"
 // 首播更看重尽快落到可播链路, 别在 fallback 前白等太久的 PO token
 private const val WEB_REMIX_PO_TOKEN_PREFETCH_JOIN_TIMEOUT_MS = 150L
+// 403/严格恢复允许阻塞铸造 PO token, 但必须有上界, 避免异常 WebView/代理环境拖死播放几十秒
+private const val WEB_REMIX_PO_TOKEN_BLOCKING_TIMEOUT_MS = 8_000L
 // 普通播放不为低概率的后续候选逐个启动 EJS, 失败后尽快交给 TVHTML5
 private const val WEB_REMIX_PLAYBACK_MAX_CANDIDATES = 2
 private const val PLAYABLE_URL_EXPIRY_SAFETY_MARGIN_MS = 90L * 1000L
@@ -3033,7 +3035,7 @@ class YouTubeMusicPlaybackRepository(
             videoId = videoId,
             prefetchedPoToken = prefetchedPoToken,
             timeoutMs = if (allowBlockingAcquisition) {
-                null
+                WEB_REMIX_PO_TOKEN_BLOCKING_TIMEOUT_MS
             } else {
                 WEB_REMIX_PO_TOKEN_PREFETCH_JOIN_TIMEOUT_MS
             }
@@ -3048,12 +3050,22 @@ class YouTubeMusicPlaybackRepository(
             )
             return ""
         }
-        return poTokenProvider?.getWebRemixGvsPoToken(
-            videoId = videoId,
-            visitorData = bootstrap.visitorData,
-            remoteHost = bootstrap.remoteHost,
-            forceRefresh = forceRefresh
-        ).orEmpty()
+        // 预取任务仍在运行说明刚才已触发 8s 超时，此时不再二次阻塞等待同一 WebView，避免超时翻倍
+        if (prefetchedPoToken != null && !prefetchedPoToken.isCompleted) {
+            NPLogger.w(
+                "YouTubeMusicPlayback",
+                "blocking GVS PO token prefetch timed out after ${WEB_REMIX_PO_TOKEN_BLOCKING_TIMEOUT_MS}ms: videoId=$videoId"
+            )
+            return ""
+        }
+        return withTimeoutOrNull(WEB_REMIX_PO_TOKEN_BLOCKING_TIMEOUT_MS) {
+            poTokenProvider?.getWebRemixGvsPoToken(
+                videoId = videoId,
+                visitorData = bootstrap.visitorData,
+                remoteHost = bootstrap.remoteHost,
+                forceRefresh = forceRefresh
+            )
+        }.orEmpty()
     }
 
     private fun createStreamingCipherResolver(
@@ -3110,17 +3122,25 @@ class YouTubeMusicPlaybackRepository(
                     return
                 }
                 val startedAtMs = System.currentTimeMillis()
-                val prewarmed = runCatching {
-                    solver.solveDetailedAsync(
-                        playerJsUrl = resolvedPlayerJsUrl,
-                        encryptedSignature = signature,
-                        throttlingParameter = throttling
+                val prewarmed = withTimeoutOrNull(CIPHER_RESOLVE_TIMEOUT_MS) {
+                    runCatching {
+                        solver.solveDetailedAsync(
+                            playerJsUrl = resolvedPlayerJsUrl,
+                            encryptedSignature = signature,
+                            throttlingParameter = throttling
+                        )
+                    }.onFailure { error ->
+                        if (error is CancellationException) {
+                            throw error
+                        }
+                    }.getOrNull()
+                }
+                if (prewarmed == null) {
+                    NPLogger.w(
+                        "YouTubeMusicPlayback",
+                        "prewarm sig and n timed out or failed for $videoId elapsedMs=${playbackElapsedMs(startedAtMs)}"
                     )
-                }.onFailure { error ->
-                    if (error is CancellationException) {
-                        throw error
-                    }
-                }.getOrNull()
+                }
                 if (prewarmed?.status == YouTubeJsChallengeSolveStatus.SUCCESS) {
                     val solvedSignature = prewarmed.solution.signature
                     val solvedThrottling = prewarmed.solution.throttlingParameter

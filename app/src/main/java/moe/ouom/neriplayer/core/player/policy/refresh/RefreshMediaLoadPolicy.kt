@@ -22,7 +22,8 @@ internal data class YouTubePlaybackRecoveryStrategy(
     val preferredQualityOverride: String,
     val requireDirect: Boolean,
     val preferM4a: Boolean,
-    val allowUnverifiedDirectFallback: Boolean = true
+    val allowUnverifiedDirectFallback: Boolean = true,
+    val avoidDirect: Boolean = false
 )
 
 internal data class RefreshInFlightOwner(

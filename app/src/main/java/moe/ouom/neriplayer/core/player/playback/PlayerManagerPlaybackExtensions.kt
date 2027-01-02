@@ -2072,6 +2072,21 @@ internal fun PlayerManager.seekToImpl(
     pendingSeekAction.pendingSeekPositionMs?.let(::rememberPendingSeekPosition)
     pendingMediaLoadPositionMs = pendingSeekAction.exposedPositionMs
     if (seekExecutionAction.seekPlayerNow) {
+        val seekSource = when {
+            currentSong == null -> "unknown"
+            isLocalSong(currentSong) -> "local"
+            isBiliTrack(currentSong) -> "bili"
+            isYouTubeMusicTrack(currentSong) -> "ytm"
+            currentSong.channelId == "qq" -> "qq"
+            else -> "netease"
+        }
+        MovPerfDiagnostics.onSeekStarted(
+            loadedRequestToken = loadedMediaRequestToken,
+            source = seekSource,
+            fromMs = currentPositionMs,
+            targetMs = resolvedPositionMs,
+            urlRefresh = seekExecutionAction.refreshUrlInBackground
+        )
         player.seekTo(resolvedPositionMs)
     }
     synchronized(playbackStatsTracker) {

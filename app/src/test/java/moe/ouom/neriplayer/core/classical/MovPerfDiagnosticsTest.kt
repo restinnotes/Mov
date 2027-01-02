@@ -87,7 +87,8 @@ class MovPerfDiagnosticsTest {
         assertEquals(1, events.count { it.startsWith("event=ttfa_url_resolved") })
         assertTrue(
             events.any {
-                it == "event=ttfa_intent token=7 source=bili resumePosMs=0 cmd=LOCAL preIntentMs=5"
+                it.startsWith("event=ttfa_intent token=7 source=bili resumePosMs=0 cmd=LOCAL ") &&
+                    it.contains("totalPreMs=5")
             }
         )
         assertTrue(
@@ -99,14 +100,14 @@ class MovPerfDiagnosticsTest {
         assertTrue(
             events.any {
                 it == "event=ttfa_first_audio token=7 source=bili path=prefetch_hit " +
-                    "ttfaMs=330 resolveMs=120 mainDispatchMs=22 prepareCallMs=8 " +
-                    "prepareToReadyMs=140 prepareToAudioMs=180"
+                    "ttfaMs=330 clickToAudioMs=330 preIntentMs=0 resolveMs=120 retries=0 " +
+                    "mainDispatchMs=22 prepareCallMs=8 prepareToReadyMs=140 prepareToAudioMs=180"
             }
         )
         assertTrue(
             events.any {
                 it == "event=ttfa_audio_advanced token=7 source=bili path=prefetch_hit " +
-                    "totalToAdvanceMs=390 playingToAdvanceMs=60"
+                    "totalToAdvanceMs=390 clickToAdvanceMs=390 preIntentMs=0 playingToAdvanceMs=60"
             }
         )
         assertTrue(
@@ -115,6 +116,47 @@ class MovPerfDiagnosticsTest {
                     "trackRebufferCount=1 sessionRebufferCount=1 sessionRebufferMs=420"
             }
         )
+    }
+
+    @Test
+    fun tracksProgressiveSearchTtfrClickPreWaitAndManualSeekWithoutFalseRebuffer() {
+        MovPerfDiagnostics.onSearchStarted(11L, "single", "bilibili")
+        clockMs += 25L
+        MovPerfDiagnostics.onSearchCatalogReady(11L, "bilibili", 25L)
+        clockMs += 400L
+        MovPerfDiagnostics.onSearchFirstResult(11L, "bilibili", itemCount = 20, variantIndex = 0)
+        clockMs += 1_200L
+        MovPerfDiagnostics.onSearchCompleted(11L, "single", "bilibili", itemCount = 45, expandedCount = 2, outcome = "ok")
+
+        assertTrue(
+            events.any {
+                it == "event=search_perf req=11 mode=single source=bilibili catalogMs=25 " +
+                    "ttfrMs=425 fullMs=1625 items=45 expanded=2 outcome=ok detail=none"
+            }
+        )
+
+        MovPerfDiagnostics.markPlaybackClickStart()
+        clockMs += 180L
+        val intentAt = MovPerfDiagnostics.captureElapsedMsIfEnabled()
+        MovPerfDiagnostics.onPlaybackIntent(9L, "bili", 0L, "LOCAL", intentElapsedMs = intentAt)
+        clockMs += 100L
+        MovPerfDiagnostics.onUrlResolved(9L, "bili", "network")
+        MovPerfDiagnostics.onMainThreadMountEntered(9L)
+        MovPerfDiagnostics.onMediaPrepared(9L)
+        clockMs += 200L
+        MovPerfDiagnostics.onPlaybackReady(9L)
+        MovPerfDiagnostics.onFirstAudioPlaying(9L)
+
+        // Manual seek buffering must emit seek_perf and NOT emit a false playback_rebuffer_end
+        clockMs += 1_000L
+        MovPerfDiagnostics.onSeekStarted(9L, "bili", fromMs = 1_000L, targetMs = 90_000L, urlRefresh = false)
+        MovPerfDiagnostics.onPlaybackBuffering(9L)
+        clockMs += 250L
+        MovPerfDiagnostics.onPlaybackReady(9L)
+
+        assertTrue(events.any { it.contains("event=ttfa_first_audio") && it.contains("preIntentMs=180") && it.contains("clickToAudioMs=480") })
+        assertTrue(events.any { it == "event=seek_perf token=9 source=bili seekMs=250 jumpMs=89000 urlRefresh=false outcome=ok" })
+        assertTrue(events.none { it.startsWith("event=playback_rebuffer_") })
     }
 
     @Test

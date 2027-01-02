@@ -20,6 +20,7 @@ import moe.ouom.neriplayer.core.player.policy.progress.PlaybackRuntimeStallPolic
 import moe.ouom.neriplayer.core.player.policy.progress.RuntimePlaybackStallAction
 import moe.ouom.neriplayer.core.player.playback.pauseImpl
 import moe.ouom.neriplayer.core.player.policy.wake.PlaybackTransitionWakeLock
+import moe.ouom.neriplayer.core.player.url.resetPlayerErrorRefreshAttempts
 
 internal fun PlayerManager.resetPlaybackRuntimeWatchdog(reason: String) {
     if (playbackRuntimeWatchdogJob?.isActive == true) {
@@ -48,6 +49,9 @@ internal fun PlayerManager.recordPlaybackRuntimeProgress(positionMs: Long) {
         playbackRuntimeLastProgressPositionMs = normalizedPositionMs
         playbackRuntimeLastProgressAtElapsedRealtimeMs = SystemClock.elapsedRealtime()
         playbackRuntimeStallRecoveryAttempts = 0
+        if (playbackProgressAdvanceReported) {
+            resetPlayerErrorRefreshAttempts()
+        }
     }
 }
 

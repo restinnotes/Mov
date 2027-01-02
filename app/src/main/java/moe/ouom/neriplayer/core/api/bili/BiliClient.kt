@@ -644,9 +644,9 @@ class BiliClient(
     )
 
     private val videoBasicInfoCacheLock = Any()
-    private val videoBasicInfoCache = object : LinkedHashMap<String, CachedVideoBasicInfo>(24, 0.75f, true) {
+    private val videoBasicInfoCache = object : LinkedHashMap<String, CachedVideoBasicInfo>(48, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedVideoBasicInfo>): Boolean {
-            return size > 16
+            return size > 48
         }
     }
 
@@ -739,8 +739,16 @@ class BiliClient(
                 originalTitle = originalTitle
             ).also { info ->
                 if (info.bvid.isNotBlank() || info.aid > 0L) {
+                    val entry = CachedVideoBasicInfo(info, System.currentTimeMillis())
                     synchronized(videoBasicInfoCacheLock) {
-                        videoBasicInfoCache[cacheKey] = CachedVideoBasicInfo(info, System.currentTimeMillis())
+                        videoBasicInfoCache[cacheKey] = entry
+                        // 同时回填 bvid 与 aid 双键，消除「探索页按 aid 查分 P -> 播放器按 bvid 再次请求 view」的二次 RTT
+                        if (info.bvid.isNotBlank()) {
+                            videoBasicInfoCache["${info.bvid}||$includeEpisodes|$localeTag"] = entry
+                        }
+                        if (info.aid > 0L) {
+                            videoBasicInfoCache["|${info.aid}|$includeEpisodes|$localeTag"] = entry
+                        }
                     }
                 }
                 if (!info.isTranslated && moe.ouom.neriplayer.core.classical.catalog.ClassicalCatalog.enabled && AppContainer.isInitialized) {

@@ -1,6 +1,7 @@
 package moe.ouom.neriplayer.core.api.youtube
 
 import java.io.IOException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import moe.ouom.neriplayer.ui.screen.tab.exploreSearchScrollContextKey
 import moe.ouom.neriplayer.ui.viewmodel.tab.ExploreUiState
@@ -214,6 +215,32 @@ class YouTubeWebSearchAndMergeTest {
         } catch (expected: IOException) {
             assertTrue(expected.message?.contains("ytm down") == true)
         }
+    }
+
+    @Test
+    fun collectMergedYouTubeSearchResults_returnsWebResultsPromptlyWhenMusicBranchIsSlow() = runTest {
+        val webVideo = YouTubeMusicSearchResult(
+            videoId = "fastWeb1234",
+            title = "Mahler Symphony No. 9",
+            artist = "Berliner Philharmoniker",
+            album = "",
+            subtitle = "Berliner Philharmoniker",
+            coverUrl = "",
+            durationText = "1:20:00",
+            durationMs = 4_800_000L,
+            type = YouTubeMusicSearchResultType.Video
+        )
+
+        val merged = collectMergedYouTubeSearchResults(
+            fetchMusic = {
+                delay(30_000L)
+                emptyList()
+            },
+            fetchWeb = { listOf(webVideo) },
+            musicGraceAfterWebMs = 100L
+        )
+
+        assertEquals(listOf(webVideo), merged)
     }
 
     @Test
