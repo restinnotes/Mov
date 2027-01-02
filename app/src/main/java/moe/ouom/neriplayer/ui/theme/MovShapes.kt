@@ -17,6 +17,14 @@ object MovShapes {
     /** Grid/shelf/detail artwork cards and larger preview covers (100.dp+). */
     val CardArtwork = RoundedCornerShape(12.dp)
 
+    /** Clickable artwork+caption tiles: match CardArtwork on top, keep a small bottom radius so caption text is never clipped. */
+    val ArtworkTile = RoundedCornerShape(
+        topStart = 12.dp,
+        topEnd = 12.dp,
+        bottomStart = 4.dp,
+        bottomEnd = 4.dp
+    )
+
     /** Interactive list-row highlight/container shape. */
     val Row = RoundedCornerShape(12.dp)
 

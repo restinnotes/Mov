@@ -40,13 +40,19 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.rememberScrollableState
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -143,6 +149,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -152,6 +159,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -165,8 +173,11 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
@@ -183,9 +194,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -1184,18 +1199,47 @@ internal fun ExploreScreen(
             }
         }
     ) { innerPadding ->
-        Column(
-            Modifier
+        val isQqSearchContent = classical &&
+            ui.selectedSearchSource == SearchSource.QQ &&
+            !ui.aggregateEnabled &&
+            activeQuery.isNotBlank()
+        CollapsibleExploreSearchContainer(
+            collapseEnabled = classical && !classicalLinkMode && !searchSelectionMode,
+            canScrollContent = {
+                when {
+                    isQqSearchContent -> false
+                    activeQuery.isBlank() -> radarGridState.canScrollForward || radarGridState.canScrollBackward
+                    else -> searchListState.canScrollForward || searchListState.canScrollBackward
+                }
+            },
+            isAtTop = {
+                when {
+                    isQqSearchContent -> false
+                    activeQuery.isBlank() -> !radarGridState.canScrollBackward
+                    else -> !searchListState.canScrollBackward
+                }
+            },
+            allowPostScrollCollapse = isQqSearchContent,
+            resetKey = Triple(
+                classicalLinkMode || searchSelectionMode,
+                activeQuery,
+                ui.defaultSearchMode
+            ),
+            onCollapseStart = { focusManager.clearFocus() },
+            modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Column(
-                Modifier
-                    .widthIn(max = 1040.dp)
-                    .fillMaxWidth()
-                    .padding(horizontal = searchPanelHorizontalPadding, vertical = 8.dp)
-            ) {
+            header = {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    Column(
+                        Modifier
+                            .widthIn(max = 1040.dp)
+                            .fillMaxWidth()
+                            .padding(horizontal = searchPanelHorizontalPadding, vertical = 8.dp)
+                    ) {
                 if (classical) {
                     moe.ouom.neriplayer.ui.component.classical.MovCoachHintBanner(
                         hintKey = "explore_aggregate_v1",
@@ -1389,6 +1433,13 @@ internal fun ExploreScreen(
                     }
                 }
             }
+                }
+            },
+            content = {
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
 
             // Single-source and aggregate use one row action. The play icon bypasses it.
             val handleSearchSongClick: (SongItem, List<SongItem>, Int) -> Unit =
@@ -2006,7 +2057,9 @@ internal fun ExploreScreen(
                 }
             }
             }
-        }
+                }
+            }
+        )
     }
 
     if (classical && showClassicalScope && !classicalLinkMode) {
@@ -4011,7 +4064,7 @@ private fun YtMusicExploreCard(
     val context = LocalContext.current
     Column(
         modifier = Modifier
-            .clip(MovShapes.CardArtwork)
+            .clip(MovShapes.ArtworkTile)
             .clickable(onClick = onClick)
     ) {
         AsyncImage(
@@ -4166,7 +4219,7 @@ private fun ClassicalExploreForYouSection(
                 bottom = bottomPad
             ),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             when {
             accountMid <= 0L || radar.expired -> {
@@ -4278,7 +4331,7 @@ private fun ClassicalExploreForYouSection(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(MovShapes.CardArtwork)
+                            .clip(MovShapes.ArtworkTile)
                             .clickable { onVideoClick(video) }
                     ) {
                         Box(
@@ -4313,24 +4366,32 @@ private fun ClassicalExploreForYouSection(
                                 }
                             }
                         }
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = video.title,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = colors.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (video.uploaderName.isNotBlank()) {
-                            Text(
-                                text = video.uploaderName,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(top = 2.dp)
+                        Column(
+                            modifier = Modifier.padding(
+                                top = 6.dp,
+                                start = 2.dp,
+                                end = 2.dp,
+                                bottom = 4.dp
                             )
+                        ) {
+                            Text(
+                                text = video.title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (video.uploaderName.isNotBlank()) {
+                                Text(
+                                    text = video.uploaderName,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(top = 2.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -4367,6 +4428,250 @@ private fun ClassicalExploreForYouSection(
                 }
             }
         }
+        }
+    }
+}
+
+internal fun computeExploreSearchHeaderOffset(
+    currentOffsetPx: Float,
+    deltaY: Float,
+    maxHeightPx: Int
+): Pair<Float, Float> {
+    if (maxHeightPx <= 0 || deltaY == 0f) return currentOffsetPx to 0f
+    val minOffset = -maxHeightPx.toFloat()
+    val clampedCurrent = currentOffsetPx.coerceIn(minOffset, 0f)
+    val nextOffset = (clampedCurrent + deltaY).coerceIn(minOffset, 0f)
+    return nextOffset to (nextOffset - clampedCurrent)
+}
+
+internal fun resolveExploreSearchHeaderSnapTarget(
+    offsetPx: Float,
+    maxHeightPx: Int,
+    velocityY: Float,
+    forceExpand: Boolean
+): Float {
+    if (maxHeightPx <= 0 || forceExpand) return 0f
+    val minOffset = -maxHeightPx.toFloat()
+    val clamped = offsetPx.coerceIn(minOffset, 0f)
+    if (clamped >= 0f) return 0f
+    if (clamped <= minOffset) return minOffset
+    if (velocityY > 300f) return 0f
+    if (velocityY < -300f) return minOffset
+    return if (clamped > minOffset * 0.5f) 0f else minOffset
+}
+
+@Composable
+private fun CollapsibleExploreSearchContainer(
+    collapseEnabled: Boolean,
+    canScrollContent: () -> Boolean,
+    isAtTop: () -> Boolean,
+    allowPostScrollCollapse: Boolean,
+    resetKey: Any?,
+    onCollapseStart: () -> Unit,
+    modifier: Modifier = Modifier,
+    header: @Composable () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val headerHeightHolder = remember { IntArray(1) }
+    var headerOffsetPx by remember { mutableFloatStateOf(0f) }
+    var snapJob by remember { mutableStateOf<Job?>(null) }
+
+    val latestCollapseEnabled by rememberUpdatedState(collapseEnabled)
+    val latestCanScrollContent by rememberUpdatedState(canScrollContent)
+    val latestIsAtTop by rememberUpdatedState(isAtTop)
+    val latestAllowPostScrollCollapse by rememberUpdatedState(allowPostScrollCollapse)
+    val latestOnCollapseStart by rememberUpdatedState(onCollapseStart)
+
+    fun cancelSnap() {
+        snapJob?.cancel()
+        snapJob = null
+    }
+
+    fun consumeHeaderDelta(deltaY: Float): Float {
+        val maxScroll = headerHeightHolder[0]
+        if (maxScroll <= 0 || deltaY == 0f) return 0f
+        val wasExpanded = headerOffsetPx >= -1f
+        val (nextOffset, consumed) = computeExploreSearchHeaderOffset(
+            currentOffsetPx = headerOffsetPx,
+            deltaY = deltaY,
+            maxHeightPx = maxScroll
+        )
+        headerOffsetPx = nextOffset
+        if (wasExpanded && consumed < 0f) {
+            latestOnCollapseStart()
+        }
+        return consumed
+    }
+
+    fun animateHeaderTo(targetPx: Float) {
+        val maxScroll = headerHeightHolder[0]
+        val clampedTarget = if (maxScroll > 0) targetPx.coerceIn(-maxScroll.toFloat(), 0f) else 0f
+        if (abs(headerOffsetPx - clampedTarget) < 0.5f) {
+            headerOffsetPx = clampedTarget
+            return
+        }
+        cancelSnap()
+        snapJob = scope.launch {
+            animate(
+                initialValue = headerOffsetPx,
+                targetValue = clampedTarget,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            ) { value, _ ->
+                headerOffsetPx = value
+            }
+        }
+    }
+
+    LaunchedEffect(collapseEnabled, resetKey) {
+        if (!collapseEnabled || headerOffsetPx < 0f) {
+            animateHeaderTo(0f)
+        }
+    }
+
+    val nestedScrollConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                val maxScroll = headerHeightHolder[0]
+                if (!latestCollapseEnabled || maxScroll <= 0 || available.y == 0f) {
+                    return Offset.Zero
+                }
+                if (available.y < 0f) {
+                    if (!latestCanScrollContent() && headerOffsetPx >= 0f) {
+                        return Offset.Zero
+                    }
+                    cancelSnap()
+                    val consumed = consumeHeaderDelta(available.y)
+                    return if (consumed != 0f) Offset(0f, consumed) else Offset.Zero
+                }
+                if (headerOffsetPx < 0f) {
+                    cancelSnap()
+                    val consumed = consumeHeaderDelta(available.y)
+                    return if (consumed != 0f) Offset(0f, consumed) else Offset.Zero
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                val maxScroll = headerHeightHolder[0]
+                if (!latestCollapseEnabled || maxScroll <= 0) return Offset.Zero
+                if (latestAllowPostScrollCollapse && consumed.y < 0f && headerOffsetPx > -maxScroll) {
+                    cancelSnap()
+                    consumeHeaderDelta(consumed.y)
+                    return Offset.Zero
+                }
+                if (available.y > 0f && headerOffsetPx < 0f) {
+                    cancelSnap()
+                    val used = consumeHeaderDelta(available.y)
+                    return if (used != 0f) Offset(0f, used) else Offset.Zero
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                val maxScroll = headerHeightHolder[0]
+                if (!latestCollapseEnabled || maxScroll <= 0) {
+                    if (headerOffsetPx != 0f) animateHeaderTo(0f)
+                    return Velocity.Zero
+                }
+                val flingVelocityY = if (abs(available.y) > abs(consumed.y)) available.y else consumed.y
+                val target = resolveExploreSearchHeaderSnapTarget(
+                    offsetPx = headerOffsetPx,
+                    maxHeightPx = maxScroll,
+                    velocityY = flingVelocityY,
+                    forceExpand = latestIsAtTop()
+                )
+                animateHeaderTo(target)
+                return Velocity.Zero
+            }
+        }
+    }
+
+    val headerScrollableState = rememberScrollableState { delta ->
+        if (!latestCollapseEnabled) return@rememberScrollableState 0f
+        if (delta < 0f && !latestCanScrollContent() && headerOffsetPx >= 0f) {
+            return@rememberScrollableState 0f
+        }
+        cancelSnap()
+        consumeHeaderDelta(delta)
+    }
+
+    Layout(
+        modifier = modifier
+            .clipToBounds()
+            .nestedScroll(nestedScrollConnection),
+        content = {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .scrollable(
+                        state = headerScrollableState,
+                        orientation = Orientation.Vertical,
+                        enabled = collapseEnabled
+                    )
+            ) {
+                header()
+            }
+            Box(modifier = Modifier.fillMaxWidth()) {
+                content()
+            }
+        }
+    ) { measurables, constraints ->
+        val looseConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+        val headerPlaceable = measurables[0].measure(
+            looseConstraints.copy(maxHeight = Constraints.Infinity)
+        )
+        val measuredHeaderHeight = headerPlaceable.height
+        headerHeightHolder[0] = measuredHeaderHeight
+
+        val clampedOffset = if (collapseEnabled && measuredHeaderHeight > 0) {
+            headerOffsetPx.roundToInt().coerceIn(-measuredHeaderHeight, 0)
+        } else {
+            0
+        }
+        val visibleHeaderHeight = (measuredHeaderHeight + clampedOffset).coerceAtLeast(0)
+        val contentHeight = if (constraints.hasBoundedHeight) {
+            (constraints.maxHeight - visibleHeaderHeight).coerceAtLeast(0)
+        } else {
+            Constraints.Infinity
+        }
+        val contentPlaceable = measurables[1].measure(
+            if (contentHeight == Constraints.Infinity) {
+                looseConstraints
+            } else {
+                constraints.copy(minHeight = contentHeight, maxHeight = contentHeight)
+            }
+        )
+
+        val layoutWidth = if (constraints.hasBoundedWidth) {
+            constraints.maxWidth
+        } else {
+            maxOf(headerPlaceable.width, contentPlaceable.width)
+        }
+        val layoutHeight = if (constraints.hasBoundedHeight) {
+            constraints.maxHeight
+        } else {
+            visibleHeaderHeight + contentPlaceable.height
+        }
+
+        val collapseFraction = if (measuredHeaderHeight > 0) {
+            (-clampedOffset.toFloat() / measuredHeaderHeight).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+
+        layout(layoutWidth, layoutHeight) {
+            headerPlaceable.placeRelativeWithLayer(0, clampedOffset) {
+                alpha = 1f - collapseFraction * 0.35f
+            }
+            contentPlaceable.placeRelative(0, visibleHeaderHeight)
         }
     }
 }

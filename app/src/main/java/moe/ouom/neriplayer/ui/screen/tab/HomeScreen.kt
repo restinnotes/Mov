@@ -1664,7 +1664,7 @@ private fun RadarPlaylistCard(
 
     Column(
         modifier = modifier
-            .clip(MovShapes.CardArtwork)
+            .clip(MovShapes.ArtworkTile)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = { showMenu = true }
@@ -1800,7 +1800,7 @@ fun PlaylistCard(
 
     Column(
         modifier = Modifier
-            .clip(MovShapes.CardArtwork)
+            .clip(MovShapes.ArtworkTile)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = { showMenu = true }
@@ -1908,7 +1908,7 @@ private fun YtMusicPlaylistCard(
 
     Column(
         modifier = Modifier
-            .clip(MovShapes.CardArtwork)
+            .clip(MovShapes.ArtworkTile)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = { showMenu = true }
@@ -2018,7 +2018,7 @@ private fun YtMusicHomeItemCard(
 
     Column(
         modifier = Modifier
-            .clip(MovShapes.CardArtwork)
+            .clip(MovShapes.ArtworkTile)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = {
@@ -2404,7 +2404,7 @@ private fun ContinueCard(
 
     Column(
         modifier = modifier
-            .clip(MovShapes.CardArtwork)
+            .clip(MovShapes.ArtworkTile)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = {

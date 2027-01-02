@@ -158,7 +158,7 @@ private fun ClassicalShelfCard(
     val context = LocalContext.current
     Column(
         modifier = modifier
-            .clip(MovShapes.CardArtwork)
+            .clip(MovShapes.ArtworkTile)
             .clickable(onClickLabel = clickLabel, role = Role.Button, onClick = onClick)
     ) {
         Box(
